@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "EvoluAI - Evoluções Médicas Inteligentes",
-  description: "Sistema inteligente para criação de evoluções médicas",
+  title: "EvoluAI - Evoluções Clínicas Inteligentes",
+  description: "Sistema inteligente para criação de evoluções clínicas",
 };
 
 export default function RootLayout({
