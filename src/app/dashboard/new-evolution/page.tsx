@@ -1,0 +1,618 @@
+'use client';
+
+import { useState, useEffect, useRef } from "react";
+import { Mic, Square, FileText, Loader2, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { generateEvolution } from "@/app/actions/ai";
+import { generatePDF } from "@/app/actions/generate";
+import { toast } from "sonner";
+// import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
+// import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
+
+type AppState = "initial" | "recording" | "processing" | "review";
+
+// Tipos para Speech Recognition
+interface SpeechRecognitionConstructor {
+  new (): SpeechRecognition;
+}
+
+declare global {
+  interface Window {
+    SpeechRecognition: SpeechRecognitionConstructor;
+    webkitSpeechRecognition: SpeechRecognitionConstructor;
+  }
+}
+
+interface SpeechRecognition extends EventTarget {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: (event: SpeechRecognitionEvent) => void;
+  onerror: (event: SpeechRecognitionErrorEvent) => void;
+  onend: () => void;
+}
+
+interface SpeechRecognitionEvent {
+  results: SpeechRecognitionResultList;
+  resultIndex: number;
+}
+
+interface SpeechRecognitionResultList {
+  length: number;
+  item(index: number): SpeechRecognitionResult;
+  [index: number]: SpeechRecognitionResult;
+}
+
+interface SpeechRecognitionResult {
+  length: number;
+  item(index: number): SpeechRecognitionAlternative;
+  [index: number]: SpeechRecognitionAlternative;
+  isFinal: boolean;
+}
+
+interface SpeechRecognitionAlternative {
+  transcript: string;
+  confidence: number;
+}
+
+interface SpeechRecognitionErrorEvent {
+  error: string;
+  message: string;
+}
+
+// Mapeamento de profissões para conselhos
+const PROFESSION_COUNCIL_MAP: Record<string, string> = {
+  "Médico": "CRM",
+  "Fisioterapeuta": "CREFITO",
+  "Enfermeiro": "COREN",
+  "Nutricionista": "CRN",
+  "Psicólogo": "CRP",
+  "Fonoaudiólogo": "CREFONO",
+  "Terapeuta Ocupacional": "CREFITO",
+  "Educador Físico": "CREF",
+};
+
+const PROFESSIONS = Object.keys(PROFESSION_COUNCIL_MAP);
+
+export default function NewEvolutionPage() {
+  const [isUploading, setIsUploading] = useState(false);
+
+  const [state, setState] = useState<AppState>("initial");
+  const [transcription, setTranscription] = useState("");
+  const [rawTranscription, setRawTranscription] = useState("");
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
+  const finalTranscriptRef = useRef("");
+  
+  const [patientData, setPatientData] = useState({
+    nome: "",
+    idade: "",
+    queixa: "",
+    diagnostico: "",
+    conduta: "",
+    dataAtendimento: new Date().toLocaleDateString('pt-BR')
+  });
+
+  const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
+
+  // Dados profissionais
+  const [professionalData, setProfessionalData] = useState({
+    nome: "",
+    profissao: "",
+    conselho: "",
+    numeroConselho: "",
+    email: "",
+  });
+
+  // Atualizar conselho automaticamente quando a profissão mudar
+  const handleProfessionChange = (profissao: string) => {
+    setProfessionalData({
+      ...professionalData,
+      profissao,
+      conselho: PROFESSION_COUNCIL_MAP[profissao] || "",
+    });
+  };
+
+  // Inicializar Speech Recognition para transcrição em tempo real
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const SpeechRecognition =
+        window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      if (SpeechRecognition) {
+        const recognitionInstance = new SpeechRecognition() as SpeechRecognition;
+        recognitionInstance.continuous = true;
+        recognitionInstance.interimResults = true;
+        recognitionInstance.lang = "pt-BR";
+
+        recognitionInstance.onresult = (event: SpeechRecognitionEvent) => {
+          let interimTranscript = "";
+          let finalTranscript = finalTranscriptRef.current;
+
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const transcript = event.results[i][0].transcript;
+            if (event.results[i].isFinal) {
+              finalTranscript += transcript + " ";
+            } else {
+              interimTranscript += transcript;
+            }
+          }
+
+          finalTranscriptRef.current = finalTranscript;
+          setRawTranscription(finalTranscript + interimTranscript);
+        };
+
+        recognitionInstance.onerror = (event: SpeechRecognitionErrorEvent) => {
+          console.error("Erro no reconhecimento de voz:", event.error);
+        };
+
+        recognitionInstance.onend = () => {
+          // Não reiniciar automaticamente
+        };
+
+        setRecognition(recognitionInstance);
+      }
+    }
+  }, []);
+
+  const startRecording = async () => {
+    try {
+      // Limpar transcrições anteriores
+      setRawTranscription("");
+      finalTranscriptRef.current = "";
+      
+      // Iniciar MediaRecorder para capturar áudio
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+
+      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.onstop = () => {
+        const audioBlob = new Blob(chunks, { type: "audio/wav" });
+        processAudio(audioBlob);
+      };
+
+      recorder.start();
+      setMediaRecorder(recorder);
+      
+      // Iniciar Speech Recognition para transcrição em tempo real
+      if (recognition) {
+        try {
+          recognition.start();
+        } catch (e) {
+          console.log("Speech Recognition já estava ativo");
+        }
+      }
+      
+      setState("recording");
+    } catch (err) {
+      alert("Erro ao acessar microfone. Verifique as permissões.");
+    }
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorder) {
+      mediaRecorder.stop();
+    }
+    
+    if (recognition) {
+      recognition.stop();
+    }
+    
+    setIsProcessing(true);
+    setState("processing");
+  };
+
+  const processAudio = async (audioBlob: Blob) => {
+    try {
+      const reader = new FileReader();
+      reader.readAsDataURL(audioBlob);
+      reader.onloadend = async () => {
+        const base64Audio = (reader.result as string).split(',')[1];
+        
+        const data = await generateEvolution(base64Audio);
+
+        // Verificar se houve erro
+        if ('error' in data) {
+          alert(`Erro: ${data.error}`);
+          setIsProcessing(false);
+          setState("initial");
+          return;
+        }
+
+        // Preencher automaticamente os campos estruturados
+        setPatientData(prev => ({
+          ...prev,
+          nome: data.nome || prev.nome,
+          idade: data.idade || prev.idade,
+          queixa: data.queixa || prev.queixa,
+          diagnostico: data.diagnostico || prev.diagnostico,
+          conduta: data.conduta || prev.conduta
+        }));
+        
+        // Preencher transcrição corrigida
+        setTranscription(data.transcricao_corrigida || "");
+        setIsProcessing(false);
+        setState("review");
+      };
+    } catch (error) {
+      console.error(error);
+      alert("Erro ao processar áudio. Tente novamente.");
+      setIsProcessing(false);
+      setState("initial");
+    }
+  };
+
+  const handleGeneratePDF = async () => {
+    setIsUploading(true);
+    
+    try {
+      // Chamar Server Action para gerar PDF
+      const result = await generatePDF({
+        nome: patientData.nome,
+        idade: patientData.idade,
+        queixa: patientData.queixa,
+        diagnostico: patientData.diagnostico,
+        conduta: patientData.conduta,
+        dataAtendimento: patientData.dataAtendimento,
+        transcription: transcription,
+        professionalName: professionalData.nome,
+        profession: professionalData.profissao,
+        councilType: professionalData.conselho,
+        councilNumber: professionalData.numeroConselho,
+        email: professionalData.email,
+      });
+
+      if (!result.success || !result.pdfBase64 || !result.fileName) {
+        toast.error(`Erro ao gerar PDF: ${result.error || 'Erro desconhecido'}`);
+        setIsUploading(false);
+        return;
+      }
+
+      // Criar link temporário para download automático
+      const link = document.createElement('a');
+      link.href = `data:application/pdf;base64,${result.pdfBase64}`;
+      link.download = result.fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      // Mostrar toast de sucesso
+      if (result.emailSent && professionalData.email) {
+        toast.success("PDF gerado e enviado!", {
+          description: `O PDF foi baixado e enviado para ${professionalData.email}`,
+        });
+      } else if (professionalData.email) {
+        toast.success("Download iniciado!", {
+          description: "O PDF foi gerado. O email será enviado em breve.",
+        });
+      } else {
+        toast.success("Download iniciado!", {
+          description: "O PDF foi gerado e o download começou automaticamente.",
+        });
+      }
+    } catch (error) {
+      console.error("Erro ao gerar PDF:", error);
+      toast.error("Erro ao gerar PDF", {
+        description: "Tente novamente.",
+      });
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <div className="container mx-auto px-4 py-8">
+        <div className="max-w-4xl mx-auto">
+          {/* Título Principal */}
+          <h1 className="text-4xl font-bold text-slate-100 text-center mb-12">
+            Nova Evolução
+          </h1>
+
+          {/* Área Centralizada - Botão de Gravação */}
+          <div className="flex flex-col items-center justify-center min-h-[300px] space-y-8 mb-8">
+            {state === "initial" && (
+              <div className="flex flex-col items-center space-y-6">
+                <Button
+                  onClick={startRecording}
+                  size="lg"
+                  className="w-40 h-40 rounded-full bg-sky-500 hover:bg-sky-600 text-white shadow-2xl transition-all hover:scale-105"
+                >
+                  <Mic className="w-28 h-28" />
+                </Button>
+                <div className="flex flex-col items-center space-y-3">
+                  <p className="text-slate-100 text-3xl font-bold">grave a sua evolução</p>
+                  <p className="text-slate-400 text-base max-w-2xl text-center">
+                    Você pode gravar sua evolução com o nome, idade, queixa, diagnóstico, HMA, parametros e condutos de forma mais simples e a IA irá tratar e organizar.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {state === "recording" && (
+              <div className="flex flex-col items-center space-y-6 w-full">
+                <div className="flex flex-col items-center animate-pulse">
+                  <Button
+                    onClick={stopRecording}
+                    size="lg"
+                    className="w-32 h-32 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-2xl transition-all"
+                  >
+                    <Square className="w-20 h-20" />
+                  </Button>
+                  <div className="flex items-center gap-2 mt-4">
+                    <div className="w-3 h-3 bg-red-500 rounded-full animate-pulse" />
+                    <p className="text-red-400 font-medium">Gravando...</p>
+                  </div>
+                </div>
+                
+                {/* Transcrição Bruta em Tempo Real */}
+                {rawTranscription && (
+                  <Card className="bg-slate-900 border-slate-800 w-full max-w-2xl mt-4">
+                    <CardContent className="pt-6">
+                      <p className="text-xs text-slate-400 mb-2">Transcrição em tempo real:</p>
+                      <div className="bg-slate-950 border border-slate-700 rounded-lg p-4 min-h-[120px] max-h-[200px] overflow-y-auto">
+                        <p className="text-slate-300 text-sm whitespace-pre-wrap">{rawTranscription}</p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            )}
+
+            {state === "processing" && isProcessing && (
+              <div className="flex flex-col items-center space-y-6 w-full">
+                <Loader2 className="h-16 w-16 animate-spin text-sky-500" />
+                <div className="text-center space-y-2">
+                  <p className="text-slate-300 font-medium text-lg">
+                    Processando, limpando e estruturando os dados...
+                  </p>
+                  <p className="text-slate-400 text-sm">
+                    A IA está analisando o áudio e organizando as informações
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {state === "review" && (
+              <div className="flex flex-col items-center space-y-4">
+                <div className="flex items-center gap-2 text-green-400">
+                  <div className="w-3 h-3 bg-green-500 rounded-full" />
+                  <p className="font-medium">Evolução processada com sucesso!</p>
+                </div>
+                <Button
+                  onClick={() => {
+                    setState("initial");
+                    setTranscription("");
+                    setRawTranscription("");
+                    setIsProcessing(false);
+                    finalTranscriptRef.current = "";
+                    setPatientData({
+                      nome: "",
+                      idade: "",
+                      queixa: "",
+                      diagnostico: "",
+                      conduta: "",
+                      dataAtendimento: new Date().toLocaleDateString('pt-BR')
+                    });
+                    setProfessionalData({
+                      nome: "",
+                      profissao: "",
+                      conselho: "",
+                      numeroConselho: "",
+                      email: "",
+                    });
+                  }}
+                  className="w-16 h-16 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-lg transition-all"
+                >
+                  <RefreshCw className="w-8 h-8" />
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {/* Campos Estruturados - ACIMA da Transcrição */}
+          {state === "review" && (
+            <Card className="bg-slate-900 border-slate-800 mb-6">
+              <CardHeader>
+                <CardTitle className="text-slate-100">Dados do Paciente</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="nome" className="text-slate-300">Nome</Label>
+                    <Input
+                      id="nome"
+                      value={patientData.nome}
+                      onChange={(e) => setPatientData({...patientData, nome: e.target.value})}
+                      className="bg-slate-950 border-slate-700 text-slate-100"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="idade" className="text-slate-300">Idade</Label>
+                    <Input
+                      id="idade"
+                      value={patientData.idade}
+                      onChange={(e) => setPatientData({...patientData, idade: e.target.value})}
+                      className="bg-slate-950 border-slate-700 text-slate-100"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="queixa" className="text-slate-300">Queixa Principal</Label>
+                  <Input
+                    id="queixa"
+                    value={patientData.queixa}
+                    onChange={(e) => setPatientData({...patientData, queixa: e.target.value})}
+                    className="bg-slate-950 border-slate-700 text-slate-100"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="diagnostico" className="text-slate-300">Diagnóstico</Label>
+                  <Input
+                    id="diagnostico"
+                    value={patientData.diagnostico}
+                    onChange={(e) => setPatientData({...patientData, diagnostico: e.target.value})}
+                    className="bg-slate-950 border-slate-700 text-slate-100"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="conduta" className="text-slate-300">Conduta</Label>
+                  <Input
+                    id="conduta"
+                    value={patientData.conduta}
+                    onChange={(e) => setPatientData({...patientData, conduta: e.target.value})}
+                    className="bg-slate-950 border-slate-700 text-slate-100"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Área de Transcrição - ABAIXO dos campos */}
+          {state === "review" && (
+            <Card className="bg-slate-900 border-slate-800 mb-6">
+              <CardHeader>
+                <CardTitle className="text-slate-100">Transcrição Técnica (IA)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Textarea
+                  className="h-64 resize-none bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500"
+                  value={transcription}
+                  onChange={(e) => setTranscription(e.target.value)}
+                  placeholder="A transcrição corrigida aparecerá aqui..."
+                />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Formulário de Dados Profissionais */}
+          {state === "review" && (
+            <Card className="bg-slate-900 border-slate-800 mb-6">
+              <CardHeader>
+                <CardTitle className="text-slate-100">Dados Profissionais</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="professionalName" className="text-slate-300">
+                      Nome do Profissional
+                    </Label>
+                    <Input
+                      id="professionalName"
+                      type="text"
+                      value={professionalData.nome}
+                      onChange={(e) =>
+                        setProfessionalData({ ...professionalData, nome: e.target.value })
+                      }
+                      className="bg-slate-950 border-slate-700 text-slate-100"
+                      placeholder="Seu nome completo"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="profession" className="text-slate-300">
+                      Profissão
+                    </Label>
+                    <select
+                      id="profession"
+                      value={professionalData.profissao}
+                      onChange={(e) => handleProfessionChange(e.target.value)}
+                      className="w-full px-4 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                    >
+                      <option value="">Selecione sua profissão</option>
+                      {PROFESSIONS.map((prof) => (
+                        <option key={prof} value={prof}>
+                          {prof}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="council" className="text-slate-300">
+                      Conselho
+                    </Label>
+                    <Input
+                      id="council"
+                      type="text"
+                      value={professionalData.conselho}
+                      readOnly
+                      className="bg-slate-800 border-slate-700 text-slate-400 cursor-not-allowed"
+                      placeholder="Preenchido automaticamente"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="councilNumber" className="text-slate-300">
+                      Número do Conselho
+                    </Label>
+                    <Input
+                      id="councilNumber"
+                      type="text"
+                      value={professionalData.numeroConselho}
+                      onChange={(e) =>
+                        setProfessionalData({
+                          ...professionalData,
+                          numeroConselho: e.target.value,
+                        })
+                      }
+                      className="bg-slate-950 border-slate-700 text-slate-100"
+                      placeholder="Ex: 123456-F"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="email" className="text-slate-300">
+                    E-mail para envio
+                  </Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    value={professionalData.email}
+                    onChange={(e) =>
+                      setProfessionalData({ ...professionalData, email: e.target.value })
+                    }
+                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    placeholder="seu@email.com"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Botão Gerar PDF */}
+          {state === "review" && (
+            <div className="flex justify-end">
+              <Button
+                onClick={handleGeneratePDF}
+                size="lg"
+                disabled={isUploading}
+                className="bg-green-600 hover:bg-green-700 gap-2 disabled:opacity-50"
+              >
+                {isUploading ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    Gerando PDF...
+                  </>
+                ) : (
+                  <>
+                    <FileText className="h-5 w-5" />
+                    Gerar PDF
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
