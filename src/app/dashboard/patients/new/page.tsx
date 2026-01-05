@@ -5,10 +5,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -17,14 +17,13 @@ import { createPatient } from "@/app/actions/patient";
 const patientSchema = z.object({
   nome: z.string().min(2, "Nome deve ter pelo menos 2 caracteres"),
   idade: z.string().optional(),
-  diagnostico: z.string().optional(),
-  historico: z.string().optional(),
 });
 
 type PatientFormData = z.infer<typeof patientSchema>;
 
 export default function NewPatientPage() {
   const router = useRouter();
+  const { data: session } = useSession();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
@@ -40,7 +39,18 @@ export default function NewPatientPage() {
     setIsSubmitting(true);
 
     try {
-      const result = await createPatient(data);
+      // userId é obrigatório no schema, mas como MVP não exige auth, 
+      // retornar erro se não houver sessão
+      if (!session?.user?.id) {
+        alert("É necessário estar logado para cadastrar pacientes.");
+        setIsSubmitting(false);
+        return;
+      }
+
+      const result = await createPatient({
+        ...data,
+        userId: session.user.id,
+      });
 
       if (result.success) {
         alert("Paciente cadastrado com sucesso!");
@@ -107,27 +117,6 @@ export default function NewPatientPage() {
                   id="idade"
                   {...register("idade")}
                   placeholder="Ex: 45 anos"
-                />
-              </div>
-
-              {/* Diagnóstico */}
-              <div className="space-y-2">
-                <Label htmlFor="diagnostico">Diagnóstico</Label>
-                <Input
-                  id="diagnostico"
-                  {...register("diagnostico")}
-                  placeholder="Ex: Hipertensão arterial"
-                />
-              </div>
-
-              {/* Histórico */}
-              <div className="space-y-2">
-                <Label htmlFor="historico">Histórico Médico</Label>
-                <Textarea
-                  id="historico"
-                  {...register("historico")}
-                  placeholder="Descreva o histórico médico do paciente..."
-                  rows={6}
                 />
               </div>
 
