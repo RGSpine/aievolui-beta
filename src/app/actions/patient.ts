@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 export interface CreatePatientInput {
   nome: string;
   idade?: string;
+  diagnostico?: string;
+  historico?: string;
   userId?: string; // Opcional para compatibilidade com MVP sem auth obrigatória
 }
 
@@ -37,11 +39,14 @@ export async function createPatient(
       };
     }
 
-    // Criar paciente no banco usando os campos corretos do schema (name, age)
+    // Criar paciente no banco usando os campos corretos do schema
+    // Mapeamento: formulário (português) -> schema (inglês)
     const patient = await prisma.patient.create({
       data: {
-        name: data.nome.trim(), // Schema usa 'name', não 'nome'
-        age: data.idade?.trim() || null, // Schema usa 'age', não 'idade'
+        name: data.nome.trim(), // input 'nome' -> schema 'name'
+        age: data.idade?.trim() || null, // input 'idade' -> schema 'age'
+        diagnosis: data.diagnostico?.trim() || null, // input 'diagnostico' -> schema 'diagnosis'
+        history: data.historico?.trim() || null, // input 'historico' -> schema 'history'
         userId: data.userId,
       },
     });

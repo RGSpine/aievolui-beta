@@ -9,6 +9,7 @@ import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -17,6 +18,8 @@ import { createPatient } from "@/app/actions/patient";
 const patientSchema = z.object({
   nome: z.string().min(2, "Nome deve ter pelo menos 2 caracteres"),
   idade: z.string().optional(),
+  diagnostico: z.string().optional(),
+  historico: z.string().optional(),
 });
 
 type PatientFormData = z.infer<typeof patientSchema>;
@@ -117,6 +120,27 @@ export default function NewPatientPage() {
                   id="idade"
                   {...register("idade")}
                   placeholder="Ex: 45 anos"
+                />
+              </div>
+
+              {/* Diagnóstico */}
+              <div className="space-y-2">
+                <Label htmlFor="diagnostico">Diagnóstico</Label>
+                <Input
+                  id="diagnostico"
+                  {...register("diagnostico")}
+                  placeholder="Ex: Hipertensão arterial"
+                />
+              </div>
+
+              {/* Histórico */}
+              <div className="space-y-2">
+                <Label htmlFor="historico">Histórico Médico</Label>
+                <Textarea
+                  id="historico"
+                  {...register("historico")}
+                  placeholder="Descreva o histórico médico do paciente..."
+                  rows={6}
                 />
               </div>
 
