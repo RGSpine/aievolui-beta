@@ -5,7 +5,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,7 +25,6 @@ type PatientFormData = z.infer<typeof patientSchema>;
 
 export default function NewPatientPage() {
   const router = useRouter();
-  const { data: session } = useSession();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
@@ -42,18 +40,8 @@ export default function NewPatientPage() {
     setIsSubmitting(true);
 
     try {
-      // userId é obrigatório no schema, mas como MVP não exige auth, 
-      // retornar erro se não houver sessão
-      if (!session?.user?.id) {
-        alert("É necessário estar logado para cadastrar pacientes.");
-        setIsSubmitting(false);
-        return;
-      }
-
-      const result = await createPatient({
-        ...data,
-        userId: session.user.id,
-      });
+      // APP SEM LOGIN: Criar paciente sem necessidade de sessão
+      const result = await createPatient(data);
 
       if (result.success) {
         alert("Paciente cadastrado com sucesso!");

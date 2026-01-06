@@ -1,13 +1,12 @@
 'use client';
 
 import { useState, useEffect, useRef } from "react";
-import { Mic, Square, FileText, Loader2, RefreshCw } from "lucide-react";
+import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { generateEvolution } from "@/app/actions/ai";
 import { generatePDF } from "@/app/actions/generate";
 import { toast } from "sonner";
@@ -321,18 +320,40 @@ export default function NewEvolutionPage() {
           {/* Área Centralizada - Botão de Gravação */}
           <div className="flex flex-col items-center justify-center min-h-[300px] space-y-8 mb-8">
             {state === "initial" && (
-              <div className="flex flex-col items-center space-y-6">
+              <div className="flex flex-col items-center space-y-8">
+                {/* Botão de Gravar com degradê e ícone azul vibrante */}
                 <Button
                   onClick={startRecording}
                   size="lg"
-                  className="w-40 h-40 rounded-full bg-sky-500 hover:bg-sky-600 text-white shadow-2xl transition-all hover:scale-105"
+                  className="w-64 h-64 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-2xl transition-all hover:scale-105 border-0 p-0 flex items-center justify-center overflow-hidden"
                 >
-                  <Mic className="w-28 h-28" />
+                  <Mic className="w-full h-full text-white" />
                 </Button>
-                <div className="flex flex-col items-center space-y-3">
-                  <p className="text-slate-100 text-3xl font-bold">grave a sua evolução</p>
-                  <p className="text-slate-400 text-base max-w-2xl text-center">
-                    Você pode gravar sua evolução com o nome, idade, queixa, diagnóstico, HMA, parametros e condutos de forma mais simples e a IA irá tratar e organizar.
+                
+                <div className="flex flex-col items-center space-y-4 w-full max-w-2xl">
+                  <p className="text-slate-100 text-3xl font-bold">Grave sua evolução com um áudio!</p>
+                  
+                  {/* Card com instruções */}
+                  <Card className="bg-slate-900/50 border-slate-800 w-full">
+                    <CardContent className="pt-6">
+                      <div className="flex items-start gap-4">
+                        <div className="flex-shrink-0">
+                          <div className="w-12 h-12 rounded-full bg-blue-600/20 flex items-center justify-center">
+                            <Sparkles className="w-6 h-6 text-blue-400" />
+                          </div>
+                        </div>
+                        <p className="text-slate-300 text-xl leading-relaxed flex-1">
+                          Você pode gravar sua evolução com o nome, idade, queixa, diagnóstico, HMA, parametros e condutos de forma mais simples e a IA irá tratar e organizar.
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+                
+                {/* Rodapé com Branding */}
+                <div className="text-center mt-12">
+                  <p className="text-sm text-slate-500">
+                    EvoluAI Beta - Versão de Testes MVP.
                   </p>
                 </div>
               </div>

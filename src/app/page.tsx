@@ -8,6 +8,13 @@ import { Button } from "@/components/ui/button";
 export default function Home() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-50">
+      {/* Header com Branding */}
+      <header className="w-full py-6 px-8">
+        <div className="container mx-auto">
+          <h2 className="text-2xl font-bold text-white">EvoluAI</h2>
+        </div>
+      </header>
+      
       {/* Hero Section */}
       <section className="relative bg-gradient-to-b from-slate-900 via-blue-950 to-slate-950 py-20 md:py-32 px-4">
         <div className="container mx-auto max-w-4xl text-center">

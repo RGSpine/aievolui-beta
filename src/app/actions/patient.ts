@@ -8,7 +8,6 @@ export interface CreatePatientInput {
   idade?: string;
   diagnostico?: string;
   historico?: string;
-  userId?: string; // Opcional para compatibilidade com MVP sem auth obrigatória
 }
 
 export interface CreatePatientResult {
@@ -29,25 +28,16 @@ export async function createPatient(
       };
     }
 
-    // userId é obrigatório no schema, mas como o MVP não exige auth,
-    // vamos usar um valor padrão se não fornecido
-    // Em produção, isso deve ser obrigatório
-    if (!data.userId) {
-      return {
-        success: false,
-        error: "userId é obrigatório para criar paciente",
-      };
-    }
-
     // Criar paciente no banco usando os campos corretos do schema
     // Mapeamento: formulário (português) -> schema (inglês)
+    // APP SEM LOGIN: Não requer userId
     const patient = await prisma.patient.create({
       data: {
         name: data.nome.trim(), // input 'nome' -> schema 'name'
         age: data.idade?.trim() || null, // input 'idade' -> schema 'age'
         diagnosis: data.diagnostico?.trim() || null, // input 'diagnostico' -> schema 'diagnosis'
         history: data.historico?.trim() || null, // input 'historico' -> schema 'history'
-        userId: data.userId,
+        userId: null, // APP SEM LOGIN: pacientes não precisam estar vinculados a usuário
       },
     });
 

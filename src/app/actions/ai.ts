@@ -2,7 +2,6 @@
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/auth";
 
 export interface ExtractedPatientData {
   nome: string;
@@ -17,9 +16,7 @@ export async function generateEvolution(
   audioBase64: string
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
   try {
-    // MVP SEM AUTENTICAÇÃO: Session é opcional
-    const session = await auth();
-    const userId = session?.user?.id as string | undefined;
+    // APP SEM LOGIN: Não requer autenticação
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) throw new Error("Chave de API não configurada");
@@ -88,31 +85,29 @@ ${audioBase64 ? "Áudio fornecido" : "Texto de fallback se áudio não for proce
 
     let patientMessage = "";
     
-    // MVP SEM AUTENTICAÇÃO: Só salvar no banco se houver userId
-    if (userId) {
-      // Buscar paciente do usuário atual (case-insensitive)
+    // APP SEM LOGIN: Salvar pacientes sem userId
+    if (data.nome) {
+      // Buscar paciente (case-insensitive) - sem filtrar por userId
       const allPatients = await prisma.patient.findMany({
-        where: { userId },
+        where: { name: { equals: data.nome, mode: 'insensitive' } },
       });
       
       let patient = allPatients.find(
         (p) => p.name.toLowerCase() === data.nome.toLowerCase()
       );
 
-      if (!patient && data.nome) {
+      if (!patient) {
         console.log(`Criando novo paciente: ${data.nome}`);
         patient = await prisma.patient.create({
           data: {
-            userId,
+            userId: null, // APP SEM LOGIN: pacientes não precisam estar vinculados a usuário
             name: data.nome,
             age: data.idade !== "Não informado" ? data.idade : null,
           },
         });
         patientMessage = `Novo paciente "${data.nome}" cadastrado com sucesso!`;
-      } else if (patient) {
-        patientMessage = `Paciente "${data.nome}" identificado.`;
       } else {
-        patientMessage = "Paciente não identificado no áudio.";
+        patientMessage = `Paciente "${data.nome}" identificado.`;
       }
 
       if (patient) {
@@ -128,7 +123,7 @@ ${audioBase64 ? "Áudio fornecido" : "Texto de fallback se áudio não for proce
         });
       }
     } else {
-      patientMessage = "Modo visitante: dados não serão salvos no banco.";
+      patientMessage = "Paciente não identificado no áudio.";
     }
 
     return { ...data, patientMessage };
