@@ -76,7 +76,8 @@ const PROFESSION_COUNCIL_MAP: Record<string, string> = {
   "Psicólogo": "CRP",
   "Fonoaudiólogo": "CREFONO",
   "Terapeuta Ocupacional": "CREFITO",
-  "Educador Físico": "CREF",
+  "Profissional de Educação Física": "CREF",
+  "Veterinário": "CRMV",
 };
 
 const PROFESSIONS = Object.keys(PROFESSION_COUNCIL_MAP);
@@ -111,6 +112,8 @@ export default function NewEvolutionPage() {
     email: "",
   });
 
+  const [councilNumberLabel, setCouncilNumberLabel] = useState("Ex: 123456-F");
+
   // Atualizar conselho automaticamente quando a profissão mudar
   const handleProfessionChange = (profissao: string) => {
     setProfessionalData({
@@ -119,6 +122,20 @@ export default function NewEvolutionPage() {
       conselho: PROFESSION_COUNCIL_MAP[profissao] || "",
     });
   };
+
+  // Atualizar label do número do conselho baseado na profissão
+  useEffect(() => {
+    switch (professionalData.profissao) {
+      case "Profissional de Educação Física":
+        setCouncilNumberLabel("CREF (ex: 123456-G/SP)");
+        break;
+      case "Veterinário":
+        setCouncilNumberLabel("CRMV (ex: 12345/SP)");
+        break;
+      default:
+        setCouncilNumberLabel("Ex: 123456-F");
+    }
+  }, [professionalData.profissao]);
 
   // Inicializar Speech Recognition para transcrição em tempo real
   useEffect(() => {
@@ -586,7 +603,7 @@ export default function NewEvolutionPage() {
                         })
                       }
                       className="bg-slate-950 border-slate-700 text-slate-100"
-                      placeholder="Ex: 123456-F"
+                      placeholder={councilNumberLabel}
                     />
                   </div>
                 </div>
