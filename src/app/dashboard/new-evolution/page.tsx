@@ -113,6 +113,20 @@ export default function NewEvolutionPage() {
   });
 
   const [councilNumberLabel, setCouncilNumberLabel] = useState("Ex: 123456-F");
+  const [logo, setLogo] = useState<string | null>(null);
+
+  // Função para fazer upload da logo
+  const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const result = reader.result as string;
+        setLogo(result);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
 
   // Atualizar conselho automaticamente quando a profissão mudar
   const handleProfessionChange = (profissao: string) => {
@@ -285,6 +299,7 @@ export default function NewEvolutionPage() {
         councilType: professionalData.conselho,
         councilNumber: professionalData.numeroConselho,
         email: professionalData.email,
+        logo: logo,
       });
 
       if (!result.success || !result.pdfBase64 || !result.fileName) {
@@ -448,6 +463,7 @@ export default function NewEvolutionPage() {
                       numeroConselho: "",
                       email: "",
                     });
+                    setLogo(null);
                   }}
                   className="w-16 h-16 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-lg transition-all"
                 >
@@ -620,6 +636,27 @@ export default function NewEvolutionPage() {
                     }
                     className="bg-slate-950 border-slate-700 text-slate-100"
                     placeholder="seu@email.com"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="logo" className="text-slate-300">
+                    Logo do Profissional (Opcional)
+                  </Label>
+                  {logo && (
+                    <div className="mb-2">
+                      <img
+                        src={logo}
+                        alt="Preview da logo"
+                        className="w-20 h-20 object-contain rounded border border-slate-700 bg-slate-800 p-2"
+                      />
+                    </div>
+                  )}
+                  <Input
+                    id="logo"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLogoUpload}
+                    className="bg-slate-950 border-slate-700 text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
                   />
                 </div>
               </CardContent>

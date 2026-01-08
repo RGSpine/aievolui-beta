@@ -25,6 +25,7 @@ interface PatientData {
   councilType?: string;
   councilNumber?: string;
   email?: string;
+  logo?: string | null;
 }
 
 /**
@@ -157,6 +158,32 @@ export async function generatePDF(
     if (email) {
       doc.text(`E-mail: ${email}`, margin, yPosition);
       yPosition += 6;
+    }
+
+    // Adicionar logo no canto inferior direito (se houver)
+    if (patientData.logo) {
+      try {
+        const logoStartY = doc.internal.pageSize.getHeight() - 50 + 8; // Mesma altura dos dados do profissional
+        const logoSize = 30; // 30mm
+        const logoX = pageWidth - margin - logoSize; // Alinhado à direita
+        
+        // jsPDF aceita data URLs diretamente
+        // Determinar o formato da imagem pela data URL
+        let imageFormat = 'PNG';
+        if (patientData.logo.startsWith('data:image/jpeg') || patientData.logo.startsWith('data:image/jpg')) {
+          imageFormat = 'JPEG';
+        } else if (patientData.logo.startsWith('data:image/png')) {
+          imageFormat = 'PNG';
+        }
+        
+        // Extrair apenas a parte base64 da data URL
+        const base64Data = patientData.logo.split(',')[1];
+        
+        doc.addImage(base64Data, imageFormat, logoX, logoStartY, logoSize, logoSize);
+      } catch (error) {
+        console.error("Erro ao adicionar logo no PDF:", error);
+        // Não falhar a geração do PDF se a logo tiver problema
+      }
     }
 
     // Converter PDF para base64 e buffer
