@@ -82,6 +82,7 @@ model Evolution {
   rawData   String?  @db.Text
   date      DateTime @default(now())
   pdfUrl    String?
+  examFiles String[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)

@@ -618,7 +618,7 @@ export default function NewEvolutionPage() {
                     email: "",
                   });
                   setLogo(null);
-                  setExamFile(null);
+                  setExamFiles([]);
                 }}
                 className="w-20 h-20 bg-blue-600 hover:bg-blue-700 rounded-full flex items-center justify-center mx-auto mb-8 transition-all"
               >
