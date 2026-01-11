@@ -13,7 +13,9 @@ export interface ExtractedPatientData {
 }
 
 export async function generateEvolution(
-  audioBase64: string
+  audioBase64: string,
+  examFile?: { base64: string; mimeType: string; fileName: string } | null,
+  examFiles?: { base64: string; mimeType: string; fileName: string }[]
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
   try {
     // APP SEM LOGIN: Não requer autenticação
@@ -24,7 +26,12 @@ export async function generateEvolution(
     const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
+    // Priorizar examFiles (array) sobre examFile (único) para compatibilidade
+    const filesToProcess = examFiles && examFiles.length > 0 ? examFiles : (examFile ? [examFile] : []);
+    
     const prompt = `Você é um assistente médico especializado em extrair informações estruturadas de relatos de evolução médica e corrigir textos médicos.
+
+${filesToProcess.length > 0 ? `⚠️ ATENÇÃO CRÍTICA: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram anexados` : `Um arquivo de exame/laudo (${filesToProcess[0].mimeType}) foi anexado`} junto com o áudio. Você DEVE analisar ${filesToProcess.length > 1 ? 'todos estes arquivos completamente' : 'este arquivo completamente'} e incluir seus achados na resposta final.` : ''}
 
 Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
 
@@ -46,6 +53,25 @@ TAREFAS:
    - Use terminologia médica correta e formal
    - Estruture o texto de forma clara e profissional
 
+${filesToProcess.length > 0 ? `3. ANÁLISE OBRIGATÓRIA DE EXAME COMPLEMENTAR:
+   IMPORTANTE: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram fornecidos` : 'Um arquivo de exame/laudo foi fornecido'} (PDF ou imagem). Você OBRIGATORIAMENTE deve:
+   - Ler e extrair TODOS os dados ${filesToProcess.length > 1 ? 'de todos os arquivos anexos' : 'do arquivo anexo'}
+   - Transcrever os resultados principais encontrados ${filesToProcess.length > 1 ? 'em cada arquivo' : 'no arquivo'}
+   - Incluir valores de referência quando disponíveis
+   - Extrair as conclusões ${filesToProcess.length > 1 ? 'de cada laudo' : 'do laudo'}
+   - Cruzar esses dados com o áudio: ${filesToProcess.length > 1 ? 'Os exames confirmam ou negam' : 'O exame confirma ou nega'} a suspeita clínica do áudio?
+   - Identificar concordâncias ou discordâncias entre ${filesToProcess.length > 1 ? 'os exames' : 'o exame'} e o relato clínico
+   
+   NO TEXTO FINAL (campo "transcricao_corrigida"), você DEVE criar uma seção explícita chamada:
+   "ANÁLISE DE EXAMES COMPLEMENTARES"
+   
+   Nesta seção, inclua:
+   - Resumo dos achados principais ${filesToProcess.length > 1 ? 'de cada exame' : 'do exame'}
+   - Valores numéricos relevantes (com unidades e valores de referência)
+   - Conclusão ${filesToProcess.length > 1 ? 'de cada laudo' : 'do laudo'}
+   - Correlação com a queixa e sintomas mencionados no áudio
+   - Se ${filesToProcess.length > 1 ? 'os exames confirmam, negam' : 'o exame confirma, nega'} ou adiciona informações à suspeita clínica` : ''}
+
 IMPORTANTE:
 - Responda APENAS com um JSON válido, sem crases, sem markdown, sem texto adicional
 - Use este formato exato:
@@ -60,15 +86,53 @@ IMPORTANTE:
 - Se alguma informação não estiver presente no texto, use string vazia ""
 - O campo "transcricao_corrigida" deve conter o relato completo reescrito, corrigido e formatado profissionalmente
 - Não invente informações que não estão no texto original
+${filesToProcess.length > 0 ? `- OBRIGATÓRIO: Se houver ${filesToProcess.length > 1 ? 'exames anexos' : 'exame anexo'}, você DEVE incluir a seção "ANÁLISE DE EXAMES COMPLEMENTARES" no campo "transcricao_corrigida" com os dados extraídos ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}` : ''}
 
 Texto a analisar:
 ${audioBase64 ? "Áudio fornecido" : "Texto de fallback se áudio não for processado"}
 `;
 
-    const result = await model.generateContent([
-      prompt,
-      { inlineData: { data: audioBase64, mimeType: "audio/wav" } },
-    ]);
+    // Construir o payload para a API do Gemini
+    // Ordem: prompt primeiro, depois dados multimodais (exames antes do áudio)
+    const contentArray: any[] = [prompt];
+    
+    // Se houver arquivos de exame, adicionar ao array ANTES do áudio
+    if (filesToProcess.length > 0) {
+      console.log("🔍 [DEBUG] Enviando arquivo(s) para IA:", filesToProcess.length > 1 ? `${filesToProcess.length} arquivos` : "1 arquivo");
+      
+      for (const file of filesToProcess) {
+        // Garantir que o base64 está limpo (sem prefixo data:...;base64,)
+        let cleanBase64 = file.base64;
+        if (cleanBase64.includes(',')) {
+          cleanBase64 = cleanBase64.split(',')[1];
+        }
+        
+        console.log("🔍 [DEBUG] Arquivo:", file.fileName);
+        console.log("🔍 [DEBUG] MimeType:", file.mimeType);
+        console.log("🔍 [DEBUG] Tamanho base64:", cleanBase64.length, "caracteres");
+        
+        const examData = { 
+          inlineData: { 
+            data: cleanBase64, 
+            mimeType: file.mimeType 
+          } 
+        };
+        
+        contentArray.push(examData);
+      }
+    } else {
+      console.log("🔍 [DEBUG] Enviando arquivo para IA:", "NÃO");
+    }
+    
+    // Sempre adicionar o áudio por último
+    contentArray.push({ inlineData: { data: audioBase64, mimeType: "audio/wav" } });
+    
+    console.log("🔍 [DEBUG] Total de elementos no contentArray:", contentArray.length);
+    console.log("🔍 [DEBUG] Estrutura:", contentArray.map((item, idx) => 
+      idx === 0 ? "prompt (texto)" : `item ${idx} (${typeof item === 'object' && 'inlineData' in item ? 'multimodal' : 'unknown'})`
+    ));
+    
+    const result = await model.generateContent(contentArray);
 
     const responseText = result.response.text();
     let cleanedText = responseText

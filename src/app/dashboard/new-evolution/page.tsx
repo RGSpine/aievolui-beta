@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from "react";
-import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { generateEvolution } from "@/app/actions/ai";
 import { generatePDF } from "@/app/actions/generate";
 import { toast } from "sonner";
+import Lottie from "lottie-react";
+import recordingMicAnim from "@/assets/recording-mic.json";
+import Link from "next/link";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
 
@@ -86,6 +89,7 @@ export default function NewEvolutionPage() {
   const [isUploading, setIsUploading] = useState(false);
 
   const [state, setState] = useState<AppState>("initial");
+  const [step, setStep] = useState<'recording' | 'form'>('recording');
   const [transcription, setTranscription] = useState("");
   const [rawTranscription, setRawTranscription] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
@@ -114,6 +118,7 @@ export default function NewEvolutionPage() {
 
   const [councilNumberLabel, setCouncilNumberLabel] = useState("Ex: 123456-F");
   const [logo, setLogo] = useState<string | null>(null);
+  const [examFiles, setExamFiles] = useState<{ base64: string; mimeType: string; fileName: string }[]>([]);
 
   // Função para fazer upload da logo
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -126,6 +131,69 @@ export default function NewEvolutionPage() {
       };
       reader.readAsDataURL(file);
     }
+  };
+
+  // Função para fazer upload de múltiplos exames
+  const handleExamUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+
+    const currentCount = examFiles.length;
+    const newFilesCount = files.length;
+    const totalCount = currentCount + newFilesCount;
+
+    // Verificar limite de 3 arquivos
+    if (totalCount > 3) {
+      toast.error("Limite de 3 arquivos excedido", {
+        description: `Você já tem ${currentCount} arquivo(s). Pode adicionar no máximo ${3 - currentCount} arquivo(s) mais.`,
+      });
+      // Limpar o input
+      event.target.value = '';
+      return;
+    }
+
+    // Processar cada arquivo usando Promise.all para garantir sincronização
+    const filePromises = Array.from(files).map((file) => {
+      return new Promise<{ base64: string; mimeType: string; fileName: string }>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const result = reader.result as string;
+          // Extrair base64 e mimeType
+          const base64Data = result.split(',')[1];
+          // Detectar mimeType do arquivo ou da data URL
+          let mimeType = file.type;
+          if (!mimeType) {
+            // Fallback: extrair da data URL
+            const mimeMatch = result.match(/data:([^;]+)/);
+            mimeType = mimeMatch ? mimeMatch[1] : 'application/pdf';
+          }
+          // Garantir mimeType correto para PDFs
+          if (file.name.toLowerCase().endsWith('.pdf')) {
+            mimeType = 'application/pdf';
+          }
+          
+          resolve({
+            base64: base64Data,
+            mimeType: mimeType,
+            fileName: file.name,
+          });
+        };
+        reader.readAsDataURL(file);
+      });
+    });
+
+    // Quando todos os arquivos forem processados, adicionar ao estado
+    Promise.all(filePromises).then((filesToAdd) => {
+      setExamFiles(prev => [...prev, ...filesToAdd]);
+    });
+
+    // Limpar o input para permitir reupload do mesmo arquivo
+    event.target.value = '';
+  };
+
+  // Função para remover um arquivo de exame específico
+  const handleRemoveExam = (index: number) => {
+    setExamFiles(prev => prev.filter((_, i) => i !== index));
   };
 
   // Atualizar conselho automaticamente quando a profissão mudar
@@ -248,7 +316,8 @@ export default function NewEvolutionPage() {
       reader.onloadend = async () => {
         const base64Audio = (reader.result as string).split(',')[1];
         
-        const data = await generateEvolution(base64Audio);
+        // Enviar todos os arquivos de exame para a IA
+        const data = await generateEvolution(base64Audio, null, examFiles.length > 0 ? examFiles : undefined);
 
         // Verificar se houve erro
         if ('error' in data) {
@@ -272,6 +341,7 @@ export default function NewEvolutionPage() {
         setTranscription(data.transcricao_corrigida || "");
         setIsProcessing(false);
         setState("review");
+        setStep('form'); // Sincronizar estado visual: mudar para tela de formulário
       };
     } catch (error) {
       console.error(error);
@@ -344,22 +414,65 @@ export default function NewEvolutionPage() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-4xl mx-auto">
+          {/* Barra de Navegação */}
+          <div className="flex justify-between items-center w-full px-4 mb-4">
+            {step === 'recording' ? (
+              <>
+                <Link 
+                  href="/"
+                  className="text-zinc-400 hover:text-white transition-colors"
+                >
+                  <ChevronLeft size={32} />
+                </Link>
+                <button
+                  onClick={() => setStep('form')}
+                  className="text-zinc-400 hover:text-white transition-colors"
+                >
+                  <ChevronRight size={32} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => {
+                    setStep('recording');
+                    // Limpar dados do formulário se necessário
+                    setTranscription("");
+                    setPatientData({
+                      nome: "",
+                      idade: "",
+                      queixa: "",
+                      diagnostico: "",
+                      conduta: "",
+                      dataAtendimento: new Date().toLocaleDateString('pt-BR')
+                    });
+                  }}
+                  className="text-zinc-400 hover:text-white transition-colors"
+                >
+                  <ChevronLeft size={32} />
+                </button>
+                <div className="w-8 h-8" /> {/* Espaço vazio para equilíbrio */}
+              </>
+            )}
+          </div>
+
           {/* Título Principal */}
           <h1 className="text-4xl font-bold text-slate-100 text-center mb-12">
-            Nova Evolução
+            {step === 'recording' ? 'Nova Evolução' : 'Sua evolução transcrita pela IA'}
           </h1>
 
           {/* Área Centralizada - Botão de Gravação */}
+          {step === 'recording' && (
           <div className="flex flex-col items-center justify-center min-h-[300px] space-y-8 mb-8">
             {state === "initial" && (
               <div className="flex flex-col items-center space-y-8">
-                {/* Botão de Gravar com degradê e ícone azul vibrante */}
+                {/* Botão de Gravar com animação Lottie */}
                 <Button
                   onClick={startRecording}
                   size="lg"
-                  className="w-64 h-64 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-2xl transition-all hover:scale-105 border-0 p-0 flex items-center justify-center overflow-hidden"
+                  className="w-64 h-64 rounded-full transition-all hover:scale-105 border-0 p-0 flex items-center justify-center overflow-hidden bg-transparent"
                 >
-                  <Mic className="w-full h-full text-white" />
+                  <Lottie animationData={recordingMicAnim} loop={true} className="w-full h-full" />
                 </Button>
                 
                 <div className="flex flex-col items-center space-y-4 w-full max-w-2xl">
@@ -464,17 +577,58 @@ export default function NewEvolutionPage() {
                       email: "",
                     });
                     setLogo(null);
+                    setExamFiles([]);
                   }}
-                  className="w-16 h-16 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-lg transition-all"
+                  className="w-20 h-20 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-lg transition-all"
                 >
-                  <RefreshCw className="w-8 h-8" />
+                  <RefreshCw className="w-10 h-10" />
                 </Button>
               </div>
             )}
           </div>
+          )}
+
+          {/* Feedback de Sucesso na Etapa de Formulário */}
+          {step === 'form' && (
+            <div className="flex flex-col items-center space-y-4 mb-8">
+              <p className="text-green-500 font-semibold text-center mb-4">
+                Evolução processada com sucesso!
+              </p>
+              <Button
+                onClick={() => {
+                  setState("initial");
+                  setStep('recording');
+                  setTranscription("");
+                  setRawTranscription("");
+                  setIsProcessing(false);
+                  finalTranscriptRef.current = "";
+                  setPatientData({
+                    nome: "",
+                    idade: "",
+                    queixa: "",
+                    diagnostico: "",
+                    conduta: "",
+                    dataAtendimento: new Date().toLocaleDateString('pt-BR')
+                  });
+                  setProfessionalData({
+                    nome: "",
+                    profissao: "",
+                    conselho: "",
+                    numeroConselho: "",
+                    email: "",
+                  });
+                  setLogo(null);
+                  setExamFile(null);
+                }}
+                className="w-20 h-20 bg-blue-600 hover:bg-blue-700 rounded-full flex items-center justify-center mx-auto mb-8 transition-all"
+              >
+                <RefreshCw size={40} className="text-white" />
+              </Button>
+            </div>
+          )}
 
           {/* Campos Estruturados - ACIMA da Transcrição */}
-          {state === "review" && (
+          {(state === "review" || step === 'form') && (
             <Card className="bg-slate-900 border-slate-800 mb-6">
               <CardHeader>
                 <CardTitle className="text-slate-100">Dados do Paciente</CardTitle>
@@ -532,7 +686,7 @@ export default function NewEvolutionPage() {
           )}
 
           {/* Área de Transcrição - ABAIXO dos campos */}
-          {state === "review" && (
+          {(state === "review" || step === 'form') && (
             <Card className="bg-slate-900 border-slate-800 mb-6">
               <CardHeader>
                 <CardTitle className="text-slate-100">Transcrição Técnica (IA)</CardTitle>
@@ -548,8 +702,66 @@ export default function NewEvolutionPage() {
             </Card>
           )}
 
+          {/* Upload de Exame Complementar */}
+          {(state === "review" || step === 'form') && (
+            <Card className="bg-slate-900 border-slate-800 mb-6">
+              <CardHeader>
+                <CardTitle className="text-slate-100">Análise de Exames Complementares</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="examFile" className="text-slate-300">
+                    Anexar Exame ou Laudo (Opcional) - A IA irá cruzar os dados
+                    {examFiles.length > 0 && (
+                      <span className="text-slate-400 ml-2">({examFiles.length}/3)</span>
+                    )}
+                  </Label>
+                  
+                  {/* Lista de arquivos anexados */}
+                  {examFiles.length > 0 && (
+                    <div className="space-y-2 mb-4">
+                      {examFiles.map((file, index) => (
+                        <div
+                          key={index}
+                          className="flex justify-between items-center bg-slate-800 p-2 rounded border border-slate-700"
+                        >
+                          <p className="text-sm text-slate-300 truncate flex-1 mr-4">
+                            <span className="font-medium text-slate-100">{file.fileName}</span>
+                          </p>
+                          <button
+                            onClick={() => handleRemoveExam(index)}
+                            className="text-red-500 hover:text-red-700 cursor-pointer transition-colors flex-shrink-0"
+                            type="button"
+                            aria-label={`Remover arquivo ${file.fileName}`}
+                          >
+                            <X size={20} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  
+                  <Input
+                    id="examFile"
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    multiple
+                    onChange={handleExamUpload}
+                    disabled={examFiles.length >= 3}
+                    className="bg-slate-950 border-slate-700 text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  {examFiles.length >= 3 && (
+                    <p className="text-xs text-slate-400 mt-1">
+                      Limite de 3 arquivos atingido. Remova um arquivo para adicionar outro.
+                    </p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Formulário de Dados Profissionais */}
-          {state === "review" && (
+          {(state === "review" || step === 'form') && (
             <Card className="bg-slate-900 border-slate-800 mb-6">
               <CardHeader>
                 <CardTitle className="text-slate-100">Dados Profissionais</CardTitle>
@@ -664,7 +876,7 @@ export default function NewEvolutionPage() {
           )}
 
           {/* Botão Gerar PDF */}
-          {state === "review" && (
+          {(state === "review" || step === 'form') && (
             <div className="flex justify-end">
               <Button
                 onClick={handleGeneratePDF}
