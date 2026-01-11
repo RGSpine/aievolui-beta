@@ -24,16 +24,35 @@ export async function generateEvolution(
     if (!apiKey) throw new Error("Chave de API não configurada");
 
     const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-
+    
     // Priorizar examFiles (array) sobre examFile (único) para compatibilidade
     const filesToProcess = examFiles && examFiles.length > 0 ? examFiles : (examFile ? [examFile] : []);
     
-    const prompt = `Você é um assistente médico especializado em extrair informações estruturadas de relatos de evolução médica e corrigir textos médicos.
+    // System Instruction com regras de codificação CID-10
+    const systemInstruction = `Você é um assistente médico especializado em extrair informações estruturadas de relatos de evolução médica e corrigir textos médicos.
+
+CONTEXTO: Você é um assistente especialista em Fisioterapia e Ortopedia.
+TAREFA: Transcrever áudios clínicos com precisão terminológica.
+
+REGRA DE CODIFICAÇÃO CID-10 (IMPORTANTE):
+Ao identificar diagnósticos, sintomas ou condições médicas, insira o código CID-10 correspondente entre parênteses. Use o padrão brasileiro (DATASUS).
+
+Exemplos obrigatórios:
+- Falado: 'Paciente com muita dor na lombar' -> Transcreva: 'Paciente com Lombalgia (M54.5)'
+- Falado: 'Sofreu um AVC ano passado' -> Transcreva: 'Sofreu um Acidente Vascular Cerebral (I64)'
+- Falado: 'Rompimento de LCA' -> Transcreva: 'Ruptura do Ligamento Cruzado Anterior (S83.5)'
+- Falado: 'Dor no ombro / manguito rotador' -> Transcreva: 'Síndrome do Manguito Rotador (M75.1)'
+
+Se o termo for genérico demais e você não tiver certeza absoluta do código, transcreva apenas o termo médico sem inventar códigos.`;
+
+    const model = genAI.getGenerativeModel({ 
+      model: "gemini-2.5-flash",
+      systemInstruction: systemInstruction
+    });
+    
+    const prompt = `Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
 
 ${filesToProcess.length > 0 ? `⚠️ ATENÇÃO CRÍTICA: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram anexados` : `Um arquivo de exame/laudo (${filesToProcess[0].mimeType}) foi anexado`} junto com o áudio. Você DEVE analisar ${filesToProcess.length > 1 ? 'todos estes arquivos completamente' : 'este arquivo completamente'} e incluir seus achados na resposta final.` : ''}
-
-Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
 
 TAREFAS:
 
