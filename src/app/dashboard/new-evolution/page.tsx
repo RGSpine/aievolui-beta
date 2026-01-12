@@ -7,7 +7,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { generateEvolution } from "@/app/actions/ai";
 import { generatePDF } from "@/app/actions/generate";
 import { toast } from "sonner";
 import Lottie from "lottie-react";
@@ -91,6 +90,7 @@ export default function NewEvolutionPage() {
   const [state, setState] = useState<AppState>("initial");
   const [step, setStep] = useState<'recording' | 'form'>('recording');
   const [transcription, setTranscription] = useState("");
+  const [examsText, setExamsText] = useState("");
   const [rawTranscription, setRawTranscription] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
@@ -118,7 +118,7 @@ export default function NewEvolutionPage() {
 
   const [councilNumberLabel, setCouncilNumberLabel] = useState("Ex: 123456-F");
   const [logo, setLogo] = useState<string | null>(null);
-  const [examFiles, setExamFiles] = useState<{ base64: string; mimeType: string; fileName: string }[]>([]);
+  const [examFiles, setExamFiles] = useState<File[]>([]);
 
   // Função para fazer upload da logo
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -152,40 +152,9 @@ export default function NewEvolutionPage() {
       return;
     }
 
-    // Processar cada arquivo usando Promise.all para garantir sincronização
-    const filePromises = Array.from(files).map((file) => {
-      return new Promise<{ base64: string; mimeType: string; fileName: string }>((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const result = reader.result as string;
-          // Extrair base64 e mimeType
-          const base64Data = result.split(',')[1];
-          // Detectar mimeType do arquivo ou da data URL
-          let mimeType = file.type;
-          if (!mimeType) {
-            // Fallback: extrair da data URL
-            const mimeMatch = result.match(/data:([^;]+)/);
-            mimeType = mimeMatch ? mimeMatch[1] : 'application/pdf';
-          }
-          // Garantir mimeType correto para PDFs
-          if (file.name.toLowerCase().endsWith('.pdf')) {
-            mimeType = 'application/pdf';
-          }
-          
-          resolve({
-            base64: base64Data,
-            mimeType: mimeType,
-            fileName: file.name,
-          });
-        };
-        reader.readAsDataURL(file);
-      });
-    });
-
-    // Quando todos os arquivos forem processados, adicionar ao estado
-    Promise.all(filePromises).then((filesToAdd) => {
-      setExamFiles(prev => [...prev, ...filesToAdd]);
-    });
+    // Armazenar arquivos File diretamente (sem conversão para base64 no frontend)
+    const filesArray = Array.from(files);
+    setExamFiles(prev => [...prev, ...filesArray]);
 
     // Limpar o input para permitir reupload do mesmo arquivo
     event.target.value = '';
@@ -311,38 +280,55 @@ export default function NewEvolutionPage() {
 
   const processAudio = async (audioBlob: Blob) => {
     try {
-      const reader = new FileReader();
-      reader.readAsDataURL(audioBlob);
-      reader.onloadend = async () => {
-        const base64Audio = (reader.result as string).split(',')[1];
-        
-        // Enviar todos os arquivos de exame para a IA
-        const data = await generateEvolution(base64Audio, null, examFiles.length > 0 ? examFiles : undefined);
+      // Criar FormData para enviar áudio e arquivos de exame
+      const formData = new FormData();
+      formData.append('audio', audioBlob, 'audio.wav');
+      
+      // Adicionar arquivos de exame ao FormData
+      examFiles.forEach((file) => {
+        formData.append('examFiles', file);
+      });
+      
+      // Enviar via API route usando FormData (sem header Content-Type - navegador define boundary automaticamente)
+      const response = await fetch('/api/evolution', {
+        method: 'POST',
+        body: formData,
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Erro ao processar evolução');
+      }
+      
+      const data = await response.json();
 
-        // Verificar se houve erro
-        if ('error' in data) {
-          alert(`Erro: ${data.error}`);
-          setIsProcessing(false);
-          setState("initial");
-          return;
-        }
-
-        // Preencher automaticamente os campos estruturados
-        setPatientData(prev => ({
-          ...prev,
-          nome: data.nome || prev.nome,
-          idade: data.idade || prev.idade,
-          queixa: data.queixa || prev.queixa,
-          diagnostico: data.diagnostico || prev.diagnostico,
-          conduta: data.conduta || prev.conduta
-        }));
-        
-        // Preencher transcrição corrigida
-        setTranscription(data.transcricao_corrigida || "");
+      // Verificar se houve erro
+      if ('error' in data) {
+        alert(`Erro: ${data.error}`);
         setIsProcessing(false);
-        setState("review");
-        setStep('form'); // Sincronizar estado visual: mudar para tela de formulário
-      };
+        setState("initial");
+        return;
+      }
+
+      // Preencher automaticamente os campos estruturados
+      setPatientData(prev => ({
+        ...prev,
+        nome: data.nome || prev.nome,
+        idade: data.idade || prev.idade,
+        queixa: data.queixa || prev.queixa,
+        diagnostico: data.diagnostico || prev.diagnostico,
+        conduta: data.conduta || prev.conduta
+      }));
+      
+      // Preencher transcrição técnica (evolução)
+      setTranscription(data.technicalTranscription || data.transcricao_corrigida || "");
+      
+      // Preencher análise de exames (separado)
+      setExamsText(data.examsAnalysis || "");
+      
+      setIsProcessing(false);
+      setState("review");
+      setStep('form'); // Sincronizar estado visual: mudar para tela de formulário
     } catch (error) {
       console.error(error);
       alert("Erro ao processar áudio. Tente novamente.");
@@ -364,6 +350,7 @@ export default function NewEvolutionPage() {
         conduta: patientData.conduta,
         dataAtendimento: patientData.dataAtendimento,
         transcription: transcription,
+        examsAnalysis: examsText || undefined, // Análise de exames (separada)
         professionalName: professionalData.nome,
         profession: professionalData.profissao,
         councilType: professionalData.conselho,
@@ -420,14 +407,16 @@ export default function NewEvolutionPage() {
               <>
                 <Link 
                   href="/"
-                  className="text-zinc-400 hover:text-white transition-colors"
+                  className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
                 >
                   <ChevronLeft size={32} />
+                  <span className="text-sm font-medium">Voltar</span>
                 </Link>
                 <button
                   onClick={() => setStep('form')}
-                  className="text-zinc-400 hover:text-white transition-colors"
+                  className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
                 >
+                  <span className="text-sm font-medium">Evoluir sem áudio</span>
                   <ChevronRight size={32} />
                 </button>
               </>
@@ -447,9 +436,10 @@ export default function NewEvolutionPage() {
                       dataAtendimento: new Date().toLocaleDateString('pt-BR')
                     });
                   }}
-                  className="text-zinc-400 hover:text-white transition-colors"
+                  className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
                 >
                   <ChevronLeft size={32} />
+                  <span className="text-sm font-medium">Voltar</span>
                 </button>
                 <div className="w-8 h-8" /> {/* Espaço vazio para equilíbrio */}
               </>
@@ -476,11 +466,14 @@ export default function NewEvolutionPage() {
                 </Button>
                 
                 <div className="flex flex-col items-center space-y-4 w-full max-w-2xl">
-                  <p className="text-slate-100 text-3xl font-bold">Grave sua evolução com um áudio!</p>
+                  <div className="flex flex-col items-center space-y-2">
+                    <p className="text-slate-100 text-3xl font-bold">Grave sua evolução com um áudio!</p>
+                    <p className="text-white text-lg">(você também pode upar exames abaixo 😉)</p>
+                  </div>
                   
                   {/* Card com instruções */}
                   <Card className="bg-slate-900/50 border-slate-800 w-full">
-                    <CardContent className="pt-6">
+                    <CardContent className="pt-6 pb-6">
                       <div className="flex items-start gap-4">
                         <div className="flex-shrink-0">
                           <div className="w-12 h-12 rounded-full bg-blue-600/20 flex items-center justify-center">
@@ -489,7 +482,64 @@ export default function NewEvolutionPage() {
                         </div>
                         <p className="text-slate-300 text-xl leading-relaxed flex-1">
                           Você pode gravar sua evolução com o nome, idade, queixa, diagnóstico, HMA, parametros e condutos de forma mais simples e a IA irá tratar e organizar.
+                          <br />
+                          <span className="font-bold">Se for anexar o arquivo, faça-o antes de gravar!</span>
                         </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                  
+                  {/* Upload de Exames (Movido para etapa inicial) */}
+                  <Card className="bg-slate-900/50 border-slate-800 w-full mt-4">
+                    <CardContent className="pt-6">
+                      <div className="space-y-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="examFile" className="text-slate-300 text-xl font-semibold">
+                            Anexar Exame ou Laudo (Opcional) - A IA irá cruzar os dados
+                            {examFiles.length > 0 && (
+                              <span className="text-slate-400 ml-2">({examFiles.length}/3)</span>
+                            )}
+                          </Label>
+                          
+                          {/* Lista de arquivos anexados */}
+                          {examFiles.length > 0 && (
+                            <div className="space-y-2 mb-4">
+                              {examFiles.map((file, index) => (
+                                <div
+                                  key={index}
+                                  className="flex justify-between items-center bg-slate-800 p-2 rounded border border-slate-700"
+                                >
+                                  <p className="text-sm text-slate-300 truncate flex-1 mr-4">
+                                    <span className="font-medium text-slate-100">{file.name}</span>
+                                  </p>
+                                  <button
+                                    onClick={() => handleRemoveExam(index)}
+                                    className="text-red-500 hover:text-red-700 cursor-pointer transition-colors flex-shrink-0"
+                                    type="button"
+                                    aria-label={`Remover arquivo ${file.name}`}
+                                  >
+                                    <X size={20} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          
+                          <Input
+                            id="examFile"
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png"
+                            multiple
+                            onChange={handleExamUpload}
+                            disabled={examFiles.length >= 3}
+                            className="bg-slate-950 border-slate-700 text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          />
+                          {examFiles.length >= 3 && (
+                            <p className="text-xs text-slate-400 mt-1">
+                              Limite de 3 arquivos atingido. Remova um arquivo para adicionar outro.
+                            </p>
+                          )}
+                        </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -558,6 +608,7 @@ export default function NewEvolutionPage() {
                   onClick={() => {
                     setState("initial");
                     setTranscription("");
+                    setExamsText("");
                     setRawTranscription("");
                     setIsProcessing(false);
                     finalTranscriptRef.current = "";
@@ -578,6 +629,11 @@ export default function NewEvolutionPage() {
                     });
                     setLogo(null);
                     setExamFiles([]);
+                    // Limpar input de arquivo
+                    const fileInput = document.getElementById('examFile') as HTMLInputElement;
+                    if (fileInput) {
+                      fileInput.value = '';
+                    }
                   }}
                   className="w-20 h-20 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-lg transition-all"
                 >
@@ -619,6 +675,11 @@ export default function NewEvolutionPage() {
                   });
                   setLogo(null);
                   setExamFiles([]);
+                  // Limpar input de arquivo
+                  const fileInput = document.getElementById('examFile') as HTMLInputElement;
+                  if (fileInput) {
+                    fileInput.value = '';
+                  }
                 }}
                 className="w-20 h-20 bg-blue-600 hover:bg-blue-700 rounded-full flex items-center justify-center mx-auto mb-8 transition-all"
               >
@@ -685,7 +746,7 @@ export default function NewEvolutionPage() {
             </Card>
           )}
 
-          {/* Área de Transcrição - ABAIXO dos campos */}
+          {/* Área de Transcrição Técnica - ABAIXO dos campos */}
           {(state === "review" || step === 'form') && (
             <Card className="bg-slate-900 border-slate-800 mb-6">
               <CardHeader>
@@ -702,60 +763,19 @@ export default function NewEvolutionPage() {
             </Card>
           )}
 
-          {/* Upload de Exame Complementar */}
-          {(state === "review" || step === 'form') && (
+          {/* Área de Exames Complementares - Separada da transcrição técnica */}
+          {(state === "review" || step === 'form') && examsText && (
             <Card className="bg-slate-900 border-slate-800 mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-100">Análise de Exames Complementares</CardTitle>
+                <CardTitle className="text-slate-100">Exames Complementares</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="examFile" className="text-slate-300">
-                    Anexar Exame ou Laudo (Opcional) - A IA irá cruzar os dados
-                    {examFiles.length > 0 && (
-                      <span className="text-slate-400 ml-2">({examFiles.length}/3)</span>
-                    )}
-                  </Label>
-                  
-                  {/* Lista de arquivos anexados */}
-                  {examFiles.length > 0 && (
-                    <div className="space-y-2 mb-4">
-                      {examFiles.map((file, index) => (
-                        <div
-                          key={index}
-                          className="flex justify-between items-center bg-slate-800 p-2 rounded border border-slate-700"
-                        >
-                          <p className="text-sm text-slate-300 truncate flex-1 mr-4">
-                            <span className="font-medium text-slate-100">{file.fileName}</span>
-                          </p>
-                          <button
-                            onClick={() => handleRemoveExam(index)}
-                            className="text-red-500 hover:text-red-700 cursor-pointer transition-colors flex-shrink-0"
-                            type="button"
-                            aria-label={`Remover arquivo ${file.fileName}`}
-                          >
-                            <X size={20} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  
-                  <Input
-                    id="examFile"
-                    type="file"
-                    accept=".pdf,.jpg,.jpeg,.png"
-                    multiple
-                    onChange={handleExamUpload}
-                    disabled={examFiles.length >= 3}
-                    className="bg-slate-950 border-slate-700 text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  />
-                  {examFiles.length >= 3 && (
-                    <p className="text-xs text-slate-400 mt-1">
-                      Limite de 3 arquivos atingido. Remova um arquivo para adicionar outro.
-                    </p>
-                  )}
-                </div>
+              <CardContent>
+                <Textarea
+                  className="h-64 resize-none bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500"
+                  value={examsText}
+                  onChange={(e) => setExamsText(e.target.value)}
+                  placeholder="A análise dos exames complementares aparecerá aqui..."
+                />
               </CardContent>
             </Card>
           )}

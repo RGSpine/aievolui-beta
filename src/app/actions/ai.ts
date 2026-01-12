@@ -10,23 +10,176 @@ export interface ExtractedPatientData {
   diagnostico: string;
   conduta: string;
   transcricao_corrigida: string;
+  technicalTranscription?: string; // Transcrição técnica (evolução)
+  examsAnalysis?: string; // Análise de exames complementares
 }
 
 export async function generateEvolution(
   audioBase64: string,
   examFile?: { base64: string; mimeType: string; fileName: string } | null,
-  examFiles?: { base64: string; mimeType: string; fileName: string }[]
+  examFiles?: { base64: string; mimeType: string; fileName: string }[] | string[]
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
   try {
     // APP SEM LOGIN: Não requer autenticação
+
+    // LOG DE DIAGNÓSTICO: Verificar dados recebidos
+    console.log("🔍 [DEBUG] INICIANDO GERAÇÃO. Dados recebidos em examFiles:", JSON.stringify(examFiles, null, 2));
+    console.log("🔍 [DEBUG] Tipo de examFiles:", typeof examFiles);
+    console.log("🔍 [DEBUG] examFiles é array?", Array.isArray(examFiles));
+    if (examFiles && Array.isArray(examFiles)) {
+      console.log("🔍 [DEBUG] Tamanho do array examFiles:", examFiles.length);
+      examFiles.forEach((item, idx) => {
+        console.log(`🔍 [DEBUG] examFiles[${idx}]:`, typeof item, Array.isArray(item) ? "(array)" : "", item instanceof Object ? JSON.stringify(item).substring(0, 100) : String(item).substring(0, 100));
+      });
+    }
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) throw new Error("Chave de API não configurada");
 
     const genAI = new GoogleGenerativeAI(apiKey);
     
-    // Priorizar examFiles (array) sobre examFile (único) para compatibilidade
-    const filesToProcess = examFiles && examFiles.length > 0 ? examFiles : (examFile ? [examFile] : []);
+    // Função auxiliar para baixar arquivo de URL e converter para base64 (PROCESSAMENTO VOLÁTIL - In-Memory)
+    const downloadFileFromUrl = async (url: string): Promise<{ base64: string; mimeType: string } | null> => {
+      try {
+        console.log(`🔍 [DEBUG] Processando URL: ${url}`);
+        const response = await fetch(url);
+        if (!response.ok) {
+          console.warn(`⚠️ [WARN] Falha ao baixar arquivo de ${url}: ${response.status} ${response.statusText}`);
+          return null;
+        }
+        
+        // Download volátil: Buffer temporário em memória (será descartado pelo GC)
+        const buffer: Buffer = Buffer.from(await response.arrayBuffer());
+        const base64: string = buffer.toString('base64');
+        
+        // Determinar mimeType pela extensão (conforme especificação)
+        const urlLower = url.toLowerCase();
+        let mimeType: string;
+        
+        if (urlLower.endsWith('.pdf')) {
+          mimeType = 'application/pdf';
+        } else if (urlLower.endsWith('.png')) {
+          mimeType = 'image/jpeg'; // Conforme especificação: .png/.jpg -> image/jpeg
+        } else if (urlLower.endsWith('.jpg') || urlLower.endsWith('.jpeg')) {
+          mimeType = 'image/jpeg';
+        } else {
+          // Fallback para outros tipos
+          mimeType = response.headers.get('content-type') || 'image/jpeg';
+        }
+        
+        console.log(`✅ [SUCESSO] Arquivo convertido. MimeType: ${mimeType}. Tamanho: ${buffer.length} bytes`);
+        
+        // Buffer será descartado automaticamente após o return (GC)
+        return { base64, mimeType };
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        console.error(`❌ [ERRO] processando arquivo: ${errorMsg}`);
+        return null;
+      }
+    };
+    
+    // Função auxiliar para processar base64 direto (data:image... ou string base64 pura)
+    const processBase64String = (base64Str: string): { base64: string; mimeType: string } | null => {
+      try {
+        let cleanBase64: string;
+        let mimeType: string = 'image/jpeg'; // Default
+        
+        if (base64Str.startsWith('data:')) {
+          // É uma data URL (data:image/png;base64,...)
+          const parts = base64Str.split(',');
+          const mimeMatch = base64Str.match(/data:([^;]+)/);
+          if (mimeMatch) {
+            mimeType = mimeMatch[1];
+          }
+          cleanBase64 = parts[1] || parts[0];
+        } else {
+          // É base64 puro
+          cleanBase64 = base64Str;
+        }
+        
+        // Normalizar mimeType para image/jpeg se for imagem
+        if (mimeType.startsWith('image/')) {
+          mimeType = 'image/jpeg';
+        }
+        
+        console.log(`✅ [SUCESSO] Base64 processado diretamente. MimeType: ${mimeType}. Tamanho: ${cleanBase64.length} caracteres`);
+        return { base64: cleanBase64, mimeType };
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        console.error(`❌ [ERRO] processando base64: ${errorMsg}`);
+        return null;
+      }
+    };
+    
+    // Processamento volátil de arquivos (In-Memory): verificar URLs e baixar para Buffer temporário
+    // LÓGICA HÍBRIDA: suporta URL, base64 direto, ou objeto File/Blob
+    const processedFiles: { base64: string; mimeType: string }[] = [];
+    
+    if (examFiles && Array.isArray(examFiles) && examFiles.length > 0) {
+      console.log(`🔍 [DEBUG] Processando ${examFiles.length} arquivo(s) do array examFiles`);
+      
+      for (let idx = 0; idx < examFiles.length; idx++) {
+        const item = examFiles[idx];
+        console.log(`🔍 [DEBUG] Processando item ${idx}:`, typeof item);
+        
+        // Caso 1: String (URL ou base64 direto)
+        if (typeof item === 'string') {
+          // Verificar se é uma URL (http/https) ou base64 (data: ou string base64)
+          if (item.startsWith('http://') || item.startsWith('https://')) {
+            // É uma URL: baixar via fetch
+            const downloaded = await downloadFileFromUrl(item);
+            if (downloaded) {
+              processedFiles.push(downloaded);
+            }
+          } else if (item.startsWith('data:') || item.length > 100) {
+            // É base64 direto (data URL ou string base64 pura)
+            const processed = processBase64String(item);
+            if (processed) {
+              processedFiles.push(processed);
+            }
+          } else {
+            console.warn(`⚠️ [WARN] String não reconhecida como URL ou base64: ${item.substring(0, 50)}...`);
+          }
+        }
+        // Caso 2: Objeto com base64
+        else if (item && typeof item === 'object') {
+          try {
+            // Verificar se tem propriedade base64
+            if ('base64' in item && typeof (item as any).base64 === 'string') {
+              const obj = item as { base64: string; mimeType?: string };
+              const cleanBase64 = obj.base64.includes(',') ? obj.base64.split(',')[1] : obj.base64;
+              const mimeType = obj.mimeType || 'image/jpeg';
+              
+              console.log(`✅ [SUCESSO] Arquivo do objeto convertido. MimeType: ${mimeType}. Tamanho: ${cleanBase64.length} caracteres`);
+              processedFiles.push({
+                base64: cleanBase64,
+                mimeType: mimeType
+              });
+            } else {
+              console.warn(`⚠️ [WARN] Objeto sem propriedade 'base64':`, Object.keys(item));
+            }
+          } catch (error) {
+            const errorMsg = error instanceof Error ? error.message : String(error);
+            console.error(`❌ [ERRO] processando objeto: ${errorMsg}`);
+          }
+        }
+        else {
+          console.warn(`⚠️ [WARN] Item ${idx} ignorado. Tipo não suportado:`, typeof item);
+        }
+      }
+    } else if (examFile) {
+      // Compatibilidade com formato antigo
+      console.log("🔍 [DEBUG] Processando examFile (formato antigo)");
+      const cleanBase64 = examFile.base64.includes(',') ? examFile.base64.split(',')[1] : examFile.base64;
+      processedFiles.push({
+        base64: cleanBase64,
+        mimeType: examFile.mimeType || 'image/jpeg'
+      });
+      console.log(`✅ [SUCESSO] examFile processado. MimeType: ${examFile.mimeType}. Tamanho: ${cleanBase64.length} caracteres`);
+    }
+    
+    const filesToProcess = processedFiles;
+    console.log(`🔍 [DEBUG] Total de arquivos processados com sucesso: ${filesToProcess.length}`);
     
     // System Instruction com regras de codificação CID-10
     const systemInstruction = `Você é um assistente médico especializado em extrair informações estruturadas de relatos de evolução médica e corrigir textos médicos.
@@ -43,7 +196,13 @@ Exemplos obrigatórios:
 - Falado: 'Rompimento de LCA' -> Transcreva: 'Ruptura do Ligamento Cruzado Anterior (S83.5)'
 - Falado: 'Dor no ombro / manguito rotador' -> Transcreva: 'Síndrome do Manguito Rotador (M75.1)'
 
-Se o termo for genérico demais e você não tiver certeza absoluta do código, transcreva apenas o termo médico sem inventar códigos.`;
+Se o termo for genérico demais e você não tiver certeza absoluta do código, transcreva apenas o termo médico sem inventar códigos.
+
+INSTRUÇÃO FINAL - EXAMES ANEXOS:
+Se você receber arquivos visuais ou PDFs junto com o áudio, processe-os separadamente.
+A transcrição técnica do áudio deve ir no campo 'technicalTranscription'.
+A análise dos exames anexados deve ir no campo 'examsAnalysis' (texto limpo e profissional, sem markdown).
+Se não houver arquivos legíveis, deixe 'examsAnalysis' como string vazia.`;
 
     const model = genAI.getGenerativeModel({ 
       model: "gemini-2.5-flash",
@@ -91,80 +250,98 @@ ${filesToProcess.length > 0 ? `3. ANÁLISE OBRIGATÓRIA DE EXAME COMPLEMENTAR:
    - Correlação com a queixa e sintomas mencionados no áudio
    - Se ${filesToProcess.length > 1 ? 'os exames confirmam, negam' : 'o exame confirma, nega'} ou adiciona informações à suspeita clínica` : ''}
 
-IMPORTANTE:
-- Responda APENAS com um JSON válido, sem crases, sem markdown, sem texto adicional
-- Use este formato exato:
+FORMATO DE RESPOSTA (CRÍTICO):
+Responda APENAS com um objeto JSON válido neste formato exato (sem markdown, sem negrito **, sem títulos ##, sem crases):
 {
   "nome": "string ou vazio",
   "idade": "string ou vazio",
   "queixa": "string ou vazio",
   "diagnostico": "string ou vazio",
   "conduta": "string ou vazio",
-  "transcricao_corrigida": "texto completo reescrito e corrigido em português formal e técnico"
+  "transcricao_corrigida": "texto da evolução técnica (para compatibilidade - use o mesmo texto de technicalTranscription)",
+  "technicalTranscription": "texto completo da evolução reescrito e corrigido em português formal e técnico, SEM markdown, SEM negrito, SEM títulos com ##. Apenas texto limpo e profissional",
+  "examsAnalysis": "${filesToProcess.length > 0 ? 'resumo conciso dos achados clínicos dos exames anexados, valores de referência, conclusões dos laudos e correlação com o áudio. SEM markdown, texto limpo e profissional. Se os arquivos não forem legíveis, use string vazia' : 'string vazia se não houver exames anexados'}"
 }
-- Se alguma informação não estiver presente no texto, use string vazia ""
-- O campo "transcricao_corrigida" deve conter o relato completo reescrito, corrigido e formatado profissionalmente
+
+REGRA DE TEXTO LIMPO:
+- NÃO use Markdown (negrito **, títulos ##, listas com -, etc.)
+- Use texto limpo e profissional
+- Se alguma informação não estiver presente, use string vazia ""
 - Não invente informações que não estão no texto original
-${filesToProcess.length > 0 ? `- OBRIGATÓRIO: Se houver ${filesToProcess.length > 1 ? 'exames anexos' : 'exame anexo'}, você DEVE incluir a seção "ANÁLISE DE EXAMES COMPLEMENTARES" no campo "transcricao_corrigida" com os dados extraídos ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}` : ''}
+${filesToProcess.length > 0 ? `- OBRIGATÓRIO: Se houver ${filesToProcess.length > 1 ? 'exames anexos' : 'exame anexo'}, preencha o campo "examsAnalysis" com os dados extraídos ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}. Mantenha "technicalTranscription" apenas com a evolução do áudio.` : ''}
 
 Texto a analisar:
 ${audioBase64 ? "Áudio fornecido" : "Texto de fallback se áudio não for processado"}
 `;
 
-    // Construir o payload para a API do Gemini
-    // Ordem: prompt primeiro, depois dados multimodais (exames antes do áudio)
-    const contentArray: any[] = [prompt];
+    // Montagem do Payload (Parts): array de parts para multimodalidade
+    // Estrutura obrigatória: 1. Prompt de texto, 2. Arquivos convertidos, 3. Áudio
+    const parts: any[] = [];
     
-    // Se houver arquivos de exame, adicionar ao array ANTES do áudio
+    // 1. Prompt de texto (instruções)
+    parts.push(prompt);
+    
+    // 2. Arquivos convertidos (se houver)
     if (filesToProcess.length > 0) {
-      console.log("🔍 [DEBUG] Enviando arquivo(s) para IA:", filesToProcess.length > 1 ? `${filesToProcess.length} arquivos` : "1 arquivo");
+      const imageCount = filesToProcess.filter(f => f.mimeType.startsWith('image/')).length;
+      const pdfCount = filesToProcess.filter(f => f.mimeType === 'application/pdf').length;
+      console.log(`📤 [DEBUG] Enviando ${filesToProcess.length} arquivo(s) para o Gemini (${imageCount} imagem(ns), ${pdfCount} PDF(s))`);
       
       for (const file of filesToProcess) {
-        // Garantir que o base64 está limpo (sem prefixo data:...;base64,)
-        let cleanBase64 = file.base64;
-        if (cleanBase64.includes(',')) {
-          cleanBase64 = cleanBase64.split(',')[1];
-        }
-        
-        console.log("🔍 [DEBUG] Arquivo:", file.fileName);
-        console.log("🔍 [DEBUG] MimeType:", file.mimeType);
-        console.log("🔍 [DEBUG] Tamanho base64:", cleanBase64.length, "caracteres");
-        
-        const examData = { 
-          inlineData: { 
-            data: cleanBase64, 
-            mimeType: file.mimeType 
-          } 
+        // Base64 já está limpo (processado anteriormente)
+        const filePart = {
+          inlineData: {
+            data: file.base64,
+            mimeType: file.mimeType
+          }
         };
-        
-        contentArray.push(examData);
+        parts.push(filePart);
+        console.log(`  ✓ Adicionado ao payload: ${file.mimeType} (${file.base64.length} chars)`);
       }
     } else {
-      console.log("🔍 [DEBUG] Enviando arquivo para IA:", "NÃO");
+      console.log("📤 [DEBUG] Nenhum arquivo para enviar ao Gemini");
     }
     
-    // Sempre adicionar o áudio por último
-    contentArray.push({ inlineData: { data: audioBase64, mimeType: "audio/wav" } });
+    // 3. Objeto do Áudio (sempre por último)
+    parts.push({
+      inlineData: {
+        data: audioBase64,
+        mimeType: "audio/wav"
+      }
+    });
     
-    console.log("🔍 [DEBUG] Total de elementos no contentArray:", contentArray.length);
-    console.log("🔍 [DEBUG] Estrutura:", contentArray.map((item, idx) => 
-      idx === 0 ? "prompt (texto)" : `item ${idx} (${typeof item === 'object' && 'inlineData' in item ? 'multimodal' : 'unknown'})`
-    ));
+    console.log(`📤 [DEBUG] Payload final: ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s) + 1 áudio)`);
     
-    const result = await model.generateContent(contentArray);
+    // Enviar array de parts para processamento multimodal
+    const result = await model.generateContent(parts);
 
     const responseText = result.response.text();
     let cleanedText = responseText
       .replace(/```json\n?/g, "")
       .replace(/```\n?/g, "")
+      .replace(/^\s*```\s*\n?/gm, "") // Remove blocos de código markdown
       .trim();
 
+    // Extrair JSON do texto (pode estar envolvido em markdown ou texto adicional)
     const jsonMatch = cleanedText.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       cleanedText = jsonMatch[0];
     }
 
     const data = JSON.parse(cleanedText) as ExtractedPatientData;
+    
+    // Garantir compatibilidade: se technicalTranscription existir, use-o para transcricao_corrigida
+    // Senão, use o formato antigo (transcricao_corrigida)
+    if (data.technicalTranscription && !data.transcricao_corrigida) {
+      data.transcricao_corrigida = data.technicalTranscription;
+    } else if (!data.technicalTranscription && data.transcricao_corrigida) {
+      data.technicalTranscription = data.transcricao_corrigida;
+    }
+    
+    // Garantir que examsAnalysis exista (mesmo que vazio)
+    if (!data.examsAnalysis) {
+      data.examsAnalysis = '';
+    }
 
     let patientMessage = "";
     

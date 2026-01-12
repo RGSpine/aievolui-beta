@@ -20,6 +20,7 @@ interface PatientData {
   conduta: string;
   dataAtendimento: string;
   transcription: string;
+  examsAnalysis?: string; // Análise de exames complementares (separada)
   professionalName?: string;
   profession?: string;
   councilType?: string;
@@ -91,35 +92,113 @@ export async function generatePDF(
     
     yPosition += 10;
 
-    // Seções
-    const addSection = (title: string, content: string) => {
-      if (yPosition > 250) {
+    // Altura disponível antes do rodapé
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const footerMargin = 60; // Espaço para rodapé (50px do rodapé + 10px de margem)
+    const maxY = pageHeight - footerMargin;
+
+    // Função para adicionar texto com paginação automática
+    const addTextWithPagination = (title: string, content: string, isBold = false) => {
+      if (!content || content.trim() === "") return;
+
+      // Verificar se precisa de nova página para o título
+      if (yPosition + 15 > maxY) {
         doc.addPage();
         yPosition = margin;
       }
+
+      // Adicionar título
       doc.setFontSize(12);
       doc.setFont("helvetica", "bold");
       doc.text(title, margin, yPosition);
       yPosition += 7;
+
+      // Preparar texto (remover markdown se houver)
+      let cleanContent = content
+        .replace(/\*\*/g, "") // Remove negrito **
+        .replace(/#{1,6}\s/g, "") // Remove títulos #
+        .replace(/##\s/g, "") // Remove títulos ##
+        .trim();
+
       doc.setFontSize(10);
-      doc.setFont("helvetica", "normal");
-      const splitText = doc.splitTextToSize(content || "Não informado", pageWidth - 2 * margin);
-      doc.text(splitText, margin, yPosition);
-      yPosition += (splitText.length * 5) + 10;
+      doc.setFont("helvetica", isBold ? "bold" : "normal");
+      
+      // Dividir texto em linhas que cabem na página
+      const splitText = doc.splitTextToSize(cleanContent, pageWidth - 2 * margin);
+      
+      // Adicionar texto linha por linha, verificando paginação
+      for (const line of splitText) {
+        // Verificar se precisa de nova página
+        if (yPosition + 6 > maxY) {
+          doc.addPage();
+          yPosition = margin;
+        }
+        doc.text(line, margin, yPosition);
+        yPosition += 5; // Espaçamento entre linhas
+      }
+      
+      yPosition += 5; // Espaço após o texto
     };
 
-    addSection("QUEIXA PRINCIPAL", patientData.queixa);
-    addSection("DIAGNÓSTICO", patientData.diagnostico);
-    addSection("CONDUTA", patientData.conduta);
+    // Seções iniciais
+    addTextWithPagination("QUEIXA PRINCIPAL", patientData.queixa);
+    addTextWithPagination("DIAGNÓSTICO", patientData.diagnostico);
+    addTextWithPagination("CONDUTA", patientData.conduta);
     
-    if (yPosition > 250) {
+    // Transcrição Técnica (evolução)
+    if (patientData.transcription) {
+      addTextWithPagination("TRANSCRIÇÃO TÉCNICA (IA)", patientData.transcription);
+    }
+
+    // Exames Complementares (separado, se houver)
+    if (patientData.examsAnalysis && patientData.examsAnalysis.trim() !== "") {
+      // Verificar espaço: se não couber título + pelo menos um pouco de texto, nova página
+      if (yPosition + 20 > maxY) {
+        doc.addPage();
+        yPosition = margin;
+      }
+
+      // Título em destaque
+      doc.setFontSize(12);
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(0, 100, 200); // Cor azul para destacar
+      doc.text("EXAMES COMPLEMENTARES", margin, yPosition);
+      yPosition += 7;
+
+      // Texto dos exames
+      let cleanExamsText = patientData.examsAnalysis
+        .replace(/\*\*/g, "")
+        .replace(/#{1,6}\s/g, "")
+        .replace(/##\s/g, "")
+        .trim();
+
+      doc.setFontSize(10);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(0, 0, 0); // Voltar cor preta
+      
+      const splitExamsText = doc.splitTextToSize(cleanExamsText, pageWidth - 2 * margin);
+      
+      for (const line of splitExamsText) {
+        if (yPosition + 6 > maxY) {
+          doc.addPage();
+          yPosition = margin;
+        }
+        doc.text(line, margin, yPosition);
+        yPosition += 5;
+      }
+      
+      yPosition += 5;
+    }
+
+    // Rodapé - Dados do Profissional (sempre no final da última página)
+    // Garantir que há espaço suficiente, se não, criar nova página
+    if (yPosition + 40 > pageHeight - footerMargin) {
       doc.addPage();
       yPosition = margin;
     }
-    addSection("TRANSCRIÇÃO TÉCNICA (IA)", patientData.transcription);
-
-    // Rodapé - Dados do Profissional
-    yPosition = doc.internal.pageSize.getHeight() - 50;
+    
+    // Posicionar rodapé no final da página atual
+    yPosition = pageHeight - footerMargin;
     doc.setLineWidth(0.3);
     doc.line(margin, yPosition, pageWidth - margin, yPosition);
     yPosition += 8;
