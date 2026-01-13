@@ -25,7 +25,7 @@ export async function sendEvolutionEmail(
     if (!emailUser || !emailPass) {
       console.log("⚠️ [EMAIL] Simulando envio de email (credenciais não configuradas)...");
       console.log(`📧 [EMAIL] Para: ${to}`);
-      console.log(`📧 [EMAIL] Assunto: Sua Evolução Clínica - EvoluAI`);
+      console.log(`📧 [EMAIL] Assunto: Sua Evolução Clínica - MemoriAI`);
       console.log(`📧 [EMAIL] Anexo: evolucao.pdf`);
       return { success: true };
     }
@@ -47,18 +47,18 @@ export async function sendEvolutionEmail(
     console.log("📧 [EMAIL] Preparando email...");
     console.log("📧 [EMAIL] De:", emailUser);
     console.log("📧 [EMAIL] Para:", to);
-    console.log("📧 [EMAIL] Assunto: Sua Evolução Clínica - EvoluAI");
+      console.log("📧 [EMAIL] Assunto: Sua Evolução Clínica - MemoriAI");
     console.log("📧 [EMAIL] Tamanho do PDF:", pdfBuffer.length, "bytes");
 
     // Enviar email
     console.log("📧 [EMAIL] Enviando email...");
     const info = await transporter.sendMail({
-      from: `"EvoluAI" <${emailUser}>`,
+      from: `"MemoriAI" <${emailUser}>`,
       to: to,
-      subject: "Sua Evolução Clínica - EvoluAI",
+      subject: "Sua Evolução Clínica - MemoriAI",
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-          <h2 style="color: #0ea5e9; margin-bottom: 20px;">EvoluAI</h2>
+          <h2 style="color: #0ea5e9; margin-bottom: 20px;">MemoriAI</h2>
           <p style="font-size: 16px; line-height: 1.6; color: #334155;">
             ${greeting},
           </p>
@@ -69,7 +69,7 @@ export async function sendEvolutionEmail(
             O arquivo PDF está anexado a este email para sua conveniência.
           </p>
           <p style="margin-top: 30px; font-size: 14px; color: #64748b;">
-            Este é um email automático do sistema EvoluAI.
+            Este é um email automático do sistema MemoriAI.
           </p>
         </div>
       `,

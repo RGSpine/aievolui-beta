@@ -548,7 +548,7 @@ export default function NewEvolutionPage() {
                 {/* Rodapé com Branding */}
                 <div className="text-center mt-12">
                   <p className="text-sm text-slate-500">
-                    EvoluAI Beta - Versão de Testes MVP.
+                    MemoriAI Beta - Versão de Testes MVP.
                   </p>
                 </div>
               </div>

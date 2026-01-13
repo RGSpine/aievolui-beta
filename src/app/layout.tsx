@@ -14,12 +14,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "EvoluAI - Evoluções Clínicas Inteligentes",
+  title: "MemoriAI - Evoluções Clínicas Inteligentes",
   description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
   openGraph: {
-    title: "EvoluAI - Evoluções Clínicas Inteligentes",
+    title: "MemoriAI - Evoluções Clínicas Inteligentes",
     description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
-    siteName: "EvoluAI",
+    siteName: "MemoriAI",
     type: "website",
   },
 };
