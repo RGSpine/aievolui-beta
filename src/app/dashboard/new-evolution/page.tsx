@@ -681,6 +681,8 @@ export default function NewEvolutionPage() {
                     profissao: "",
                     conselho: "",
                     numeroConselho: "",
+                    officeAddress: "",
+                    phone: "",
                     email: "",
                   });
                   setLogo(null);
