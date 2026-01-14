@@ -25,6 +25,8 @@ interface PatientData {
   profession?: string;
   councilType?: string;
   councilNumber?: string;
+  officeAddress?: string;
+  phone?: string;
   email?: string;
   logo?: string | null;
 }
@@ -231,6 +233,16 @@ export async function generatePDF(
 
     if (councilType && councilNumber) {
       doc.text(`${councilType}: ${councilNumber}`, margin, yPosition);
+      yPosition += 6;
+    }
+
+    if (patientData.officeAddress) {
+      doc.text(`Local: ${patientData.officeAddress}`, margin, yPosition);
+      yPosition += 6;
+    }
+
+    if (patientData.phone) {
+      doc.text(`Contato: ${patientData.phone}`, margin, yPosition);
       yPosition += 6;
     }
 

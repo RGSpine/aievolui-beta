@@ -34,6 +34,8 @@ export default function ProfilePage() {
   const [profession, setProfession] = useState("");
   const [councilType, setCouncilType] = useState("");
   const [councilNumber, setCouncilNumber] = useState("");
+  const [officeAddress, setOfficeAddress] = useState("");
+  const [phone, setPhone] = useState("");
 
   // Carregar dados do perfil da sessão ao montar o componente
   useEffect(() => {
@@ -151,6 +153,42 @@ export default function ProfilePage() {
                     placeholder="Ex: 123456-F (opcional)"
                     className="bg-slate-950 border-slate-700 text-slate-100"
                   />
+                </div>
+
+                {/* Local de Atendimento */}
+                <div className="space-y-2">
+                  <Label htmlFor="officeAddress" className="text-slate-300">
+                    Local de Atendimento
+                  </Label>
+                  <Input
+                    id="officeAddress"
+                    type="text"
+                    value={officeAddress}
+                    onChange={(e) => setOfficeAddress(e.target.value)}
+                    placeholder="Ex: Rua Exemplo, 123 - São Paulo/SP (opcional)"
+                    className="bg-slate-950 border-slate-700 text-slate-100"
+                  />
+                  <p className="text-xs text-slate-500">
+                    Este campo será usado apenas no PDF. Não será salvo no banco de dados.
+                  </p>
+                </div>
+
+                {/* Telefone */}
+                <div className="space-y-2">
+                  <Label htmlFor="phone" className="text-slate-300">
+                    Telefone/WhatsApp
+                  </Label>
+                  <Input
+                    id="phone"
+                    type="text"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="Ex: (11) 98765-4321 (opcional)"
+                    className="bg-slate-950 border-slate-700 text-slate-100"
+                  />
+                  <p className="text-xs text-slate-500">
+                    Este campo será usado apenas no PDF. Não será salvo no banco de dados.
+                  </p>
                 </div>
 
                 {/* Botão Salvar */}

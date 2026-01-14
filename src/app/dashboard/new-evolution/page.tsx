@@ -114,6 +114,8 @@ export default function NewEvolutionPage() {
     profissao: "",
     conselho: "",
     numeroConselho: "",
+    officeAddress: "",
+    phone: "",
     email: "",
   });
 
@@ -359,6 +361,8 @@ export default function NewEvolutionPage() {
         profession: professionalData.profissao,
         councilType: professionalData.conselho,
         councilNumber: professionalData.numeroConselho,
+        officeAddress: professionalData.officeAddress,
+        phone: professionalData.phone,
         email: professionalData.email,
         logo: logo,
       });
@@ -629,6 +633,8 @@ export default function NewEvolutionPage() {
                       profissao: "",
                       conselho: "",
                       numeroConselho: "",
+                      officeAddress: "",
+                      phone: "",
                       email: "",
                     });
                     setLogo(null);
@@ -858,6 +864,42 @@ export default function NewEvolutionPage() {
                       placeholder={councilNumberLabel}
                     />
                   </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="officeAddress" className="text-slate-300">
+                    Local de Atendimento
+                  </Label>
+                  <Input
+                    id="officeAddress"
+                    type="text"
+                    value={professionalData.officeAddress}
+                    onChange={(e) =>
+                      setProfessionalData({
+                        ...professionalData,
+                        officeAddress: e.target.value,
+                      })
+                    }
+                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    placeholder="Ex: Rua Exemplo, 123 - São Paulo/SP"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="phone" className="text-slate-300">
+                    Telefone/WhatsApp
+                  </Label>
+                  <Input
+                    id="phone"
+                    type="text"
+                    value={professionalData.phone}
+                    onChange={(e) =>
+                      setProfessionalData({
+                        ...professionalData,
+                        phone: e.target.value,
+                      })
+                    }
+                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    placeholder="Ex: (11) 98765-4321"
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="email" className="text-slate-300">
