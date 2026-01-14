@@ -69,16 +69,17 @@ interface SpeechRecognitionErrorEvent {
   message: string;
 }
 
-// Mapeamento de profissões para conselhos
+// Mapeamento de profissões para conselhos (ordem alfabética)
 const PROFESSION_COUNCIL_MAP: Record<string, string> = {
-  "Médico": "CRM",
-  "Fisioterapeuta": "CREFITO",
+  "Cirurgião-Dentista": "CRO",
   "Enfermeiro": "COREN",
-  "Nutricionista": "CRN",
-  "Psicólogo": "CRP",
+  "Fisioterapeuta": "CREFITO",
   "Fonoaudiólogo": "CREFONO",
-  "Terapeuta Ocupacional": "CREFITO",
+  "Médico": "CRM",
+  "Nutricionista": "CRN",
   "Profissional de Educação Física": "CREF",
+  "Psicólogo": "CRP",
+  "Terapeuta Ocupacional": "CREFITO",
   "Veterinário": "CRMV",
 };
 
@@ -177,6 +178,9 @@ export default function NewEvolutionPage() {
   // Atualizar label do número do conselho baseado na profissão
   useEffect(() => {
     switch (professionalData.profissao) {
+      case "Cirurgião-Dentista":
+        setCouncilNumberLabel("CRO (ex: 12345/SP)");
+        break;
       case "Profissional de Educação Física":
         setCouncilNumberLabel("CREF (ex: 123456-G/SP)");
         break;

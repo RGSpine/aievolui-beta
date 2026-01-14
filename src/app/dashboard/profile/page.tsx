@@ -11,15 +11,18 @@ import { updateUserProfile } from "@/app/actions/user";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { toast } from "sonner";
 
-// Mapeamento de profissões para conselhos profissionais
+// Mapeamento de profissões para conselhos profissionais (ordem alfabética)
 const PROFESSION_COUNCIL_MAP: Record<string, string> = {
+  "Cirurgião-Dentista": "CRO",
+  "Enfermeiro": "COREN",
   "Fisioterapeuta": "CREFITO",
-  "Terapeuta Ocupacional": "CREFITO",
-  "Psicólogo": "CRP",
-  "Nutricionista": "CRN",
   "Fonoaudiólogo": "CREFONO",
-  "Profissional de Educação Física": "CREF",
   "Médico": "CRM",
+  "Nutricionista": "CRN",
+  "Profissional de Educação Física": "CREF",
+  "Psicólogo": "CRP",
+  "Terapeuta Ocupacional": "CREFITO",
+  "Veterinário": "CRMV",
 };
 
 const PROFESSIONS = Object.keys(PROFESSION_COUNCIL_MAP);

@@ -187,6 +187,32 @@ export async function generateEvolution(
 CONTEXTO: Você é um assistente especialista em Fisioterapia e Ortopedia.
 TAREFA: Transcrever áudios clínicos com precisão terminológica.
 
+REGRA CRÍTICA DE SEGURANÇA CLÍNICA - CONTEXTO HUMANO vs VETERINÁRIO (OBRIGATÓRIA):
+
+DEFINIÇÃO DE ESTADO PADRÃO (DEFAULT):
+- Por padrão, considere que o atendimento é de SAÚDE HUMANA.
+- Use terminologia médica padrão (Paciente, CID-10).
+- Use o termo "Paciente" para se referir à pessoa atendida.
+- Use códigos CID-10 (padrão brasileiro DATASUS) para diagnósticos.
+
+GATILHOS DE EXCEÇÃO (VETERINÁRIA):
+- Mude para o contexto VETERINÁRIO (CID-Vet, termo "Tutor") APENAS SE o texto contiver explicitamente um dos seguintes termos ou seus plurais:
+  * "pet", "pets"
+  * "animal", "animais"
+  * "cachorro", "cachorros"
+  * "cão", "cães"
+  * "gato", "gatos"
+  * "felino", "felinos"
+  * "ave", "aves"
+  * "roedor", "roedores"
+  * OU se for mencionado o nome de uma raça animal reconhecida (ex: "Golden Retriever", "Persa", "Nelore", "Bulldog", "Siamese", "Poodle", etc.).
+
+REGRA DE DESEMPATE (SAFEGUARD):
+- Se houver ambiguidade (ex: o médico usa uma metáfora animal como "paciente com força de leão" ou "coragem de tigre"), MANTENHA O CONTEXTO HUMANO.
+- Nunca use o termo "Tutor" ou códigos CID-Vet se os gatilhos acima não estiverem presentes.
+- Em caso de dúvida, SEMPRE opte pelo contexto HUMANO.
+- NUNCA assuma que um atendimento é veterinário baseando-se apenas em termos vagos ou metáforas.
+
 REGRA DE CODIFICAÇÃO CID-10 (IMPORTANTE):
 Ao identificar diagnósticos, sintomas ou condições médicas, insira o código CID-10 correspondente entre parênteses. Use o padrão brasileiro (DATASUS).
 
