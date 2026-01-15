@@ -34,7 +34,7 @@ export function Sidebar() {
     <div className="w-64 bg-slate-900 border-r border-slate-800 h-screen flex flex-col">
       {/* Logo */}
       <div className="p-6 border-b border-slate-800">
-        <h1 className="text-2xl font-bold text-blue-400">MemoriAI</h1>
+        <h1 className="text-2xl font-bold text-blue-400">AI.Evolui</h1>
       </div>
 
       {/* Menu */}

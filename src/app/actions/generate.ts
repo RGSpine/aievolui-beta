@@ -47,10 +47,10 @@ export async function generatePDF(
     const margin = 20;
     let yPosition = margin;
 
-    // Cabeçalho - MemoriAI
+    // Cabeçalho - AI.Evolui
     doc.setFontSize(22);
     doc.setFont("helvetica", "bold");
-    doc.text("MemoriAI", pageWidth / 2, yPosition, { align: "center" });
+    doc.text("AI.Evolui", pageWidth / 2, yPosition, { align: "center" });
     
     yPosition += 10;
     doc.setFontSize(12);

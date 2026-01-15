@@ -11,7 +11,7 @@ export default function Home() {
       {/* Header com Branding */}
       <header className="w-full py-6 px-8">
         <div className="container mx-auto">
-          <h2 className="text-2xl font-bold text-white">MemoriAI</h2>
+          <h2 className="text-2xl font-bold text-white">AI.Evolui</h2>
         </div>
       </header>
       
@@ -97,7 +97,7 @@ export default function Home() {
       <footer className="py-8 px-4 bg-slate-950 border-t border-slate-800">
         <div className="container mx-auto text-center">
           <p className="text-sm text-slate-500">
-            MemoriAI Beta - Versão de Testes MVP.
+            AI.Evolui Beta - Versão de Testes MVP.
           </p>
         </div>
       </footer>
