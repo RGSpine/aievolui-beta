@@ -1,9 +1,67 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, Users, Plus, Activity } from "lucide-react";
+import { FileText, Users, Plus, Activity, LogOut, Loader2, Shield, User } from "lucide-react";
+import { logoutAction } from "@/app/actions/auth";
+import { getCurrentAdmin } from "@/app/actions/admin";
+import { getMyStats, type UserStats } from "@/app/actions/patient";
+import { toast } from "sonner";
 
 export default function DashboardPage() {
+  const router = useRouter();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [stats, setStats] = useState<UserStats | null>(null);
+  const [isLoadingStats, setIsLoadingStats] = useState(true);
+
+  // Verificar se o usuário é admin e carregar estatísticas
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        // Carregar em paralelo
+        const [adminResult, statsResult] = await Promise.all([
+          getCurrentAdmin(),
+          getMyStats(),
+        ]);
+        
+        if (adminResult.success && adminResult.isAdmin) {
+          setIsAdmin(true);
+        }
+        
+        if (statsResult.success && statsResult.stats) {
+          setStats(statsResult.stats);
+        }
+      } catch (error) {
+        console.error("Erro ao carregar dados:", error);
+      } finally {
+        setIsLoadingStats(false);
+      }
+    };
+    loadData();
+  }, []);
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      const result = await logoutAction();
+      if (result.success) {
+        toast.success("Logout realizado com sucesso!");
+        router.push("/login");
+      } else {
+        toast.error(result.error || "Erro ao fazer logout");
+      }
+    } catch (error) {
+      console.error("Erro ao fazer logout:", error);
+      toast.error("Erro inesperado ao fazer logout");
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <div className="container mx-auto px-4 py-8">
@@ -19,8 +77,8 @@ export default function DashboardPage() {
         <div className="flex flex-col gap-6 max-w-2xl">
           {/* Card Nova Evolução - Destaque no Topo */}
           <Card className="hover:shadow-lg transition-shadow bg-slate-900 border-slate-800">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-slate-100">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-100">
                 <FileText className="w-5 h-5" />
                 Nova Evolução
               </CardTitle>
@@ -30,7 +88,7 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/new-evolution">
-                <Button className="w-full bg-sky-500 hover:bg-sky-600 text-white h-16 text-lg font-semibold shadow-lg hover:shadow-xl transition-all">
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white h-16 text-lg font-semibold shadow-lg hover:shadow-xl transition-all">
                   <Plus className="w-5 h-5 mr-2" />
                   Criar Evolução
                 </Button>
@@ -40,8 +98,8 @@ export default function DashboardPage() {
 
           {/* Card Pacientes - Meio */}
           <Card className="hover:shadow-lg transition-shadow bg-slate-900 border-slate-800">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-slate-100">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-100">
                 <Users className="w-5 h-5" />
                 Pacientes
               </CardTitle>
@@ -51,7 +109,7 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/patients">
-                <Button className="w-full bg-sky-500 hover:bg-sky-600 text-white">
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
                   Ver Todos
                 </Button>
               </Link>
@@ -60,8 +118,8 @@ export default function DashboardPage() {
 
           {/* Card Estatísticas - Base */}
           <Card className="hover:shadow-lg transition-shadow bg-slate-900 border-slate-800">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-slate-100">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-100">
                 <Activity className="w-5 h-5" />
                 Estatísticas
               </CardTitle>
@@ -70,18 +128,101 @@ export default function DashboardPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-sm text-slate-400">Total de Evoluções</span>
-                  <span className="font-semibold text-slate-100">0</span>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-sm text-slate-400">Total de Evoluções</span>
+                    <span className="font-semibold text-slate-100">
+                      {isLoadingStats ? (
+                        <Loader2 className="w-4 h-4 animate-spin inline" />
+                      ) : (
+                        stats?.totalEvolutions ?? 0
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-sm text-slate-400">Pacientes Cadastrados</span>
+                    <span className="font-semibold text-slate-100">
+                      {isLoadingStats ? (
+                        <Loader2 className="w-4 h-4 animate-spin inline" />
+                      ) : (
+                        stats?.totalPatients ?? 0
+                      )}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-sm text-slate-400">Pacientes Cadastrados</span>
-                  <span className="font-semibold text-slate-100">0</span>
-                </div>
+                <Link href="/dashboard/stats">
+                  <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                    Acessar Estatísticas Completas
+                  </Button>
+                </Link>
               </div>
             </CardContent>
           </Card>
+
+          {/* Card Meu Perfil */}
+          <Card className="hover:shadow-lg transition-shadow bg-slate-900 border-slate-800">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-100">
+                <User className="w-5 h-5" />
+                Meu Perfil
+              </CardTitle>
+              <CardDescription className="text-slate-400">
+                Visualize e edite seus dados cadastrais
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Link href="/dashboard/profile">
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                  Ver Perfil
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+
+          {/* Card Admin - Apenas para administradores */}
+          {isAdmin && (
+            <Card className="hover:shadow-lg transition-shadow bg-gradient-to-r from-purple-900/50 to-slate-900 border-purple-500/30">
+              <CardHeader className="text-center">
+                <CardTitle className="flex items-center justify-center gap-2 text-purple-300">
+                  <Shield className="w-5 h-5" />
+                  Painel Administrativo
+                </CardTitle>
+                <CardDescription className="text-slate-400">
+                  Gerencie usuários e configurações do sistema
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Link href="/admin">
+                  <Button className="w-full bg-purple-600 hover:bg-purple-700 text-white">
+                    Acessar Painel Admin
+                  </Button>
+                </Link>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Botão Sair */}
+          <div className="pt-4 border-t border-slate-800">
+            <Button
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              variant="outline"
+              className="w-full border-red-500/50 text-red-400 hover:bg-red-500/10 hover:text-red-300 hover:border-red-500"
+            >
+              {isLoggingOut ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Saindo...
+                </>
+              ) : (
+                <>
+                  <LogOut className="w-4 h-4 mr-2" />
+                  Sair
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       </div>
     </div>

@@ -1,0 +1,398 @@
+"use server";
+
+import { prisma } from "@/lib/prisma";
+import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase";
+import { Role } from "@prisma/client";
+
+export interface AdminUser {
+  id: string;
+  name: string | null;
+  email: string | null;
+  image: string | null;
+  avatarUrl: string | null;
+  role: Role;
+  isBlocked: boolean;
+  profession: string | null;
+  councilType: string | null;
+  councilNumber: string | null;
+  phone: string | null;
+  createdAt: Date;
+}
+
+export interface AdminStats {
+  totalUsers: number;
+  totalAdmins: number;
+  totalPatients: number;
+  totalEvolutions: number;
+}
+
+export interface GetCurrentAdminResult {
+  success: boolean;
+  isAdmin: boolean;
+  user?: AdminUser;
+  error?: string;
+}
+
+export interface GetAllUsersResult {
+  success: boolean;
+  users?: AdminUser[];
+  error?: string;
+}
+
+export interface DeleteUserResult {
+  success: boolean;
+  error?: string;
+}
+
+export interface GetAdminStatsResult {
+  success: boolean;
+  stats?: AdminStats;
+  error?: string;
+}
+
+// Verifica se o usuário atual é admin
+export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+
+    // DEBUG: Log do estado da autenticação
+    console.log("🔍 [getCurrentAdmin] Verificando autenticação...");
+    console.log("🔍 [getCurrentAdmin] Auth User:", authUser?.email || "NÃO AUTENTICADO");
+    console.log("🔍 [getCurrentAdmin] Auth Error:", authError?.message || "Nenhum erro");
+
+    if (authError || !authUser) {
+      console.log("🔍 [getCurrentAdmin] Resultado: Usuário não autenticado");
+      return { success: false, isAdmin: false, error: "Usuário não autenticado" };
+    }
+
+    const dbUser = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { id: authUser.id },
+          { email: authUser.email }
+        ]
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        image: true,
+        avatarUrl: true,
+        role: true,
+        isBlocked: true,
+        profession: true,
+        councilType: true,
+        councilNumber: true,
+        createdAt: true,
+      },
+    });
+
+    // DEBUG: Log do estado do banco
+    console.log("🔍 [getCurrentAdmin] DB User:", dbUser?.email || "NÃO ENCONTRADO");
+    console.log("🔍 [getCurrentAdmin] Role:", dbUser?.role || "N/A");
+
+    if (!dbUser) {
+      console.log("🔍 [getCurrentAdmin] Resultado: Usuário não encontrado no banco Prisma");
+      return { success: false, isAdmin: false, error: "Usuário não encontrado no banco" };
+    }
+
+    if (dbUser.role !== "ADMIN") {
+      console.log("🔍 [getCurrentAdmin] Resultado: Usuário não é admin");
+      return { success: true, isAdmin: false };
+    }
+
+    console.log("🔍 [getCurrentAdmin] Resultado: ADMIN confirmado!");
+    return { success: true, isAdmin: true, user: dbUser };
+  } catch (error) {
+    console.error("❌ [getCurrentAdmin] Erro ao verificar admin:", error);
+    return { success: false, isAdmin: false, error: "Erro ao verificar permissões" };
+  }
+}
+
+// Busca todos os usuários
+export async function getAllUsers(): Promise<GetAllUsersResult> {
+  try {
+    // Primeiro verifica se é admin
+    const adminCheck = await getCurrentAdmin();
+    if (!adminCheck.isAdmin) {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
+    const users = await prisma.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        image: true,
+        avatarUrl: true,
+        role: true,
+        isBlocked: true,
+        profession: true,
+        councilType: true,
+        councilNumber: true,
+        phone: true,
+        createdAt: true,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+    });
+
+    return { success: true, users };
+  } catch (error) {
+    console.error("Erro ao buscar usuários:", error);
+    return { success: false, error: "Erro ao buscar usuários" };
+  }
+}
+
+// Busca estatísticas do sistema
+export async function getAdminStats(): Promise<GetAdminStatsResult> {
+  try {
+    // Primeiro verifica se é admin
+    const adminCheck = await getCurrentAdmin();
+    if (!adminCheck.isAdmin) {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
+    const [totalUsers, totalAdmins, totalPatients, totalEvolutions] = await Promise.all([
+      prisma.user.count(),
+      prisma.user.count({ where: { role: "ADMIN" } }),
+      prisma.patient.count(),
+      prisma.evolution.count(),
+    ]);
+
+    return {
+      success: true,
+      stats: {
+        totalUsers,
+        totalAdmins,
+        totalPatients,
+        totalEvolutions,
+      },
+    };
+  } catch (error) {
+    console.error("Erro ao buscar estatísticas:", error);
+    return { success: false, error: "Erro ao buscar estatísticas" };
+  }
+}
+
+// Deleta um usuário
+export async function deleteUser(userId: string): Promise<DeleteUserResult> {
+  try {
+    // Primeiro verifica se é admin
+    const adminCheck = await getCurrentAdmin();
+    if (!adminCheck.isAdmin) {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
+    // Não permitir deletar a si mesmo
+    if (adminCheck.user?.id === userId) {
+      return { success: false, error: "Você não pode deletar sua própria conta." };
+    }
+
+    // Verifica se o usuário existe
+    const userToDelete = await prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!userToDelete) {
+      return { success: false, error: "Usuário não encontrado." };
+    }
+
+    // Deleta o usuário (cascade vai deletar relações)
+    await prisma.user.delete({
+      where: { id: userId },
+    });
+
+    // Tenta deletar do Supabase Auth também (precisa de admin client)
+    try {
+      const supabaseAdmin = createSupabaseAdminClient();
+      await supabaseAdmin.auth.admin.deleteUser(userId);
+    } catch (authError) {
+      console.warn("Não foi possível deletar do Supabase Auth:", authError);
+      // Continua mesmo se falhar no Supabase Auth
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("Erro ao deletar usuário:", error);
+    return { success: false, error: "Erro ao deletar usuário" };
+  }
+}
+
+// Altera o role de um usuário
+export async function updateUserRole(userId: string, newRole: Role): Promise<DeleteUserResult> {
+  try {
+    // Primeiro verifica se é admin
+    const adminCheck = await getCurrentAdmin();
+    if (!adminCheck.isAdmin) {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
+    // Não permitir alterar a si mesmo
+    if (adminCheck.user?.id === userId) {
+      return { success: false, error: "Você não pode alterar seu próprio cargo." };
+    }
+
+    // Atualiza o role
+    await prisma.user.update({
+      where: { id: userId },
+      data: { role: newRole },
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("Erro ao atualizar role:", error);
+    return { success: false, error: "Erro ao atualizar cargo do usuário" };
+  }
+}
+
+// Alterna o status de bloqueio de um usuário
+export async function toggleUserBlockStatus(
+  userId: string, 
+  currentStatus: boolean
+): Promise<DeleteUserResult> {
+  try {
+    // Primeiro verifica se é admin
+    const adminCheck = await getCurrentAdmin();
+    if (!adminCheck.isAdmin) {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
+    // Não permitir bloquear a si mesmo
+    if (adminCheck.user?.id === userId) {
+      return { success: false, error: "Você não pode bloquear sua própria conta." };
+    }
+
+    // Verifica se o usuário existe
+    const userToUpdate = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+
+    if (!userToUpdate) {
+      return { success: false, error: "Usuário não encontrado." };
+    }
+
+    // Não permitir bloquear outros admins
+    if (userToUpdate.role === "ADMIN" && !currentStatus) {
+      return { success: false, error: "Não é possível bloquear outro administrador." };
+    }
+
+    // Alterna o status de bloqueio
+    await prisma.user.update({
+      where: { id: userId },
+      data: { isBlocked: !currentStatus },
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("Erro ao alterar status de bloqueio:", error);
+    return { success: false, error: "Erro ao alterar status do usuário" };
+  }
+}
+
+// ========== EXTRAÇÃO DE CONTATOS PARA REMARKETING ==========
+
+export interface ContactExport {
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  profession: string | null;
+}
+
+export interface ExportContactsResult {
+  success: boolean;
+  contacts?: ContactExport[];
+  count?: number;
+  error?: string;
+}
+
+// Lista todas as profissões disponíveis
+export async function getAvailableProfessions(): Promise<{ success: boolean; professions?: string[]; error?: string }> {
+  try {
+    const adminCheck = await getCurrentAdmin();
+    if (!adminCheck.isAdmin) {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
+    const professions = await prisma.user.findMany({
+      where: {
+        profession: { not: null },
+      },
+      select: { profession: true },
+      distinct: ['profession'],
+    });
+
+    const uniqueProfessions = professions
+      .map(p => p.profession)
+      .filter((p): p is string => p !== null)
+      .sort();
+
+    return { success: true, professions: uniqueProfessions };
+  } catch (error) {
+    console.error("Erro ao buscar profissões:", error);
+    return { success: false, error: "Erro ao buscar profissões" };
+  }
+}
+
+// Exporta contatos filtrados por profissão
+export async function exportContactsByProfession(
+  professions: string[], // Array de profissões para filtrar
+  exportType: 'email' | 'phone' | 'both'
+): Promise<ExportContactsResult> {
+  try {
+    const adminCheck = await getCurrentAdmin();
+    if (!adminCheck.isAdmin) {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
+    // Construir filtro de profissões
+    const whereClause = professions.length > 0 
+      ? {
+          profession: {
+            in: professions,
+            mode: 'insensitive' as const,
+          },
+          isBlocked: false, // Apenas usuários ativos
+        }
+      : {
+          isBlocked: false,
+        };
+
+    const users = await prisma.user.findMany({
+      where: whereClause,
+      select: {
+        name: true,
+        email: exportType === 'phone' ? false : true,
+        phone: exportType === 'email' ? false : true,
+        profession: true,
+      },
+      orderBy: { profession: 'asc' },
+    });
+
+    const contacts: ContactExport[] = users.map(u => ({
+      name: u.name,
+      email: 'email' in u ? u.email : null,
+      phone: 'phone' in u ? u.phone : null,
+      profession: u.profession,
+    }));
+
+    // Filtrar apenas contatos que têm o dado solicitado
+    const filteredContacts = contacts.filter(c => {
+      if (exportType === 'email') return c.email !== null && c.email !== '';
+      if (exportType === 'phone') return c.phone !== null && c.phone !== '';
+      return (c.email !== null && c.email !== '') || (c.phone !== null && c.phone !== '');
+    });
+
+    return { 
+      success: true, 
+      contacts: filteredContacts,
+      count: filteredContacts.length,
+    };
+  } catch (error) {
+    console.error("Erro ao exportar contatos:", error);
+    return { success: false, error: "Erro ao exportar contatos" };
+  }
+}

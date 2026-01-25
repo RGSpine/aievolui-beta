@@ -1,0 +1,382 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { 
+  ArrowLeft, 
+  Users, 
+  Calendar, 
+  FileText, 
+  Loader2,
+  Plus,
+  FolderOpen,
+  SortAsc,
+  ChevronDown,
+  Trash2
+} from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { toast } from "sonner";
+import { getMyPatients, deletePatient, type PatientWithLastEvolution } from "@/app/actions/patient";
+
+type SortOption = 'alphabetical' | 'oldest' | 'newest';
+
+export default function PatientsPage() {
+  const [isLoading, setIsLoading] = useState(true);
+  const [patients, setPatients] = useState<PatientWithLastEvolution[]>([]);
+  const [sortOption, setSortOption] = useState<SortOption>('newest');
+  const [showSortMenu, setShowSortMenu] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<{ show: boolean; patientId: string; patientName: string }>({
+    show: false,
+    patientId: "",
+    patientName: "",
+  });
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const loadPatients = async () => {
+      try {
+        const result = await getMyPatients();
+        
+        if (!result.success) {
+          toast.error(result.error || "Erro ao carregar pacientes");
+          return;
+        }
+
+        setPatients(result.patients || []);
+      } catch (error) {
+        console.error("Erro ao carregar pacientes:", error);
+        toast.error("Erro ao carregar pacientes");
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    loadPatients();
+  }, []);
+
+  // Formatar data
+  const formatDate = (date: Date | null) => {
+    if (!date) return "Sem evoluções";
+    return new Date(date).toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  };
+
+  // Ordenar pacientes
+  const sortedPatients = [...patients].sort((a, b) => {
+    switch (sortOption) {
+      case 'alphabetical':
+        return a.name.localeCompare(b.name, 'pt-BR');
+      case 'oldest':
+        const dateA = a.lastEvolutionDate ? new Date(a.lastEvolutionDate).getTime() : 0;
+        const dateB = b.lastEvolutionDate ? new Date(b.lastEvolutionDate).getTime() : 0;
+        return dateA - dateB;
+      case 'newest':
+      default:
+        const newestA = a.lastEvolutionDate ? new Date(a.lastEvolutionDate).getTime() : 0;
+        const newestB = b.lastEvolutionDate ? new Date(b.lastEvolutionDate).getTime() : 0;
+        return newestB - newestA;
+    }
+  });
+
+  const sortLabels: Record<SortOption, string> = {
+    alphabetical: 'Alfabética',
+    oldest: 'Mais antigo para mais novo',
+    newest: 'Mais novo para mais antigo',
+  };
+
+  // Função para deletar paciente
+  const handleDeletePatient = async () => {
+    if (!deleteConfirm.patientId) return;
+    
+    setIsDeleting(true);
+    try {
+      const result = await deletePatient(deleteConfirm.patientId);
+      
+      if (!result.success) {
+        toast.error(result.error || "Erro ao deletar paciente");
+        return;
+      }
+
+      // Remover da lista local
+      setPatients(prev => prev.filter(p => p.id !== deleteConfirm.patientId));
+      toast.success(`Paciente "${deleteConfirm.patientName}" deletado com sucesso`);
+      setDeleteConfirm({ show: false, patientId: "", patientName: "" });
+    } catch (error) {
+      console.error("Erro ao deletar:", error);
+      toast.error("Erro ao deletar paciente");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
+          <p className="text-slate-400">Carregando pacientes...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <div className="container mx-auto px-4 py-8">
+        {/* Header */}
+        <div className="flex items-center justify-between mb-8">
+          <div>
+            <div className="flex items-center gap-3 mb-2">
+              <Link 
+                href="/dashboard"
+                className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </Link>
+              <h1 className="text-3xl font-bold text-slate-100 flex items-center gap-3">
+                <Users className="h-8 w-8 text-blue-500" />
+                Meus Pacientes
+              </h1>
+            </div>
+            <p className="text-slate-400 ml-10">
+              Visualize e gerencie as evoluções dos seus pacientes
+            </p>
+          </div>
+          <Link href="/dashboard/new-evolution">
+            <Button className="bg-blue-600 hover:bg-blue-700 text-white gap-2">
+              <Plus className="h-4 w-4" />
+              Nova Evolução
+            </Button>
+          </Link>
+        </div>
+
+        {/* Estatísticas */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+          <Card className="bg-slate-900 border-slate-800">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium text-slate-400">
+                Total de Pacientes
+              </CardTitle>
+              <Users className="h-5 w-5 text-blue-500" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-bold text-slate-100">
+                {patients.length}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-slate-900 border-slate-800">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium text-slate-400">
+                Total de Evoluções
+              </CardTitle>
+              <FileText className="h-5 w-5 text-green-500" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-bold text-slate-100">
+                {patients.reduce((acc, p) => acc + p.evolutionCount, 0)}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-slate-900 border-slate-800">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium text-slate-400">
+                Última Atividade
+              </CardTitle>
+              <Calendar className="h-5 w-5 text-orange-500" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-lg font-bold text-slate-100">
+                {patients.length > 0 && patients[0].lastEvolutionDate
+                  ? formatDate(patients[0].lastEvolutionDate)
+                  : "—"}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Botão de Organização */}
+        {patients.length > 0 && (
+          <div className="flex justify-end mb-4">
+            <div className="relative">
+              <Button
+                onClick={() => setShowSortMenu(!showSortMenu)}
+                className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
+              >
+                <SortAsc className="h-4 w-4" />
+                Organizar por: {sortLabels[sortOption]}
+                <ChevronDown className={`h-4 w-4 transition-transform ${showSortMenu ? 'rotate-180' : ''}`} />
+              </Button>
+              
+              {showSortMenu && (
+                <div className="absolute right-0 mt-2 w-64 bg-slate-900 border border-slate-700 rounded-lg shadow-lg z-10">
+                  <div className="py-1">
+                    <button
+                      onClick={() => { setSortOption('alphabetical'); setShowSortMenu(false); }}
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-800 transition-colors ${
+                        sortOption === 'alphabetical' ? 'text-blue-400 bg-slate-800' : 'text-slate-300'
+                      }`}
+                    >
+                      Alfabética (A-Z)
+                    </button>
+                    <button
+                      onClick={() => { setSortOption('newest'); setShowSortMenu(false); }}
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-800 transition-colors ${
+                        sortOption === 'newest' ? 'text-blue-400 bg-slate-800' : 'text-slate-300'
+                      }`}
+                    >
+                      Mais novo para mais antigo
+                    </button>
+                    <button
+                      onClick={() => { setSortOption('oldest'); setShowSortMenu(false); }}
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-800 transition-colors ${
+                        sortOption === 'oldest' ? 'text-blue-400 bg-slate-800' : 'text-slate-300'
+                      }`}
+                    >
+                      Mais antigo para mais novo
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Grid de Pacientes */}
+        {patients.length === 0 ? (
+          <Card className="bg-slate-900 border-slate-800">
+            <CardContent className="flex flex-col items-center justify-center py-16 gap-4">
+              <FolderOpen className="h-16 w-16 text-slate-600" />
+              <p className="text-slate-400 text-lg">Nenhum paciente cadastrado ainda</p>
+              <p className="text-slate-500 text-sm">
+                Crie sua primeira evolução para adicionar um paciente
+              </p>
+              <Link href="/dashboard/new-evolution">
+                <Button className="bg-blue-600 hover:bg-blue-700 text-white gap-2 mt-4">
+                  <Plus className="h-4 w-4" />
+                  Criar Primeira Evolução
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {sortedPatients.map((patient) => (
+              <Card 
+                key={patient.id} 
+                className="bg-slate-900 border-slate-800 hover:border-blue-500/50 transition-all hover:shadow-lg hover:shadow-blue-500/10 relative"
+              >
+                <Link href={`/dashboard/patients/${patient.id}`} className="block cursor-pointer">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0">
+                        <span className="text-blue-400 font-semibold text-lg">
+                          {patient.name.charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="flex-1 min-w-0 overflow-hidden">
+                        <CardTitle className="text-base font-semibold text-slate-100 truncate">
+                          {patient.name}
+                        </CardTitle>
+                        {patient.diagnosis && (
+                          <p className="text-xs text-slate-500 line-clamp-2 break-words">
+                            {patient.diagnosis}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="pt-0 space-y-3 pb-12">
+                    {/* Última evolução */}
+                    <div className="flex items-center gap-2 text-sm">
+                      <Calendar className="h-4 w-4 text-slate-500" />
+                      <span className="text-slate-400">
+                        Última: {formatDate(patient.lastEvolutionDate)}
+                      </span>
+                    </div>
+
+                    {/* Badge de evoluções */}
+                    <Badge 
+                      variant="secondary"
+                      className="bg-slate-800 text-slate-300 border border-slate-700"
+                    >
+                      <FileText className="h-3 w-3 mr-1" />
+                      {patient.evolutionCount} {patient.evolutionCount === 1 ? 'evolução' : 'evoluções'}
+                    </Badge>
+                  </CardContent>
+                </Link>
+                
+                {/* Botão de deletar */}
+                <button
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDeleteConfirm({ show: true, patientId: patient.id, patientName: patient.name });
+                  }}
+                  className="absolute bottom-3 right-3 p-2 rounded-lg bg-slate-800 hover:bg-red-500/20 text-slate-500 hover:text-red-400 transition-all"
+                  title="Deletar paciente"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        {/* Modal de Confirmação de Deletar */}
+        {deleteConfirm.show && (
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+            <Card className="bg-slate-900 border-slate-700 max-w-md w-full">
+              <CardHeader>
+                <CardTitle className="text-slate-100 flex items-center gap-2">
+                  <Trash2 className="h-5 w-5 text-red-500" />
+                  Deletar Paciente
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-slate-300">
+                  Tem certeza que quer deletar as evoluções de{" "}
+                  <span className="font-semibold text-white">{deleteConfirm.patientName}</span>?
+                </p>
+                <p className="text-red-400 text-sm">
+                  Seus dados serão perdidos para sempre.
+                </p>
+                <div className="flex gap-3 pt-2">
+                  <Button
+                    onClick={() => setDeleteConfirm({ show: false, patientId: "", patientName: "" })}
+                    className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
+                    disabled={isDeleting}
+                  >
+                    Não
+                  </Button>
+                  <Button
+                    onClick={handleDeletePatient}
+                    disabled={isDeleting}
+                    className="flex-1 bg-red-600 hover:bg-red-700 text-white"
+                  >
+                    {isDeleting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Deletando...
+                      </>
+                    ) : (
+                      "Sim"
+                    )}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

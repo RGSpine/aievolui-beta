@@ -1,19 +1,25 @@
 const fs = require('fs');
 const path = require('path');
 
-// Função para ler a chave do .env.local
+// Função para ler a chave do .env ou .env.local
 function getApiKey() {
-  try {
-    const envPath = path.join(__dirname, '.env.local');
-    if (fs.existsSync(envPath)) {
-      const envContent = fs.readFileSync(envPath, 'utf8');
-      const match = envContent.match(/GEMINI_API_KEY=(.+)/);
-      if (match && match[1]) {
-        return match[1].trim();
+  // Tenta .env primeiro, depois .env.local como fallback
+  const envFiles = ['.env', '.env.local'];
+  
+  for (const envFile of envFiles) {
+    try {
+      const envPath = path.join(__dirname, envFile);
+      if (fs.existsSync(envPath)) {
+        const envContent = fs.readFileSync(envPath, 'utf8');
+        const match = envContent.match(/GEMINI_API_KEY=(.+)/);
+        if (match && match[1]) {
+          console.log(`📁 Lendo chave de ${envFile}`);
+          return match[1].trim();
+        }
       }
+    } catch (error) {
+      console.error(`Erro ao ler ${envFile}:`, error.message);
     }
-  } catch (error) {
-    console.error('Erro ao ler .env.local:', error.message);
   }
   
   // Fallback para variável de ambiente
@@ -25,7 +31,7 @@ async function verificarModelos() {
   
   if (!apiKey) {
     console.error('❌ Erro: Chave de API não encontrada!');
-    console.log('Verifique se o arquivo .env.local existe e contém GEMINI_API_KEY=...');
+    console.log('Verifique se o arquivo .env existe e contém GEMINI_API_KEY=...');
     process.exit(1);
   }
 

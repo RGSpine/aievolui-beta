@@ -1,0 +1,281 @@
+"use client";
+
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+
+export default function TermsPage() {
+  return (
+    <div className="min-h-screen bg-slate-950 py-8 px-4">
+      <div className="max-w-4xl mx-auto">
+        {/* Header com botão voltar */}
+        <div className="mb-8">
+          <Link
+            href="/register"
+            className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors mb-6"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Voltar ao Cadastro
+          </Link>
+          
+          <h1 className="text-3xl font-bold text-white mb-2">
+            Termos de Uso e Política de Privacidade
+          </h1>
+          <p className="text-slate-400">
+            Última atualização: 25 de Janeiro de 2026
+          </p>
+        </div>
+
+        {/* Conteúdo dos Termos */}
+        <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 md:p-8 space-y-6 text-slate-300">
+          
+          {/* 1. Aceitação dos Termos */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              1. Aceitação dos Termos
+            </h2>
+            <p className="mb-3">
+              Ao acessar e utilizar a plataforma AI.Evolui ("Plataforma"), você ("Usuário" ou "Profissional de Saúde") 
+              concorda integralmente com estes Termos de Uso e Política de Privacidade. Caso não concorde com 
+              qualquer disposição aqui apresentada, você não deverá utilizar nossos serviços.
+            </p>
+            <p>
+              A AI.Evolui é uma plataforma de Software como Serviço (SaaS) destinada a profissionais de saúde 
+              para auxiliar na criação de evoluções clínicas por meio de tecnologia de inteligência artificial.
+            </p>
+          </section>
+
+          {/* 2. Definições */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              2. Definições
+            </h2>
+            <ul className="list-disc list-inside space-y-2 ml-2">
+              <li><strong>Dados Pessoais do Usuário:</strong> informações fornecidas pelo profissional de saúde durante 
+              o cadastro (nome, e-mail, telefone, profissão, número do conselho, endereço de atendimento, etc.).</li>
+              <li><strong>Dados de Pacientes:</strong> informações clínicas inseridas na plataforma pelo Usuário 
+              para geração de evoluções (transcrições de áudio, exames, laudos, etc.).</li>
+              <li><strong>Dados Sensíveis:</strong> conforme a LGPD, dados referentes à saúde, dados genéticos ou 
+              biométricos vinculados a uma pessoa natural.</li>
+            </ul>
+          </section>
+
+          {/* 3. Proteção de Dados dos Pacientes */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              3. Proteção de Dados dos Pacientes (LGPD)
+            </h2>
+            <p className="mb-3">
+              A AI.Evolui está comprometida com a proteção de dados pessoais em conformidade com a 
+              Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018 - LGPD) e demais regulamentações aplicáveis.
+            </p>
+            <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-4 mb-3">
+              <p className="text-green-400 font-medium mb-2">Compromisso de Proteção:</p>
+              <ul className="list-disc list-inside space-y-1 text-green-300">
+                <li>Os dados de pacientes inseridos na plataforma são de responsabilidade exclusiva do Usuário.</li>
+                <li>A AI.Evolui <strong>NÃO</strong> acessa, compartilha ou comercializa dados clínicos de pacientes.</li>
+                <li>Os dados de pacientes são processados de forma volátil pela IA e não são armazenados permanentemente 
+                em nossos servidores de forma identificável.</li>
+                <li>Apenas o Usuário (profissional de saúde) tem acesso aos dados e evoluções de seus pacientes.</li>
+                <li>Administradores da plataforma podem visualizar apenas estatísticas agregadas (número total de 
+                pacientes e evoluções), sem acesso a dados identificáveis.</li>
+              </ul>
+            </div>
+            <p>
+              O Usuário é o controlador dos dados de seus pacientes e deve garantir que possui base legal 
+              adequada para o tratamento desses dados, conforme as normas do seu conselho profissional e a LGPD.
+            </p>
+          </section>
+
+          {/* 4. Dados do Profissional */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              4. Coleta e Uso de Dados do Profissional
+            </h2>
+            <p className="mb-3">
+              Ao se cadastrar na plataforma, o Usuário fornece dados pessoais e profissionais que serão utilizados para:
+            </p>
+            <ul className="list-disc list-inside space-y-2 ml-2 mb-3">
+              <li>Identificação e autenticação na plataforma;</li>
+              <li>Geração de documentos clínicos personalizados (evoluções com dados do profissional);</li>
+              <li>Comunicações relacionadas ao serviço (suporte, atualizações, novidades);</li>
+              <li>Melhoria contínua da plataforma e experiência do usuário;</li>
+              <li>Cumprimento de obrigações legais e regulatórias.</li>
+            </ul>
+          </section>
+
+          {/* 5. Comunicações e Marketing */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              5. Comunicações e Marketing
+            </h2>
+            <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 mb-3">
+              <p className="text-blue-400 font-medium mb-2">Consentimento para Comunicações:</p>
+              <p className="text-blue-300">
+                Ao aceitar estes termos, o Usuário autoriza expressamente a AI.Evolui a:
+              </p>
+              <ul className="list-disc list-inside space-y-1 text-blue-300 mt-2">
+                <li>Enviar comunicações por e-mail e/ou telefone (SMS, WhatsApp) sobre o serviço;</li>
+                <li>Enviar informações sobre novidades, atualizações e novas funcionalidades;</li>
+                <li>Enviar ofertas, promoções e comunicações de marketing relacionadas à plataforma;</li>
+                <li>Segmentar comunicações com base na profissão informada no cadastro.</li>
+              </ul>
+            </div>
+            <p className="mb-3">
+              O Usuário pode, a qualquer momento, optar por não receber comunicações de marketing 
+              entrando em contato através do e-mail suporte@aievolui.com.br ou utilizando o link de 
+              descadastramento presente nas comunicações.
+            </p>
+            <p className="text-slate-400 text-sm">
+              <strong>Nota:</strong> Comunicações essenciais ao funcionamento do serviço (alertas de segurança, 
+              atualizações de termos, informações sobre a conta) continuarão sendo enviadas independentemente 
+              da opção de marketing.
+            </p>
+          </section>
+
+          {/* 6. Compartilhamento de Dados */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              6. Compartilhamento de Dados
+            </h2>
+            <p className="mb-3">
+              Os dados pessoais do Usuário (profissional de saúde) poderão ser compartilhados com:
+            </p>
+            <ul className="list-disc list-inside space-y-2 ml-2 mb-3">
+              <li>Provedores de serviços essenciais ao funcionamento da plataforma 
+              (processamento de pagamentos, hospedagem, análise de dados);</li>
+              <li>Autoridades públicas, quando exigido por lei ou ordem judicial;</li>
+              <li>Parceiros comerciais para fins de marketing e ofertas relevantes ao seu segmento profissional, 
+              limitando-se a dados de contato e profissão.</li>
+            </ul>
+            <p className="text-amber-400 text-sm">
+              <strong>Importante:</strong> Em nenhuma hipótese os dados de pacientes serão compartilhados 
+              com terceiros, exceto por determinação legal expressa.
+            </p>
+          </section>
+
+          {/* 7. Segurança */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              7. Segurança dos Dados
+            </h2>
+            <p className="mb-3">
+              A AI.Evolui implementa medidas técnicas e organizacionais adequadas para proteger os dados pessoais, 
+              incluindo:
+            </p>
+            <ul className="list-disc list-inside space-y-2 ml-2">
+              <li>Criptografia de dados em trânsito (HTTPS/TLS) e em repouso;</li>
+              <li>Controle de acesso baseado em funções;</li>
+              <li>Monitoramento e logs de segurança;</li>
+              <li>Backups regulares e planos de recuperação de desastres;</li>
+              <li>Treinamento da equipe em proteção de dados.</li>
+            </ul>
+          </section>
+
+          {/* 8. Direitos do Titular */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              8. Direitos do Titular dos Dados
+            </h2>
+            <p className="mb-3">
+              Conforme a LGPD, o Usuário possui os seguintes direitos em relação aos seus dados pessoais:
+            </p>
+            <ul className="list-disc list-inside space-y-2 ml-2 mb-3">
+              <li>Confirmação da existência de tratamento;</li>
+              <li>Acesso aos dados;</li>
+              <li>Correção de dados incompletos, inexatos ou desatualizados;</li>
+              <li>Anonimização, bloqueio ou eliminação de dados desnecessários;</li>
+              <li>Portabilidade dos dados;</li>
+              <li>Eliminação dos dados tratados com consentimento;</li>
+              <li>Revogação do consentimento.</li>
+            </ul>
+            <p>
+              Para exercer seus direitos, entre em contato através do e-mail: 
+              <span className="text-blue-400"> privacidade@aievolui.com.br</span>
+            </p>
+          </section>
+
+          {/* 9. Responsabilidades do Usuário */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              9. Responsabilidades do Usuário
+            </h2>
+            <ul className="list-disc list-inside space-y-2 ml-2">
+              <li>Fornecer informações verdadeiras e atualizadas no cadastro;</li>
+              <li>Manter a confidencialidade de suas credenciais de acesso;</li>
+              <li>Utilizar a plataforma de forma ética e em conformidade com as normas do seu conselho profissional;</li>
+              <li>Garantir o consentimento adequado de seus pacientes para tratamento de dados;</li>
+              <li>Não utilizar a plataforma para fins ilícitos ou que violem direitos de terceiros.</li>
+            </ul>
+          </section>
+
+          {/* 10. Limitação de Responsabilidade */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              10. Limitação de Responsabilidade
+            </h2>
+            <p className="mb-3">
+              A AI.Evolui é uma ferramenta de auxílio à documentação clínica. O conteúdo gerado pela inteligência 
+              artificial deve ser revisado e validado pelo profissional de saúde antes de ser utilizado.
+            </p>
+            <p>
+              A plataforma não substitui o julgamento clínico profissional e não se responsabiliza por 
+              decisões clínicas baseadas exclusivamente nas sugestões da IA.
+            </p>
+          </section>
+
+          {/* 11. Alterações nos Termos */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              11. Alterações nos Termos
+            </h2>
+            <p>
+              A AI.Evolui reserva-se o direito de modificar estes Termos a qualquer momento. 
+              Alterações significativas serão comunicadas por e-mail ou através da plataforma. 
+              O uso continuado dos serviços após a publicação de alterações constitui aceitação dos novos termos.
+            </p>
+          </section>
+
+          {/* 12. Contato */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              12. Contato
+            </h2>
+            <p className="mb-3">
+              Para dúvidas, sugestões ou exercício de direitos relacionados a estes Termos ou à 
+              proteção de dados, entre em contato:
+            </p>
+            <ul className="space-y-1 ml-2">
+              <li><strong>E-mail geral:</strong> <span className="text-blue-400">contato@aievolui.com.br</span></li>
+              <li><strong>Privacidade e dados:</strong> <span className="text-blue-400">privacidade@aievolui.com.br</span></li>
+              <li><strong>Suporte:</strong> <span className="text-blue-400">suporte@aievolui.com.br</span></li>
+            </ul>
+          </section>
+
+          {/* 13. Foro */}
+          <section>
+            <h2 className="text-xl font-semibold text-white mb-3">
+              13. Foro
+            </h2>
+            <p>
+              Fica eleito o foro da Comarca de São Paulo, Estado de São Paulo, para dirimir quaisquer 
+              controvérsias oriundas destes Termos, com renúncia expressa a qualquer outro, por mais 
+              privilegiado que seja.
+            </p>
+          </section>
+
+        </div>
+
+        {/* Footer */}
+        <div className="mt-8 text-center">
+          <Link
+            href="/register"
+            className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Voltar ao Cadastro
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}

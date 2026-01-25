@@ -3,12 +3,15 @@
 import { auth } from "@/auth";
 import jsPDF from "jspdf";
 import { sendEvolutionEmail } from "@/lib/email";
+import { saveEvolution } from "./patient";
+import { createSupabaseAdminClient } from "@/lib/supabase";
 
 export interface GeneratePDFResult {
   success: boolean;
   pdfBase64?: string;
   fileName?: string;
   emailSent?: boolean;
+  evolutionSaved?: boolean;
   error?: string;
 }
 
@@ -47,25 +50,19 @@ export async function generatePDF(
     const margin = 20;
     let yPosition = margin;
 
-    // Cabeçalho - AI.Evolui
-    doc.setFontSize(22);
+    // Título Principal - Evolução Clínica (sem cabeçalho AI.Evolui)
+    doc.setFontSize(18);
     doc.setFont("helvetica", "bold");
-    doc.text("AI.Evolui", pageWidth / 2, yPosition, { align: "center" });
+    doc.text("EVOLUÇÃO CLÍNICA", pageWidth / 2, yPosition, { align: "center" });
     
-    yPosition += 10;
-    doc.setFontSize(12);
+    yPosition += 8;
+    doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
     doc.text(`Data: ${patientData.dataAtendimento}`, pageWidth / 2, yPosition, { align: "center" });
     
-    yPosition += 15;
+    yPosition += 10;
     doc.setLineWidth(0.5);
     doc.line(margin, yPosition, pageWidth - margin, yPosition);
-    yPosition += 10;
-
-    // Título - Evolução Clínica
-    doc.setFontSize(16);
-    doc.setFont("helvetica", "bold");
-    doc.text("EVOLUÇÃO CLÍNICA", pageWidth / 2, yPosition, { align: "center" });
     yPosition += 10;
 
     // Caixa de Identificação
@@ -147,9 +144,9 @@ export async function generatePDF(
     addTextWithPagination("DIAGNÓSTICO", patientData.diagnostico);
     addTextWithPagination("CONDUTA", patientData.conduta);
     
-    // Transcrição Técnica (evolução)
+    // Descrição do Atendimento (evolução clínica detalhada)
     if (patientData.transcription) {
-      addTextWithPagination("TRANSCRIÇÃO TÉCNICA (IA)", patientData.transcription);
+      addTextWithPagination("DESCRIÇÃO DO ATENDIMENTO", patientData.transcription);
     }
 
     // Exames Complementares (separado, se houver)
@@ -310,11 +307,78 @@ export async function generatePDF(
       console.log("ℹ️ [PDF] Nenhum email fornecido, pulando envio.");
     }
 
+    // Salvar evolução no banco de dados (se houver nome do paciente)
+    let evolutionSaved = false;
+    let pdfUrl: string | undefined = undefined;
+    
+    if (patientData.nome && patientData.nome.trim() !== "") {
+      try {
+        console.log("💾 [PDF] Salvando evolução no banco...");
+        
+        // Tentar fazer upload do PDF para o Supabase Storage (usando admin client para bypass de RLS)
+        try {
+          const supabaseAdmin = createSupabaseAdminClient();
+          const currentSession = await auth();
+          const userId = currentSession?.user?.email?.replace(/[^a-zA-Z0-9]/g, '_') || 'anonymous';
+          const timestamp = Date.now();
+          const safeFileName = `${userId}/${timestamp}-${patientData.nome.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
+          
+          console.log(`📤 [PDF] Iniciando upload: ${safeFileName}`);
+          
+          const { data: uploadData, error: uploadError } = await supabaseAdmin.storage
+            .from('evolutions')
+            .upload(safeFileName, pdfBuffer, {
+              contentType: 'application/pdf',
+              upsert: false,
+            });
+          
+          if (uploadError) {
+            console.error("❌ [PDF] Erro no upload do PDF:", uploadError.message, uploadError);
+          } else if (uploadData) {
+            const { data: publicUrlData } = supabaseAdmin.storage
+              .from('evolutions')
+              .getPublicUrl(safeFileName);
+            
+            pdfUrl = publicUrlData.publicUrl;
+            console.log(`✅ [PDF] PDF salvo no storage: ${pdfUrl}`);
+          }
+        } catch (uploadError) {
+          console.error("❌ [PDF] Erro ao fazer upload do PDF:", uploadError);
+          // Continuar mesmo sem o upload - o PDF será baixado mas não ficará no storage
+        }
+        
+        const saveResult = await saveEvolution({
+          patientName: patientData.nome,
+          patientAge: patientData.idade || undefined,
+          patientDiagnosis: patientData.diagnostico || undefined,
+          content: patientData.transcription,
+          examsAnalysis: patientData.examsAnalysis || undefined,
+          pdfUrl: pdfUrl,
+        });
+        
+        if (saveResult.success) {
+          evolutionSaved = true;
+          console.log(`✅ [PDF] Evolução salva! ID: ${saveResult.evolutionId}`);
+          if (saveResult.isNewPatient) {
+            console.log(`✅ [PDF] Novo paciente criado: ${patientData.nome}`);
+          }
+        } else {
+          console.warn("⚠️ [PDF] Falha ao salvar evolução:", saveResult.error);
+        }
+      } catch (saveError) {
+        console.error("❌ [PDF] Erro ao salvar evolução:", saveError);
+        // Não falhar a geração do PDF se o salvamento falhar
+      }
+    } else {
+      console.log("ℹ️ [PDF] Nome do paciente não informado, evolução não será salva no histórico.");
+    }
+
     return {
       success: true,
       pdfBase64,
       fileName,
       emailSent,
+      evolutionSaved,
     };
   } catch (error) {
     console.error("Erro ao gerar PDF:", error);

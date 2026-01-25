@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { generatePDF } from "@/app/actions/generate";
+import { getMyProfile } from "@/app/actions/profile";
 import { toast } from "sonner";
 import Lottie from "lottie-react";
 import recordingMicAnim from "@/assets/recording-mic.json";
@@ -94,6 +95,7 @@ export default function NewEvolutionPage() {
   const [examsText, setExamsText] = useState("");
   const [rawTranscription, setRawTranscription] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isExamsOnlyMode, setIsExamsOnlyMode] = useState(false); // Para mensagem de processamento
   const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
   const finalTranscriptRef = useRef("");
   
@@ -194,6 +196,51 @@ export default function NewEvolutionPage() {
     }
   }, [professionalData.profissao]);
 
+  // Carregar dados do perfil do usuário automaticamente ao montar
+  useEffect(() => {
+    const loadUserProfile = async () => {
+      try {
+        const result = await getMyProfile();
+        
+        if (result.success && result.profile) {
+          const profile = result.profile;
+          setProfessionalData({
+            nome: profile.name || "",
+            profissao: profile.profession || "",
+            conselho: profile.councilType || "",
+            numeroConselho: profile.councilNumber || "",
+            officeAddress: profile.officeAddress || "",
+            phone: profile.phone || "",
+            email: profile.email || "",
+          });
+          
+          // Carregar logo se existir (converter URL para base64)
+          if (profile.clinicLogoUrl) {
+            try {
+              const response = await fetch(profile.clinicLogoUrl);
+              if (response.ok) {
+                const blob = await response.blob();
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                  setLogo(reader.result as string);
+                };
+                reader.readAsDataURL(blob);
+              } else {
+                console.warn("Não foi possível carregar a logo do perfil");
+              }
+            } catch (error) {
+              console.error("Erro ao carregar logo:", error);
+            }
+          }
+        }
+      } catch (error) {
+        console.error("Erro ao carregar perfil:", error);
+      }
+    };
+    
+    loadUserProfile();
+  }, []);
+
   // Inicializar Speech Recognition para transcrição em tempo real
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -285,6 +332,7 @@ export default function NewEvolutionPage() {
   };
 
   const processAudio = async (audioBlob: Blob) => {
+    setIsExamsOnlyMode(false); // Marcar que estamos processando áudio
     try {
       // Criar FormData para enviar áudio e arquivos de exame
       const formData = new FormData();
@@ -339,6 +387,86 @@ export default function NewEvolutionPage() {
       console.error(error);
       alert("Erro ao processar áudio. Tente novamente.");
       setIsProcessing(false);
+      setState("initial");
+    }
+  };
+  
+  // Função para processar apenas com exames (sem áudio)
+  const processExamsOnly = async () => {
+    if (examFiles.length === 0) {
+      toast.error("Nenhum arquivo anexado", {
+        description: "Anexe pelo menos um exame ou laudo para continuar.",
+      });
+      return;
+    }
+    
+    setIsProcessing(true);
+    setIsExamsOnlyMode(true); // Marcar que estamos no modo apenas exames
+    setState("processing");
+    
+    try {
+      // Criar FormData apenas com os arquivos de exame (sem áudio)
+      const formData = new FormData();
+      
+      // Adicionar arquivos de exame ao FormData
+      examFiles.forEach((file) => {
+        formData.append('examFiles', file);
+      });
+      
+      // Enviar via API route usando FormData
+      const response = await fetch('/api/evolution', {
+        method: 'POST',
+        body: formData,
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Erro ao processar exames');
+      }
+      
+      const data = await response.json();
+
+      // Verificar se houve erro
+      if ('error' in data) {
+        toast.error("Erro ao processar", {
+          description: data.error,
+        });
+        setIsProcessing(false);
+        setIsExamsOnlyMode(false);
+        setState("initial");
+        return;
+      }
+
+      // Preencher automaticamente os campos estruturados
+      setPatientData(prev => ({
+        ...prev,
+        nome: data.nome || prev.nome,
+        idade: data.idade || prev.idade,
+        queixa: data.queixa || prev.queixa,
+        diagnostico: data.diagnostico || prev.diagnostico,
+        conduta: data.conduta || prev.conduta
+      }));
+      
+      // Preencher transcrição técnica (evolução baseada nos exames)
+      setTranscription(data.technicalTranscription || data.transcricao_corrigida || "");
+      
+      // Preencher análise de exames (separado)
+      setExamsText(data.examsAnalysis || "");
+      
+      setIsProcessing(false);
+      setState("review");
+      setStep('form'); // Mudar para tela de formulário
+      
+      toast.success("Exames processados!", {
+        description: "A IA analisou os arquivos anexados e gerou a evolução.",
+      });
+    } catch (error) {
+      console.error(error);
+      toast.error("Erro ao processar exames", {
+        description: "Tente novamente.",
+      });
+      setIsProcessing(false);
+      setIsExamsOnlyMode(false);
       setState("initial");
     }
   };
@@ -414,7 +542,7 @@ export default function NewEvolutionPage() {
             {step === 'recording' ? (
               <>
                 <Link 
-                  href="/"
+                  href="/dashboard"
                   className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
                 >
                   <ChevronLeft size={32} />
@@ -548,6 +676,32 @@ export default function NewEvolutionPage() {
                             </p>
                           )}
                         </div>
+                        
+                        {/* Botão para processar apenas com exames */}
+                        {examFiles.length > 0 && (
+                          <div className="mt-4 pt-4 border-t border-slate-700">
+                            <Button
+                              onClick={processExamsOnly}
+                              disabled={isProcessing}
+                              className="w-full bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                            >
+                              {isProcessing ? (
+                                <>
+                                  <Loader2 className="h-5 w-5 animate-spin" />
+                                  Processando exames...
+                                </>
+                              ) : (
+                                <>
+                                  <FileText className="h-5 w-5" />
+                                  Evoluir apenas com exame ({examFiles.length} {examFiles.length === 1 ? 'arquivo' : 'arquivos'})
+                                </>
+                              )}
+                            </Button>
+                            <p className="text-xs text-slate-400 mt-2 text-center">
+                              A IA irá gerar uma evolução baseada apenas nos exames anexados
+                            </p>
+                          </div>
+                        )}
                       </div>
                     </CardContent>
                   </Card>
@@ -597,10 +751,14 @@ export default function NewEvolutionPage() {
                 <Loader2 className="h-16 w-16 animate-spin text-sky-500" />
                 <div className="text-center space-y-2">
                   <p className="text-slate-300 font-medium text-lg">
-                    Processando, limpando e estruturando os dados...
+                    {isExamsOnlyMode 
+                      ? "Analisando exames e gerando evolução..." 
+                      : "Processando, limpando e estruturando os dados..."}
                   </p>
                   <p className="text-slate-400 text-sm">
-                    A IA está analisando o áudio e organizando as informações
+                    {isExamsOnlyMode 
+                      ? "A IA está lendo e extraindo informações dos arquivos anexados" 
+                      : "A IA está analisando o áudio e organizando as informações"}
                   </p>
                 </div>
               </div>
@@ -619,6 +777,7 @@ export default function NewEvolutionPage() {
                     setExamsText("");
                     setRawTranscription("");
                     setIsProcessing(false);
+                    setIsExamsOnlyMode(false);
                     finalTranscriptRef.current = "";
                     setPatientData({
                       nome: "",
@@ -667,6 +826,7 @@ export default function NewEvolutionPage() {
                   setTranscription("");
                   setRawTranscription("");
                   setIsProcessing(false);
+                  setIsExamsOnlyMode(false);
                   finalTranscriptRef.current = "";
                   setPatientData({
                     nome: "",
@@ -943,7 +1103,7 @@ export default function NewEvolutionPage() {
             </Card>
           )}
 
-          {/* Botão Gerar PDF */}
+          {/* Botão Gerar Documento */}
           {(state === "review" || step === 'form') && (
             <div className="flex justify-end">
               <Button
@@ -960,7 +1120,7 @@ export default function NewEvolutionPage() {
                 ) : (
                   <>
                     <FileText className="h-5 w-5" />
-                    Gerar PDF
+                    Gerar Documento
                   </>
                 )}
               </Button>

@@ -15,7 +15,7 @@ export interface ExtractedPatientData {
 }
 
 export async function generateEvolution(
-  audioBase64: string,
+  audioBase64: string | null, // Agora pode ser null para processar apenas exames
   examFile?: { base64: string; mimeType: string; fileName: string } | null,
   examFiles?: { base64: string; mimeType: string; fileName: string }[] | string[]
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
@@ -235,7 +235,57 @@ Se não houver arquivos legíveis, deixe 'examsAnalysis' como string vazia.`;
       systemInstruction: systemInstruction
     });
     
-    const prompt = `Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
+    // Verificar se estamos processando apenas exames (sem áudio)
+    const isExamsOnly = !audioBase64 && filesToProcess.length > 0;
+    
+    // Prompt diferente para quando temos apenas exames (sem áudio)
+    const promptExamsOnly = `Analise os arquivos de exame/laudo médico anexados e gere uma evolução clínica estruturada baseada nos dados encontrados.
+
+⚠️ MODO: ANÁLISE DE EXAMES SEM ÁUDIO
+${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos foram anexados.` : 'Um arquivo foi anexado.'} Você DEVE analisar completamente ${filesToProcess.length > 1 ? 'todos os arquivos' : 'o arquivo'} e extrair todas as informações clínicas relevantes.
+
+TAREFAS:
+
+1. EXTRAIR INFORMAÇÕES ESTRUTURADAS DOS EXAMES:
+   - Nome do paciente (se mencionado nos laudos)
+   - Idade do paciente (se mencionada)
+   - Queixa Principal (baseada na indicação clínica do exame, se houver)
+   - Diagnóstico (baseado nos achados e conclusões dos exames)
+   - Conduta Sugerida (se houver recomendações nos laudos)
+
+2. ANÁLISE COMPLETA DOS EXAMES:
+   - Ler e extrair TODOS os dados ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}
+   - Transcrever os resultados principais encontrados
+   - Incluir valores de referência quando disponíveis
+   - Extrair e destacar as conclusões dos laudos
+   - Identificar achados normais e anormais
+   - Destacar valores alterados ou fora da normalidade
+
+3. GERAR EVOLUÇÃO TÉCNICA:
+   - Baseando-se nos achados dos exames, gere um texto de evolução clínica profissional
+   - Use terminologia médica correta e formal
+   - Estruture o texto de forma clara
+
+FORMATO DE RESPOSTA (CRÍTICO):
+Responda APENAS com um objeto JSON válido neste formato exato (sem markdown, sem negrito **, sem títulos ##, sem crases):
+{
+  "nome": "string ou vazio (extraído dos exames)",
+  "idade": "string ou vazio (extraído dos exames)",
+  "queixa": "string ou vazio (indicação clínica do exame)",
+  "diagnostico": "string ou vazio (conclusão dos exames)",
+  "conduta": "string ou vazio (recomendações dos laudos)",
+  "transcricao_corrigida": "texto da evolução baseada nos exames",
+  "technicalTranscription": "texto completo da evolução baseada nos achados dos exames, em português formal e técnico. SEM markdown. Apenas texto limpo e profissional",
+  "examsAnalysis": "resumo detalhado dos achados clínicos dos exames: valores, referências, conclusões. SEM markdown, texto limpo e profissional"
+}
+
+REGRA DE TEXTO LIMPO:
+- NÃO use Markdown (negrito **, títulos ##, listas com -, etc.)
+- Use texto limpo e profissional
+- Se alguma informação não estiver presente, use string vazia ""
+- Não invente informações que não estão nos exames`;
+
+    const promptWithAudio = `Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
 
 ${filesToProcess.length > 0 ? `⚠️ ATENÇÃO CRÍTICA: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram anexados` : `Um arquivo de exame/laudo (${filesToProcess[0].mimeType}) foi anexado`} junto com o áudio. Você DEVE analisar ${filesToProcess.length > 1 ? 'todos estes arquivos completamente' : 'este arquivo completamente'} e incluir seus achados na resposta final.` : ''}
 
@@ -297,11 +347,13 @@ REGRA DE TEXTO LIMPO:
 ${filesToProcess.length > 0 ? `- OBRIGATÓRIO: Se houver ${filesToProcess.length > 1 ? 'exames anexos' : 'exame anexo'}, preencha o campo "examsAnalysis" com os dados extraídos ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}. Mantenha "technicalTranscription" apenas com a evolução do áudio.` : ''}
 
 Texto a analisar:
-${audioBase64 ? "Áudio fornecido" : "Texto de fallback se áudio não for processado"}
-`;
+Áudio fornecido`;
+
+    // Escolher o prompt correto
+    const prompt = isExamsOnly ? promptExamsOnly : promptWithAudio;
 
     // Montagem do Payload (Parts): array de parts para multimodalidade
-    // Estrutura obrigatória: 1. Prompt de texto, 2. Arquivos convertidos, 3. Áudio
+    // Estrutura: 1. Prompt de texto, 2. Arquivos convertidos, 3. Áudio (se houver)
     const parts: any[] = [];
     
     // 1. Prompt de texto (instruções)
@@ -328,15 +380,18 @@ ${audioBase64 ? "Áudio fornecido" : "Texto de fallback se áudio não for proce
       console.log("📤 [DEBUG] Nenhum arquivo para enviar ao Gemini");
     }
     
-    // 3. Objeto do Áudio (sempre por último)
-    parts.push({
-      inlineData: {
-        data: audioBase64,
-        mimeType: "audio/wav"
-      }
-    });
-    
-    console.log(`📤 [DEBUG] Payload final: ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s) + 1 áudio)`);
+    // 3. Objeto do Áudio (somente se houver áudio)
+    if (audioBase64) {
+      parts.push({
+        inlineData: {
+          data: audioBase64,
+          mimeType: "audio/wav"
+        }
+      });
+      console.log(`📤 [DEBUG] Payload final: ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s) + 1 áudio)`);
+    } else {
+      console.log(`📤 [DEBUG] Payload final (SOMENTE EXAMES): ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s), SEM áudio)`);
+    }
     
     // Enviar array de parts para processamento multimodal
     const result = await model.generateContent(parts);

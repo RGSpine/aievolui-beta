@@ -6,23 +6,31 @@ export async function POST(request: NextRequest) {
     // Receber FormData do frontend
     const formData = await request.formData();
     
-    // Recuperar áudio
+    // Recuperar áudio (agora opcional)
     const audioFile = formData.get('audio') as File | null;
-    if (!audioFile) {
-      return NextResponse.json(
-        { error: "Áudio não fornecido" },
-        { status: 400 }
-      );
-    }
+    let audioBase64: string | null = null;
     
-    // Converter áudio para base64
-    const audioArrayBuffer = await audioFile.arrayBuffer();
-    const audioBuffer = Buffer.from(audioArrayBuffer);
-    const audioBase64 = audioBuffer.toString('base64');
+    if (audioFile && audioFile.size > 0) {
+      // Converter áudio para base64
+      const audioArrayBuffer = await audioFile.arrayBuffer();
+      const audioBuffer = Buffer.from(audioArrayBuffer);
+      audioBase64 = audioBuffer.toString('base64');
+      console.log(`📥 [DEBUG] Áudio recebido: ${audioBuffer.length} bytes`);
+    } else {
+      console.log(`📥 [DEBUG] Nenhum áudio fornecido - modo SOMENTE EXAMES`);
+    }
     
     // Recuperar todos os arquivos de exame
     const examFilesData = formData.getAll('examFiles') as File[];
     console.log(`📥 [DEBUG] Recebidos ${examFilesData.length} arquivo(s) de exame via FormData`);
+    
+    // Validar: precisa ter áudio OU exames (pelo menos um)
+    if (!audioBase64 && examFilesData.length === 0) {
+      return NextResponse.json(
+        { error: "Forneça um áudio ou pelo menos um arquivo de exame" },
+        { status: 400 }
+      );
+    }
     
     // Converter arquivos File para formato esperado por generateEvolution
     const processedExamFiles: { base64: string; mimeType: string; fileName: string }[] = [];

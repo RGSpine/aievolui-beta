@@ -4,22 +4,39 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")   // Pooler (porta 6543) - usado pelo Prisma Client
+  directUrl = env("DIRECT_URL")     // Direct (porta 5432) - usado por migrations/introspect
+}
+
+// Enum para sistema de cargos (Roles)
+enum Role {
+  USER
+  ADMIN
 }
 
 model User {
-  id            String    @id @default(uuid())
+  id            String   @id @default(cuid())
   name          String?
-  email         String    @unique
+  email         String?    @unique
   emailVerified DateTime?
   image         String?
-  profession    String?
-  councilType   String?
-  councilNumber String?
+  role          Role     @default(USER)  // Sistema de cargos: USER ou ADMIN
+  isBlocked     Boolean  @default(false) // Controle de acesso: usuário bloqueado não pode acessar
+  
+ // --- Campos de Perfil (Todos Opcionais no Banco para suportar Google Auth) ---
+  avatarUrl     String?   // (Opcional, caso queira uma foto diferente do Google)
+  phone         String?
+  profession    String?   // <--- Opcional no banco, Obrigatório no front
+  councilType   String?   // <--- Opcional no banco, Obrigatório no front
+  councilNumber String?   // <--- Opcional (Regra do Estudante)
+  officeAddress String?
+  clinicLogoUrl String?
+
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   patients      Patient[]
+  
   accounts      Account[]
   sessions      Session[]
 }

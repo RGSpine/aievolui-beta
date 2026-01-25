@@ -3,28 +3,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter"
 import Google from "next-auth/providers/google"
 import { prisma } from "@/lib/prisma" 
 import { authConfig } from "./auth.config"
-
-// Declaração de Tipos para o TypeScript não reclamar
-declare module "next-auth" {
-  interface Session {
-    accessToken?: string
-    user: {
-      id: string
-      profession?: string | null
-      councilType?: string | null
-      councilNumber?: string | null
-    } & import("next-auth").DefaultSession["user"]
-  }
-}
-
-declare module "@auth/core/jwt" {
-  interface JWT {
-    accessToken?: string
-    profession?: string | null
-    councilType?: string | null
-    councilNumber?: string | null
-  }
-}
+// Tipos estendidos em: src/types/next-auth.d.ts
 
 export const { auth, handlers, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -68,7 +47,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
       // Fallback: redirecionar para dashboard
       return `${baseUrl}/dashboard`;
     },
-    // Busca dados no banco sempre que o token for atualizado
+    // Busca dados no banco apenas no login inicial ou quando solicitado update
     async jwt({ token, trigger, session, user, account }) {
       // Na primeira vez (login), adicionar ID do usuário e access_token do Google
       if (user) {
@@ -80,128 +59,78 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         token.accessToken = account.access_token;
       }
 
-      // Se for trigger "update", SEMPRE buscar dados frescos do banco primeiro
-      // Não confiar nos dados passados pelo cliente, sempre buscar a fonte da verdade (DB)
-      if (trigger === "update") {
-        // Se session tiver dados, mesclar temporariamente, mas o banco terá prioridade
-        if (session) {
-          if (session.profession !== undefined) token.profession = session.profession as string | null;
-          if (session.councilType !== undefined) token.councilType = session.councilType as string | null;
-          if (session.councilNumber !== undefined) token.councilNumber = session.councilNumber as string | null;
-        }
-        // IMPORTANTE: Mesmo com dados do session, vamos buscar do banco para garantir sincronização
-      }
+      // Buscar dados do banco APENAS em situações específicas:
+      // 1. Login inicial (user existe) - para pegar role e dados profissionais
+      // 2. Trigger "update" - quando o cliente solicita atualização
+      // Isso evita consultas desnecessárias ao banco em cada requisição
+      const shouldFetchFromDb = user || trigger === "update";
 
-      // SEMPRE buscar dados mais recentes do banco quando token.sub existir
-      // Isso garante que mesmo após update(), os dados estejam sincronizados com o DB
-      // Em caso de trigger "update", isso sobrescreve qualquer dado temporário do session
-      if (token.sub) {
+      if (shouldFetchFromDb && token.sub) {
         try {
-          const dbUser = await (prisma as any).user.findUnique({
+          const dbUser = await prisma.user.findUnique({
             where: { id: token.sub },
             select: {
+              role: true,
               profession: true,
               councilType: true,
               councilNumber: true,
             },
-          })
+          });
 
           if (dbUser) {
-            // SEMPRE atualizar token com dados do banco (fonte da verdade)
-            // Isso sobrescreve qualquer dado temporário do session
-            token.profession = dbUser.profession
-            token.councilType = dbUser.councilType
-            token.councilNumber = dbUser.councilNumber
+            // Atualizar token com dados do banco
+            token.role = dbUser.role;
+            token.profession = dbUser.profession;
+            token.councilType = dbUser.councilType;
+            token.councilNumber = dbUser.councilNumber;
             
             // Log em desenvolvimento para debug
-            if (process.env.NODE_ENV === 'development' && trigger === "update") {
-              console.log("🔄 JWT Callback - Dados atualizados do banco:", {
+            if (process.env.NODE_ENV === 'development') {
+              console.log("🔄 JWT Callback - Dados carregados do banco:", {
+                trigger: trigger || "signIn",
+                role: dbUser.role,
                 profession: dbUser.profession,
-                councilNumber: dbUser.councilNumber,
               });
             }
-          } else {
-            // Se não encontrar no banco, manter dados do token (ou null)
-            if (process.env.NODE_ENV === 'development') {
-              console.warn("⚠️ Usuário não encontrado no banco durante JWT callback:", token.sub);
-            }
+          } else if (process.env.NODE_ENV === 'development') {
+            console.warn("⚠️ Usuário não encontrado no banco durante JWT callback:", token.sub);
           }
         } catch (error) {
-          console.error("Erro ao buscar dados do usuário no JWT callback:", error)
+          console.error("Erro ao buscar dados do usuário no JWT callback:", error);
           // Em caso de erro, manter dados existentes no token
         }
       }
 
-      return token
+      return token;
     },
-    // ESTRATÉGIA "CONSULTA EM TEMPO REAL": Sempre buscar dados frescos do banco
-    // Com fallback gracioso para dados do token se o banco estiver lento/indisponível
+    // ESTRATÉGIA OTIMIZADA: Usar dados do token (já buscados no jwt callback)
+    // Evita consulta duplicada ao banco, prevenindo timeout
     async session({ session, token }) {
       // Passar accessToken do Google para a sessão (necessário para upload no Drive)
       if (token.accessToken && typeof token.accessToken === 'string') {
         session.accessToken = token.accessToken;
       }
 
-      if (token.sub && session.user) {
-        session.user.id = token.sub
+      if (session.user) {
+        // Usar ID do token
+        if (token.sub) {
+          session.user.id = token.sub;
+        }
         
-        // CONSULTA EM TEMPO REAL: Buscar dados diretamente do banco usando token.sub
-        // Isso garante que, no milissegundo que o banco atualizar, a sessão também atualiza
-        try {
-          const dbUser = await (prisma as any).user.findUnique({
-            where: { id: token.sub },
-            select: {
-              profession: true,
-              councilType: true,
-              councilNumber: true,
-              name: true,
-              email: true,
-              image: true,
-            },
-          })
-
-          if (dbUser) {
-            // SEMPRE usar dados do banco (fonte da verdade em tempo real)
-            // Ignorar completamente token.profession, token.councilNumber, etc.
-            session.user.profession = dbUser.profession
-            session.user.councilType = dbUser.councilType
-            session.user.councilNumber = dbUser.councilNumber
-            session.user.name = dbUser.name
-            session.user.email = dbUser.email
-            session.user.image = dbUser.image
-          } else {
-            // Se não encontrar no banco, usar dados do token como fallback
-            // (melhor ter dados desatualizados do que null)
-            session.user.profession = token.profession ?? null
-            session.user.councilType = token.councilType ?? null
-            session.user.councilNumber = token.councilNumber ?? null
-          }
-        } catch (error) {
-          // FALLBACK GRACIOSO: Se a consulta ao banco falhar (ETIMEDOUT, etc.),
-          // usar dados do token como "pneu de estepe" para não quebrar a autenticação
-          console.error("⚠️ Erro ao buscar dados do usuário no Session callback (usando fallback do token):", error)
-          
-          // Usar dados do token como fallback (mesmo que possam estar desatualizados)
-          // Isso garante que o usuário consiga logar mesmo se o banco estiver lento
-          session.user.profession = token.profession ?? null
-          session.user.councilType = token.councilType ?? null
-          session.user.councilNumber = token.councilNumber ?? null
-          
-          // Manter name, email, image do token se disponíveis
-          if (!session.user.name && token.name) session.user.name = token.name as string
-          if (!session.user.email && token.email) session.user.email = token.email as string
-          if (!session.user.image && token.picture) session.user.image = token.picture as string
-        }
-      } else {
-        // Se não tiver token.sub, usar dados do token como fallback
-        if (session.user) {
-          session.user.profession = token.profession ?? null
-          session.user.councilType = token.councilType ?? null
-          session.user.councilNumber = token.councilNumber ?? null
-        }
+        // Usar dados já buscados no JWT callback (sem nova consulta ao banco)
+        // O JWT callback já garantiu que esses dados estão atualizados
+        session.user.role = token.role ?? null;
+        session.user.profession = token.profession ?? null;
+        session.user.councilType = token.councilType ?? null;
+        session.user.councilNumber = token.councilNumber ?? null;
+        
+        // Manter name, email, image do token se disponíveis
+        if (token.name) session.user.name = token.name as string;
+        if (token.email) session.user.email = token.email as string;
+        if (token.picture) session.user.image = token.picture as string;
       }
       
-      return session
+      return session;
     },
   },
 })

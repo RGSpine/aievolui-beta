@@ -27,14 +27,24 @@ export default function Home() {
             Grave o áudio da consulta e receba o prontuário e o resumo clínico prontos em segundos. 
             Foco no paciente, não no papel.
           </p>
-          <Link href="/dashboard/new-evolution">
-            <Button
-              size="lg"
-              className="bg-blue-600 hover:bg-blue-700 text-white text-lg px-8 py-6 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105"
-            >
-              Testar o Beta Gratuitamente
-            </Button>
-          </Link>
+          <div className="flex flex-col items-center gap-5">
+            <Link href="/login">
+              <Button
+                size="lg"
+                className="bg-white text-blue-600 text-xl font-semibold px-8 py-6 rounded-lg shadow-xl hover:bg-slate-100 hover:shadow-2xl transition-all transform hover:scale-105"
+              >
+                Fazer Login
+              </Button>
+            </Link>
+            <Link href="/register">
+              <Button
+                size="lg"
+                className="bg-blue-600 hover:bg-blue-700 text-white text-lg px-8 py-6 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105"
+              >
+                Não tem login? Cadastre aqui
+              </Button>
+            </Link>
+          </div>
         </div>
       </section>
 
