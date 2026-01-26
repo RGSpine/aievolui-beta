@@ -84,6 +84,7 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
         profession: true,
         councilType: true,
         councilNumber: true,
+        phone: true,
         createdAt: true,
       },
     });
