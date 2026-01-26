@@ -4,7 +4,7 @@ import { auth } from "@/auth";
 import jsPDF from "jspdf";
 import { sendEvolutionEmail } from "@/lib/email";
 import { saveEvolution } from "./patient";
-import { createSupabaseAdminClient } from "@/lib/supabase";
+import { createSupabaseAdminClient } from "@/lib/supabase-server";
 
 export interface GeneratePDFResult {
   success: boolean;
