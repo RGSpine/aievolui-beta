@@ -143,12 +143,12 @@ export default function RegisterPage() {
       const formData = new FormData();
       formData.append("fullName", data.fullName);
       formData.append("email", data.email);
-      formData.append("phone", data.phone);
+      formData.append("phone", data.phone ?? "");
       formData.append("password", data.password);
       formData.append("profession", data.profession);
       formData.append("councilType", data.councilType);
-      formData.append("councilNumber", data.councilNumber);
-      formData.append("officeAddress", data.officeAddress);
+      formData.append("councilNumber", data.councilNumber ?? "");
+      formData.append("officeAddress", data.officeAddress ?? "");
 
       const logoFile = data.clinicLogo?.[0];
       if (logoFile) {
