@@ -487,3 +487,68 @@ export async function deletePatient(patientId: string): Promise<DeletePatientRes
   }
 }
 
+// ========== DELETAR EVOLUÇÃO ==========
+
+export interface DeleteEvolutionResult {
+  success: boolean;
+  error?: string;
+}
+
+// Deletar uma evolução específica
+export async function deleteEvolution(evolutionId: string): Promise<DeleteEvolutionResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+    
+    if (authError || !authUser?.email) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+
+    // Buscar o usuário no banco
+    const dbUser = await prisma.user.findUnique({
+      where: { email: authUser.email },
+      select: { id: true },
+    });
+
+    if (!dbUser) {
+      return { success: false, error: "Usuário não encontrado" };
+    }
+
+    // Verificar se a evolução pertence a um paciente do usuário
+    const evolution = await prisma.evolution.findFirst({
+      where: {
+        id: evolutionId,
+        patient: {
+          userId: dbUser.id,
+        },
+      },
+      select: {
+        id: true,
+        patientId: true,
+      },
+    });
+
+    if (!evolution) {
+      return { success: false, error: "Evolução não encontrada ou não pertence a você" };
+    }
+
+    // Deletar a evolução
+    await prisma.evolution.delete({
+      where: { id: evolutionId },
+    });
+
+    // Revalidar páginas
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/patients");
+    revalidatePath(`/dashboard/patients/${evolution.patientId}`);
+
+    return { success: true };
+  } catch (error) {
+    console.error("Erro ao deletar evolução:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao deletar evolução",
+    };
+  }
+}
+

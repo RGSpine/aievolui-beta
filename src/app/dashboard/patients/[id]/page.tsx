@@ -11,12 +11,13 @@ import {
   Download,
   User,
   Clock,
-  FolderOpen
+  FolderOpen,
+  Trash2
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { getPatientEvolutions, type EvolutionSummary } from "@/app/actions/patient";
+import { getPatientEvolutions, deleteEvolution, type EvolutionSummary } from "@/app/actions/patient";
 
 export default function PatientDetailPage() {
   const params = useParams();
@@ -30,6 +31,8 @@ export default function PatientDetailPage() {
     diagnosis: string | null;
   } | null>(null);
   const [evolutions, setEvolutions] = useState<EvolutionSummary[]>([]);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     const loadData = async () => {
@@ -79,6 +82,27 @@ export default function PatientDetailPage() {
     const maxLength = 150;
     const clean = content.replace(/\n/g, ' ').trim();
     return clean.length > maxLength ? clean.slice(0, maxLength) + '...' : clean;
+  };
+
+  // Deletar evolução
+  const handleDeleteEvolution = async (evolutionId: string) => {
+    setIsDeleting(true);
+    try {
+      const result = await deleteEvolution(evolutionId);
+      
+      if (result.success) {
+        setEvolutions(evolutions.filter(e => e.id !== evolutionId));
+        toast.success("Evolução excluída com sucesso");
+      } else {
+        toast.error(result.error || "Erro ao excluir evolução");
+      }
+    } catch (error) {
+      console.error("Erro ao excluir evolução:", error);
+      toast.error("Erro ao excluir evolução");
+    } finally {
+      setIsDeleting(false);
+      setDeleteConfirm(null);
+    }
   };
 
   if (isLoading) {
@@ -223,7 +247,7 @@ export default function PatientDetailPage() {
                     </div>
 
                     {/* Ações */}
-                    <div className="flex-shrink-0">
+                    <div className="flex-shrink-0 flex items-center gap-2">
                       {evolution.pdfUrl ? (
                         <a 
                           href={evolution.pdfUrl} 
@@ -250,8 +274,50 @@ export default function PatientDetailPage() {
                           Sem PDF
                         </Button>
                       )}
+                      
+                      {/* Botão Excluir */}
+                      <Button 
+                        variant="ghost" 
+                        size="sm"
+                        onClick={() => setDeleteConfirm(evolution.id)}
+                        className="text-white hover:text-red-400 hover:bg-red-500/10"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
                     </div>
                   </div>
+                  
+                  {/* Modal de Confirmação */}
+                  {deleteConfirm === evolution.id && (
+                    <div className="mt-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
+                      <p className="text-slate-200 mb-4">
+                        Deseja apagar o registro dessa evolução?
+                      </p>
+                      <div className="flex gap-3 justify-end">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setDeleteConfirm(null)}
+                          disabled={isDeleting}
+                          className="border-slate-600 text-slate-300 hover:bg-slate-700"
+                        >
+                          Não
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => handleDeleteEvolution(evolution.id)}
+                          disabled={isDeleting}
+                          className="bg-red-600 hover:bg-red-700 text-white"
+                        >
+                          {isDeleting ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            "Sim"
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             ))}
