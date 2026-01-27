@@ -14,14 +14,30 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://www.aievolui.com.br"),
   title: "AI.Evolui - Evoluções Clínicas Inteligentes",
   description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
   openGraph: {
     title: "AI.Evolui - Evoluções Clínicas Inteligentes",
     description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
+    url: "https://www.aievolui.com.br",
     siteName: "AI.Evolui",
     locale: "pt_BR",
     type: "website",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "AI.Evolui - Evoluções Clínicas Inteligentes",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "AI.Evolui - Evoluções Clínicas Inteligentes",
+    description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
+    images: ["/og-image.png"],
   },
 };
 
