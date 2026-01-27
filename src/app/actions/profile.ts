@@ -1,6 +1,5 @@
 "use server";
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
@@ -36,14 +35,25 @@ export interface DeleteAccountResult {
 // Obter dados do perfil do usuário logado
 export async function getMyProfile(): Promise<GetProfileResult> {
   try {
-    const session = await auth();
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
     
-    if (!session?.user?.email) {
+    // Log para debug em produção
+    if (process.env.NODE_ENV === 'production') {
+      console.log("[getMyProfile] Auth check:", { 
+        hasUser: !!authUser, 
+        email: authUser?.email || 'null',
+        error: authError?.message || 'none' 
+      });
+    }
+    
+    if (authError || !authUser?.email) {
+      console.warn("[getMyProfile] Autenticação falhou:", authError?.message || "Sem email");
       return { success: false, error: "Usuário não autenticado" };
     }
 
     const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
+      where: { email: authUser.email },
       select: {
         id: true,
         name: true,
@@ -78,14 +88,15 @@ export async function updateMyProfile(data: {
   officeAddress?: string;
 }): Promise<UpdateProfileResult> {
   try {
-    const session = await auth();
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
     
-    if (!session?.user?.email) {
+    if (authError || !authUser?.email) {
       return { success: false, error: "Usuário não autenticado" };
     }
 
     await prisma.user.update({
-      where: { email: session.user.email },
+      where: { email: authUser.email },
       data: {
         name: data.name,
         phone: data.phone || null,
@@ -108,15 +119,16 @@ export async function updateMyProfile(data: {
 // Nota: Mantemos nome, email, phone e profession para fins internos
 export async function deleteMyAccount(): Promise<DeleteAccountResult> {
   try {
-    const session = await auth();
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
     
-    if (!session?.user?.email) {
+    if (authError || !authUser?.email) {
       return { success: false, error: "Usuário não autenticado" };
     }
 
     // Buscar dados do usuário antes de deletar
     const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
+      where: { email: authUser.email },
       select: {
         id: true,
         name: true,

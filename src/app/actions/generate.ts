@@ -1,10 +1,10 @@
 "use server";
 
-import { auth } from "@/auth";
 import jsPDF from "jspdf";
 import { sendEvolutionEmail } from "@/lib/email";
 import { saveEvolution } from "./patient";
-import { createSupabaseAdminClient } from "@/lib/supabase-server";
+import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
+import { prisma } from "@/lib/prisma";
 
 export interface GeneratePDFResult {
   success: boolean;
@@ -42,8 +42,20 @@ export async function generatePDF(
   patientData: PatientData
 ): Promise<GeneratePDFResult> {
   try {
-    // MVP SEM AUTENTICAÇÃO: Session é opcional
-    const session = await auth();
+    // Buscar dados do usuário autenticado via Supabase (como fallback)
+    let userFromDb: { name: string | null; profession: string | null; councilType: string | null; councilNumber: string | null } | null = null;
+    try {
+      const supabase = await createSupabaseServerClient();
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (authUser?.email) {
+        userFromDb = await prisma.user.findUnique({
+          where: { email: authUser.email },
+          select: { name: true, profession: true, councilType: true, councilNumber: true },
+        });
+      }
+    } catch (e) {
+      // Ignorar erros de autenticação - dados do profissional virão do formulário
+    }
 
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -207,17 +219,17 @@ export async function generatePDF(
     doc.text("Dados do Profissional:", margin, yPosition);
     yPosition += 10;
 
-    // Adicionar dados do profissional (prioridade: dados do formulário > sessão > fallback)
+    // Adicionar dados do profissional (prioridade: dados do formulário > banco > fallback)
     const professionalName =
       patientData.professionalName ||
-      session?.user?.name ||
+      userFromDb?.name ||
       "Doutor(a)";
     const profession =
-      patientData.profession || session?.user?.profession || "";
+      patientData.profession || userFromDb?.profession || "";
     const councilType =
-      patientData.councilType || session?.user?.councilType || "";
+      patientData.councilType || userFromDb?.councilType || "";
     const councilNumber =
-      patientData.councilNumber || session?.user?.councilNumber || "";
+      patientData.councilNumber || userFromDb?.councilNumber || "";
     const email = patientData.email || "";
 
     doc.text(`Nome: ${professionalName}`, margin, yPosition);

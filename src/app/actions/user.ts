@@ -1,8 +1,8 @@
 "use server";
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 export interface UpdateUserProfileInput {
   profession?: string;
@@ -19,12 +19,26 @@ export async function updateUserProfile(
   data: UpdateUserProfileInput
 ): Promise<UpdateUserProfileResult> {
   try {
-    const session = await auth();
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
 
-    if (!session?.user?.id) {
+    if (authError || !authUser?.email) {
       return {
         success: false,
         error: "Usuário não autenticado",
+      };
+    }
+
+    // Buscar usuário no banco
+    const dbUser = await prisma.user.findUnique({
+      where: { email: authUser.email },
+      select: { id: true },
+    });
+
+    if (!dbUser) {
+      return {
+        success: false,
+        error: "Usuário não encontrado",
       };
     }
 
@@ -58,7 +72,7 @@ export async function updateUserProfile(
     // Só fazer update se houver algo para atualizar
     if (Object.keys(updateData).length > 0) {
       await prisma.user.update({
-        where: { id: session.user.id as string },
+        where: { id: dbUser.id },
         data: updateData,
       });
     }

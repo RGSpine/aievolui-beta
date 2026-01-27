@@ -1,7 +1,7 @@
 "use server";
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 // Tipos para estatísticas
 export interface DailyStats {
@@ -264,14 +264,25 @@ function calculateAchievements(
 // Obter estatísticas detalhadas
 export async function getDetailedStats(): Promise<GetDetailedStatsResult> {
   try {
-    const session = await auth();
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
     
-    if (!session?.user?.email) {
+    // Log para debug em produção
+    if (process.env.NODE_ENV === 'production') {
+      console.log("[getDetailedStats] Auth check:", { 
+        hasUser: !!authUser, 
+        email: authUser?.email || 'null',
+        error: authError?.message || 'none' 
+      });
+    }
+    
+    if (authError || !authUser?.email) {
+      console.warn("[getDetailedStats] Autenticação falhou:", authError?.message || "Sem email");
       return { success: false, error: "Usuário não autenticado" };
     }
 
     const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
+      where: { email: authUser.email },
       select: { id: true, createdAt: true },
     });
 

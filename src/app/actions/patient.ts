@@ -1,6 +1,5 @@
 "use server";
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
@@ -440,15 +439,16 @@ export interface DeletePatientResult {
 // Deletar paciente e todas as suas evoluções
 export async function deletePatient(patientId: string): Promise<DeletePatientResult> {
   try {
-    const session = await auth();
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
     
-    if (!session?.user?.email) {
+    if (authError || !authUser?.email) {
       return { success: false, error: "Usuário não autenticado" };
     }
 
     // Buscar o usuário no banco
     const dbUser = await prisma.user.findUnique({
-      where: { email: session.user.email },
+      where: { email: authUser.email },
       select: { id: true },
     });
 
