@@ -330,8 +330,9 @@ export async function generatePDF(
         // Tentar fazer upload do PDF para o Supabase Storage (usando admin client para bypass de RLS)
         try {
           const supabaseAdmin = createSupabaseAdminClient();
-          const currentSession = await auth();
-          const userId = currentSession?.user?.email?.replace(/[^a-zA-Z0-9]/g, '_') || 'anonymous';
+          const supabase = await createSupabaseServerClient();
+          const { data: { user: currentUser } } = await supabase.auth.getUser();
+          const userId = currentUser?.email?.replace(/[^a-zA-Z0-9]/g, '_') || 'anonymous';
           const timestamp = Date.now();
           const safeFileName = `${userId}/${timestamp}-${patientData.nome.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
           
