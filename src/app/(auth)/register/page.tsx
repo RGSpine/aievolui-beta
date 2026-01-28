@@ -184,6 +184,9 @@ export default function RegisterPage() {
         <p className="text-sm text-slate-400">
           Complete seus dados para acessar o AI.Evolui
         </p>
+        <p className="text-xs text-slate-500 mt-2">
+          Os dados profissionais aqui preenchidos serão automaticamente inseridos em cada evolução gerada, agilizando seu trabalho.
+        </p>
       </div>
 
       <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
