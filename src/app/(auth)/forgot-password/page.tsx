@@ -150,8 +150,7 @@ export default function ForgotPasswordPage() {
         </p>
         <Button
           type="button"
-          variant="outline"
-          className="w-full border-slate-700 text-slate-300 hover:bg-slate-800"
+          className="w-full bg-blue-600 text-white hover:bg-blue-700"
           onClick={handleResendConfirmation}
           disabled={isResending}
         >
