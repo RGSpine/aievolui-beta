@@ -86,12 +86,12 @@ export async function resendConfirmationAction(email: string): Promise<ResendCon
       return { success: false, error: "Este e-mail já foi confirmado. Tente fazer login." };
     }
 
-    // Gerar novo link de confirmação usando o admin client
+    // Gerar novo link de confirmação usando magiclink (confirma o email automaticamente)
     const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-      type: 'signup',
+      type: 'magiclink',
       email: email,
       options: {
-        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.aievolui.com.br'}/login`,
+        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.aievolui.com.br'}/dashboard`,
       },
     });
 
