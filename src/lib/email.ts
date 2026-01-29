@@ -102,3 +102,91 @@ export async function sendEvolutionEmail(
   }
 }
 
+/**
+ * Envia um email de confirmação de cadastro
+ * @param to Email do destinatário
+ * @param confirmationLink Link de confirmação do Supabase
+ * @param userName Nome do usuário (opcional)
+ */
+export async function sendConfirmationEmail(
+  to: string,
+  confirmationLink: string,
+  userName?: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const emailUser = process.env.EMAIL_USER;
+    const emailPass = process.env.EMAIL_PASS;
+
+    console.log("📧 [CONFIRMATION] Iniciando envio de email de confirmação...");
+    console.log("📧 [CONFIRMATION] Destinatário:", to);
+
+    if (!emailUser || !emailPass) {
+      console.error("❌ [CONFIRMATION] Credenciais de email não configuradas");
+      return { success: false, error: "Configuração de email incompleta" };
+    }
+
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: emailUser,
+        pass: emailPass,
+      },
+    });
+
+    const greeting = userName ? `Olá, ${userName}` : "Olá";
+
+    const info = await transporter.sendMail({
+      from: `"AI.Evolui" <${emailUser}>`,
+      to: to,
+      subject: "Confirme seu cadastro - AI.Evolui",
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f8fafc;">
+          <div style="background-color: #0f172a; padding: 30px; border-radius: 12px;">
+            <h1 style="color: #3b82f6; margin: 0 0 10px 0; font-size: 28px;">AI.Evolui</h1>
+            <p style="color: #94a3b8; margin: 0; font-size: 14px;">Evoluções Clínicas Inteligentes</p>
+          </div>
+          
+          <div style="background-color: white; padding: 30px; border-radius: 12px; margin-top: 20px;">
+            <p style="font-size: 18px; color: #1e293b; margin: 0 0 20px 0;">
+              ${greeting}! 👋
+            </p>
+            
+            <p style="font-size: 16px; line-height: 1.6; color: #475569; margin: 0 0 25px 0;">
+              Seu cadastro no AI.Evolui foi realizado com sucesso! Para começar a usar a plataforma, confirme seu e-mail clicando no botão abaixo:
+            </p>
+            
+            <div style="text-align: center; margin: 30px 0;">
+              <a href="${confirmationLink}" 
+                 style="display: inline-block; background-color: #3b82f6; color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 16px;">
+                Confirmar meu e-mail
+              </a>
+            </div>
+            
+            <p style="font-size: 14px; color: #64748b; margin: 25px 0 0 0;">
+              Se o botão não funcionar, copie e cole este link no seu navegador:
+            </p>
+            <p style="font-size: 12px; color: #3b82f6; word-break: break-all; margin: 10px 0 0 0;">
+              ${confirmationLink}
+            </p>
+          </div>
+          
+          <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">
+            <p style="margin: 0;">Este é um email automático do AI.Evolui.</p>
+            <p style="margin: 5px 0 0 0;">Se você não solicitou este cadastro, ignore este email.</p>
+          </div>
+        </div>
+      `,
+    });
+
+    console.log("✅ [CONFIRMATION] Email de confirmação enviado!");
+    console.log("✅ [CONFIRMATION] Message ID:", info.messageId);
+    return { success: true };
+  } catch (error) {
+    console.error("❌ [CONFIRMATION] Erro ao enviar email:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao enviar email",
+    };
+  }
+}
+

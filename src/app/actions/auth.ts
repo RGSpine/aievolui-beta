@@ -1,6 +1,6 @@
 "use server";
 
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 
 export interface SignupActionResult {
@@ -60,30 +60,67 @@ export async function forgotPasswordAction(email: string): Promise<ForgotPasswor
 // Ação para reenviar e-mail de confirmação
 export async function resendConfirmationAction(email: string): Promise<ResendConfirmationResult> {
   try {
-    let supabase;
-    try {
-      supabase = await createSupabaseServerClient();
-    } catch (error) {
-      console.error("Erro ao criar cliente Supabase:", error);
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : "Supabase não configurado no ambiente.",
-      };
+    // Usar o admin client para ter mais controle
+    const supabaseAdmin = createSupabaseAdminClient();
+    
+    console.log(`[resendConfirmation] Tentando reenviar para: ${email}`);
+
+    // Primeiro, verificar se o usuário existe e não está confirmado
+    const { data: userData, error: userError } = await supabaseAdmin.auth.admin.listUsers();
+    
+    if (userError) {
+      console.error("[resendConfirmation] Erro ao listar usuários:", userError);
+      return { success: false, error: "Erro ao verificar usuário." };
     }
 
-    const { error } = await supabase.auth.resend({
+    const user = userData.users.find(u => u.email?.toLowerCase() === email.toLowerCase());
+    
+    if (!user) {
+      console.log("[resendConfirmation] Usuário não encontrado");
+      // Não revelar se o email existe ou não por segurança
+      return { success: true }; // Retorna sucesso mesmo assim
+    }
+
+    if (user.email_confirmed_at) {
+      console.log("[resendConfirmation] Email já confirmado");
+      return { success: false, error: "Este e-mail já foi confirmado. Tente fazer login." };
+    }
+
+    // Gerar novo link de confirmação usando o admin client
+    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
       type: 'signup',
-      email,
+      email: email,
+      options: {
+        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.aievolui.com.br'}/login`,
+      },
     });
 
-    if (error) {
-      console.error("Erro ao reenviar e-mail de confirmação:", error);
-      if (error.message.includes("already confirmed")) {
-        return { success: false, error: "Este e-mail já foi confirmado. Tente fazer login." };
-      }
-      return { success: false, error: error.message };
+    if (linkError) {
+      console.error("[resendConfirmation] Erro ao gerar link:", linkError);
+      return { success: false, error: "Erro ao gerar link de confirmação." };
     }
 
+    if (!linkData?.properties?.action_link) {
+      console.error("[resendConfirmation] Link não gerado");
+      return { success: false, error: "Erro ao gerar link de confirmação." };
+    }
+
+    console.log(`[resendConfirmation] Link gerado com sucesso para ${email}`);
+
+    // Enviar email manualmente usando nosso sistema de email
+    const { sendConfirmationEmail } = await import("@/lib/email");
+    const emailResult = await sendConfirmationEmail(
+      email,
+      linkData.properties.action_link,
+      user.user_metadata?.name || email.split('@')[0]
+    );
+
+    if (!emailResult.success) {
+      console.error("[resendConfirmation] Erro ao enviar email:", emailResult.error);
+      return { success: false, error: "Erro ao enviar e-mail. Tente novamente." };
+    }
+
+    console.log(`[resendConfirmation] Email enviado com sucesso para ${email}`);
     return { success: true };
   } catch (error) {
     console.error("Erro no resendConfirmationAction:", error);
