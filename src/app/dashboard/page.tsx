@@ -108,6 +108,18 @@ export default function DashboardPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
+              <div className="mb-4 p-3 bg-slate-800/50 rounded-lg">
+                <div className="flex justify-between items-center">
+                  <span className="text-sm text-slate-400">Pacientes cadastrados:</span>
+                  <span className="text-lg font-semibold text-blue-400">
+                    {isLoadingStats ? (
+                      <Loader2 className="w-4 h-4 animate-spin inline" />
+                    ) : (
+                      stats?.totalPatients ?? 0
+                    )}
+                  </span>
+                </div>
+              </div>
               <Link href="/dashboard/patients">
                 <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
                   Ver Todos

@@ -14,7 +14,15 @@ import {
   Users,
   FileText,
   BarChart3,
-  Trophy
+  Trophy,
+  Settings2,
+  X,
+  Check,
+  Clock,
+  AlertTriangle,
+  Plus,
+  Pencil,
+  Trash2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +32,12 @@ import {
   type DetailedStats,
   type AchievementData 
 } from "@/app/actions/stats";
+import {
+  getGoals,
+  setGoal,
+  deleteGoalByType,
+  type GoalWithProgress
+} from "@/app/actions/goals";
 import {
   AreaChart,
   Area,
@@ -44,28 +58,171 @@ export default function StatsPage() {
   const [stats, setStats] = useState<DetailedStats | null>(null);
   const [chartView, setChartView] = useState<ChartView>('daily');
   const [isExporting, setIsExporting] = useState(false);
+  
+  // Estados para metas de volume (suporta múltiplas metas)
+  const [goals, setGoalsState] = useState<GoalWithProgress[]>([]);
+  const [showGoalModal, setShowGoalModal] = useState(false);
+  const [editingGoalType, setEditingGoalType] = useState<string | null>(null); // null = nova meta, "WEEKLY" ou "MONTHLY" = editando
+  const [goalTarget, setGoalTarget] = useState<string>("");
+  const [goalType, setGoalType] = useState<string>("MONTHLY");
+  const [isSavingGoal, setIsSavingGoal] = useState(false);
+  const [shownAlerts, setShownAlerts] = useState<Set<string>>(new Set()); // Evitar mostrar alertas repetidos
 
+  // Carregar dados
   useEffect(() => {
-    const loadStats = async () => {
+    const loadData = async () => {
       try {
-        const result = await getDetailedStats();
+        // Carregar estatísticas e metas em paralelo
+        const [statsResult, goalsResult] = await Promise.all([
+          getDetailedStats(),
+          getGoals()
+        ]);
         
-        if (!result.success || !result.stats) {
-          toast.error(result.error || "Erro ao carregar estatísticas");
+        if (!statsResult.success || !statsResult.stats) {
+          toast.error(statsResult.error || "Erro ao carregar estatísticas");
           return;
         }
 
-        setStats(result.stats);
+        setStats(statsResult.stats);
+        
+        // Carregar metas
+        if (goalsResult.success && goalsResult.goals) {
+          setGoalsState(goalsResult.goals);
+          
+          // Mostrar alertas de marcos e prazos
+          goalsResult.goals.forEach(g => {
+            const alertKey = `${g.goal.type}-${g.progressPercent}`;
+            
+            // Alerta de marco
+            if (g.milestoneAlert && !shownAlerts.has(alertKey)) {
+              if (g.milestoneAlert.milestone === 100) {
+                toast.success(g.milestoneAlert.message, { 
+                  icon: "🏆",
+                  duration: 5000
+                });
+              } else {
+                toast.info(g.milestoneAlert.message, { duration: 4000 });
+              }
+              setShownAlerts(prev => new Set(prev).add(alertKey));
+            }
+            
+            // Alerta de prazo
+            const deadlineKey = `deadline-${g.goal.type}-${g.daysRemaining}`;
+            if (g.deadlineAlert && !shownAlerts.has(deadlineKey)) {
+              if (g.deadlineAlert.urgency === "critical") {
+                toast.warning(g.deadlineAlert.message, { 
+                  icon: "⚠️",
+                  duration: 5000
+                });
+              } else if (g.deadlineAlert.urgency === "expired") {
+                toast.error(g.deadlineAlert.message, { duration: 5000 });
+              } else {
+                toast.info(g.deadlineAlert.message, { duration: 4000 });
+              }
+              setShownAlerts(prev => new Set(prev).add(deadlineKey));
+            }
+          });
+        }
       } catch (error) {
-        console.error("Erro ao carregar estatísticas:", error);
+        console.error("Erro ao carregar dados:", error);
         toast.error("Erro ao carregar estatísticas");
       } finally {
         setIsLoading(false);
       }
     };
 
-    loadStats();
+    loadData();
   }, []);
+
+  // Abrir modal para adicionar nova meta
+  const openAddGoalModal = () => {
+    // Verificar quais tipos já existem
+    const existingTypes = goals.map(g => g.goal.type);
+    
+    if (existingTypes.length >= 2) {
+      toast.info("Você já possui metas semanal e mensal definidas. Edite uma delas.");
+      return;
+    }
+    
+    // Selecionar automaticamente o tipo que ainda não existe
+    if (!existingTypes.includes("WEEKLY")) {
+      setGoalType("WEEKLY");
+    } else if (!existingTypes.includes("MONTHLY")) {
+      setGoalType("MONTHLY");
+    }
+    
+    setEditingGoalType(null);
+    setGoalTarget("");
+    setShowGoalModal(true);
+  };
+
+  // Abrir modal para editar meta existente
+  const openEditGoalModal = (goal: GoalWithProgress) => {
+    setEditingGoalType(goal.goal.type);
+    setGoalType(goal.goal.type);
+    setGoalTarget(goal.goal.target.toString());
+    setShowGoalModal(true);
+  };
+
+  // Função para salvar meta
+  const handleSaveGoal = async () => {
+    const target = parseInt(goalTarget);
+    if (isNaN(target) || target < 1 || target > 9999) {
+      toast.error("Meta deve ser um número entre 1 e 9999");
+      return;
+    }
+    
+    setIsSavingGoal(true);
+    try {
+      const result = await setGoal(target, goalType);
+      if (result.success && result.goal) {
+        // Recarregar todas as metas
+        const goalsResult = await getGoals();
+        if (goalsResult.success && goalsResult.goals) {
+          setGoalsState(goalsResult.goals);
+        }
+        toast.success("Meta salva com sucesso!");
+        setShowGoalModal(false);
+      } else {
+        toast.error(result.error || "Erro ao salvar meta");
+      }
+    } catch (error) {
+      toast.error("Erro ao salvar meta");
+    } finally {
+      setIsSavingGoal(false);
+    }
+  };
+
+  // Função para remover meta por tipo
+  const handleDeleteGoal = async (type: string) => {
+    setIsSavingGoal(true);
+    try {
+      const result = await deleteGoalByType(type);
+      if (result.success) {
+        setGoalsState(prev => prev.filter(g => g.goal.type !== type));
+        toast.success("Meta removida");
+        setShowGoalModal(false);
+      } else {
+        toast.error(result.error || "Erro ao remover meta");
+      }
+    } catch (error) {
+      toast.error("Erro ao remover meta");
+    } finally {
+      setIsSavingGoal(false);
+    }
+  };
+
+  // Verificar se pode adicionar nova meta
+  const canAddNewGoal = goals.length < 2;
+  
+  // Obter tipos disponíveis para nova meta
+  const getAvailableTypes = () => {
+    const existingTypes = goals.map(g => g.goal.type);
+    const types = [];
+    if (!existingTypes.includes("WEEKLY")) types.push("WEEKLY");
+    if (!existingTypes.includes("MONTHLY")) types.push("MONTHLY");
+    return types;
+  };
 
   const getChartData = () => {
     if (!stats) return [];
@@ -309,6 +466,266 @@ export default function StatsPage() {
             </CardContent>
           </Card>
         </div>
+
+        {/* Card de Metas de Volume */}
+        <Card className="bg-slate-900 border-slate-800 mb-8">
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-slate-100 flex items-center gap-2">
+                <Target className="h-5 w-5 text-cyan-500" />
+                Metas de Volume
+              </CardTitle>
+              {canAddNewGoal && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={openAddGoalModal}
+                  className="border-cyan-500/50 text-cyan-400 hover:bg-cyan-500/10"
+                >
+                  <Plus className="h-4 w-4 mr-2" />
+                  Adicionar Meta
+                </Button>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {goals.length > 0 ? (
+              <div className="space-y-6">
+                {goals.map((g) => (
+                  <div key={g.goal.id} className="p-4 bg-slate-800/50 rounded-lg border border-slate-700">
+                    {/* Header da meta */}
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-2">
+                        <span className={`px-2 py-1 rounded text-xs font-medium ${
+                          g.goal.type === "WEEKLY" 
+                            ? "bg-blue-500/20 text-blue-400" 
+                            : "bg-purple-500/20 text-purple-400"
+                        }`}>
+                          {g.goal.type === "WEEKLY" ? "Semanal" : "Mensal"}
+                        </span>
+                        {g.deadlineAlert && (
+                          <span className={`px-2 py-1 rounded text-xs font-medium flex items-center gap-1 ${
+                            g.deadlineAlert.urgency === "critical" 
+                              ? "bg-red-500/20 text-red-400"
+                              : g.deadlineAlert.urgency === "expired"
+                                ? "bg-red-600/30 text-red-300"
+                                : "bg-yellow-500/20 text-yellow-400"
+                          }`}>
+                            <Clock className="h-3 w-3" />
+                            {g.daysRemaining} dias
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => openEditGoalModal(g)}
+                          className="p-1.5 rounded hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
+                          title="Editar meta"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteGoal(g.goal.type)}
+                          className="p-1.5 rounded hover:bg-red-500/20 text-slate-400 hover:text-red-400 transition-colors"
+                          title="Remover meta"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Progresso */}
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-slate-300 text-sm">Progresso</span>
+                      <span className="text-lg font-semibold text-white">
+                        {g.currentProgress} / {g.goal.target}
+                      </span>
+                    </div>
+                    
+                    {/* Barra de progresso */}
+                    <div className="relative mb-3">
+                      <div className="h-3 bg-slate-700 rounded-full overflow-hidden">
+                        <div 
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            g.progressPercent >= 100 
+                              ? "bg-gradient-to-r from-green-500 to-emerald-400" 
+                              : g.progressPercent >= 75 
+                                ? "bg-gradient-to-r from-cyan-500 to-blue-500"
+                                : g.progressPercent >= 50
+                                  ? "bg-gradient-to-r from-yellow-500 to-orange-500"
+                                  : "bg-gradient-to-r from-slate-500 to-slate-400"
+                          }`}
+                          style={{ width: `${g.progressPercent}%` }}
+                        />
+                      </div>
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <span className="text-xs font-bold text-white drop-shadow-lg">
+                          {g.progressPercent}%
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Mensagem de status */}
+                    <div className="text-sm">
+                      {g.progressPercent >= 100 ? (
+                        <p className="text-green-400 font-medium flex items-center gap-2">
+                          <Trophy className="h-4 w-4" />
+                          Meta atingida!
+                        </p>
+                      ) : g.progressPercent >= 80 ? (
+                        <p className="text-cyan-400">Quase la! Faltam {g.goal.target - g.currentProgress} atendimentos.</p>
+                      ) : g.progressPercent >= 50 ? (
+                        <p className="text-yellow-400">Bom progresso! Metade do caminho.</p>
+                      ) : g.progressPercent >= 20 ? (
+                        <p className="text-slate-400">Continue assim!</p>
+                      ) : (
+                        <p className="text-slate-500">Vamos comecar!</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                {/* Botao para adicionar mais uma meta se so tiver 1 */}
+                {goals.length === 1 && (
+                  <button
+                    onClick={openAddGoalModal}
+                    className="w-full p-4 border-2 border-dashed border-slate-700 rounded-lg text-slate-400 hover:border-cyan-500/50 hover:text-cyan-400 transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Plus className="h-5 w-5" />
+                    Adicionar meta {goals[0].goal.type === "WEEKLY" ? "mensal" : "semanal"}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="text-center py-8">
+                <Target className="h-12 w-12 mx-auto text-slate-600 mb-4" />
+                <p className="text-slate-400 mb-4">
+                  Defina metas de atendimentos para acompanhar seu progresso
+                </p>
+                <Button
+                  onClick={openAddGoalModal}
+                  className="bg-cyan-600 hover:bg-cyan-700"
+                >
+                  Definir Minha Meta
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Modal de Configuracao de Meta */}
+        {showGoalModal && (
+          <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+            <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 w-full max-w-md">
+              <div className="flex items-center justify-between mb-6">
+                <h3 className="text-xl font-semibold text-white flex items-center gap-2">
+                  <Target className="h-5 w-5 text-cyan-500" />
+                  {editingGoalType ? "Editar Meta" : "Nova Meta"}
+                </h3>
+                <button 
+                  onClick={() => setShowGoalModal(false)}
+                  className="text-slate-400 hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {/* Tipo de Meta - So mostra opcoes disponiveis */}
+                <div>
+                  <label className="text-sm text-slate-400 mb-2 block">Tipo de Meta</label>
+                  <div className="flex gap-2">
+                    {(editingGoalType === "WEEKLY" || getAvailableTypes().includes("WEEKLY")) && (
+                      <button
+                        onClick={() => !editingGoalType && setGoalType("WEEKLY")}
+                        disabled={!!editingGoalType}
+                        className={`flex-1 py-2 px-4 rounded-lg border transition-all ${
+                          goalType === "WEEKLY"
+                            ? "bg-cyan-500/20 border-cyan-500 text-cyan-400"
+                            : "border-slate-700 text-slate-400 hover:border-slate-600"
+                        } ${editingGoalType ? "cursor-not-allowed opacity-60" : ""}`}
+                      >
+                        Semanal
+                      </button>
+                    )}
+                    {(editingGoalType === "MONTHLY" || getAvailableTypes().includes("MONTHLY")) && (
+                      <button
+                        onClick={() => !editingGoalType && setGoalType("MONTHLY")}
+                        disabled={!!editingGoalType}
+                        className={`flex-1 py-2 px-4 rounded-lg border transition-all ${
+                          goalType === "MONTHLY"
+                            ? "bg-cyan-500/20 border-cyan-500 text-cyan-400"
+                            : "border-slate-700 text-slate-400 hover:border-slate-600"
+                        } ${editingGoalType ? "cursor-not-allowed opacity-60" : ""}`}
+                      >
+                        Mensal
+                      </button>
+                    )}
+                  </div>
+                  {editingGoalType && (
+                    <p className="text-xs text-slate-500 mt-1">
+                      O tipo da meta nao pode ser alterado. Para mudar, remova e crie uma nova.
+                    </p>
+                  )}
+                </div>
+
+                {/* Valor da Meta */}
+                <div>
+                  <label className="text-sm text-slate-400 mb-2 block">
+                    Quantidade de Atendimentos
+                  </label>
+                  <input
+                    type="number"
+                    value={goalTarget}
+                    onChange={(e) => setGoalTarget(e.target.value)}
+                    placeholder="Ex: 50"
+                    min="1"
+                    max="9999"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                  />
+                  <p className="text-xs text-slate-500 mt-1">
+                    Quantos atendimentos voce deseja realizar {goalType === "WEEKLY" ? "nesta semana" : "neste mes"}?
+                  </p>
+                </div>
+
+                {/* Botoes */}
+                <div className="flex gap-3 pt-4">
+                  {editingGoalType && (
+                    <Button
+                      variant="outline"
+                      onClick={() => handleDeleteGoal(editingGoalType)}
+                      disabled={isSavingGoal}
+                      className="border-red-500/50 text-red-400 hover:bg-red-500/10"
+                    >
+                      Remover
+                    </Button>
+                  )}
+                  <Button
+                    onClick={() => setShowGoalModal(false)}
+                    variant="outline"
+                    className="flex-1 border-slate-700"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    onClick={handleSaveGoal}
+                    disabled={isSavingGoal || !goalTarget}
+                    className="flex-1 bg-cyan-600 hover:bg-cyan-700"
+                  >
+                    {isSavingGoal ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <>
+                        <Check className="h-4 w-4 mr-2" />
+                        Salvar
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Gráfico de Atendimentos */}
         <Card className="bg-slate-900 border-slate-800 mb-8">

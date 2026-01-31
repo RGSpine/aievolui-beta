@@ -16,7 +16,7 @@ export default function Home() {
       </header>
       
       {/* Hero Section */}
-      <section className="relative bg-gradient-to-b from-slate-900 via-blue-950 to-slate-950 py-20 md:py-32 px-4">
+      <section className="relative bg-gradient-to-b from-slate-900 via-blue-950 to-slate-950 pt-20 pb-10 md:pt-32 md:pb-12 px-4">
         <div className="container mx-auto max-w-4xl text-center">
           <h1 className="text-4xl md:text-6xl font-bold text-white mb-6 leading-tight">
             Evolua seus atendimentos.
@@ -49,7 +49,7 @@ export default function Home() {
       </section>
 
       {/* Seção "Como Funciona" */}
-      <section className="py-16 md:py-24 px-4 bg-slate-950">
+      <section className="pt-8 pb-16 md:pt-10 md:pb-24 px-4 bg-slate-950">
         <div className="container mx-auto max-w-6xl">
           <h2 className="text-3xl md:text-4xl font-bold text-center text-white mb-12">
             Simples assim:
