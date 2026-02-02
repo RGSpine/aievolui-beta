@@ -29,9 +29,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { 
   getDetailedStats, 
+  getClinicalStats,
   type DetailedStats,
-  type AchievementData 
+  type AchievementData,
+  type TagCount
 } from "@/app/actions/stats";
+import { ClinicalInsights } from "@/components/dashboard/ClinicalInsights";
 import {
   getGoals,
   setGoal,
@@ -59,6 +62,13 @@ export default function StatsPage() {
   const [chartView, setChartView] = useState<ChartView>('daily');
   const [isExporting, setIsExporting] = useState(false);
   
+  // Estados para Clinical Insights
+  const [clinicalStats, setClinicalStats] = useState<{
+    topTags: TagCount[];
+    totalTags: number;
+    mostFrequentTag: string | null;
+  } | null>(null);
+  
   // Estados para metas de volume (suporta múltiplas metas)
   const [goals, setGoalsState] = useState<GoalWithProgress[]>([]);
   const [showGoalModal, setShowGoalModal] = useState(false);
@@ -72,10 +82,11 @@ export default function StatsPage() {
   useEffect(() => {
     const loadData = async () => {
       try {
-        // Carregar estatísticas e metas em paralelo
-        const [statsResult, goalsResult] = await Promise.all([
+        // Carregar estatísticas, metas e clinical stats em paralelo
+        const [statsResult, goalsResult, clinicalResult] = await Promise.all([
           getDetailedStats(),
-          getGoals()
+          getGoals(),
+          getClinicalStats()
         ]);
         
         if (!statsResult.success || !statsResult.stats) {
@@ -84,6 +95,11 @@ export default function StatsPage() {
         }
 
         setStats(statsResult.stats);
+        
+        // Carregar Clinical Stats
+        if (clinicalResult.success && clinicalResult.data) {
+          setClinicalStats(clinicalResult.data);
+        }
         
         // Carregar metas
         if (goalsResult.success && goalsResult.goals) {
@@ -726,6 +742,15 @@ export default function StatsPage() {
             </div>
           </div>
         )}
+
+        {/* Seção: Perfil Clínico (Clinical Insights) */}
+        <div className="mb-8">
+          <ClinicalInsights 
+            topTags={clinicalStats?.topTags || []}
+            totalTags={clinicalStats?.totalTags || 0}
+            mostFrequentTag={clinicalStats?.mostFrequentTag || null}
+          />
+        </div>
 
         {/* Gráfico de Atendimentos */}
         <Card className="bg-slate-900 border-slate-800 mb-8">

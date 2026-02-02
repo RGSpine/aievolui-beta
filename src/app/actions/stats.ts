@@ -3,6 +3,25 @@
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
+// ============ TIPOS PARA CLINICAL STATS ============
+
+export interface TagCount {
+  tag: string;
+  count: number;
+}
+
+export interface ClinicalStatsResult {
+  success: boolean;
+  data?: {
+    topTags: TagCount[];
+    totalTags: number;
+    mostFrequentTag: string | null;
+  };
+  error?: string;
+}
+
+// ============ TIPOS PARA ESTATÍSTICAS GERAIS ============
+
 // Tipos para estatísticas
 export interface DailyStats {
   date: string; // YYYY-MM-DD
@@ -419,5 +438,483 @@ export async function getDetailedStats(): Promise<GetDetailedStatsResult> {
   } catch (error) {
     console.error("Erro ao obter estatísticas:", error);
     return { success: false, error: "Erro ao carregar estatísticas" };
+  }
+}
+
+// ============ FUNÇÕES DE ADMINISTRAÇÃO ============
+
+interface FixResult {
+  success: boolean;
+  message: string;
+  details?: {
+    totalPatients: number;
+    patientsFixed: number;
+    patientsNotFixed: number;
+    userMappings: { email: string; patients: number }[];
+  };
+}
+
+/**
+ * CORREÇÃO INTELIGENTE: Identifica o verdadeiro dono de cada paciente
+ * baseado no email contido no pdfUrl das evoluções
+ * 
+ * O pdfUrl tem formato: userId_email_normalizado/timestamp-patientName.pdf
+ * Exemplo: joao_exemplo_com/1234567890-Maria.pdf
+ */
+export async function fixPatientOwnershipSmart(): Promise<FixResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+    
+    if (authError || !authUser?.email) {
+      return { success: false, message: "Usuário não autenticado" };
+    }
+
+    // Verificar se é admin
+    const adminUser = await prisma.user.findUnique({
+      where: { email: authUser.email },
+      select: { id: true, role: true },
+    });
+
+    if (!adminUser || adminUser.role !== 'ADMIN') {
+      return { success: false, message: "Apenas administradores podem executar esta ação" };
+    }
+
+    // Buscar todos os usuários
+    const allUsers = await prisma.user.findMany({
+      select: { id: true, email: true },
+    });
+
+    // Criar mapeamento de email normalizado -> userId
+    const emailToUserId: Record<string, string> = {};
+    for (const user of allUsers) {
+      if (user.email) {
+        // Normalizar email da mesma forma que é feito no pdfUrl
+        const normalizedEmail = user.email.replace(/[^a-zA-Z0-9]/g, '_');
+        emailToUserId[normalizedEmail.toLowerCase()] = user.id;
+      }
+    }
+
+    console.log("[FIX] Mapeamento de emails:", Object.keys(emailToUserId));
+
+    // Primeiro, desvincular TODOS os pacientes
+    await prisma.patient.updateMany({
+      data: { userId: null },
+    });
+    console.log("[FIX] Todos os pacientes desvinculados");
+
+    // Buscar todas as evoluções com pdfUrl
+    const evolutions = await prisma.evolution.findMany({
+      where: { pdfUrl: { not: null } },
+      select: { 
+        id: true, 
+        pdfUrl: true, 
+        patientId: true,
+        patient: { select: { id: true, name: true } }
+      },
+    });
+
+    console.log(`[FIX] ${evolutions.length} evoluções com pdfUrl encontradas`);
+
+    // Mapear patientId -> userId (baseado no pdfUrl)
+    const patientToUser: Record<string, string> = {};
+    const userPatientCount: Record<string, number> = {};
+
+    for (const evo of evolutions) {
+      if (!evo.pdfUrl) continue;
+
+      // Extrair o email normalizado do pdfUrl
+      // Formato: https://...supabase.../evolutions/email_normalizado/timestamp-nome.pdf
+      const urlParts = evo.pdfUrl.split('/');
+      const emailPart = urlParts.find((part, index) => {
+        // O email está após "evolutions" e antes do arquivo
+        const prevPart = urlParts[index - 1];
+        return prevPart === 'evolutions' || (part.includes('_') && !part.includes('.pdf'));
+      });
+
+      if (emailPart && !emailPart.includes('.pdf')) {
+        const normalizedEmail = emailPart.toLowerCase();
+        const userId = emailToUserId[normalizedEmail];
+
+        if (userId && evo.patientId) {
+          // Só atribuir se ainda não foi atribuído (primeira evolução define o dono)
+          if (!patientToUser[evo.patientId]) {
+            patientToUser[evo.patientId] = userId;
+            userPatientCount[userId] = (userPatientCount[userId] || 0) + 1;
+            console.log(`[FIX] Paciente ${evo.patient?.name} -> User ${normalizedEmail}`);
+          }
+        }
+      }
+    }
+
+    // Aplicar as correções
+    let patientsFixed = 0;
+    for (const [patientId, userId] of Object.entries(patientToUser)) {
+      await prisma.patient.update({
+        where: { id: patientId },
+        data: { userId: userId },
+      });
+      patientsFixed++;
+    }
+
+    // Contar pacientes não corrigidos
+    const totalPatients = await prisma.patient.count();
+    const patientsNotFixed = totalPatients - patientsFixed;
+
+    // Criar resumo por usuário
+    const userMappings: { email: string; patients: number }[] = [];
+    for (const user of allUsers) {
+      if (user.email) {
+        const count = await prisma.patient.count({ where: { userId: user.id } });
+        if (count > 0) {
+          userMappings.push({ email: user.email, patients: count });
+        }
+      }
+    }
+
+    console.log("[FIX] Correção concluída:", {
+      totalPatients,
+      patientsFixed,
+      patientsNotFixed,
+      userMappings
+    });
+
+    return {
+      success: true,
+      message: `Correção concluída! ${patientsFixed} pacientes vinculados corretamente.`,
+      details: {
+        totalPatients,
+        patientsFixed,
+        patientsNotFixed,
+        userMappings
+      }
+    };
+  } catch (error) {
+    console.error("Erro ao corrigir ownership:", error);
+    return { success: false, message: `Erro ao corrigir: ${error instanceof Error ? error.message : 'Desconhecido'}` };
+  }
+}
+
+// ============ CLINICAL STATS (CLINICAL TAGGER) ============
+
+// Lista de termos de TRATAMENTO/CONDUTA que devem ser EXCLUIDOS do perfil clinico
+// Profissional quer ver DIAGNOSTICO, nao tratamento
+const EXCLUDED_TERMS = new Set([
+  'cinesioterapia',
+  'fortalecimento',
+  'fortalecimento muscular',
+  'exercicios',
+  'exercicios isometricos',
+  'exercicios terapeuticos',
+  'terapia manual',
+  'liberacao miofascial',
+  'mobilizacao',
+  'mobilizacao articular',
+  'alongamento',
+  'eletroterapia',
+  'tens',
+  'ultrassom',
+  'laser',
+  'crioterapia',
+  'termoterapia',
+  'massagem',
+  'massoterapia',
+  'avaliacao',
+  'reavaliacao',
+  'orientacoes',
+  'educacao',
+  'musculoesqueletico', // Muito generico
+  'neurologico', // Muito generico
+  'pos-operatorio', // Muito generico
+  'esportivo', // Muito generico
+]);
+
+// Mapeamento de DIAGNOSTICOS para termos padronizados
+const DIAGNOSIS_MAP: Record<string, string> = {
+  // Tendao de Aquiles - AMPLIADO
+  'tendao de aquiles': 'Tendinopatia Aquiles',
+  'tendão de aquiles': 'Tendinopatia Aquiles',
+  'tendinite aquiles': 'Tendinopatia Aquiles',
+  'tendinopatia aquiles': 'Tendinopatia Aquiles',
+  'tendinite insercional': 'Tendinopatia Aquiles',
+  'tendinopatia insercional': 'Tendinopatia Aquiles',
+  'aquiles': 'Tendinopatia Aquiles',
+  'insercional do tendao': 'Tendinopatia Aquiles',
+  'insercional do tendão': 'Tendinopatia Aquiles',
+  
+  // Tensao Muscular
+  'tensao muscular': 'Tensao Muscular',
+  'tensão muscular': 'Tensao Muscular',
+  'contratura': 'Tensao Muscular',
+  'contratura muscular': 'Tensao Muscular',
+  
+  // Coluna
+  'lombalgia': 'Lombalgia',
+  'dor lombar': 'Lombalgia',
+  'dor nas costas': 'Lombalgia',
+  'cervicalgia': 'Cervicalgia',
+  'dor cervical': 'Cervicalgia',
+  'dorsalgia': 'Dorsalgia',
+  'hernia de disco': 'Hernia Discal',
+  'hernia discal': 'Hernia Discal',
+  'protrusao discal': 'Protrusao Discal',
+  'espondilose': 'Espondilose',
+  'espondilite': 'Espondilite',
+  'escoliose': 'Escoliose',
+  
+  // Dor muscular
+  'dor miofascial': 'Sindrome Miofascial',
+  'sindrome miofascial': 'Sindrome Miofascial',
+  'ponto gatilho': 'Sindrome Miofascial',
+  'dor tensional': 'Sindrome Miofascial',
+  
+  // Ombro
+  'sindrome do manguito': 'Lesao Manguito Rotador',
+  'manguito rotador': 'Lesao Manguito Rotador',
+  'tendinite ombro': 'Tendinite Ombro',
+  'bursite ombro': 'Bursite Ombro',
+  'capsulite adesiva': 'Capsulite Adesiva',
+  'ombro congelado': 'Capsulite Adesiva',
+  
+  // Joelho
+  'condromalacia': 'Condromalacia Patelar',
+  'condropatia patelar': 'Condromalacia Patelar',
+  'sindrome patelofemoral': 'Sindrome Patelofemoral',
+  'lesao lca': 'Lesao LCA',
+  'ruptura lca': 'Lesao LCA',
+  'lesao menisco': 'Lesao Meniscal',
+  'artrose joelho': 'Gonartrose',
+  'gonartrose': 'Gonartrose',
+  
+  // Tornozelo/Pe
+  'fascite plantar': 'Fascite Plantar',
+  'esporao calcaneo': 'Fascite Plantar',
+  'entorse tornozelo': 'Entorse Tornozelo',
+  
+  // Punho/Mao
+  'tunel do carpo': 'Sindrome Tunel Carpo',
+  'sindrome tunel carpo': 'Sindrome Tunel Carpo',
+  'tendinite punho': 'Tendinite Punho',
+  'dedo em gatilho': 'Dedo em Gatilho',
+  
+  // Quadril
+  'artrose quadril': 'Coxartrose',
+  'coxartrose': 'Coxartrose',
+  'bursite trocanterica': 'Bursite Quadril',
+  'sindrome piriforme': 'Sindrome Piriforme',
+  
+  // Psicologia
+  'depressao': 'Depressao',
+  'ansiedade': 'Ansiedade',
+  'burnout': 'Burnout',
+  'tdah': 'TDAH',
+  'toc': 'TOC',
+  'panico': 'Transtorno Panico',
+  
+  // Nutricao/Medicina
+  'obesidade': 'Obesidade',
+  'diabetes': 'Diabetes',
+  'hipertensao': 'Hipertensao',
+  'dislipidemia': 'Dislipidemia',
+};
+
+// Funcao para verificar se tag e um tratamento (deve ser excluida)
+function isExcludedTerm(tag: string): boolean {
+  const lower = tag.toLowerCase().trim();
+  
+  // Verificar lista de exclusao
+  if (EXCLUDED_TERMS.has(lower)) return true;
+  
+  // Verificar se contem termos de tratamento
+  const treatmentKeywords = ['exercicio', 'terapia', 'tratamento', 'sessao', 'orientac'];
+  for (const keyword of treatmentKeywords) {
+    if (lower.includes(keyword)) return true;
+  }
+  
+  return false;
+}
+
+// Funcao para extrair diagnosticos de uma tag complexa
+function extractDiagnosisFromTag(tag: string): string[] {
+  const results: string[] = [];
+  
+  // Remover codigos CID-10 mas manter o texto
+  let cleaned = tag.replace(/\s*\([A-Z]\d{2}(\.\d{1,2})?\)/g, '').trim();
+  
+  // Separar por virgulas e parenteses
+  const parts = cleaned.split(/[,()]+/).map(p => p.trim()).filter(p => p.length > 2);
+  
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    
+    // Verificar se e diagnostico conhecido
+    for (const [key, value] of Object.entries(DIAGNOSIS_MAP)) {
+      if (lower.includes(key)) {
+        if (!results.includes(value)) {
+          results.push(value);
+        }
+        break;
+      }
+    }
+  }
+  
+  return results;
+}
+
+// Funcao para normalizar tag na exibicao
+function normalizeTagForDisplay(tag: string): string | null {
+  // Primeiro, tentar extrair diagnosticos conhecidos da tag
+  const extracted = extractDiagnosisFromTag(tag);
+  if (extracted.length > 0) {
+    return extracted[0]; // Retornar o primeiro diagnostico encontrado
+  }
+  
+  // Remover codigos CID-10 (ex: M54.5, S83.5)
+  let normalized = tag.replace(/\s*\([A-Z]\d{2}(\.\d{1,2})?\)/g, '').trim();
+  normalized = normalized.replace(/\s+[A-Z]\d{2}(\.\d{1,2})?$/g, '').trim();
+  
+  // Verificar se e termo excluido
+  if (isExcludedTerm(normalized)) {
+    return null; // Excluir do perfil clinico
+  }
+  
+  const lowerTag = normalized.toLowerCase();
+  
+  // Verificar mapeamento de diagnosticos
+  if (DIAGNOSIS_MAP[lowerTag]) {
+    return DIAGNOSIS_MAP[lowerTag];
+  }
+  
+  // Verificar correspondencia parcial
+  for (const [key, value] of Object.entries(DIAGNOSIS_MAP)) {
+    if (lowerTag.includes(key) || key.includes(lowerTag)) {
+      return value;
+    }
+  }
+  
+  // Se tag tem "tendao de" incompleto, excluir
+  if (lowerTag === 'tendao de' || lowerTag === 'tendao') {
+    return null;
+  }
+  
+  // Se tag for muito curta ou generica, excluir
+  if (normalized.length < 4) {
+    return null;
+  }
+  
+  // Limitar tamanho mas NAO cortar palavras no meio
+  if (normalized.length > 25) {
+    const words = normalized.split(/[\s,]+/).filter(w => w.length > 0);
+    // Pegar palavras completas ate 25 caracteres
+    let result = '';
+    for (const word of words) {
+      if ((result + ' ' + word).trim().length <= 25) {
+        result = (result + ' ' + word).trim();
+      } else {
+        break;
+      }
+    }
+    normalized = result || words[0]; // Se nenhuma palavra couber, pegar a primeira
+  }
+  
+  // Capitalizar primeira letra de cada palavra
+  normalized = normalized
+    .split(' ')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+  
+  return normalized;
+}
+
+/**
+ * Busca estatísticas clínicas baseadas nas tags das evoluções
+ * Retorna o Top 5 tags mais frequentes para o usuário logado
+ */
+export async function getClinicalStats(): Promise<ClinicalStatsResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+    
+    if (authError || !authUser?.email) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email: authUser.email },
+      select: { id: true },
+    });
+
+    if (!user) {
+      return { success: false, error: "Usuário não encontrado" };
+    }
+
+    // Buscar todas as evoluções do usuário com suas tags
+    const evolutions = await prisma.evolution.findMany({
+      where: { 
+        patient: {
+          userId: user.id
+        }
+      },
+      select: { tags: true },
+    });
+
+    // Agregar todas as tags em um único array (normalizadas, excluindo tratamentos)
+    const allTags: string[] = [];
+    evolutions.forEach(e => {
+      if (e.tags && Array.isArray(e.tags)) {
+        e.tags.forEach(tag => {
+          const normalized = normalizeTagForDisplay(tag);
+          // Apenas incluir se nao foi excluido (null) e tem tamanho minimo
+          if (normalized && normalized.length >= 3) {
+            allTags.push(normalized);
+          }
+        });
+      }
+    });
+
+    // Se não houver tags, retornar vazio
+    if (allTags.length === 0) {
+      return {
+        success: true,
+        data: {
+          topTags: [],
+          totalTags: 0,
+          mostFrequentTag: null,
+        },
+      };
+    }
+
+    // Contar frequência de cada tag (case-insensitive para agrupar)
+    const tagFrequency: Record<string, number> = {};
+    const tagDisplay: Record<string, string> = {}; // Guardar versao capitalizada
+    
+    allTags.forEach(tag => {
+      const lowerTag = tag.toLowerCase();
+      tagFrequency[lowerTag] = (tagFrequency[lowerTag] || 0) + 1;
+      tagDisplay[lowerTag] = tag; // Manter ultima versao capitalizada
+    });
+
+    // Converter para array e ordenar por frequência (decrescente)
+    const sortedTags: TagCount[] = Object.entries(tagFrequency)
+      .map(([lowerTag, count]) => ({ tag: tagDisplay[lowerTag], count }))
+      .sort((a, b) => b.count - a.count);
+
+    // Pegar Top 5
+    const topTags = sortedTags.slice(0, 5);
+
+    // Tag mais frequente
+    const mostFrequentTag = topTags.length > 0 ? topTags[0].tag : null;
+
+    return {
+      success: true,
+      data: {
+        topTags,
+        totalTags: allTags.length,
+        mostFrequentTag,
+      },
+    };
+  } catch (error) {
+    console.error("Erro ao obter estatísticas clínicas:", error);
+    return { success: false, error: "Erro ao carregar estatísticas clínicas" };
   }
 }

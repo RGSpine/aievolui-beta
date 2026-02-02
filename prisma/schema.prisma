@@ -94,19 +94,22 @@ model Patient {
 }
 
 model Evolution {
-  id        String   @id @default(uuid())
-  patientId String
-  content   String?  @db.Text
-  rawData   String?  @db.Text
-  date      DateTime @default(now())
-  pdfUrl    String?
-  examFiles String[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  id           String   @id @default(uuid())
+  patientId    String
+  content      String?  @db.Text
+  rawData      String?  @db.Text
+  date         DateTime @default(now())
+  pdfUrl       String?
+  examFiles    String[]
+  tags         String[] // Tags para filtros rapidos e nuvem de tags (ex: ["Joelho", "LCA", "Fisioterapia"])
+  clinicalMeta Json?    // Metadados clinicos estruturados por profissao (ex: { anatomia, patologia, intervencao })
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  patient      Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
 
   @@index([patientId])
   @@index([date])
+  @@index([tags])
 }
 
 // Metas de volume (atendimentos) do usuário
