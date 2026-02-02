@@ -125,7 +125,7 @@ export function ClinicalInsights({
                     color: '#f1f5f9',
                   }}
                   labelStyle={{ color: '#94a3b8', fontWeight: 'bold' }}
-                  formatter={(value: number) => [`${value} atendimentos`, 'Quantidade']}
+                  formatter={(value) => [`${value} atendimentos`, 'Quantidade']}
                 />
                 <Bar 
                   dataKey="value" 
