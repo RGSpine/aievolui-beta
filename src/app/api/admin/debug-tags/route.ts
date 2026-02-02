@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 /**
@@ -31,7 +32,7 @@ export async function GET() {
       where: {
         OR: [
           { tags: { isEmpty: false } },
-          { clinicalMeta: { not: null } }
+          { clinicalMeta: { not: Prisma.DbNull } }
         ]
       },
       select: {
@@ -57,7 +58,7 @@ export async function GET() {
         patient: { userId: currentUser.id },
         OR: [
           { tags: { isEmpty: false } },
-          { clinicalMeta: { not: null } }
+          { clinicalMeta: { not: Prisma.DbNull } }
         ]
       },
       select: {
