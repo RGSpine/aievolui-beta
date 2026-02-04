@@ -12,7 +12,8 @@ import {
   FolderOpen,
   SortAsc,
   ChevronDown,
-  Trash2
+  Trash2,
+  Stethoscope
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -274,7 +275,7 @@ export default function PatientsPage() {
                 className="bg-slate-900 border-slate-800 hover:border-blue-500/50 transition-all hover:shadow-lg hover:shadow-blue-500/10 relative"
               >
                 <Link href={`/dashboard/patients/${patient.id}`} className="block cursor-pointer">
-                  <CardHeader className="pb-3">
+                  <CardHeader className="pb-2">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0">
                         <span className="text-blue-400 font-semibold text-lg">
@@ -286,7 +287,7 @@ export default function PatientsPage() {
                           {patient.name}
                         </CardTitle>
                         {patient.diagnosis && (
-                          <p className="text-xs text-slate-500 line-clamp-2 break-words">
+                          <p className="text-xs text-slate-500 line-clamp-1 break-words">
                             {patient.diagnosis}
                           </p>
                         )}
@@ -294,23 +295,46 @@ export default function PatientsPage() {
                     </div>
                   </CardHeader>
 
-                  <CardContent className="pt-0 space-y-3 pb-12">
-                    {/* Última evolução */}
-                    <div className="flex items-center gap-2 text-sm">
-                      <Calendar className="h-4 w-4 text-slate-500" />
-                      <span className="text-slate-400">
-                        Última: {formatDate(patient.lastEvolutionDate)}
-                      </span>
+                  <CardContent className="pt-0 space-y-2 pb-12">
+                    {/* Resumo Clínico (Prontuário Vivo) */}
+                    <div className="p-2 bg-slate-800/50 rounded-lg border border-slate-700/50">
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <Stethoscope className="h-3 w-3 text-teal-500" />
+                        <span className="text-[10px] uppercase tracking-wider text-teal-400 font-medium">
+                          Resumo Clínico
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 line-clamp-3 leading-relaxed">
+                        {patient.clinicalSummary || "Paciente novo ou resumo ainda não gerado."}
+                      </p>
                     </div>
 
-                    {/* Badge de evoluções */}
-                    <Badge 
-                      variant="secondary"
-                      className="bg-slate-800 text-slate-300 border border-slate-700"
-                    >
-                      <FileText className="h-3 w-3 mr-1" />
-                      {patient.evolutionCount} {patient.evolutionCount === 1 ? 'evolução' : 'evoluções'}
-                    </Badge>
+                    {/* Datas de evolução e Badge */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <Calendar className="h-3 w-3 text-green-500" />
+                          <span className="text-slate-500">Início:</span>
+                          <span className="text-slate-300">
+                            {formatDate(patient.firstEvolutionDate)}
+                          </span>
+                        </div>
+                        <Badge 
+                          variant="secondary"
+                          className="bg-slate-800 text-slate-300 border border-slate-700 text-[10px] px-1.5 py-0.5"
+                        >
+                          <FileText className="h-2.5 w-2.5 mr-1" />
+                          {patient.evolutionCount}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <Calendar className="h-3 w-3 text-blue-500" />
+                        <span className="text-slate-500">Última:</span>
+                        <span className="text-slate-300">
+                          {formatDate(patient.lastEvolutionDate)}
+                        </span>
+                      </div>
+                    </div>
                   </CardContent>
                 </Link>
                 

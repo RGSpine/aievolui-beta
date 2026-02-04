@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 
 // Interface para paciente com última evolução
 export interface PatientWithLastEvolution {
@@ -10,7 +11,9 @@ export interface PatientWithLastEvolution {
   name: string;
   age: string | null;
   diagnosis: string | null;
-  lastEvolutionDate: Date | null;
+  clinicalSummary: string | null;  // Resumo clínico gerado pela IA
+  firstEvolutionDate: Date | null; // Data da primeira evolução (início do tratamento)
+  lastEvolutionDate: Date | null;  // Data da última evolução
   evolutionCount: number;
 }
 
@@ -64,7 +67,7 @@ async function getAuthenticatedUser() {
   return dbUser;
 }
 
-// Listar pacientes do usuário logado com última evolução
+// Listar pacientes do usuário logado com primeira e última evolução
 export async function getMyPatients(): Promise<GetPatientsResult> {
   try {
     const dbUser = await getAuthenticatedUser();
@@ -76,30 +79,40 @@ export async function getMyPatients(): Promise<GetPatientsResult> {
       };
     }
 
-    // Buscar pacientes do usuário com contagem e última evolução
+    // Buscar pacientes do usuário com contagem de evoluções
     const patients = await prisma.patient.findMany({
       where: { userId: dbUser.id },
       include: {
         evolutions: {
-          orderBy: { date: 'desc' },
-          take: 1,
+          orderBy: { date: 'asc' },
           select: { date: true },
         },
         _count: {
           select: { evolutions: true },
         },
       },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: [
+        { lastVisit: 'desc' },
+        { updatedAt: 'desc' }
+      ],
     });
 
-    const patientsWithEvolutions: PatientWithLastEvolution[] = patients.map((p) => ({
-      id: p.id,
-      name: p.name,
-      age: p.age,
-      diagnosis: p.diagnosis,
-      lastEvolutionDate: p.evolutions[0]?.date || null,
-      evolutionCount: p._count.evolutions,
-    }));
+    const patientsWithEvolutions: PatientWithLastEvolution[] = patients.map((p) => {
+      const evolutionDates = p.evolutions.map(e => e.date);
+      const firstDate = evolutionDates.length > 0 ? evolutionDates[0] : null;
+      const lastDate = evolutionDates.length > 0 ? evolutionDates[evolutionDates.length - 1] : null;
+      
+      return {
+        id: p.id,
+        name: p.name,
+        age: p.age,
+        diagnosis: p.diagnosis,
+        clinicalSummary: p.clinicalSummary,
+        firstEvolutionDate: firstDate,
+        lastEvolutionDate: lastDate || p.lastVisit || null,
+        evolutionCount: p._count.evolutions,
+      };
+    });
 
     return {
       success: true,
@@ -356,6 +369,12 @@ export async function saveEvolution(
 
     console.log(`✅ [saveEvolution] Evolução salva: ${evolution.id}`);
 
+    // Atualizar resumo clínico do paciente (Prontuário Vivo)
+    // Executar em background para não atrasar a resposta
+    updatePatientSummary(patient.id).catch((err) => {
+      console.error("❌ [saveEvolution] Erro ao atualizar resumo:", err);
+    });
+
     // Revalidar páginas
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/patients");
@@ -548,6 +567,249 @@ export async function deleteEvolution(evolutionId: string): Promise<DeleteEvolut
     return {
       success: false,
       error: error instanceof Error ? error.message : "Erro ao deletar evolução",
+    };
+  }
+}
+
+// ========== PRONTUÁRIO VIVO - RESUMO CLÍNICO ==========
+
+export interface PatientMetrics {
+  eva?: number[];           // Escala Visual Analógica de dor
+  peso?: number[];          // Peso em kg
+  amplitude?: number[];     // Amplitude de movimento
+  humor?: string[];         // Para psicólogos
+  adesao?: string[];        // Adesão ao tratamento
+  [key: string]: unknown;   // Flexível para outras métricas
+}
+
+export interface UpdatePatientSummaryResult {
+  success: boolean;
+  summary?: string;
+  metrics?: PatientMetrics;
+  error?: string;
+}
+
+/**
+ * Atualiza o resumo clínico do paciente usando IA
+ * Chamado automaticamente após cada nova evolução
+ */
+export async function updatePatientSummary(patientId: string): Promise<UpdatePatientSummaryResult> {
+  try {
+    // Buscar paciente com suas evoluções e dados do profissional
+    const patient = await prisma.patient.findUnique({
+      where: { id: patientId },
+      include: {
+        user: {
+          select: { profession: true, name: true }
+        },
+        evolutions: {
+          orderBy: { date: 'desc' },
+          take: 10,
+          select: {
+            id: true,
+            date: true,
+            content: true,
+          }
+        }
+      }
+    });
+
+    if (!patient) {
+      return { success: false, error: "Paciente não encontrado" };
+    }
+
+    // Se não houver evoluções, não gerar resumo
+    if (patient.evolutions.length === 0) {
+      return { success: true, summary: undefined };
+    }
+
+    // Preparar contexto das evoluções
+    const evolutionsContext = patient.evolutions.map((e, index) => {
+      const dateStr = new Date(e.date).toLocaleDateString('pt-BR');
+      // Limitar cada evolução a 500 caracteres para não sobrecarregar
+      const contentPreview = e.content?.slice(0, 500) || "Sem conteúdo";
+      return `[Evolução ${index + 1} - ${dateStr}]:\n${contentPreview}`;
+    }).join("\n\n---\n\n");
+
+    const profession = patient.user?.profession || "Profissional de Saúde";
+    const patientName = patient.name;
+    const numEvolutions = patient.evolutions.length;
+
+    // Calcular tempo de tratamento
+    const firstEvolution = patient.evolutions[patient.evolutions.length - 1];
+    const lastEvolution = patient.evolutions[0];
+    const daysDiff = Math.ceil(
+      (new Date(lastEvolution.date).getTime() - new Date(firstEvolution.date).getTime()) / (1000 * 60 * 60 * 24)
+    );
+    const treatmentDuration = daysDiff <= 0 ? "1 dia" : 
+      daysDiff < 7 ? `${daysDiff} dias` :
+      daysDiff < 30 ? `${Math.ceil(daysDiff / 7)} semanas` :
+      `${Math.ceil(daysDiff / 30)} meses`;
+
+    // Prompt para a IA
+    const prompt = `Atue como um ${profession}. Analise o histórico das últimas ${numEvolutions} evoluções do paciente ${patientName}.
+
+HISTÓRICO DE EVOLUÇÕES:
+${evolutionsContext}
+
+TAREFA:
+1. Gere um RESUMO CLÍNICO ATUALIZADO em um parágrafo (máximo 50 palavras) focado em:
+   - Tempo de tratamento: ${treatmentDuration}
+   - Diagnóstico principal
+   - Progresso recente (melhora de dor, ganho de amplitude, mudança de humor, etc.)
+
+2. Se houver dados numéricos claros nas evoluções (como EVA/dor, peso, amplitude, percentuais), extraia em um JSON separado.
+
+FORMATO DE RESPOSTA (exatamente assim):
+RESUMO: [seu resumo aqui]
+METRICAS: {"eva": [valores], "peso": [valores], ...} ou METRICAS: null se não houver dados numéricos
+
+Seja objetivo e profissional. Não invente dados que não estejam nas evoluções.`;
+
+    // Chamar Gemini
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      console.warn("[updatePatientSummary] GEMINI_API_KEY não configurada");
+      return { success: false, error: "API Key não configurada" };
+    }
+
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+
+    const result = await model.generateContent(prompt);
+    const response = result.response.text();
+
+    // Extrair resumo e métricas da resposta
+    let summary = "";
+    let metrics: PatientMetrics | undefined;
+
+    // Extrair RESUMO
+    const summaryMatch = response.match(/RESUMO:\s*(.+?)(?=METRICAS:|$)/s);
+    if (summaryMatch) {
+      summary = summaryMatch[1].trim();
+    }
+
+    // Extrair METRICAS
+    const metricsMatch = response.match(/METRICAS:\s*({.+})/s);
+    if (metricsMatch) {
+      try {
+        const parsed = JSON.parse(metricsMatch[1]);
+        if (parsed && typeof parsed === 'object') {
+          metrics = parsed as PatientMetrics;
+        }
+      } catch {
+        // Métricas inválidas, ignorar
+        console.warn("[updatePatientSummary] Falha ao parsear métricas");
+      }
+    }
+
+    // Atualizar paciente no banco
+    await prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        clinicalSummary: summary || null,
+        metrics: metrics || undefined,
+        lastVisit: lastEvolution.date,
+      }
+    });
+
+    console.log(`✅ [updatePatientSummary] Resumo atualizado para ${patientName}`);
+
+    return {
+      success: true,
+      summary,
+      metrics,
+    };
+  } catch (error) {
+    console.error("❌ [updatePatientSummary] Erro:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao atualizar resumo",
+    };
+  }
+}
+
+// ========== BUSCAR DETALHES COMPLETOS DO PACIENTE ==========
+
+export interface PatientDetails {
+  id: string;
+  name: string;
+  age: string | null;
+  diagnosis: string | null;
+  history: string | null;
+  clinicalSummary: string | null;
+  metrics: PatientMetrics | null;
+  lastVisit: Date | null;
+  createdAt: Date;
+  evolutionCount: number;
+  evolutions: {
+    id: string;
+    date: Date;
+    content: string | null;
+    pdfUrl: string | null;
+  }[];
+}
+
+export interface GetPatientDetailsResult {
+  success: boolean;
+  patient?: PatientDetails;
+  error?: string;
+}
+
+export async function getPatientDetails(patientId: string): Promise<GetPatientDetailsResult> {
+  try {
+    const dbUser = await getAuthenticatedUser();
+
+    if (!dbUser) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+
+    const patient = await prisma.patient.findFirst({
+      where: {
+        id: patientId,
+        userId: dbUser.id, // Segurança: só pode ver seus próprios pacientes
+      },
+      include: {
+        evolutions: {
+          orderBy: { date: 'desc' },
+          select: {
+            id: true,
+            date: true,
+            content: true,
+            pdfUrl: true,
+          }
+        },
+        _count: {
+          select: { evolutions: true }
+        }
+      }
+    });
+
+    if (!patient) {
+      return { success: false, error: "Paciente não encontrado ou acesso negado" };
+    }
+
+    return {
+      success: true,
+      patient: {
+        id: patient.id,
+        name: patient.name,
+        age: patient.age,
+        diagnosis: patient.diagnosis,
+        history: patient.history,
+        clinicalSummary: patient.clinicalSummary,
+        metrics: patient.metrics as PatientMetrics | null,
+        lastVisit: patient.lastVisit,
+        createdAt: patient.createdAt,
+        evolutionCount: patient._count.evolutions,
+        evolutions: patient.evolutions,
+      }
+    };
+  } catch (error) {
+    console.error("Erro ao buscar detalhes do paciente:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao carregar paciente",
     };
   }
 }
