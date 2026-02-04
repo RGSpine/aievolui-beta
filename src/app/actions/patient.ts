@@ -683,14 +683,14 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
     let summary = "";
     let metrics: PatientMetrics | undefined;
 
-    // Extrair RESUMO
-    const summaryMatch = response.match(/RESUMO:\s*(.+?)(?=METRICAS:|$)/s);
+    // Extrair RESUMO (usando [\s\S] em vez do flag 's' para compatibilidade)
+    const summaryMatch = response.match(/RESUMO:\s*([\s\S]+?)(?=METRICAS:|$)/);
     if (summaryMatch) {
       summary = summaryMatch[1].trim();
     }
 
     // Extrair METRICAS
-    const metricsMatch = response.match(/METRICAS:\s*({.+})/s);
+    const metricsMatch = response.match(/METRICAS:\s*(\{[\s\S]+?\})/);
     if (metricsMatch) {
       try {
         const parsed = JSON.parse(metricsMatch[1]);
