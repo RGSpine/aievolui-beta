@@ -708,7 +708,7 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
       where: { id: patientId },
       data: {
         clinicalSummary: summary || null,
-        metrics: metrics || undefined,
+        metrics: metrics ? JSON.parse(JSON.stringify(metrics)) : null,
         lastVisit: lastEvolution.date,
       }
     });
