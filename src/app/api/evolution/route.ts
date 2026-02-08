@@ -1,10 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateEvolution } from "@/app/actions/ai";
+import { generateEvolution, reviseEvolutionContent } from "@/app/actions/ai";
 
 export async function POST(request: NextRequest) {
   try {
     // Receber FormData do frontend
     const formData = await request.formData();
+    
+    // Verificar modos especiais
+    const mergeMode = formData.get('mergeMode') === 'true';
+    const revisionMode = formData.get('revisionMode') === 'true';
+    const existingContent = formData.get('existingContent') as string | null;
+    const revisionContent = formData.get('revisionContent') as string | null;
+    
+    // Modo de revisão: apenas organiza o texto existente
+    if (revisionMode && revisionContent) {
+      console.log(`📝 [DEBUG] Modo REVISÃO - organizando texto existente`);
+      const result = await reviseEvolutionContent(revisionContent);
+      
+      if ('error' in result) {
+        return NextResponse.json({ error: result.error }, { status: 500 });
+      }
+      
+      return NextResponse.json(result);
+    }
     
     // Recuperar áudio (agora opcional)
     const audioFile = formData.get('audio') as File | null;
@@ -17,7 +35,7 @@ export async function POST(request: NextRequest) {
       audioBase64 = audioBuffer.toString('base64');
       console.log(`📥 [DEBUG] Áudio recebido: ${audioBuffer.length} bytes`);
     } else {
-      console.log(`📥 [DEBUG] Nenhum áudio fornecido - modo SOMENTE EXAMES`);
+      console.log(`📥 [DEBUG] Nenhum áudio fornecido${mergeMode ? ' - modo MERGE' : ' - modo SOMENTE EXAMES'}`);
     }
     
     // Recuperar todos os arquivos de exame
@@ -72,10 +90,12 @@ export async function POST(request: NextRequest) {
     console.log(`📤 [DEBUG] Enviando ${processedExamFiles.length} arquivo(s) processado(s) para generateEvolution`);
     
     // Chamar generateEvolution com os dados processados
+    // Passar existingContent para merge se estiver no modo merge
     const result = await generateEvolution(
       audioBase64,
       null,
-      processedExamFiles.length > 0 ? processedExamFiles : undefined
+      processedExamFiles.length > 0 ? processedExamFiles : undefined,
+      mergeMode && existingContent ? existingContent : undefined
     );
     
     // Verificar se houve erro

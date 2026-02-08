@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from "react";
-import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X, Wand2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -124,6 +124,16 @@ export default function NewEvolutionPage() {
   const [councilNumberLabel, setCouncilNumberLabel] = useState("Ex: 123456-F");
   const [logo, setLogo] = useState<string | null>(null);
   const [examFiles, setExamFiles] = useState<File[]>([]);
+  
+  // Estados para o fluxo inverso (página de edição)
+  const [isAddingAudio, setIsAddingAudio] = useState(false);
+  const [additionalAudioRecorder, setAdditionalAudioRecorder] = useState<MediaRecorder | null>(null);
+  const [additionalRecognition, setAdditionalRecognition] = useState<SpeechRecognition | null>(null);
+  const [additionalRawTranscription, setAdditionalRawTranscription] = useState("");
+  const additionalFinalTranscriptRef = useRef("");
+  const [isProcessingAdditional, setIsProcessingAdditional] = useState(false);
+  const [isRevisingWithAI, setIsRevisingWithAI] = useState(false);
+  const [additionalExamFiles, setAdditionalExamFiles] = useState<File[]>([]);
 
   // Função para fazer upload da logo
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -471,6 +481,283 @@ export default function NewEvolutionPage() {
     }
   };
 
+  // ========== FUNÇÕES DO FLUXO INVERSO (PÁGINA DE EDIÇÃO) ==========
+  
+  // Iniciar gravação de áudio adicional na página de edição
+  const startAdditionalRecording = async () => {
+    try {
+      setAdditionalRawTranscription("");
+      additionalFinalTranscriptRef.current = "";
+      
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+
+      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.onstop = () => {
+        const audioBlob = new Blob(chunks, { type: "audio/wav" });
+        processAdditionalAudio(audioBlob);
+      };
+
+      recorder.start();
+      setAdditionalAudioRecorder(recorder);
+      
+      // Criar nova instância do Speech Recognition para o áudio adicional
+      if (typeof window !== "undefined") {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRecognition) {
+          const recognitionInstance = new SpeechRecognition() as SpeechRecognition;
+          recognitionInstance.continuous = true;
+          recognitionInstance.interimResults = true;
+          recognitionInstance.lang = "pt-BR";
+
+          recognitionInstance.onresult = (event: SpeechRecognitionEvent) => {
+            let interimTranscript = "";
+            let finalTranscript = additionalFinalTranscriptRef.current;
+
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              const transcript = event.results[i][0].transcript;
+              if (event.results[i].isFinal) {
+                finalTranscript += transcript + " ";
+              } else {
+                interimTranscript += transcript;
+              }
+            }
+
+            additionalFinalTranscriptRef.current = finalTranscript;
+            setAdditionalRawTranscription(finalTranscript + interimTranscript);
+          };
+
+          recognitionInstance.start();
+          setAdditionalRecognition(recognitionInstance);
+        }
+      }
+      
+      setIsAddingAudio(true);
+    } catch (err) {
+      toast.error("Erro ao acessar microfone", {
+        description: "Verifique as permissões do navegador.",
+      });
+    }
+  };
+
+  // Parar gravação de áudio adicional
+  const stopAdditionalRecording = () => {
+    if (additionalAudioRecorder) {
+      additionalAudioRecorder.stop();
+      // Parar todas as tracks do stream
+      additionalAudioRecorder.stream.getTracks().forEach(track => track.stop());
+    }
+    if (additionalRecognition) {
+      additionalRecognition.stop();
+    }
+    setIsAddingAudio(false);
+    setIsProcessingAdditional(true);
+  };
+
+  // Processar áudio adicional e mesclar com texto existente
+  const processAdditionalAudio = async (audioBlob: Blob) => {
+    try {
+      const formData = new FormData();
+      formData.append('audio', audioBlob, 'audio.wav');
+      formData.append('existingContent', transcription || "");
+      formData.append('mergeMode', 'true');
+      
+      const response = await fetch('/api/evolution', {
+        method: 'POST',
+        body: formData,
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Erro ao processar áudio adicional');
+      }
+      
+      const data = await response.json();
+
+      // Mesclar dados do paciente (não sobrescrever se já existir)
+      setPatientData(prev => ({
+        ...prev,
+        nome: prev.nome || data.nome || "",
+        idade: prev.idade || data.idade || "",
+        queixa: prev.queixa || data.queixa || "",
+        diagnostico: prev.diagnostico || data.diagnostico || "",
+        conduta: prev.conduta || data.conduta || ""
+      }));
+      
+      // Mesclar transcrição (adicionar ao existente)
+      const newTranscription = data.technicalTranscription || data.transcricao_corrigida || "";
+      if (newTranscription) {
+        setTranscription(prev => {
+          if (!prev) return newTranscription;
+          return prev + "\n\n--- Informações adicionais (áudio) ---\n\n" + newTranscription;
+        });
+      }
+      
+      setAdditionalRawTranscription("");
+      toast.success("Áudio processado!", {
+        description: "As informações foram adicionadas à evolução.",
+      });
+    } catch (error) {
+      console.error(error);
+      toast.error("Erro ao processar áudio adicional");
+    } finally {
+      setIsProcessingAdditional(false);
+    }
+  };
+
+  // Upload de arquivos adicionais na página de edição
+  const handleAdditionalExamUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+
+    const currentCount = additionalExamFiles.length;
+    const newFilesCount = files.length;
+
+    if (currentCount + newFilesCount > 3) {
+      toast.error("Limite de 3 arquivos excedido");
+      event.target.value = '';
+      return;
+    }
+
+    const filesArray = Array.from(files);
+    setAdditionalExamFiles(prev => [...prev, ...filesArray]);
+    event.target.value = '';
+  };
+
+  // Remover arquivo adicional
+  const handleRemoveAdditionalExam = (index: number) => {
+    setAdditionalExamFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
+  // Processar exames adicionais e mesclar com texto existente
+  const processAdditionalExams = async () => {
+    if (additionalExamFiles.length === 0) {
+      toast.error("Nenhum arquivo anexado");
+      return;
+    }
+    
+    setIsProcessingAdditional(true);
+    
+    try {
+      const formData = new FormData();
+      additionalExamFiles.forEach((file) => {
+        formData.append('examFiles', file);
+      });
+      formData.append('existingContent', transcription || "");
+      formData.append('mergeMode', 'true');
+      
+      const response = await fetch('/api/evolution', {
+        method: 'POST',
+        body: formData,
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Erro ao processar exames');
+      }
+      
+      const data = await response.json();
+
+      // Mesclar dados do paciente
+      setPatientData(prev => ({
+        ...prev,
+        nome: prev.nome || data.nome || "",
+        idade: prev.idade || data.idade || "",
+        queixa: prev.queixa || data.queixa || "",
+        diagnostico: prev.diagnostico || data.diagnostico || "",
+        conduta: prev.conduta || data.conduta || ""
+      }));
+      
+      // Adicionar análise de exames
+      const newExamsText = data.examsAnalysis || data.technicalTranscription || "";
+      if (newExamsText) {
+        setExamsText(prev => {
+          if (!prev) return newExamsText;
+          return prev + "\n\n--- Exames adicionais ---\n\n" + newExamsText;
+        });
+      }
+      
+      setAdditionalExamFiles([]);
+      toast.success("Exames processados!", {
+        description: "As informações foram adicionadas à evolução.",
+      });
+    } catch (error) {
+      console.error(error);
+      toast.error("Erro ao processar exames");
+    } finally {
+      setIsProcessingAdditional(false);
+    }
+  };
+
+  // Revisar texto existente com IA
+  const reviseWithAI = async () => {
+    if (!transcription && !patientData.nome) {
+      toast.error("Nada para revisar", {
+        description: "Escreva algo antes de pedir revisão da IA.",
+      });
+      return;
+    }
+    
+    setIsRevisingWithAI(true);
+    
+    try {
+      // Montar o conteúdo para revisão
+      const contentToRevise = `
+Nome: ${patientData.nome || "Não informado"}
+Idade: ${patientData.idade || "Não informada"}
+Queixa: ${patientData.queixa || "Não informada"}
+Diagnóstico: ${patientData.diagnostico || "Não informado"}
+Conduta: ${patientData.conduta || "Não informada"}
+
+Evolução:
+${transcription || "Sem evolução escrita"}
+
+${examsText ? `Exames:\n${examsText}` : ""}
+      `.trim();
+      
+      const formData = new FormData();
+      formData.append('revisionContent', contentToRevise);
+      formData.append('revisionMode', 'true');
+      
+      const response = await fetch('/api/evolution', {
+        method: 'POST',
+        body: formData,
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Erro ao revisar');
+      }
+      
+      const data = await response.json();
+
+      // Atualizar campos com a revisão da IA
+      if (data.nome) setPatientData(prev => ({ ...prev, nome: data.nome }));
+      if (data.idade) setPatientData(prev => ({ ...prev, idade: data.idade }));
+      if (data.queixa) setPatientData(prev => ({ ...prev, queixa: data.queixa }));
+      if (data.diagnostico) setPatientData(prev => ({ ...prev, diagnostico: data.diagnostico }));
+      if (data.conduta) setPatientData(prev => ({ ...prev, conduta: data.conduta }));
+      
+      if (data.technicalTranscription) {
+        setTranscription(data.technicalTranscription);
+      }
+      
+      if (data.examsAnalysis) {
+        setExamsText(data.examsAnalysis);
+      }
+      
+      toast.success("Texto revisado!", {
+        description: "A IA organizou e otimizou as informações.",
+      });
+    } catch (error) {
+      console.error(error);
+      toast.error("Erro ao revisar com IA");
+    } finally {
+      setIsRevisingWithAI(false);
+    }
+  };
+
   const handleGeneratePDF = async () => {
     setIsUploading(true);
     
@@ -552,7 +839,7 @@ export default function NewEvolutionPage() {
                   onClick={() => setStep('form')}
                   className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
                 >
-                  <span className="text-sm font-medium">Evoluir sem áudio</span>
+                  <span className="text-sm font-medium">Vou escrever primeiro</span>
                   <ChevronRight size={32} />
                 </button>
               </>
@@ -913,6 +1200,152 @@ export default function NewEvolutionPage() {
                     onChange={(e) => setPatientData({...patientData, conduta: e.target.value})}
                     className="bg-slate-950 border-slate-700 text-slate-100"
                   />
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Botões de Acréscimo na Página de Edição (Fluxo Inverso) */}
+          {step === 'form' && (
+            <Card className="bg-slate-900/50 border-slate-800 mb-6">
+              <CardContent className="pt-6">
+                <div className="space-y-4">
+                  <p className="text-slate-400 text-sm text-center">
+                    Ferramentas opcionais para enriquecer sua evolução
+                  </p>
+                  
+                  <div className="flex flex-wrap gap-3 justify-center">
+                    {/* Botão Acrescentar com Áudio */}
+                    {!isAddingAudio ? (
+                      <Button
+                        onClick={startAdditionalRecording}
+                        disabled={isProcessingAdditional || isRevisingWithAI}
+                        className="bg-blue-600 hover:bg-blue-700 gap-2"
+                        size="sm"
+                      >
+                        <Mic className="h-4 w-4" />
+                        Acrescentar com áudio
+                      </Button>
+                    ) : (
+                      <Button
+                        onClick={stopAdditionalRecording}
+                        className="bg-red-600 hover:bg-red-700 gap-2 animate-pulse"
+                        size="sm"
+                      >
+                        <Square className="h-4 w-4" />
+                        Parar gravação
+                      </Button>
+                    )}
+                    
+                    {/* Botão Anexar Exames */}
+                    <div className="relative">
+                      <input
+                        type="file"
+                        id="additionalExamFile"
+                        accept=".pdf,.jpg,.jpeg,.png"
+                        multiple
+                        onChange={handleAdditionalExamUpload}
+                        disabled={additionalExamFiles.length >= 3 || isProcessingAdditional || isRevisingWithAI}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+                      />
+                      <Button
+                        disabled={additionalExamFiles.length >= 3 || isProcessingAdditional || isRevisingWithAI}
+                        className="bg-purple-600 hover:bg-purple-700 gap-2 pointer-events-none"
+                        size="sm"
+                      >
+                        <Upload className="h-4 w-4" />
+                        Anexar exames
+                        {additionalExamFiles.length > 0 && (
+                          <span className="bg-purple-800 px-1.5 py-0.5 rounded text-xs">
+                            {additionalExamFiles.length}
+                          </span>
+                        )}
+                      </Button>
+                    </div>
+                    
+                    {/* Botão Revisar com IA */}
+                    <Button
+                      onClick={reviseWithAI}
+                      disabled={isRevisingWithAI || isProcessingAdditional || isAddingAudio}
+                      className="bg-emerald-600 hover:bg-emerald-700 gap-2"
+                      size="sm"
+                    >
+                      {isRevisingWithAI ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Revisando...
+                        </>
+                      ) : (
+                        <>
+                          <Wand2 className="h-4 w-4" />
+                          Revisar com IA
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                  
+                  {/* Transcrição em tempo real do áudio adicional */}
+                  {isAddingAudio && (
+                    <div className="mt-4">
+                      <div className="flex items-center gap-2 justify-center mb-2">
+                        <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
+                        <p className="text-red-400 text-sm">Gravando áudio adicional...</p>
+                      </div>
+                      {additionalRawTranscription && (
+                        <div className="bg-slate-950 border border-slate-700 rounded-lg p-3 max-h-32 overflow-y-auto">
+                          <p className="text-slate-300 text-sm">{additionalRawTranscription}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  
+                  {/* Processando adicional */}
+                  {isProcessingAdditional && (
+                    <div className="flex items-center gap-2 justify-center mt-4">
+                      <Loader2 className="h-5 w-5 animate-spin text-blue-500" />
+                      <p className="text-slate-300 text-sm">Processando informações...</p>
+                    </div>
+                  )}
+                  
+                  {/* Lista de arquivos adicionais anexados */}
+                  {additionalExamFiles.length > 0 && (
+                    <div className="space-y-2 mt-4">
+                      <p className="text-slate-400 text-xs text-center">Arquivos para processar:</p>
+                      {additionalExamFiles.map((file, index) => (
+                        <div
+                          key={index}
+                          className="flex justify-between items-center bg-slate-800 p-2 rounded border border-slate-700"
+                        >
+                          <p className="text-sm text-slate-300 truncate flex-1 mr-4">{file.name}</p>
+                          <button
+                            onClick={() => handleRemoveAdditionalExam(index)}
+                            className="text-red-500 hover:text-red-700 transition-colors"
+                            type="button"
+                          >
+                            <X size={16} />
+                          </button>
+                        </div>
+                      ))}
+                      <Button
+                        onClick={processAdditionalExams}
+                        disabled={isProcessingAdditional}
+                        className="w-full bg-purple-600 hover:bg-purple-700 gap-2 mt-2"
+                        size="sm"
+                      >
+                        {isProcessingAdditional ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Processando...
+                          </>
+                        ) : (
+                          <>
+                            <FileText className="h-4 w-4" />
+                            Processar {additionalExamFiles.length} arquivo(s)
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

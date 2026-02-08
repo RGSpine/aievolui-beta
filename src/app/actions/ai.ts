@@ -3,6 +3,7 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { extractTagFromMeta } from "@/lib/clinical-taxonomy";
 
 export interface ClinicalMeta {
   // Fisioterapia/Ed. Fisica/TO
@@ -43,16 +44,36 @@ export interface ExtractedPatientData {
 function getClinicalTaggingInstruction(profession: string | null): string {
   const professionLower = (profession || '').toLowerCase();
   
-  // Regras gerais para todas as profissoes
+  // Regras gerais para todas as profissoes - REFATORADO para termos guarda-chuva
   const regrasGerais = `
 REGRAS CRITICAS PARA CLINICAL TAGGER:
-1. EXTRAIA APENAS DIAGNOSTICOS - NAO extraia tratamentos/condutas
-2. Use 1-3 palavras por campo (maximo 20 caracteres)
-3. Remova codigos CID-10 do texto (ex: "Lombalgia" e nao "Lombalgia M54.5")
-4. Use termos PADRONIZADOS: Lombalgia, Tendinite, Artrose, Bursite, etc.
-5. Para regiao: use apenas o nome anatomico (Joelho, Ombro, Tornozelo)
-6. NAO INCLUA: exercicios, terapias, mobilizacao, fortalecimento, cinesioterapia
-7. Se nao houver diagnostico claro, deixe o campo VAZIO`;
+1. EXTRAIA APENAS O DIAGNOSTICO PRINCIPAL - NAO extraia tratamentos/condutas/procedimentos
+2. O campo "diagnostico" e OBRIGATORIO - preencha com o QUADRO CLINICO, nunca com regiao anatomica
+3. Use o NOME DA CONDICAO CLINICA, nao o local anatomico (ex: "Tendinopatia" e nao "Ombro")
+4. Simplifique para o TERMO GUARDA-CHUVA mais abrangente:
+   - "Tendinopatia reativa do supraespinhal direito" -> "Tendinopatia"
+   - "Lombalgia mecanica cronica" -> "Lombalgia"
+   - "Gonartrose bilateral grau III" -> "Artrose"
+   - "Transtorno depressivo maior" -> "Depressao"
+   - "Fascite plantar cronica" -> "Fasciopatia Plantar"
+5. Remova codigos CID-10 (ex: "Lombalgia" e nao "Lombalgia M54.5")
+6. Use 1-2 palavras (maximo 20 caracteres)
+7. NAO COLOQUE no diagnostico: nomes de musculos, regioes anatomicas puras, tratamentos
+8. Se nao houver diagnostico claro, deixe o campo VAZIO
+
+EXEMPLOS DE TERMOS GUARDA-CHUVA CORRETOS:
+- Tendinopatia (engloba: tendinite, tendinose, tendinopatia reativa, epicondilite)
+- Lombalgia (engloba: dor lombar, lombalgia mecanica, lombociatalgia)
+- Artropatia (engloba: artrose, artrite, condromalacia, osteoartrite)
+- Discopatia (engloba: hernia discal, protrusao, abaulamento discal)
+- Bursite (engloba: bursite subacromial, trocanterica, etc.)
+- Lesao Ligamentar (engloba: entorse, ruptura LCA, instabilidade)
+- Neuropatia (engloba: tunel carpo, radiculopatia, neuralgia)
+- Depressao, Ansiedade, TDAH, Burnout (para psicologia)
+- Obesidade, Diabetes, Hipertensao (para nutricao/medicina)
+- Doenca Periodontal, DTM, Carie (para odontologia)
+- Disfonia, Disfagia (para fonoaudiologia)
+- Dermatopatia, Otite, Cardiopatia (para veterinaria)`;
   
   // Fisioterapia, Educacao Fisica, Terapia Ocupacional
   if (professionLower.includes('fisioterapeuta') || 
@@ -67,20 +88,16 @@ ${regrasGerais}
 
 Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
 "clinicalMeta": {
-  "regiao": "UMA regiao anatomica (ex: Joelho, Ombro, Coluna Lombar, Tornozelo, Quadril, Punho)",
-  "diagnostico": "UMA condicao principal (ex: Tendinite, Lombalgia, Entorse, Artrose, Bursite)",
-  "tipo": "categoria geral (ex: Musculoesqueletico, Neurologico, Pos-operatorio, Esportivo)"
+  "diagnostico": "OBRIGATORIO - O QUADRO CLINICO simplificado (ex: Tendinopatia, Lombalgia, Artropatia, Bursite, Lesao Ligamentar, Fasciopatia Plantar, Sindrome Miofascial, Neuropatia, Fratura, Lesao Muscular, Fibromialgia, Capsulite Adesiva, Lesao Manguito Rotador, Sindrome Patelofemoral, Pos-Operatorio)",
+  "regiao": "regiao anatomica APENAS se complementar (ex: Ombro, Joelho, Tornozelo)"
 }
 
-EXEMPLOS CORRETOS:
-- "regiao": "Tornozelo" (NAO "Tendao de Aquiles, Musculatura da Perna")
-- "diagnostico": "Tendinopatia Aquiles" (NAO "Tendinite Insercional do Tendao")
-- "tipo": "" (deixe vazio - NAO coloque tratamentos como Cinesioterapia)
+REGRA CRITICA: O campo "diagnostico" SEMPRE deve conter a CONDICAO CLINICA.
+- CORRETO: "diagnostico": "Tendinopatia", "regiao": "Ombro"
+- ERRADO: "diagnostico": "", "regiao": "Coluna Lombar" (regiao sem diagnostico)
+- ERRADO: "diagnostico": "Coluna Lombar" (isso e regiao, nao diagnostico)
 
-EXEMPLOS DO QUE NAO COLOCAR:
-- Cinesioterapia, Fortalecimento, Exercicios, Terapia Manual, Mobilizacao
-- Termos cortados como "Tendao de" sem completar
-- Descricoes longas de musculos`;
+Se o texto menciona "dor no ombro" sem diagnostico especifico, use "diagnostico": "Sindrome Dolorosa"`;
   }
   
   // Psicologia, Psiquiatria
@@ -94,10 +111,10 @@ ${regrasGerais}
 
 Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
 "clinicalMeta": {
-  "quadro": "condicao principal (ex: Depressao, Ansiedade, TDAH, Burnout, Luto)",
-  "foco": "tema central (ex: Trabalho, Familia, Relacionamento, Autoestima)",
-  "abordagem": "tipo de terapia (ex: TCC, Psicanalise, Humanista, Sistemica)"
-}`;
+  "diagnostico": "OBRIGATORIO - O QUADRO simplificado (ex: Depressao, Ansiedade, TDAH, Burnout, Luto, Transtorno do Panico, TOC, TEPT, Transtorno Alimentar, TEA, Dependencia Quimica)"
+}
+
+REGRA: Use o termo guarda-chuva. "Transtorno depressivo maior" -> "Depressao"`;
   }
   
   // Nutricao, Medicina Geral
@@ -112,9 +129,7 @@ ${regrasGerais}
 
 Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
 "clinicalMeta": {
-  "diagnostico": "condicao principal (ex: Obesidade, Diabetes, Hipertensao, Dislipidemia)",
-  "conduta": "plano resumido (ex: Dieta Low Carb, Reeducacao, Suplementacao)",
-  "status": "situacao (ex: Controle, Investigacao, Acompanhamento)"
+  "diagnostico": "OBRIGATORIO - Condicao principal simplificada (ex: Obesidade, Diabetes, Hipertensao, Dislipidemia, Doenca Renal, Tireopatia, Anemia, Doenca Hepatica)"
 }`;
   }
   
@@ -129,9 +144,7 @@ ${regrasGerais}
 
 Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
 "clinicalMeta": {
-  "regiao": "area de foco (ex: Molar, Incisivo, Voz, Degluticao, ATM)",
-  "procedimento": "tipo de procedimento (ex: Restauracao, Extracao, Terapia Vocal)",
-  "tipo": "categoria (ex: Endodontia, Periodontia, Disfonia, Disfagia)"
+  "diagnostico": "OBRIGATORIO - Condicao simplificada (ex: Carie, Doenca Periodontal, DTM, Maloclusao, Endodontia, Disfonia, Disfagia, Disturbio de Linguagem, Disturbio de Fala, Disturbio Auditivo)"
 }`;
   }
   
@@ -144,9 +157,8 @@ ${regrasGerais}
 
 Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
 "clinicalMeta": {
-  "especie": "tipo de animal (ex: Canino, Felino, Equino, Ave, Bovino)",
-  "sistema": "sistema afetado (ex: Digestivo, Respiratorio, Pele, Locomotor)",
-  "diagnostico": "condicao principal (ex: Dermatite, Otite, Gastrite, Fratura)"
+  "diagnostico": "OBRIGATORIO - Condicao simplificada (ex: Dermatopatia, Otite, Gastroenteropatia, Doenca Renal Cronica, Cardiopatia, Endocrinopatia, Displasia, Fratura)",
+  "especie": "especie do animal (ex: Canino, Felino, Equino)"
 }`;
   }
   
@@ -157,171 +169,120 @@ ${regrasGerais}
 
 Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
 "clinicalMeta": {
-  "regiao": "area anatomica principal (1-2 palavras)",
-  "diagnostico": "condicao identificada (1-3 palavras)",
-  "tipo": "categoria do atendimento (1-2 palavras)"
+  "diagnostico": "OBRIGATORIO - condicao clinica identificada em 1-2 palavras (o QUADRO, nao a regiao)"
 }`;
 }
 
-// Lista de termos de TRATAMENTO que NAO devem virar tags (foco em DIAGNOSTICO)
-const EXCLUDED_TREATMENT_TERMS = new Set([
-  'cinesioterapia', 'fortalecimento', 'exercicios', 'terapia manual',
-  'mobilizacao', 'alongamento', 'eletroterapia', 'tens', 'ultrassom',
-  'laser', 'crioterapia', 'massagem', 'avaliacao', 'orientacoes',
-  'musculoesqueletico', 'neurologico', 'pos-operatorio', 'esportivo',
-]);
+// Funcao para revisar e organizar texto de evolucao com IA
+export async function reviseEvolutionContent(
+  content: string
+): Promise<ExtractedPatientData | { error: string }> {
+  try {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) throw new Error("Chave de API não configurada");
 
-// Mapeamento de DIAGNOSTICOS para termos padronizados e curtos
-const DIAGNOSIS_NORMALIZE_MAP: Record<string, string> = {
-  // Tendao de Aquiles
-  'tendao de aquiles': 'Tendinopatia Aquiles',
-  'tendinite aquiles': 'Tendinopatia Aquiles',
-  'tendinopatia aquiles': 'Tendinopatia Aquiles',
-  'tendinite insercional': 'Tendinopatia Aquiles',
-  'tendinopatia insercional': 'Tendinopatia Aquiles',
-  
-  // Coluna
-  'lombalgia': 'Lombalgia',
-  'dor lombar': 'Lombalgia',
-  'cervicalgia': 'Cervicalgia',
-  'dor cervical': 'Cervicalgia',
-  'dorsalgia': 'Dorsalgia',
-  'hernia de disco': 'Hernia Discal',
-  'hernia discal': 'Hernia Discal',
-  'protrusao discal': 'Protrusao Discal',
-  
-  // Dor muscular
-  'dor miofascial': 'Sindrome Miofascial',
-  'sindrome miofascial': 'Sindrome Miofascial',
-  'ponto gatilho': 'Sindrome Miofascial',
-  
-  // Ombro
-  'sindrome do manguito': 'Lesao Manguito Rotador',
-  'manguito rotador': 'Lesao Manguito Rotador',
-  'capsulite adesiva': 'Capsulite Adesiva',
-  'ombro congelado': 'Capsulite Adesiva',
-  
-  // Joelho
-  'condromalacia': 'Condromalacia Patelar',
-  'condropatia patelar': 'Condromalacia Patelar',
-  'sindrome patelofemoral': 'Sindrome Patelofemoral',
-  'lesao lca': 'Lesao LCA',
-  'ruptura lca': 'Lesao LCA',
-  'gonartrose': 'Gonartrose',
-  
-  // Tornozelo/Pe
-  'fascite plantar': 'Fascite Plantar',
-  'entorse tornozelo': 'Entorse Tornozelo',
-  
-  // Psicologia
-  'depressao': 'Depressao',
-  'ansiedade': 'Ansiedade',
-  'burnout': 'Burnout',
-  'tdah': 'TDAH',
-  
-  // Nutricao/Medicina
-  'obesidade': 'Obesidade',
-  'diabetes': 'Diabetes',
-  'hipertensao': 'Hipertensao',
-};
-
-// Funcao para verificar se e termo de tratamento (excluir)
-function isExcludedTreatmentTerm(tag: string): boolean {
-  const lower = tag.toLowerCase().trim();
-  if (EXCLUDED_TREATMENT_TERMS.has(lower)) return true;
-  
-  // Verificar keywords de tratamento
-  const keywords = ['exercicio', 'terapia', 'tratamento', 'sessao', 'orientac', 'alongamento'];
-  for (const kw of keywords) {
-    if (lower.includes(kw)) return true;
-  }
-  return false;
-}
-
-// Funcao para normalizar uma tag de DIAGNOSTICO
-function normalizeTag(tag: string): string | null {
-  // Remover codigos CID-10 (ex: M54.5, S83.5)
-  let normalized = tag.replace(/\s*\([A-Z]\d{2}(\.\d{1,2})?\)/g, '').trim();
-  normalized = normalized.replace(/\s+[A-Z]\d{2}(\.\d{1,2})?$/g, '').trim();
-  
-  // Excluir termos de tratamento
-  if (isExcludedTreatmentTerm(normalized)) {
-    return null;
-  }
-  
-  // Excluir tags incompletas
-  const lower = normalized.toLowerCase();
-  if (lower === 'tendao de' || lower === 'tendao' || lower.length < 4) {
-    return null;
-  }
-  
-  // Verificar mapeamento de diagnosticos
-  if (DIAGNOSIS_NORMALIZE_MAP[lower]) {
-    return DIAGNOSIS_NORMALIZE_MAP[lower];
-  }
-  
-  // Verificar correspondencia parcial
-  for (const [key, value] of Object.entries(DIAGNOSIS_NORMALIZE_MAP)) {
-    if (lower.includes(key) || key.includes(lower)) {
-      return value;
-    }
-  }
-  
-  // Limitar tamanho SEM cortar palavras
-  if (normalized.length > 25) {
-    const words = normalized.split(/[\s,]+/).filter(w => w.length > 0);
-    let result = '';
-    for (const word of words) {
-      if ((result + ' ' + word).trim().length <= 25) {
-        result = (result + ' ' + word).trim();
-      } else {
-        break;
+    // Buscar profissao do usuario logado
+    let userProfession: string | null = null;
+    try {
+      const supabase = await createSupabaseServerClient();
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (authUser?.email) {
+        const userFromDb = await prisma.user.findUnique({
+          where: { email: authUser.email },
+          select: { profession: true },
+        });
+        userProfession = userFromDb?.profession || null;
       }
+    } catch (e) {
+      console.warn("[Revision] Nao foi possivel buscar dados do usuario:", e);
     }
-    normalized = result || words[0];
-  }
-  
-  // Capitalizar
-  normalized = normalized
-    .split(' ')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(' ');
-  
-  return normalized;
-}
 
-// Funcao para extrair tags do clinicalMeta (apenas DIAGNOSTICOS)
-function extractTagsFromMeta(meta: ClinicalMeta | undefined): string[] {
-  if (!meta) return [];
-  
-  const tags: string[] = [];
-  const seenTags = new Set<string>();
-  
-  // Prioridade: diagnostico/quadro primeiro, depois regiao
-  // NAO incluir 'tipo', 'intervencao', 'conduta' (sao tratamentos)
-  const priorityKeys = ['diagnostico', 'quadro', 'regiao', 'sistema', 'patologia'];
-  
-  for (const key of priorityKeys) {
-    const value = meta[key];
-    if (value && typeof value === 'string' && value.trim() !== '') {
-      const normalized = normalizeTag(value.trim());
-      
-      // Apenas incluir se nao foi excluido e nao e duplicata
-      if (normalized && normalized.length >= 3 && !seenTags.has(normalized.toLowerCase())) {
-        seenTags.add(normalized.toLowerCase());
-        tags.push(normalized);
-      }
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const clinicalTaggingInstruction = getClinicalTaggingInstruction(userProfession);
+
+    const systemInstruction = `Voce e um assistente medico especializado em organizar e estruturar evolucoes clinicas.
+Sua tarefa e revisar o texto de evolucao fornecido e:
+1. Organizar as informacoes de forma logica e profissional
+2. Corrigir erros gramaticais e de terminologia medica
+3. Adicionar codigos CID-10 quando aplicavel
+4. Manter TODAS as informacoes originais (nao remover nada)
+5. Estruturar em secoes claras (Queixa, Diagnostico, Conduta, etc.)
+6. Usar linguagem tecnica apropriada para prontuario
+${userProfession ? `Contexto: Profissional da area de ${userProfession}` : ''}
+
+${clinicalTaggingInstruction}`;
+
+    const model = genAI.getGenerativeModel({
+      model: "gemini-2.5-flash",
+      systemInstruction: systemInstruction
+    });
+
+    const prompt = `Revise e organize o seguinte texto de evolucao clinica:
+
+TEXTO ORIGINAL:
+${content}
+
+TAREFAS:
+1. Extraia informacoes estruturadas (nome, idade, queixa, diagnostico, conduta)
+2. Reescreva o texto de forma organizada e profissional
+3. Adicione codigos CID-10 quando aplicavel
+4. Mantenha TODAS as informacoes originais
+5. Extraia metadados clinicos para o Clinical Tagger
+
+FORMATO DE RESPOSTA (CRITICO):
+Responda APENAS com um objeto JSON valido:
+{
+  "nome": "string ou vazio",
+  "idade": "string ou vazio",
+  "queixa": "string ou vazio",
+  "diagnostico": "string ou vazio",
+  "conduta": "string ou vazio",
+  "transcricao_corrigida": "texto revisado e organizado",
+  "technicalTranscription": "texto revisado completo, profissional, sem markdown",
+  "examsAnalysis": "analise de exames se mencionados, ou vazio",
+  "clinicalMeta": { ... metadados clinicos ... }
+}`;
+
+    const result = await model.generateContent(prompt);
+    const responseText = result.response.text();
+    
+    let cleanedText = responseText
+      .replace(/```json\n?/g, "")
+      .replace(/```\n?/g, "")
+      .trim();
+
+    const jsonMatch = cleanedText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      cleanedText = jsonMatch[0];
     }
+
+    const data = JSON.parse(cleanedText) as ExtractedPatientData;
+    
+    // Garantir compatibilidade
+    if (data.technicalTranscription && !data.transcricao_corrigida) {
+      data.transcricao_corrigida = data.technicalTranscription;
+    } else if (!data.technicalTranscription && data.transcricao_corrigida) {
+      data.technicalTranscription = data.transcricao_corrigida;
+    }
+    
+    if (!data.examsAnalysis) {
+      data.examsAnalysis = '';
+    }
+
+    return data;
+  } catch (error) {
+    console.error("Erro na revisao com IA:", error);
+    return {
+      error: error instanceof Error ? error.message : "Erro ao revisar com IA"
+    };
   }
-  
-  // Limitar a 2 tags por evolucao (mais limpo)
-  return tags.slice(0, 2);
 }
 
 export async function generateEvolution(
   audioBase64: string | null, // Agora pode ser null para processar apenas exames
   examFile?: { base64: string; mimeType: string; fileName: string } | null,
-  examFiles?: { base64: string; mimeType: string; fileName: string }[] | string[]
+  examFiles?: { base64: string; mimeType: string; fileName: string }[] | string[],
+  existingContent?: string // Conteudo existente para merge inteligente
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
   try {
     // Buscar profissao e ID do usuario logado
@@ -564,8 +525,31 @@ ${clinicalTaggingInstruction}`;
     // Verificar se estamos processando apenas exames (sem áudio)
     const isExamsOnly = !audioBase64 && filesToProcess.length > 0;
     
+    // Verificar se estamos no modo merge (adicionando a conteudo existente)
+    const isMergeMode = !!existingContent;
+    
+    // Instrucao de merge para adicionar ao prompt
+    const mergeInstruction = existingContent ? `
+⚠️ MODO MERGE INTELIGENTE ATIVADO:
+Você está ADICIONANDO informações a um texto JÁ EXISTENTE. O usuário já escreveu/gravou o seguinte conteúdo:
+
+--- CONTEÚDO EXISTENTE ---
+${existingContent}
+--- FIM DO CONTEÚDO EXISTENTE ---
+
+REGRAS CRÍTICAS DE MERGE:
+1. PRESERVE todo o conteúdo existente - NÃO remova nada
+2. ADICIONE as novas informações do áudio/exame ao texto existente
+3. EVITE redundâncias - se uma informação já existe, não repita
+4. RESOLVA conflitos logicamente - se houver dados conflitantes, use a versão mais específica/completa
+5. ORGANIZE de forma coerente - integre as informações de forma fluida
+6. Se o nome do paciente já estiver no conteúdo existente, MANTENHA esse nome
+7. COMBINE os diagnósticos, condutas e observações de ambas as fontes
+
+` : '';
+    
     // Prompt diferente para quando temos apenas exames (sem áudio)
-    const promptExamsOnly = `Analise os arquivos de exame/laudo médico anexados e gere uma evolução clínica estruturada baseada nos dados encontrados.
+    const promptExamsOnly = `${mergeInstruction}Analise os arquivos de exame/laudo médico anexados e gere uma evolução clínica estruturada baseada nos dados encontrados.
 
 ⚠️ MODO: ANÁLISE DE EXAMES SEM ÁUDIO
 ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos foram anexados.` : 'Um arquivo foi anexado.'} Você DEVE analisar completamente ${filesToProcess.length > 1 ? 'todos os arquivos' : 'o arquivo'} e extrair todas as informações clínicas relevantes.
@@ -613,7 +597,7 @@ REGRA DE TEXTO LIMPO:
 - Nao invente informacoes que nao estao nos exames
 - OBRIGATORIO: Preencha o campo "clinicalMeta" conforme instrucao do CLINICAL TAGGER`;
 
-    const promptWithAudio = `Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
+    const promptWithAudio = `${mergeInstruction}Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
 
 ${filesToProcess.length > 0 ? `⚠️ ATENÇÃO CRÍTICA: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram anexados` : `Um arquivo de exame/laudo (${filesToProcess[0].mimeType}) foi anexado`} junto com o áudio. Você DEVE analisar ${filesToProcess.length > 1 ? 'todos estes arquivos completamente' : 'este arquivo completamente'} e incluir seus achados na resposta final.` : ''}
 
@@ -798,7 +782,7 @@ Audio fornecido`;
         const content = `QUEIXA PRINCIPAL:\n${data.queixa || "Nao informado"}\n\nDIAGNOSTICO:\n${data.diagnostico || "Nao informado"}\n\nCONDUTA:\n${data.conduta || "Nao informado"}`;
 
         // Extrair tags do clinicalMeta
-        const tags = extractTagsFromMeta(data.clinicalMeta);
+        const tags = extractTagFromMeta(data.clinicalMeta);
         console.log(`[Clinical Tagger] Tags extraidas: ${tags.join(', ') || 'nenhuma'}`);
 
         await prisma.evolution.create({

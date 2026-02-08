@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { extractTagFromMeta, normalizeToUmbrella } from "@/lib/clinical-taxonomy";
 
 // Interface para paciente com última evolução
 export interface PatientWithLastEvolution {
@@ -278,6 +279,7 @@ export interface SaveEvolutionInput {
   content: string;
   examsAnalysis?: string;
   pdfUrl?: string;
+  clinicalMeta?: Record<string, string | undefined>; // Metadados clínicos da IA
 }
 
 export interface SaveEvolutionResult {
@@ -357,13 +359,33 @@ export async function saveEvolution(
       fullContent += "\n\n---\n\nEXAMES COMPLEMENTARES:\n" + data.examsAnalysis;
     }
 
-    // Criar a evolução
+    // Gerar tags para o Perfil Clínico
+    let tags: string[] = [];
+    
+    // Tentar extrair tags do clinicalMeta (se enviado pelo frontend)
+    if (data.clinicalMeta) {
+      tags = extractTagFromMeta(data.clinicalMeta);
+      console.log(`[saveEvolution] Tags do clinicalMeta: ${tags.join(', ') || 'nenhuma'}`);
+    }
+    
+    // Se não conseguiu tags do clinicalMeta, tentar extrair do diagnóstico
+    if (tags.length === 0 && data.patientDiagnosis) {
+      const diagTag = normalizeToUmbrella(data.patientDiagnosis);
+      if (diagTag) {
+        tags = [diagTag];
+        console.log(`[saveEvolution] Tag do diagnóstico: ${diagTag}`);
+      }
+    }
+
+    // Criar a evolução COM tags
     const evolution = await prisma.evolution.create({
       data: {
         patientId: patient.id,
         content: fullContent,
         pdfUrl: data.pdfUrl || null,
         date: new Date(),
+        tags: tags,
+        clinicalMeta: data.clinicalMeta || undefined,
       },
     });
 

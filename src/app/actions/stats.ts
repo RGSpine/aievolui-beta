@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { normalizeToUmbrella } from "@/lib/clinical-taxonomy";
 
 // ============ TIPOS PARA CLINICAL STATS ============
 
@@ -596,239 +597,17 @@ export async function fixPatientOwnershipSmart(): Promise<FixResult> {
 }
 
 // ============ CLINICAL STATS (CLINICAL TAGGER) ============
-
-// Lista de termos de TRATAMENTO/CONDUTA que devem ser EXCLUIDOS do perfil clinico
-// Profissional quer ver DIAGNOSTICO, nao tratamento
-const EXCLUDED_TERMS = new Set([
-  'cinesioterapia',
-  'fortalecimento',
-  'fortalecimento muscular',
-  'exercicios',
-  'exercicios isometricos',
-  'exercicios terapeuticos',
-  'terapia manual',
-  'liberacao miofascial',
-  'mobilizacao',
-  'mobilizacao articular',
-  'alongamento',
-  'eletroterapia',
-  'tens',
-  'ultrassom',
-  'laser',
-  'crioterapia',
-  'termoterapia',
-  'massagem',
-  'massoterapia',
-  'avaliacao',
-  'reavaliacao',
-  'orientacoes',
-  'educacao',
-  'musculoesqueletico', // Muito generico
-  'neurologico', // Muito generico
-  'pos-operatorio', // Muito generico
-  'esportivo', // Muito generico
-]);
-
-// Mapeamento de DIAGNOSTICOS para termos padronizados
-const DIAGNOSIS_MAP: Record<string, string> = {
-  // Tendao de Aquiles - AMPLIADO
-  'tendao de aquiles': 'Tendinopatia Aquiles',
-  'tendão de aquiles': 'Tendinopatia Aquiles',
-  'tendinite aquiles': 'Tendinopatia Aquiles',
-  'tendinopatia aquiles': 'Tendinopatia Aquiles',
-  'tendinite insercional': 'Tendinopatia Aquiles',
-  'tendinopatia insercional': 'Tendinopatia Aquiles',
-  'aquiles': 'Tendinopatia Aquiles',
-  'insercional do tendao': 'Tendinopatia Aquiles',
-  'insercional do tendão': 'Tendinopatia Aquiles',
-  
-  // Tensao Muscular
-  'tensao muscular': 'Tensao Muscular',
-  'tensão muscular': 'Tensao Muscular',
-  'contratura': 'Tensao Muscular',
-  'contratura muscular': 'Tensao Muscular',
-  
-  // Coluna
-  'lombalgia': 'Lombalgia',
-  'dor lombar': 'Lombalgia',
-  'dor nas costas': 'Lombalgia',
-  'cervicalgia': 'Cervicalgia',
-  'dor cervical': 'Cervicalgia',
-  'dorsalgia': 'Dorsalgia',
-  'hernia de disco': 'Hernia Discal',
-  'hernia discal': 'Hernia Discal',
-  'protrusao discal': 'Protrusao Discal',
-  'espondilose': 'Espondilose',
-  'espondilite': 'Espondilite',
-  'escoliose': 'Escoliose',
-  
-  // Dor muscular
-  'dor miofascial': 'Sindrome Miofascial',
-  'sindrome miofascial': 'Sindrome Miofascial',
-  'ponto gatilho': 'Sindrome Miofascial',
-  'dor tensional': 'Sindrome Miofascial',
-  
-  // Ombro
-  'sindrome do manguito': 'Lesao Manguito Rotador',
-  'manguito rotador': 'Lesao Manguito Rotador',
-  'tendinite ombro': 'Tendinite Ombro',
-  'bursite ombro': 'Bursite Ombro',
-  'capsulite adesiva': 'Capsulite Adesiva',
-  'ombro congelado': 'Capsulite Adesiva',
-  
-  // Joelho
-  'condromalacia': 'Condromalacia Patelar',
-  'condropatia patelar': 'Condromalacia Patelar',
-  'sindrome patelofemoral': 'Sindrome Patelofemoral',
-  'lesao lca': 'Lesao LCA',
-  'ruptura lca': 'Lesao LCA',
-  'lesao menisco': 'Lesao Meniscal',
-  'artrose joelho': 'Gonartrose',
-  'gonartrose': 'Gonartrose',
-  
-  // Tornozelo/Pe
-  'fascite plantar': 'Fascite Plantar',
-  'esporao calcaneo': 'Fascite Plantar',
-  'entorse tornozelo': 'Entorse Tornozelo',
-  
-  // Punho/Mao
-  'tunel do carpo': 'Sindrome Tunel Carpo',
-  'sindrome tunel carpo': 'Sindrome Tunel Carpo',
-  'tendinite punho': 'Tendinite Punho',
-  'dedo em gatilho': 'Dedo em Gatilho',
-  
-  // Quadril
-  'artrose quadril': 'Coxartrose',
-  'coxartrose': 'Coxartrose',
-  'bursite trocanterica': 'Bursite Quadril',
-  'sindrome piriforme': 'Sindrome Piriforme',
-  
-  // Psicologia
-  'depressao': 'Depressao',
-  'ansiedade': 'Ansiedade',
-  'burnout': 'Burnout',
-  'tdah': 'TDAH',
-  'toc': 'TOC',
-  'panico': 'Transtorno Panico',
-  
-  // Nutricao/Medicina
-  'obesidade': 'Obesidade',
-  'diabetes': 'Diabetes',
-  'hipertensao': 'Hipertensao',
-  'dislipidemia': 'Dislipidemia',
-};
-
-// Funcao para verificar se tag e um tratamento (deve ser excluida)
-function isExcludedTerm(tag: string): boolean {
-  const lower = tag.toLowerCase().trim();
-  
-  // Verificar lista de exclusao
-  if (EXCLUDED_TERMS.has(lower)) return true;
-  
-  // Verificar se contem termos de tratamento
-  const treatmentKeywords = ['exercicio', 'terapia', 'tratamento', 'sessao', 'orientac'];
-  for (const keyword of treatmentKeywords) {
-    if (lower.includes(keyword)) return true;
-  }
-  
-  return false;
-}
-
-// Funcao para extrair diagnosticos de uma tag complexa
-function extractDiagnosisFromTag(tag: string): string[] {
-  const results: string[] = [];
-  
-  // Remover codigos CID-10 mas manter o texto
-  let cleaned = tag.replace(/\s*\([A-Z]\d{2}(\.\d{1,2})?\)/g, '').trim();
-  
-  // Separar por virgulas e parenteses
-  const parts = cleaned.split(/[,()]+/).map(p => p.trim()).filter(p => p.length > 2);
-  
-  for (const part of parts) {
-    const lower = part.toLowerCase();
-    
-    // Verificar se e diagnostico conhecido
-    for (const [key, value] of Object.entries(DIAGNOSIS_MAP)) {
-      if (lower.includes(key)) {
-        if (!results.includes(value)) {
-          results.push(value);
-        }
-        break;
-      }
-    }
-  }
-  
-  return results;
-}
-
-// Funcao para normalizar tag na exibicao
-function normalizeTagForDisplay(tag: string): string | null {
-  // Primeiro, tentar extrair diagnosticos conhecidos da tag
-  const extracted = extractDiagnosisFromTag(tag);
-  if (extracted.length > 0) {
-    return extracted[0]; // Retornar o primeiro diagnostico encontrado
-  }
-  
-  // Remover codigos CID-10 (ex: M54.5, S83.5)
-  let normalized = tag.replace(/\s*\([A-Z]\d{2}(\.\d{1,2})?\)/g, '').trim();
-  normalized = normalized.replace(/\s+[A-Z]\d{2}(\.\d{1,2})?$/g, '').trim();
-  
-  // Verificar se e termo excluido
-  if (isExcludedTerm(normalized)) {
-    return null; // Excluir do perfil clinico
-  }
-  
-  const lowerTag = normalized.toLowerCase();
-  
-  // Verificar mapeamento de diagnosticos
-  if (DIAGNOSIS_MAP[lowerTag]) {
-    return DIAGNOSIS_MAP[lowerTag];
-  }
-  
-  // Verificar correspondencia parcial
-  for (const [key, value] of Object.entries(DIAGNOSIS_MAP)) {
-    if (lowerTag.includes(key) || key.includes(lowerTag)) {
-      return value;
-    }
-  }
-  
-  // Se tag tem "tendao de" incompleto, excluir
-  if (lowerTag === 'tendao de' || lowerTag === 'tendao') {
-    return null;
-  }
-  
-  // Se tag for muito curta ou generica, excluir
-  if (normalized.length < 4) {
-    return null;
-  }
-  
-  // Limitar tamanho mas NAO cortar palavras no meio
-  if (normalized.length > 25) {
-    const words = normalized.split(/[\s,]+/).filter(w => w.length > 0);
-    // Pegar palavras completas ate 25 caracteres
-    let result = '';
-    for (const word of words) {
-      if ((result + ' ' + word).trim().length <= 25) {
-        result = (result + ' ' + word).trim();
-      } else {
-        break;
-      }
-    }
-    normalized = result || words[0]; // Se nenhuma palavra couber, pegar a primeira
-  }
-  
-  // Capitalizar primeira letra de cada palavra
-  normalized = normalized
-    .split(' ')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(' ');
-  
-  return normalized;
-}
+// Usa o sistema unificado de taxonomia clínica com termos guarda-chuva
 
 /**
  * Busca estatísticas clínicas baseadas nas tags das evoluções
  * Retorna o Top 5 tags mais frequentes para o usuário logado
+ * 
+ * LÓGICA:
+ * 1. Busca todas as tags armazenadas nas evoluções do usuário
+ * 2. Normaliza cada tag para o TERMO GUARDA-CHUVA usando clinical-taxonomy.ts
+ * 3. Agrupa e conta frequências
+ * 4. Retorna Top 5 diagnósticos mais atendidos
  */
 export async function getClinicalStats(): Promise<ClinicalStatsResult> {
   try {
@@ -858,13 +637,13 @@ export async function getClinicalStats(): Promise<ClinicalStatsResult> {
       select: { tags: true },
     });
 
-    // Agregar todas as tags em um único array (normalizadas, excluindo tratamentos)
+    // Agregar todas as tags normalizadas para termos guarda-chuva
     const allTags: string[] = [];
     evolutions.forEach(e => {
       if (e.tags && Array.isArray(e.tags)) {
         e.tags.forEach(tag => {
-          const normalized = normalizeTagForDisplay(tag);
-          // Apenas incluir se nao foi excluido (null) e tem tamanho minimo
+          // Usar o sistema unificado de taxonomia
+          const normalized = normalizeToUmbrella(tag);
           if (normalized && normalized.length >= 3) {
             allTags.push(normalized);
           }
@@ -886,12 +665,12 @@ export async function getClinicalStats(): Promise<ClinicalStatsResult> {
 
     // Contar frequência de cada tag (case-insensitive para agrupar)
     const tagFrequency: Record<string, number> = {};
-    const tagDisplay: Record<string, string> = {}; // Guardar versao capitalizada
+    const tagDisplay: Record<string, string> = {};
     
     allTags.forEach(tag => {
       const lowerTag = tag.toLowerCase();
       tagFrequency[lowerTag] = (tagFrequency[lowerTag] || 0) + 1;
-      tagDisplay[lowerTag] = tag; // Manter ultima versao capitalizada
+      tagDisplay[lowerTag] = tag;
     });
 
     // Converter para array e ordenar por frequência (decrescente)

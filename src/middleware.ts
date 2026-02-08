@@ -1,6 +1,12 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+// Rotas que requerem autenticação
+const PROTECTED_ROUTES = ['/dashboard'];
+
+// Rotas públicas (não requerem autenticação)
+const PUBLIC_ROUTES = ['/', '/login', '/register', '/auth', '/api/auth'];
+
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({
     request: {
@@ -16,6 +22,8 @@ export async function middleware(request: NextRequest) {
     console.warn("[Middleware] Supabase não configurado - variáveis de ambiente ausentes");
     return response;
   }
+
+  const pathname = request.nextUrl.pathname;
 
   try {
     const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
@@ -64,13 +72,42 @@ export async function middleware(request: NextRequest) {
     // Isso é CRÍTICO para manter a sessão ativa
     const { data: { user }, error } = await supabase.auth.getUser();
 
-    // Log para debug em produção (remova depois de resolver)
-    if (process.env.NODE_ENV === 'production' && request.nextUrl.pathname.startsWith('/dashboard')) {
-      console.log(`[Middleware] Path: ${request.nextUrl.pathname}, User: ${user?.email || 'null'}, Error: ${error?.message || 'none'}`);
+    // Verificar se a rota é protegida
+    const isProtectedRoute = PROTECTED_ROUTES.some(route => pathname.startsWith(route));
+    
+    // Se a rota é protegida e o usuário NÃO está autenticado, redirecionar para a página inicial
+    if (isProtectedRoute && (!user || error)) {
+      // Log para debug
+      if (process.env.NODE_ENV === 'production') {
+        console.log(`[Middleware] Redirecionando usuário não autenticado de ${pathname} para /`);
+      }
+      
+      // Redirecionar para a página inicial
+      const redirectUrl = new URL('/', request.url);
+      return NextResponse.redirect(redirectUrl);
+    }
+
+    // Se o usuário está autenticado e tenta acessar login/register, redirecionar para dashboard
+    const isAuthRoute = pathname === '/login' || pathname === '/register';
+    if (isAuthRoute && user && !error) {
+      const redirectUrl = new URL('/dashboard', request.url);
+      return NextResponse.redirect(redirectUrl);
+    }
+
+    // Log para debug em produção
+    if (process.env.NODE_ENV === 'production' && pathname.startsWith('/dashboard')) {
+      console.log(`[Middleware] Path: ${pathname}, User: ${user?.email || 'null'}, Error: ${error?.message || 'none'}`);
     }
 
   } catch (error) {
     console.error("[Middleware] Erro ao atualizar sessão:", error);
+    
+    // Em caso de erro, se for rota protegida, redirecionar para página inicial
+    const isProtectedRoute = PROTECTED_ROUTES.some(route => pathname.startsWith(route));
+    if (isProtectedRoute) {
+      const redirectUrl = new URL('/', request.url);
+      return NextResponse.redirect(redirectUrl);
+    }
   }
 
   return response;
