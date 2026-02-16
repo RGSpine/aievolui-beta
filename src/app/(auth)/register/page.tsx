@@ -174,14 +174,14 @@ export default function RegisterPage() {
     <div className="mx-auto w-full max-w-3xl space-y-6">
       <Link
         href="/"
-        className="flex items-center gap-2 text-slate-400 transition-colors hover:text-white"
+        className="flex items-center gap-2 text-slate-600 dark:text-slate-400 transition-colors hover:text-slate-900 dark:hover:text-white"
       >
         <ArrowLeft className="h-4 w-4" />
         Voltar
       </Link>
       <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-semibold text-slate-100">Criar conta</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">Criar conta</h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400">
           Complete seus dados para acessar o AI.Evolui
         </p>
         <p className="text-xs text-slate-500 mt-2">
@@ -192,14 +192,14 @@ export default function RegisterPage() {
       <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="fullName" className="text-slate-300">
+            <Label htmlFor="fullName" className="text-slate-700 dark:text-slate-300">
               Nome Completo *
             </Label>
             <Input
               id="fullName"
               type="text"
               placeholder="Digite seu nome completo"
-              className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
               {...register("fullName")}
             />
             {errors.fullName && (
@@ -208,14 +208,14 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="email" className="text-slate-300">
+            <Label htmlFor="email" className="text-slate-700 dark:text-slate-300">
               E-mail *
             </Label>
             <Input
               id="email"
               type="email"
               placeholder="voce@email.com"
-              className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
               {...register("email")}
             />
             {errors.email && (
@@ -226,7 +226,7 @@ export default function RegisterPage() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="phone" className="text-slate-300">
+            <Label htmlFor="phone" className="text-slate-700 dark:text-slate-300">
               Celular (Opcional)
             </Label>
             <Input
@@ -234,7 +234,7 @@ export default function RegisterPage() {
               type="tel"
               inputMode="tel"
               placeholder="(11) 99999-9999"
-              className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
               {...register("phone", {
                 onChange: (event) => {
                   event.target.value = formatPhone(event.target.value);
@@ -247,7 +247,7 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="password" className="text-slate-300">
+            <Label htmlFor="password" className="text-slate-700 dark:text-slate-300">
               Senha *
             </Label>
             <div className="relative">
@@ -255,13 +255,13 @@ export default function RegisterPage() {
                 id="password"
                 type={showPassword ? "text" : "password"}
                 placeholder="Crie uma senha segura"
-                className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500 pr-10"
+                className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
                 {...register("password")}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-300 transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
               >
                 {showPassword ? (
                   <EyeOff className="h-5 w-5" />
@@ -278,7 +278,7 @@ export default function RegisterPage() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="confirmPassword" className="text-slate-300">
+            <Label htmlFor="confirmPassword" className="text-slate-700 dark:text-slate-300">
               Confirmar Senha *
             </Label>
             <div className="relative">
@@ -286,13 +286,13 @@ export default function RegisterPage() {
                 id="confirmPassword"
                 type={showConfirmPassword ? "text" : "password"}
                 placeholder="Repita sua senha"
-                className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500 pr-10"
+                className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
                 {...register("confirmPassword")}
               />
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-300 transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
               >
                 {showConfirmPassword ? (
                   <EyeOff className="h-5 w-5" />
@@ -309,14 +309,14 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="officeAddress" className="text-slate-300">
+            <Label htmlFor="officeAddress" className="text-slate-700 dark:text-slate-300">
               Local de Atendimento (Opcional)
             </Label>
             <Input
               id="officeAddress"
               type="text"
               placeholder="Endereço do consultório/clínica"
-              className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
               {...register("officeAddress")}
             />
             {errors.officeAddress && (
@@ -329,22 +329,22 @@ export default function RegisterPage() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="profession" className="text-slate-300">
+            <Label htmlFor="profession" className="text-slate-700 dark:text-slate-300">
               Profissão
             </Label>
             <select
               id="profession"
-              className="w-full rounded-md border border-slate-800 bg-slate-950 px-3 py-2 text-white placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
               {...register("profession")}
             >
-              <option value="" disabled className="bg-slate-950 text-slate-400">
+              <option value="" disabled className="bg-white dark:bg-slate-950 text-slate-500 dark:text-slate-400">
                 Selecione
               </option>
               {professionOptions.map((option) => (
                 <option
                   key={option.value}
                   value={option.value}
-                  className="bg-slate-950 text-white"
+                  className="bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                 >
                   {option.label}
                 </option>
@@ -353,28 +353,28 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="councilType" className="text-slate-300">
+            <Label htmlFor="councilType" className="text-slate-700 dark:text-slate-300">
               Conselho
             </Label>
             <Input
               id="councilType"
               type="text"
               readOnly
-              className="bg-slate-900 border-slate-800 text-slate-100"
+              className="bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100"
               {...register("councilType")}
             />
           </div>
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="councilNumber" className="text-slate-300">
+          <Label htmlFor="councilNumber" className="text-slate-700 dark:text-slate-300">
             Número do Conselho {!isStudent && "*"}
           </Label>
           <Input
             id="councilNumber"
             type="text"
             placeholder="Ex: 123456"
-            className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
             {...register("councilNumber")}
           />
           {errors.councilNumber && (
@@ -385,14 +385,14 @@ export default function RegisterPage() {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="clinicLogo" className="text-slate-300">
+          <Label htmlFor="clinicLogo" className="text-slate-700 dark:text-slate-300">
             Logo da Clínica
           </Label>
           <Input
             id="clinicLogo"
             type="file"
             accept="image/png,image/jpeg"
-            className="bg-slate-950 border-slate-800 text-slate-100 file:mr-4 file:rounded-md file:border-0 file:bg-blue-600 file:px-3 file:py-2 file:text-white hover:file:bg-blue-700"
+            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 file:mr-4 file:rounded-md file:border-0 file:bg-blue-600 file:px-3 file:py-2 file:text-white hover:file:bg-blue-700"
             {...register("clinicLogo")}
           />
         </div>
@@ -402,10 +402,10 @@ export default function RegisterPage() {
           <label className="flex items-start gap-3 cursor-pointer group">
             <input
               type="checkbox"
-              className="mt-1 h-4 w-4 rounded border-slate-700 bg-slate-900 text-blue-600 focus:ring-blue-500 focus:ring-offset-slate-950"
+              className="mt-1 h-4 w-4 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-blue-600 focus:ring-blue-500 focus:ring-offset-slate-50 dark:focus:ring-offset-slate-950"
               {...register("acceptTerms")}
             />
-            <span className="text-sm text-slate-400 group-hover:text-slate-300 transition-colors">
+            <span className="text-sm text-slate-600 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-300 transition-colors">
               Aceito os{" "}
               <Link
                 href="/terms"
@@ -442,7 +442,7 @@ export default function RegisterPage() {
         </Button>
       </form>
 
-      <div className="text-center text-sm text-slate-400">
+      <div className="text-center text-sm text-slate-600 dark:text-slate-400">
         Já tem uma conta?{" "}
         <Link href="/login" className="text-blue-500 hover:text-blue-400">
           Entrar

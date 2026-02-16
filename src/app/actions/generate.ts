@@ -32,6 +32,7 @@ interface PatientData {
   phone?: string;
   email?: string;
   logo?: string | null;
+  linkedPatientId?: string; // ID do paciente existente para vincular (detecção de similares)
 }
 
 /**
@@ -367,6 +368,7 @@ export async function generatePDF(
           content: patientData.transcription,
           examsAnalysis: patientData.examsAnalysis || undefined,
           pdfUrl: pdfUrl,
+          linkedPatientId: patientData.linkedPatientId,
         });
         
         if (saveResult.success) {

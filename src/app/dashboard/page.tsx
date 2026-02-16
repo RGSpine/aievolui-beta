@@ -63,27 +63,27 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8">
         <div className="mb-8">
-          <h1 className="text-4xl font-bold text-slate-100 mb-2">
+          <h1 className="text-4xl font-bold text-slate-900 dark:text-slate-100 mb-2">
             AI.Evolui Dashboard
           </h1>
-          <p className="text-slate-400">
-            Sistema inteligente para criação de evoluções médicas
+          <p className="text-slate-600 dark:text-slate-400">
+            Sistema inteligente para criação de evoluções clínicas
           </p>
         </div>
 
         <div className="flex flex-col gap-6 max-w-2xl">
           {/* Card Nova Evolução - Destaque no Topo */}
-          <Card className="hover:shadow-lg transition-shadow bg-slate-900 border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-100">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
                 <FileText className="w-5 h-5" />
                 Nova Evolução
               </CardTitle>
-              <CardDescription className="text-slate-400">
-                Crie uma nova evolução médica usando reconhecimento de voz e IA
+              <CardDescription className="text-slate-600 dark:text-slate-400">
+                Crie uma nova evolução clínica usando reconhecimento de voz e IA
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -97,20 +97,20 @@ export default function DashboardPage() {
           </Card>
 
           {/* Card Pacientes - Meio */}
-          <Card className="hover:shadow-lg transition-shadow bg-slate-900 border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-100">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
                 <Users className="w-5 h-5" />
                 Pacientes
               </CardTitle>
-              <CardDescription className="text-slate-400">
+              <CardDescription className="text-slate-600 dark:text-slate-400">
                 Visualize histórico de evoluções dos pacientes
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="mb-4 p-3 bg-slate-800/50 rounded-lg">
+              <div className="mb-4 p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
                 <div className="flex justify-between items-center">
-                  <span className="text-sm text-slate-400">Pacientes cadastrados:</span>
+                  <span className="text-sm text-slate-600 dark:text-slate-400">Pacientes cadastrados:</span>
                   <span className="text-lg font-semibold text-blue-400">
                     {isLoadingStats ? (
                       <Loader2 className="w-4 h-4 animate-spin inline" />
@@ -129,13 +129,13 @@ export default function DashboardPage() {
           </Card>
 
           {/* Card Estatísticas - Base */}
-          <Card className="hover:shadow-lg transition-shadow bg-slate-900 border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-100">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
                 <Activity className="w-5 h-5" />
                 Estatísticas
               </CardTitle>
-              <CardDescription className="text-slate-400">
+              <CardDescription className="text-slate-600 dark:text-slate-400">
                 Visualize métricas e relatórios do sistema
               </CardDescription>
             </CardHeader>
@@ -143,8 +143,8 @@ export default function DashboardPage() {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-sm text-slate-400">Total de Evoluções</span>
-                    <span className="font-semibold text-slate-100">
+                    <span className="text-sm text-slate-600 dark:text-slate-400">Total de Evoluções</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
                       {isLoadingStats ? (
                         <Loader2 className="w-4 h-4 animate-spin inline" />
                       ) : (
@@ -153,8 +153,8 @@ export default function DashboardPage() {
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-sm text-slate-400">Pacientes Cadastrados</span>
-                    <span className="font-semibold text-slate-100">
+                    <span className="text-sm text-slate-600 dark:text-slate-400">Pacientes Cadastrados</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
                       {isLoadingStats ? (
                         <Loader2 className="w-4 h-4 animate-spin inline" />
                       ) : (
@@ -173,13 +173,13 @@ export default function DashboardPage() {
           </Card>
 
           {/* Card Meu Perfil */}
-          <Card className="hover:shadow-lg transition-shadow bg-slate-900 border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-100">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
                 <User className="w-5 h-5" />
                 Meu Perfil
               </CardTitle>
-              <CardDescription className="text-slate-400">
+              <CardDescription className="text-slate-600 dark:text-slate-400">
                 Visualize e edite seus dados cadastrais
               </CardDescription>
             </CardHeader>
@@ -194,13 +194,13 @@ export default function DashboardPage() {
 
           {/* Card Admin - Apenas para administradores */}
           {isAdmin && (
-            <Card className="hover:shadow-lg transition-shadow bg-gradient-to-r from-purple-900/50 to-slate-900 border-purple-500/30">
+            <Card className="hover:shadow-lg transition-shadow bg-gradient-to-r from-purple-100 to-slate-100 dark:from-purple-900/50 dark:to-slate-900 border-purple-300 dark:border-purple-500/30">
               <CardHeader className="text-center">
-                <CardTitle className="flex items-center justify-center gap-2 text-purple-300">
+                <CardTitle className="flex items-center justify-center gap-2 text-purple-700 dark:text-purple-300">
                   <Shield className="w-5 h-5" />
                   Painel Administrativo
                 </CardTitle>
-                <CardDescription className="text-slate-400">
+                <CardDescription className="text-slate-600 dark:text-slate-400">
                   Gerencie usuários e configurações do sistema
                 </CardDescription>
               </CardHeader>
@@ -215,7 +215,7 @@ export default function DashboardPage() {
           )}
 
           {/* Botão Sair */}
-          <div className="pt-4 border-t border-slate-800">
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
             <Button
               onClick={handleLogout}
               disabled={isLoggingOut}

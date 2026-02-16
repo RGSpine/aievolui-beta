@@ -1,0 +1,89 @@
+import { createServerClient } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
+
+// Rotas que requerem autenticação
+const PROTECTED_ROUTES = ['/dashboard'];
+
+export async function proxy(request: NextRequest) {
+  let supabaseResponse = NextResponse.next({
+    request,
+  });
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    console.warn("[Proxy] Supabase não configurado - variáveis de ambiente ausentes");
+    return supabaseResponse;
+  }
+
+  const pathname = request.nextUrl.pathname;
+
+  // Só chama Supabase em rotas que precisam de auth (evita timeout em produção)
+  const needsAuthCheck =
+    pathname.startsWith('/dashboard') ||
+    pathname === '/login' ||
+    pathname === '/register';
+
+  if (!needsAuthCheck) {
+    return supabaseResponse;
+  }
+
+  try {
+    const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          // Atualiza os cookies no request (para Server Components/Actions lerem)
+          cookiesToSet.forEach(({ name, value }) =>
+            request.cookies.set(name, value)
+          );
+          // Recria a response com os headers atualizados do request
+          supabaseResponse = NextResponse.next({
+            request,
+          });
+          // Atualiza os cookies na response (para o browser receber)
+          cookiesToSet.forEach(({ name, value, options }) =>
+            supabaseResponse.cookies.set(name, value, options)
+          );
+        },
+      },
+    });
+
+    const { data: { user }, error } = await supabase.auth.getUser();
+
+    const isProtectedRoute = PROTECTED_ROUTES.some(route => pathname.startsWith(route));
+
+    if (isProtectedRoute && (!user || error)) {
+      if (process.env.NODE_ENV === 'production') {
+        console.log(`[Proxy] Redirecionando usuário não autenticado de ${pathname} para /`);
+      }
+      return NextResponse.redirect(new URL('/', request.url));
+    }
+
+    const isAuthRoute = pathname === '/login' || pathname === '/register';
+    if (isAuthRoute && user && !error) {
+      return NextResponse.redirect(new URL('/dashboard', request.url));
+    }
+
+    if (process.env.NODE_ENV === 'production' && pathname.startsWith('/dashboard')) {
+      console.log(`[Proxy] Path: ${pathname}, User: ${user?.email || 'null'}, Error: ${error?.message || 'none'}`);
+    }
+  } catch (err) {
+    console.error("[Proxy] Erro ao atualizar sessão:", err);
+    const isProtectedRoute = PROTECTED_ROUTES.some(route => pathname.startsWith(route));
+    if (isProtectedRoute) {
+      return NextResponse.redirect(new URL('/', request.url));
+    }
+  }
+
+  return supabaseResponse;
+}
+
+export const config = {
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|monitoring|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
+};

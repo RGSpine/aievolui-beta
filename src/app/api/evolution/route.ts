@@ -1,8 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateEvolution, reviseEvolutionContent } from "@/app/actions/ai";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import { logger } from "@/lib/logger";
 
 export async function POST(request: NextRequest) {
   try {
+    // ========== AUTENTICAÇÃO OBRIGATÓRIA ==========
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.email) {
+      logger.warn("API evolution: acesso não autenticado bloqueado", { feature: "api/evolution" });
+      return NextResponse.json(
+        { error: "Não autenticado. Faça login para continuar." },
+        { status: 401 }
+      );
+    }
+
+    // ========== RATE LIMITING ==========
+    const rateLimitResult = checkRateLimit(
+      `evolution:${authUser.email}`,
+      AI_GENERATION_RATE_LIMIT
+    );
+    if (!rateLimitResult.allowed) {
+      logger.warn("API evolution: rate limit excedido", {
+        feature: "api/evolution",
+        email: authUser.email.slice(0, 3) + "***",
+      });
+      return NextResponse.json(
+        { error: `Muitas requisições. Tente novamente em ${rateLimitResult.resetIn}s.` },
+        { status: 429 }
+      );
+    }
+    // ===============================================
+
     // Receber FormData do frontend
     const formData = await request.formData();
     

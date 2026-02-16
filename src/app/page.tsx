@@ -7,23 +7,23 @@ import { Button } from "@/components/ui/button";
 
 export default function Home() {
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-50">
       {/* Header com Branding */}
       <header className="w-full py-6 px-8">
         <div className="container mx-auto">
-          <h2 className="text-2xl font-bold text-white">AI.Evolui</h2>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">AI.Evolui</h2>
         </div>
       </header>
       
       {/* Hero Section */}
-      <section className="relative bg-gradient-to-b from-slate-900 via-blue-950 to-slate-950 pt-20 pb-10 md:pt-32 md:pb-12 px-4">
+      <section className="relative bg-gradient-to-b from-slate-200 dark:from-slate-900 via-blue-100 dark:via-blue-950 to-slate-50 dark:to-slate-950 pt-20 pb-10 md:pt-32 md:pb-12 px-4">
         <div className="container mx-auto max-w-4xl text-center">
-          <h1 className="text-4xl md:text-6xl font-bold text-white mb-6 leading-tight">
+          <h1 className="text-4xl md:text-6xl font-bold text-slate-900 dark:text-white mb-6 leading-tight">
             Evolua seus atendimentos.
             <br />
-            <span className="text-blue-400">Deixe a burocracia com a IA.</span>
+            <span className="text-blue-600 dark:text-blue-400">Deixe a burocracia com a IA.</span>
           </h1>
-          <p className="text-lg md:text-xl text-slate-300 mb-10 max-w-2xl mx-auto leading-relaxed">
+          <p className="text-lg md:text-xl text-slate-600 dark:text-slate-300 mb-10 max-w-2xl mx-auto leading-relaxed">
             Grave o áudio da consulta e receba o prontuário e o resumo clínico prontos em segundos. 
             Foco no paciente, não no papel.
           </p>
@@ -49,52 +49,52 @@ export default function Home() {
       </section>
 
       {/* Seção "Como Funciona" */}
-      <section className="pt-8 pb-16 md:pt-10 md:pb-24 px-4 bg-slate-950">
+      <section className="pt-8 pb-16 md:pt-10 md:pb-24 px-4 bg-slate-50 dark:bg-slate-950">
         <div className="container mx-auto max-w-6xl">
-          <h2 className="text-3xl md:text-4xl font-bold text-center text-white mb-12">
+          <h2 className="text-3xl md:text-4xl font-bold text-center text-slate-900 dark:text-white mb-12">
             Simples assim:
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
             {/* Card 1 */}
-            <Card className="bg-slate-900 border-slate-800 hover:border-blue-500 transition-all">
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500 transition-all">
               <CardContent className="pt-6 text-center">
                 <div className="flex justify-center mb-4">
                   <div className="w-16 h-16 rounded-full bg-blue-600/20 flex items-center justify-center">
-                    <Mic className="w-8 h-8 text-blue-400" />
+                    <Mic className="w-8 h-8 text-blue-500 dark:text-blue-400" />
                   </div>
                 </div>
-                <h3 className="text-xl font-bold text-white mb-2">1. Grave</h3>
-                <p className="text-slate-400">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">1. Grave</h3>
+                <p className="text-slate-600 dark:text-slate-400">
                   Registre o áudio da consulta no seu dispositivo.
                 </p>
               </CardContent>
             </Card>
 
             {/* Card 2 */}
-            <Card className="bg-slate-900 border-slate-800 hover:border-blue-500 transition-all">
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500 transition-all">
               <CardContent className="pt-6 text-center">
                 <div className="flex justify-center mb-4">
                   <div className="w-16 h-16 rounded-full bg-blue-600/20 flex items-center justify-center">
-                    <Brain className="w-8 h-8 text-blue-400" />
+                    <Brain className="w-8 h-8 text-blue-500 dark:text-blue-400" />
                   </div>
                 </div>
-                <h3 className="text-xl font-bold text-white mb-2">2. IA Processa</h3>
-                <p className="text-slate-400">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">2. IA Processa</h3>
+                <p className="text-slate-600 dark:text-slate-400">
                   Nossa inteligência transcreve e estrutura as informações.
                 </p>
               </CardContent>
             </Card>
 
             {/* Card 3 */}
-            <Card className="bg-slate-900 border-slate-800 hover:border-blue-500 transition-all">
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500 transition-all">
               <CardContent className="pt-6 text-center">
                 <div className="flex justify-center mb-4">
                   <div className="w-16 h-16 rounded-full bg-blue-600/20 flex items-center justify-center">
-                    <FileText className="w-8 h-8 text-blue-400" />
+                    <FileText className="w-8 h-8 text-blue-500 dark:text-blue-400" />
                   </div>
                 </div>
-                <h3 className="text-xl font-bold text-white mb-2">3. Pronto</h3>
-                <p className="text-slate-400">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">3. Pronto</h3>
+                <p className="text-slate-600 dark:text-slate-400">
                   Receba o resumo clínico e o histórico prontos para usar.
                 </p>
               </CardContent>
@@ -104,9 +104,9 @@ export default function Home() {
       </section>
 
       {/* Rodapé */}
-      <footer className="py-8 px-4 bg-slate-950 border-t border-slate-800">
+      <footer className="py-8 px-4 bg-slate-100 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800">
         <div className="container mx-auto text-center">
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-500 dark:text-slate-500">
             AI.Evolui Beta - Versão de Testes MVP.
           </p>
         </div>

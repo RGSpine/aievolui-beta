@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Dark mode via class (next-themes): .dark no html ativa as utilities dark: */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: #ffffff;
   --foreground: #171717;

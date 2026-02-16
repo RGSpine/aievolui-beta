@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { 
   ArrowLeft, 
   User,
@@ -37,9 +37,11 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
+import { useTheme } from "next-themes";
 
 export default function PatientDetailsPage() {
   const params = useParams();
+  const router = useRouter();
   const patientId = params.id as string;
   
   const [isLoading, setIsLoading] = useState(true);
@@ -50,6 +52,17 @@ export default function PatientDetailsPage() {
     evolutionId: "",
   });
   const [isDeleting, setIsDeleting] = useState(false);
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+
+  const chartColors = {
+    grid: isDark ? "#334155" : "#e2e8f0",
+    axisStroke: isDark ? "#64748b" : "#94a3b8",
+    tickFill: isDark ? "#94a3b8" : "#475569",
+    tooltipBg: isDark ? "#1e293b" : "#ffffff",
+    tooltipBorder: isDark ? "#334155" : "#e2e8f0",
+    tooltipText: isDark ? "#f1f5f9" : "#1e293b",
+  };
 
   // Carregar dados do paciente
   useEffect(() => {
@@ -167,10 +180,10 @@ export default function PatientDetailsPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
-          <p className="text-slate-400">Carregando paciente...</p>
+          <p className="text-slate-600 dark:text-slate-400">Carregando paciente...</p>
         </div>
       </div>
     );
@@ -178,9 +191,9 @@ export default function PatientDetailsPage() {
 
   if (!patient) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="text-center">
-          <p className="text-slate-400 mb-4">Paciente não encontrado</p>
+          <p className="text-slate-600 dark:text-slate-400 mb-4">Paciente não encontrado</p>
           <Link href="/dashboard/patients">
             <Button>Voltar para Pacientes</Button>
           </Link>
@@ -190,27 +203,27 @@ export default function PatientDetailsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8 max-w-5xl">
         {/* Header */}
         <div className="flex items-start justify-between mb-8">
           <div>
-            <Link 
-              href="/dashboard/patients"
-              className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors mb-4"
+            <button 
+              onClick={() => router.back()}
+              className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-4"
             >
               <ArrowLeft className="h-4 w-4" />
-              Voltar para Pacientes
-            </Link>
+              Voltar
+            </button>
             
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center">
                 <User className="h-8 w-8 text-white" />
               </div>
               <div>
-                <h1 className="text-3xl font-bold text-white">{patient.name}</h1>
+                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">{patient.name}</h1>
                 {patient.diagnosis && (
-                  <p className="text-slate-400 flex items-center gap-2 mt-1">
+                  <p className="text-slate-600 dark:text-slate-400 flex items-center gap-2 mt-1">
                     <span className="text-teal-400">•</span>
                     {patient.diagnosis}
                   </p>
@@ -222,7 +235,7 @@ export default function PatientDetailsPage() {
             </div>
           </div>
           
-          <Link href={`/dashboard/new-evolution?patient=${encodeURIComponent(patient.name)}`}>
+          <Link href={`/dashboard/new-evolution?patient=${encodeURIComponent(patient.name)}${patient.age ? `&age=${encodeURIComponent(patient.age)}` : ''}${patient.diagnosis ? `&diagnosis=${encodeURIComponent(patient.diagnosis)}` : ''}`}>
             <Button className="bg-blue-600 hover:bg-blue-700 text-white gap-2">
               <Plus className="h-4 w-4" />
               Nova Evolução
@@ -232,47 +245,47 @@ export default function PatientDetailsPage() {
 
         {/* Cards de Estatísticas */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-slate-400">Total de Evoluções</p>
-                  <p className="text-2xl font-bold text-white">{patient.evolutionCount}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Total de Evoluções</p>
+                  <p className="text-2xl font-bold text-slate-900 dark:text-white">{patient.evolutionCount}</p>
                 </div>
                 <FileText className="h-6 w-6 text-blue-500" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-slate-400">Última Evolução</p>
-                  <p className="text-lg font-bold text-white">{formatDate(patient.lastVisit)}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Última Evolução</p>
+                  <p className="text-lg font-bold text-slate-900 dark:text-white">{formatDate(patient.lastVisit)}</p>
                 </div>
                 <Calendar className="h-6 w-6 text-green-500" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-slate-400">Primeiro Registro</p>
-                  <p className="text-lg font-bold text-white">{formatDate(patient.createdAt)}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Primeiro Registro</p>
+                  <p className="text-lg font-bold text-slate-900 dark:text-white">{formatDate(patient.createdAt)}</p>
                 </div>
                 <Clock className="h-6 w-6 text-orange-500" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-slate-400">Status</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Status</p>
                   <Badge className="bg-green-500/20 text-green-400 border-green-500/30 mt-1">
                     Ativo
                   </Badge>
@@ -284,10 +297,10 @@ export default function PatientDetailsPage() {
         </div>
 
         {/* Resumo Clínico (Destaque) */}
-        <Card className="bg-gradient-to-r from-teal-500/10 to-cyan-500/10 border-teal-500/30 mb-8">
+        <Card className="bg-gradient-to-r from-teal-500/5 to-cyan-500/5 dark:from-teal-500/10 dark:to-cyan-500/10 border-teal-500/30 mb-8">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-slate-100 flex items-center gap-2">
+              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Stethoscope className="h-5 w-5 text-teal-500" />
                 Resumo Clínico Atualizado
               </CardTitle>
@@ -310,7 +323,7 @@ export default function PatientDetailsPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <p className="text-slate-200 text-lg leading-relaxed">
+            <p className="text-slate-700 dark:text-slate-200 text-lg leading-relaxed">
               {patient.clinicalSummary || "Nenhum resumo clínico gerado ainda. Clique em 'Atualizar' para gerar ou crie novas evoluções."}
             </p>
           </CardContent>
@@ -318,9 +331,9 @@ export default function PatientDetailsPage() {
 
         {/* Gráfico de Métricas (se houver dados) */}
         {metricsChartData && metricsChartData.length > 1 && (
-          <Card className="bg-slate-900 border-slate-800 mb-8">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
             <CardHeader>
-              <CardTitle className="text-slate-100 flex items-center gap-2">
+              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <TrendingUp className="h-5 w-5 text-cyan-500" />
                 Evolução da Dor (EVA)
               </CardTitle>
@@ -329,23 +342,23 @@ export default function PatientDetailsPage() {
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={metricsChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                     <XAxis 
                       dataKey="sessao" 
-                      stroke="#64748b"
-                      tick={{ fill: '#94a3b8', fontSize: 12 }}
+                      stroke={chartColors.axisStroke}
+                      tick={{ fill: chartColors.tickFill, fontSize: 12 }}
                     />
                     <YAxis 
                       domain={[0, 10]}
-                      stroke="#64748b"
-                      tick={{ fill: '#94a3b8', fontSize: 12 }}
+                      stroke={chartColors.axisStroke}
+                      tick={{ fill: chartColors.tickFill, fontSize: 12 }}
                     />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#1e293b',
-                        border: '1px solid #334155',
+                        backgroundColor: chartColors.tooltipBg,
+                        border: `1px solid ${chartColors.tooltipBorder}`,
                         borderRadius: '8px',
-                        color: '#f1f5f9',
+                        color: chartColors.tooltipText,
                       }}
                     />
                     <Line 
@@ -364,39 +377,39 @@ export default function PatientDetailsPage() {
         )}
 
         {/* Histórico de Evoluções (Timeline) */}
-        <Card className="bg-slate-900 border-slate-800">
+        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
           <CardHeader>
-            <CardTitle className="text-slate-100 flex items-center gap-2">
+            <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <FileText className="h-5 w-5 text-blue-500" />
               Histórico de Evoluções
             </CardTitle>
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
               Ordenado da mais recente para a mais antiga
             </p>
           </CardHeader>
           <CardContent>
             {patient.evolutions.length === 0 ? (
               <div className="text-center py-12">
-                <FileText className="h-12 w-12 mx-auto text-slate-600 mb-4" />
-                <p className="text-slate-400">Nenhuma evolução registrada</p>
+                <FileText className="h-12 w-12 mx-auto text-slate-400 dark:text-slate-600 mb-4" />
+                <p className="text-slate-600 dark:text-slate-400">Nenhuma evolução registrada</p>
               </div>
             ) : (
               <div className="space-y-4">
                 {patient.evolutions.map((evolution, index) => (
                   <div 
                     key={evolution.id}
-                    className="relative pl-6 pb-4 border-l-2 border-slate-700 last:border-l-0"
+                    className="relative pl-6 pb-4 border-l-2 border-slate-200 dark:border-slate-700 last:border-l-0"
                   >
                     {/* Dot na timeline */}
-                    <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-slate-800 border-2 border-blue-500" />
+                    <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-800 border-2 border-blue-500" />
                     
                     {/* Card da evolução */}
-                    <div className="bg-slate-800/50 rounded-lg p-4 ml-2">
+                    <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-4 ml-2">
                       <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-3">
                           <div className="flex items-center gap-2 text-sm">
                             <Calendar className="h-4 w-4 text-slate-500" />
-                            <span className="text-slate-300 font-medium">
+                            <span className="text-slate-700 dark:text-slate-300 font-medium">
                               {formatDate(evolution.date)}
                             </span>
                             <span className="text-slate-500">
@@ -424,7 +437,7 @@ export default function PatientDetailsPage() {
                           )}
                           <button
                             onClick={() => setDeleteConfirm({ show: true, evolutionId: evolution.id })}
-                            className="p-1.5 rounded-lg bg-slate-700/50 hover:bg-red-500/20 text-slate-400 hover:text-red-400 transition-colors"
+                            className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-700/50 hover:bg-red-500/20 text-slate-600 dark:text-slate-400 hover:text-red-400 transition-colors"
                             title="Deletar evolução"
                           >
                             <Trash2 className="h-4 w-4" />
@@ -433,7 +446,7 @@ export default function PatientDetailsPage() {
                       </div>
                       
                       {/* Preview do conteúdo */}
-                      <p className="text-slate-400 text-sm line-clamp-3 leading-relaxed">
+                      <p className="text-slate-600 dark:text-slate-400 text-sm line-clamp-3 leading-relaxed">
                         {evolution.content?.slice(0, 300) || "Sem conteúdo disponível"}
                         {(evolution.content?.length || 0) > 300 && "..."}
                       </p>
@@ -448,15 +461,15 @@ export default function PatientDetailsPage() {
         {/* Modal de Confirmação de Deletar */}
         {deleteConfirm.show && (
           <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-            <Card className="bg-slate-900 border-slate-700 max-w-md w-full">
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 max-w-md w-full">
               <CardHeader>
-                <CardTitle className="text-slate-100 flex items-center gap-2">
+                <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <Trash2 className="h-5 w-5 text-red-500" />
                   Apagar Evolução
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <p className="text-slate-300">
+                <p className="text-slate-600 dark:text-slate-300">
                   Deseja apagar o registro dessa evolução?
                 </p>
                 <div className="flex gap-3 pt-2">

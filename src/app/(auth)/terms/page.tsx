@@ -5,32 +5,32 @@ import { ArrowLeft } from "lucide-react";
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-slate-950 py-8 px-4">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8 px-4">
       <div className="max-w-4xl mx-auto">
         {/* Header com botão voltar */}
         <div className="mb-8">
           <Link
             href="/register"
-            className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors mb-6"
+            className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-6"
           >
             <ArrowLeft className="h-4 w-4" />
             Voltar ao Cadastro
           </Link>
           
-          <h1 className="text-3xl font-bold text-white mb-2">
+          <h1 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">
             Termos de Uso e Política de Privacidade
           </h1>
-          <p className="text-slate-400">
+          <p className="text-slate-600 dark:text-slate-400">
             Última atualização: 25 de Janeiro de 2026
           </p>
         </div>
 
         {/* Conteúdo dos Termos */}
-        <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-6 md:p-8 space-y-6 text-slate-300">
+        <div className="bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-6 text-slate-700 dark:text-slate-300">
           
           {/* 1. Aceitação dos Termos */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               1. Aceitação dos Termos
             </h2>
             <p className="mb-3">
@@ -46,7 +46,7 @@ export default function TermsPage() {
 
           {/* 2. Definições */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               2. Definições
             </h2>
             <ul className="list-disc list-inside space-y-2 ml-2">
@@ -61,7 +61,7 @@ export default function TermsPage() {
 
           {/* 3. Proteção de Dados dos Pacientes */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               3. Proteção de Dados dos Pacientes (LGPD)
             </h2>
             <p className="mb-3">
@@ -88,7 +88,7 @@ export default function TermsPage() {
 
           {/* 4. Dados do Profissional */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               4. Coleta e Uso de Dados do Profissional
             </h2>
             <p className="mb-3">
@@ -105,7 +105,7 @@ export default function TermsPage() {
 
           {/* 5. Comunicações e Marketing */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               5. Comunicações e Marketing
             </h2>
             <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 mb-3">
@@ -125,7 +125,7 @@ export default function TermsPage() {
               entrando em contato através do e-mail suporte@aievolui.com.br ou utilizando o link de 
               descadastramento presente nas comunicações.
             </p>
-            <p className="text-slate-400 text-sm">
+            <p className="text-slate-600 dark:text-slate-400 text-sm">
               <strong>Nota:</strong> Comunicações essenciais ao funcionamento do serviço (alertas de segurança, 
               atualizações de termos, informações sobre a conta) continuarão sendo enviadas independentemente 
               da opção de marketing.
@@ -134,7 +134,7 @@ export default function TermsPage() {
 
           {/* 6. Compartilhamento de Dados */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               6. Compartilhamento de Dados
             </h2>
             <p className="mb-3">
@@ -155,7 +155,7 @@ export default function TermsPage() {
 
           {/* 7. Segurança */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               7. Segurança dos Dados
             </h2>
             <p className="mb-3">
@@ -173,7 +173,7 @@ export default function TermsPage() {
 
           {/* 8. Direitos do Titular */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               8. Direitos do Titular dos Dados
             </h2>
             <p className="mb-3">
@@ -196,7 +196,7 @@ export default function TermsPage() {
 
           {/* 9. Responsabilidades do Usuário */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               9. Responsabilidades do Usuário
             </h2>
             <ul className="list-disc list-inside space-y-2 ml-2">
@@ -210,7 +210,7 @@ export default function TermsPage() {
 
           {/* 10. Limitação de Responsabilidade */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               10. Limitação de Responsabilidade
             </h2>
             <p className="mb-3">
@@ -225,7 +225,7 @@ export default function TermsPage() {
 
           {/* 11. Alterações nos Termos */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               11. Alterações nos Termos
             </h2>
             <p>
@@ -237,7 +237,7 @@ export default function TermsPage() {
 
           {/* 12. Contato */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               12. Contato
             </h2>
             <p className="mb-3">
@@ -253,7 +253,7 @@ export default function TermsPage() {
 
           {/* 13. Foro */}
           <section>
-            <h2 className="text-xl font-semibold text-white mb-3">
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
               13. Foro
             </h2>
             <p>

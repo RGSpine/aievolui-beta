@@ -93,24 +93,24 @@ export default function LoginPage() {
   return (
     <div className="mx-auto max-w-md space-y-6">
       <div className="space-y-2 text-center">
-        <h1 className="text-3xl font-semibold text-slate-100">
+        <h1 className="text-3xl font-semibold text-slate-900 dark:text-slate-100">
           Bem-vindo de volta
         </h1>
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-slate-600 dark:text-slate-400">
           Acesse sua conta do AI.Evolui
         </p>
       </div>
 
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
         <div className="space-y-2">
-          <Label htmlFor="email" className="text-slate-300">
+          <Label htmlFor="email" className="text-slate-700 dark:text-slate-300">
             E-mail
           </Label>
           <Input
             id="email"
             type="email"
             placeholder="voce@email.com"
-            className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
             {...register("email")}
           />
           {errors.email && (
@@ -119,7 +119,7 @@ export default function LoginPage() {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="password" className="text-slate-300">
+          <Label htmlFor="password" className="text-slate-700 dark:text-slate-300">
             Senha
           </Label>
           <div className="relative">
@@ -127,13 +127,13 @@ export default function LoginPage() {
               id="password"
               type={showPassword ? "text" : "password"}
               placeholder="Digite sua senha"
-              className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500 pr-10"
+              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
               {...register("password")}
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-300 transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-500 dark:text-white hover:text-blue-600 dark:hover:text-slate-300 transition-colors"
             >
               {showPassword ? (
                 <EyeOff className="h-5 w-5" />
@@ -157,7 +157,7 @@ export default function LoginPage() {
                 onChange={(e) => handleRememberMeChange(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-4 h-4 border border-slate-600 rounded bg-slate-950 peer-checked:bg-blue-600 peer-checked:border-blue-600 transition-colors">
+              <div className="w-4 h-4 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-950 peer-checked:bg-blue-600 peer-checked:border-blue-600 transition-colors">
                 {rememberMe && (
                   <svg
                     className="w-4 h-4 text-white"
@@ -175,7 +175,7 @@ export default function LoginPage() {
                 )}
               </div>
             </div>
-            <span className="text-slate-400 group-hover:text-slate-300 transition-colors select-none">
+            <span className="text-slate-600 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-300 transition-colors select-none">
               Lembrar meu e-mail e senha
             </span>
           </label>
@@ -201,7 +201,7 @@ export default function LoginPage() {
         </Button>
       </form>
 
-      <div className="text-center text-sm text-slate-400">
+      <div className="text-center text-sm text-slate-600 dark:text-slate-400">
         Não tem conta?{" "}
         <Link href="/register" className="text-blue-500 hover:text-blue-400">
           Crie agora

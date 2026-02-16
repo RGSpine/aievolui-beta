@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { 
   ArrowLeft, 
@@ -53,10 +54,12 @@ import {
   Bar,
 } from "recharts";
 import jsPDF from "jspdf";
+import { useTheme } from "next-themes";
 
 type ChartView = 'daily' | 'weekly' | 'monthly';
 
 export default function StatsPage() {
+  const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [stats, setStats] = useState<DetailedStats | null>(null);
   const [chartView, setChartView] = useState<ChartView>('daily');
@@ -77,6 +80,20 @@ export default function StatsPage() {
   const [goalType, setGoalType] = useState<string>("MONTHLY");
   const [isSavingGoal, setIsSavingGoal] = useState(false);
   const [shownAlerts, setShownAlerts] = useState<Set<string>>(new Set()); // Evitar mostrar alertas repetidos
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+
+  // Cores adaptáveis para gráficos (recharts usa valores inline, não suporta classes CSS)
+  const chartColors = {
+    grid: isDark ? "#334155" : "#e2e8f0",
+    axisStroke: isDark ? "#64748b" : "#94a3b8",
+    tickFill: isDark ? "#94a3b8" : "#475569",
+    tickLine: isDark ? "#475569" : "#cbd5e1",
+    tooltipBg: isDark ? "#1e293b" : "#ffffff",
+    tooltipBorder: isDark ? "#334155" : "#e2e8f0",
+    tooltipText: isDark ? "#f1f5f9" : "#1e293b",
+    tooltipLabel: isDark ? "#94a3b8" : "#64748b",
+  };
 
   // Carregar dados
   useEffect(() => {
@@ -378,10 +395,10 @@ export default function StatsPage() {
   // Loading state
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
-          <p className="text-slate-400">Carregando estatísticas...</p>
+          <p className="text-slate-600 dark:text-slate-400">Carregando estatísticas...</p>
         </div>
       </div>
     );
@@ -389,12 +406,10 @@ export default function StatsPage() {
 
   if (!stats) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="text-center">
-          <p className="text-slate-400 mb-4">Não foi possível carregar as estatísticas</p>
-          <Link href="/dashboard">
-            <Button>Voltar ao Dashboard</Button>
-          </Link>
+          <p className="text-slate-600 dark:text-slate-400 mb-4">Não foi possível carregar as estatísticas</p>
+          <Button onClick={() => router.back()}>Voltar ao Dashboard</Button>
         </div>
       </div>
     );
@@ -403,25 +418,25 @@ export default function StatsPage() {
   const unlockedCount = stats.achievements.filter(a => a.unlocked).length;
 
   return (
-    <div className="min-h-screen bg-slate-950 py-8 px-4">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8 px-4">
       <div className="max-w-6xl mx-auto">
         {/* Header */}
         <div className="mb-8">
-          <Link
-            href="/dashboard"
-            className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors mb-6"
+          <button
+            onClick={() => router.back()}
+            className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-6"
           >
             <ArrowLeft className="h-4 w-4" />
-            Voltar ao Dashboard
-          </Link>
+            Voltar
+          </button>
           
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-3xl font-bold text-white mb-2 flex items-center gap-3">
+              <h1 className="text-3xl font-bold text-slate-900 dark:text-white mb-2 flex items-center gap-3">
                 <BarChart3 className="h-8 w-8 text-blue-500" />
                 Minhas Estatísticas
               </h1>
-              <p className="text-slate-400">
+              <p className="text-slate-600 dark:text-slate-400">
                 Acompanhe seu desempenho e conquistas
               </p>
             </div>
@@ -435,8 +450,8 @@ export default function StatsPage() {
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-blue-300">Total de Atendimentos</p>
-                  <p className="text-3xl font-bold text-white">{stats.totalEvolutions}</p>
+                  <p className="text-sm text-blue-600 dark:text-blue-300">Total de Atendimentos</p>
+                  <p className="text-3xl font-bold text-slate-900 dark:text-white">{stats.totalEvolutions}</p>
                 </div>
                 <FileText className="h-8 w-8 text-blue-400" />
               </div>
@@ -448,8 +463,8 @@ export default function StatsPage() {
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-green-300">Total de Pacientes</p>
-                  <p className="text-3xl font-bold text-white">{stats.totalPatients}</p>
+                  <p className="text-sm text-green-600 dark:text-green-300">Total de Pacientes</p>
+                  <p className="text-3xl font-bold text-slate-900 dark:text-white">{stats.totalPatients}</p>
                 </div>
                 <Users className="h-8 w-8 text-green-400" />
               </div>
@@ -461,8 +476,8 @@ export default function StatsPage() {
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-orange-300">Sequência Atual</p>
-                  <p className="text-3xl font-bold text-white">{stats.streaks.currentStreak} dias</p>
+                  <p className="text-sm text-orange-600 dark:text-orange-300">Sequência Atual</p>
+                  <p className="text-3xl font-bold text-slate-900 dark:text-white">{stats.streaks.currentStreak} dias</p>
                 </div>
                 <Flame className="h-8 w-8 text-orange-400" />
               </div>
@@ -474,8 +489,8 @@ export default function StatsPage() {
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-purple-300">Conquistas</p>
-                  <p className="text-3xl font-bold text-white">{unlockedCount}/{stats.achievements.length}</p>
+                  <p className="text-sm text-purple-600 dark:text-purple-300">Conquistas</p>
+                  <p className="text-3xl font-bold text-slate-900 dark:text-white">{unlockedCount}/{stats.achievements.length}</p>
                 </div>
                 <Trophy className="h-8 w-8 text-purple-400" />
               </div>
@@ -484,10 +499,10 @@ export default function StatsPage() {
         </div>
 
         {/* Card de Metas de Volume */}
-        <Card className="bg-slate-900 border-slate-800 mb-8">
+        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle className="text-slate-100 flex items-center gap-2">
+              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Target className="h-5 w-5 text-cyan-500" />
                 Metas de Volume
               </CardTitle>
@@ -508,7 +523,7 @@ export default function StatsPage() {
             {goals.length > 0 ? (
               <div className="space-y-6">
                 {goals.map((g) => (
-                  <div key={g.goal.id} className="p-4 bg-slate-800/50 rounded-lg border border-slate-700">
+                  <div key={g.goal.id} className="p-4 bg-slate-100 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700">
                     {/* Header da meta */}
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-2">
@@ -535,14 +550,14 @@ export default function StatsPage() {
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => openEditGoalModal(g)}
-                          className="p-1.5 rounded hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
+                          className="p-1.5 rounded hover:bg-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:text-white transition-colors"
                           title="Editar meta"
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => handleDeleteGoal(g.goal.type)}
-                          className="p-1.5 rounded hover:bg-red-500/20 text-slate-400 hover:text-red-400 transition-colors"
+                          className="p-1.5 rounded hover:bg-red-500/20 text-slate-600 dark:text-slate-400 hover:text-red-400 transition-colors"
                           title="Remover meta"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -552,15 +567,15 @@ export default function StatsPage() {
 
                     {/* Progresso */}
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-slate-300 text-sm">Progresso</span>
-                      <span className="text-lg font-semibold text-white">
+                      <span className="text-slate-600 dark:text-slate-300 text-sm">Progresso</span>
+                      <span className="text-lg font-semibold text-slate-900 dark:text-white">
                         {g.currentProgress} / {g.goal.target}
                       </span>
                     </div>
                     
                     {/* Barra de progresso */}
                     <div className="relative mb-3">
-                      <div className="h-3 bg-slate-700 rounded-full overflow-hidden">
+                      <div className="h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                         <div 
                           className={`h-full rounded-full transition-all duration-500 ${
                             g.progressPercent >= 100 
@@ -575,7 +590,7 @@ export default function StatsPage() {
                         />
                       </div>
                       <div className="absolute inset-0 flex items-center justify-center">
-                        <span className="text-xs font-bold text-white drop-shadow-lg">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white drop-shadow-lg">
                           {g.progressPercent}%
                         </span>
                       </div>
@@ -593,7 +608,7 @@ export default function StatsPage() {
                       ) : g.progressPercent >= 50 ? (
                         <p className="text-yellow-400">Bom progresso! Metade do caminho.</p>
                       ) : g.progressPercent >= 20 ? (
-                        <p className="text-slate-400">Continue assim!</p>
+                        <p className="text-slate-600 dark:text-slate-400">Continue assim!</p>
                       ) : (
                         <p className="text-slate-500">Vamos comecar!</p>
                       )}
@@ -605,7 +620,7 @@ export default function StatsPage() {
                 {goals.length === 1 && (
                   <button
                     onClick={openAddGoalModal}
-                    className="w-full p-4 border-2 border-dashed border-slate-700 rounded-lg text-slate-400 hover:border-cyan-500/50 hover:text-cyan-400 transition-colors flex items-center justify-center gap-2"
+                    className="w-full p-4 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg text-slate-600 dark:text-slate-400 hover:border-cyan-500/50 hover:text-cyan-400 transition-colors flex items-center justify-center gap-2"
                   >
                     <Plus className="h-5 w-5" />
                     Adicionar meta {goals[0].goal.type === "WEEKLY" ? "mensal" : "semanal"}
@@ -615,7 +630,7 @@ export default function StatsPage() {
             ) : (
               <div className="text-center py-8">
                 <Target className="h-12 w-12 mx-auto text-slate-600 mb-4" />
-                <p className="text-slate-400 mb-4">
+                <p className="text-slate-600 dark:text-slate-400 mb-4">
                   Defina metas de atendimentos para acompanhar seu progresso
                 </p>
                 <Button
@@ -632,15 +647,15 @@ export default function StatsPage() {
         {/* Modal de Configuracao de Meta */}
         {showGoalModal && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-            <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 w-full max-w-md">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-6 w-full max-w-md">
               <div className="flex items-center justify-between mb-6">
-                <h3 className="text-xl font-semibold text-white flex items-center gap-2">
+                <h3 className="text-xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                   <Target className="h-5 w-5 text-cyan-500" />
                   {editingGoalType ? "Editar Meta" : "Nova Meta"}
                 </h3>
                 <button 
                   onClick={() => setShowGoalModal(false)}
-                  className="text-slate-400 hover:text-white"
+                  className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:text-white"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -649,7 +664,7 @@ export default function StatsPage() {
               <div className="space-y-4">
                 {/* Tipo de Meta - So mostra opcoes disponiveis */}
                 <div>
-                  <label className="text-sm text-slate-400 mb-2 block">Tipo de Meta</label>
+                  <label className="text-sm text-slate-600 dark:text-slate-400 mb-2 block">Tipo de Meta</label>
                   <div className="flex gap-2">
                     {(editingGoalType === "WEEKLY" || getAvailableTypes().includes("WEEKLY")) && (
                       <button
@@ -658,7 +673,7 @@ export default function StatsPage() {
                         className={`flex-1 py-2 px-4 rounded-lg border transition-all ${
                           goalType === "WEEKLY"
                             ? "bg-cyan-500/20 border-cyan-500 text-cyan-400"
-                            : "border-slate-700 text-slate-400 hover:border-slate-600"
+                            : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-600"
                         } ${editingGoalType ? "cursor-not-allowed opacity-60" : ""}`}
                       >
                         Semanal
@@ -671,7 +686,7 @@ export default function StatsPage() {
                         className={`flex-1 py-2 px-4 rounded-lg border transition-all ${
                           goalType === "MONTHLY"
                             ? "bg-cyan-500/20 border-cyan-500 text-cyan-400"
-                            : "border-slate-700 text-slate-400 hover:border-slate-600"
+                            : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-600"
                         } ${editingGoalType ? "cursor-not-allowed opacity-60" : ""}`}
                       >
                         Mensal
@@ -687,7 +702,7 @@ export default function StatsPage() {
 
                 {/* Valor da Meta */}
                 <div>
-                  <label className="text-sm text-slate-400 mb-2 block">
+                  <label className="text-sm text-slate-600 dark:text-slate-400 mb-2 block">
                     Quantidade de Atendimentos
                   </label>
                   <input
@@ -697,7 +712,7 @@ export default function StatsPage() {
                     placeholder="Ex: 50"
                     min="1"
                     max="9999"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-4 py-3 text-slate-900 dark:text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
                   />
                   <p className="text-xs text-slate-500 mt-1">
                     Quantos atendimentos voce deseja realizar {goalType === "WEEKLY" ? "nesta semana" : "neste mes"}?
@@ -719,7 +734,7 @@ export default function StatsPage() {
                   <Button
                     onClick={() => setShowGoalModal(false)}
                     variant="outline"
-                    className="flex-1 border-slate-700"
+                    className="flex-1 border-slate-300 dark:border-slate-700"
                   >
                     Cancelar
                   </Button>
@@ -753,10 +768,10 @@ export default function StatsPage() {
         </div>
 
         {/* Gráfico de Atendimentos */}
-        <Card className="bg-slate-900 border-slate-800 mb-8">
+        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle className="text-slate-100 flex items-center gap-2">
+              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <TrendingUp className="h-5 w-5 text-blue-500" />
                 Histórico de Atendimentos
               </CardTitle>
@@ -768,7 +783,7 @@ export default function StatsPage() {
                   className={`${
                     chartView === 'daily'
                       ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                      : "border-slate-700 text-slate-400"
+                      : "border-slate-700 text-slate-600 dark:text-slate-400"
                   }`}
                 >
                   Diário
@@ -780,7 +795,7 @@ export default function StatsPage() {
                   className={`${
                     chartView === 'weekly'
                       ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                      : "border-slate-700 text-slate-400"
+                      : "border-slate-700 text-slate-600 dark:text-slate-400"
                   }`}
                 >
                   Semanal
@@ -792,7 +807,7 @@ export default function StatsPage() {
                   className={`${
                     chartView === 'monthly'
                       ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                      : "border-slate-700 text-slate-400"
+                      : "border-slate-700 text-slate-600 dark:text-slate-400"
                   }`}
                 >
                   Mensal
@@ -810,26 +825,26 @@ export default function StatsPage() {
                       <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                   <XAxis 
                     dataKey="label" 
-                    stroke="#64748b" 
-                    tick={{ fill: '#94a3b8', fontSize: 12 }}
-                    tickLine={{ stroke: '#475569' }}
+                    stroke={chartColors.axisStroke} 
+                    tick={{ fill: chartColors.tickFill, fontSize: 12 }}
+                    tickLine={{ stroke: chartColors.tickLine }}
                   />
                   <YAxis 
-                    stroke="#64748b"
-                    tick={{ fill: '#94a3b8', fontSize: 12 }}
-                    tickLine={{ stroke: '#475569' }}
+                    stroke={chartColors.axisStroke}
+                    tick={{ fill: chartColors.tickFill, fontSize: 12 }}
+                    tickLine={{ stroke: chartColors.tickLine }}
                   />
                   <Tooltip 
                     contentStyle={{ 
-                      backgroundColor: '#1e293b', 
-                      border: '1px solid #334155',
+                      backgroundColor: chartColors.tooltipBg, 
+                      border: `1px solid ${chartColors.tooltipBorder}`,
                       borderRadius: '8px',
-                      color: '#f1f5f9'
+                      color: chartColors.tooltipText
                     }}
-                    labelStyle={{ color: '#94a3b8' }}
+                    labelStyle={{ color: chartColors.tooltipLabel }}
                   />
                   <Area 
                     type="monotone" 
@@ -849,43 +864,43 @@ export default function StatsPage() {
         {/* Estatísticas por Período e Médias */}
         <div className="grid md:grid-cols-2 gap-6 mb-8">
           {/* Por Período */}
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader>
-              <CardTitle className="text-slate-100 flex items-center gap-2">
+              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Calendar className="h-5 w-5 text-green-500" />
                 Atendimentos por Período
               </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                <div className="flex justify-between items-center p-3 bg-slate-800/50 rounded-lg">
-                  <span className="text-slate-300">Última Semana</span>
-                  <span className="text-xl font-bold text-white">{stats.periodStats.lastWeek}</span>
+                <div className="flex justify-between items-center p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+                  <span className="text-slate-600 dark:text-slate-300">Última Semana</span>
+                  <span className="text-xl font-bold text-slate-900 dark:text-white">{stats.periodStats.lastWeek}</span>
                 </div>
-                <div className="flex justify-between items-center p-3 bg-slate-800/50 rounded-lg">
-                  <span className="text-slate-300">Último Mês</span>
-                  <span className="text-xl font-bold text-white">{stats.periodStats.lastMonth}</span>
+                <div className="flex justify-between items-center p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+                  <span className="text-slate-600 dark:text-slate-300">Último Mês</span>
+                  <span className="text-xl font-bold text-slate-900 dark:text-white">{stats.periodStats.lastMonth}</span>
                 </div>
-                <div className="flex justify-between items-center p-3 bg-slate-800/50 rounded-lg">
-                  <span className="text-slate-300">Último Trimestre</span>
-                  <span className="text-xl font-bold text-white">{stats.periodStats.lastQuarter}</span>
+                <div className="flex justify-between items-center p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+                  <span className="text-slate-600 dark:text-slate-300">Último Trimestre</span>
+                  <span className="text-xl font-bold text-slate-900 dark:text-white">{stats.periodStats.lastQuarter}</span>
                 </div>
-                <div className="flex justify-between items-center p-3 bg-slate-800/50 rounded-lg">
-                  <span className="text-slate-300">Último Semestre</span>
-                  <span className="text-xl font-bold text-white">{stats.periodStats.lastSemester}</span>
+                <div className="flex justify-between items-center p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+                  <span className="text-slate-600 dark:text-slate-300">Último Semestre</span>
+                  <span className="text-xl font-bold text-slate-900 dark:text-white">{stats.periodStats.lastSemester}</span>
                 </div>
-                <div className="flex justify-between items-center p-3 bg-slate-800/50 rounded-lg">
-                  <span className="text-slate-300">Último Ano</span>
-                  <span className="text-xl font-bold text-white">{stats.periodStats.lastYear}</span>
+                <div className="flex justify-between items-center p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+                  <span className="text-slate-600 dark:text-slate-300">Último Ano</span>
+                  <span className="text-xl font-bold text-slate-900 dark:text-white">{stats.periodStats.lastYear}</span>
                 </div>
               </div>
             </CardContent>
           </Card>
 
           {/* Médias */}
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader>
-              <CardTitle className="text-slate-100 flex items-center gap-2">
+              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Target className="h-5 w-5 text-yellow-500" />
                 Suas Médias
               </CardTitle>
@@ -893,20 +908,20 @@ export default function StatsPage() {
             <CardContent>
               <div className="space-y-6">
                 <div className="text-center p-4 bg-gradient-to-r from-yellow-500/10 to-orange-500/10 rounded-lg border border-yellow-500/20">
-                  <p className="text-sm text-yellow-300 mb-1">Média Diária</p>
-                  <p className="text-4xl font-bold text-white">{stats.averages.perDay.toFixed(1)}</p>
-                  <p className="text-xs text-slate-400 mt-1">atendimentos por dia</p>
+                  <p className="text-sm text-yellow-600 dark:text-yellow-300 mb-1">Média Diária</p>
+                  <p className="text-4xl font-bold text-slate-900 dark:text-white">{stats.averages.perDay.toFixed(1)}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">atendimentos por dia</p>
                 </div>
                 
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="text-center p-4 bg-slate-800/50 rounded-lg">
-                    <p className="text-sm text-slate-400 mb-1">Média Semanal</p>
-                    <p className="text-2xl font-bold text-white">{stats.averages.perWeek.toFixed(1)}</p>
+                  <div className="text-center p-4 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+                    <p className="text-sm text-slate-600 dark:text-slate-400 mb-1">Média Semanal</p>
+                    <p className="text-2xl font-bold text-slate-900 dark:text-white">{stats.averages.perWeek.toFixed(1)}</p>
                     <p className="text-xs text-slate-500">por semana</p>
                   </div>
-                  <div className="text-center p-4 bg-slate-800/50 rounded-lg">
-                    <p className="text-sm text-slate-400 mb-1">Média Mensal</p>
-                    <p className="text-2xl font-bold text-white">{stats.averages.perMonth.toFixed(1)}</p>
+                  <div className="text-center p-4 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+                    <p className="text-sm text-slate-600 dark:text-slate-400 mb-1">Média Mensal</p>
+                    <p className="text-2xl font-bold text-slate-900 dark:text-white">{stats.averages.perMonth.toFixed(1)}</p>
                     <p className="text-xs text-slate-500">por mês</p>
                   </div>
                 </div>
@@ -915,8 +930,8 @@ export default function StatsPage() {
                 <div className="p-4 bg-gradient-to-r from-orange-500/10 to-red-500/10 rounded-lg border border-orange-500/20">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm text-orange-300">Maior Sequência</p>
-                      <p className="text-2xl font-bold text-white">{stats.streaks.longestStreak} dias</p>
+                      <p className="text-sm text-orange-600 dark:text-orange-300">Maior Sequência</p>
+                      <p className="text-2xl font-bold text-slate-900 dark:text-white">{stats.streaks.longestStreak} dias</p>
                     </div>
                     <Flame className="h-10 w-10 text-orange-400" />
                   </div>
@@ -927,11 +942,11 @@ export default function StatsPage() {
         </div>
 
         {/* Conquistas */}
-        <Card className="bg-slate-900 border-slate-800 mb-8">
+        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
           <CardHeader>
-            <CardTitle className="text-slate-100 flex items-center gap-2">
-              <Award className="h-5 w-5 text-purple-500" />
-              Conquistas ({unlockedCount}/{stats.achievements.length})
+              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Award className="h-5 w-5 text-purple-500" />
+                Conquistas ({unlockedCount}/{stats.achievements.length})
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -942,16 +957,16 @@ export default function StatsPage() {
                   className={`p-4 rounded-lg border transition-all ${
                     achievement.unlocked
                       ? "bg-gradient-to-br from-purple-500/20 to-pink-500/10 border-purple-500/30"
-                      : "bg-slate-800/30 border-slate-700/50 opacity-60"
+                      : "bg-slate-100 dark:bg-slate-800/30 border-slate-200 dark:border-slate-700/50 opacity-60"
                   }`}
                 >
                   <div className="text-3xl mb-2">{achievement.icon}</div>
                   <h4 className={`font-semibold mb-1 ${
-                    achievement.unlocked ? "text-white" : "text-slate-400"
+                    achievement.unlocked ? "text-slate-900 dark:text-white" : "text-slate-600 dark:text-slate-400"
                   }`}>
                     {achievement.title}
                   </h4>
-                  <p className="text-xs text-slate-400 mb-2">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mb-2">
                     {achievement.description}
                   </p>
                   {!achievement.unlocked && achievement.progress !== undefined && (
@@ -960,7 +975,7 @@ export default function StatsPage() {
                         <span>{achievement.current}/{achievement.target}</span>
                         <span>{achievement.progress}%</span>
                       </div>
-                      <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                      <div className="h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                         <div 
                           className="h-full bg-purple-500 rounded-full transition-all"
                           style={{ width: `${achievement.progress}%` }}

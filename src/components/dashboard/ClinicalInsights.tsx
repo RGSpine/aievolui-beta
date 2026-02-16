@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Stethoscope, TrendingUp, Tag } from "lucide-react";
+import { useTheme } from "next-themes";
 
 interface TagCount {
   tag: string;
@@ -29,12 +30,28 @@ export function ClinicalInsights({
   totalTags, 
   mostFrequentTag 
 }: ClinicalInsightsProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+
+  const chartColors = {
+    grid: isDark ? "#334155" : "#e2e8f0",
+    axisStroke: isDark ? "#64748b" : "#94a3b8",
+    tickFill: isDark ? "#94a3b8" : "#475569",
+    tickLine: isDark ? "#475569" : "#cbd5e1",
+    yTickFill: isDark ? "#e2e8f0" : "#334155",
+    tooltipBg: isDark ? "#1e293b" : "#ffffff",
+    tooltipBorder: isDark ? "#334155" : "#e2e8f0",
+    tooltipText: isDark ? "#f1f5f9" : "#1e293b",
+    tooltipLabel: isDark ? "#94a3b8" : "#64748b",
+    labelFill: isDark ? "#94a3b8" : "#475569",
+  };
+
   // Se não houver dados, mostrar estado vazio
   if (topTags.length === 0) {
     return (
-      <Card className="bg-slate-900 border-slate-800">
+      <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
         <CardHeader>
-          <CardTitle className="text-slate-100 flex items-center gap-2">
+          <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Stethoscope className="h-5 w-5 text-teal-500" />
             Perfil Clínico
           </CardTitle>
@@ -42,7 +59,7 @@ export function ClinicalInsights({
         <CardContent>
           <div className="text-center py-12">
             <Tag className="h-12 w-12 mx-auto text-slate-600 mb-4" />
-            <p className="text-slate-400 mb-2">
+            <p className="text-slate-600 dark:text-slate-400 mb-2">
               Ainda não há dados clínicos suficientes
             </p>
             <p className="text-sm text-slate-500">
@@ -65,9 +82,9 @@ export function ClinicalInsights({
   const maxValue = Math.max(...topTags.map(t => t.count));
 
   return (
-    <Card className="bg-slate-900 border-slate-800">
+    <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
       <CardHeader>
-        <CardTitle className="text-slate-100 flex items-center gap-2">
+        <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <Stethoscope className="h-5 w-5 text-teal-500" />
           Perfil Clínico
         </CardTitle>
@@ -81,8 +98,8 @@ export function ClinicalInsights({
                 <TrendingUp className="h-5 w-5 text-teal-400" />
               </div>
               <div>
-                <p className="text-sm text-teal-300">Seu foco principal este mês</p>
-                <p className="text-xl font-bold text-white">{mostFrequentTag}</p>
+                <p className="text-sm text-teal-600 dark:text-teal-300">Seu foco principal este mês</p>
+                <p className="text-xl font-bold text-slate-900 dark:text-white">{mostFrequentTag}</p>
               </div>
             </div>
           </div>
@@ -90,7 +107,7 @@ export function ClinicalInsights({
 
         {/* Gráfico de Barras Horizontais */}
         <div className="mb-4">
-          <h4 className="text-sm font-medium text-slate-400 mb-4">
+          <h4 className="text-sm font-medium text-slate-600 dark:text-slate-400 mb-4">
             Top 5 - Áreas de Atuação
           </h4>
           <div className="h-64">
@@ -102,29 +119,29 @@ export function ClinicalInsights({
               >
                 <XAxis 
                   type="number" 
-                  stroke="#64748b"
-                  tick={{ fill: '#94a3b8', fontSize: 12 }}
-                  tickLine={{ stroke: '#475569' }}
-                  axisLine={{ stroke: '#334155' }}
+                  stroke={chartColors.axisStroke}
+                  tick={{ fill: chartColors.tickFill, fontSize: 12 }}
+                  tickLine={{ stroke: chartColors.tickLine }}
+                  axisLine={{ stroke: chartColors.grid }}
                   domain={[0, maxValue + Math.ceil(maxValue * 0.1)]}
                 />
                 <YAxis 
                   type="category" 
                   dataKey="name"
-                  stroke="#64748b"
-                  tick={{ fill: '#e2e8f0', fontSize: 13 }}
+                  stroke={chartColors.axisStroke}
+                  tick={{ fill: chartColors.yTickFill, fontSize: 13 }}
                   tickLine={false}
                   axisLine={false}
                   width={120}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#1e293b',
-                    border: '1px solid #334155',
+                    backgroundColor: chartColors.tooltipBg,
+                    border: `1px solid ${chartColors.tooltipBorder}`,
                     borderRadius: '8px',
-                    color: '#f1f5f9',
+                    color: chartColors.tooltipText,
                   }}
-                  labelStyle={{ color: '#94a3b8', fontWeight: 'bold' }}
+                  labelStyle={{ color: chartColors.tooltipLabel, fontWeight: 'bold' }}
                   formatter={(value) => [`${value} atendimentos`, 'Quantidade']}
                 />
                 <Bar 
@@ -138,7 +155,7 @@ export function ClinicalInsights({
                   <LabelList 
                     dataKey="value" 
                     position="right" 
-                    fill="#94a3b8"
+                    fill={chartColors.labelFill}
                     fontSize={12}
                     fontWeight="bold"
                   />
@@ -149,12 +166,12 @@ export function ClinicalInsights({
         </div>
 
         {/* Total de Tags */}
-        <div className="flex items-center justify-between p-3 bg-slate-800/50 rounded-lg">
+        <div className="flex items-center justify-between p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
           <div className="flex items-center gap-2">
-            <Tag className="h-4 w-4 text-slate-400" />
-            <span className="text-sm text-slate-400">Total de registros clínicos</span>
+            <Tag className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+            <span className="text-sm text-slate-600 dark:text-slate-400">Total de registros clínicos</span>
           </div>
-          <span className="text-lg font-semibold text-white">{totalTags}</span>
+          <span className="text-lg font-semibold text-slate-900 dark:text-white">{totalTags}</span>
         </div>
       </CardContent>
     </Card>

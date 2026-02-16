@@ -132,7 +132,7 @@ export default function ResetPasswordPage() {
       <div className="mx-auto max-w-md space-y-6">
         <div className="flex flex-col items-center justify-center py-12">
           <Loader2 className="h-12 w-12 animate-spin text-blue-500 mb-4" />
-          <p className="text-slate-400">Verificando link de recuperação...</p>
+          <p className="text-slate-600 dark:text-slate-400">Verificando link de recuperação...</p>
         </div>
       </div>
     );
@@ -144,10 +144,10 @@ export default function ResetPasswordPage() {
       <div className="mx-auto max-w-md space-y-6">
         <div className="space-y-4 text-center">
           <AlertCircle className="h-16 w-16 text-red-500 mx-auto" />
-          <h1 className="text-2xl font-semibold text-slate-100">
+          <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
             Link inválido ou expirado
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             O link de recuperação de senha é inválido ou já expirou. 
             Solicite um novo link de recuperação.
           </p>
@@ -159,7 +159,7 @@ export default function ResetPasswordPage() {
               Solicitar novo link
             </Button>
           </Link>
-          <div className="text-center text-sm text-slate-400">
+          <div className="text-center text-sm text-slate-600 dark:text-slate-400">
             <Link href="/login" className="text-blue-500 hover:text-blue-400">
               Voltar para o Login
             </Link>
@@ -175,15 +175,15 @@ export default function ResetPasswordPage() {
       <div className="mx-auto max-w-md space-y-6">
         <div className="space-y-4 text-center">
           <CheckCircle className="h-16 w-16 text-green-500 mx-auto" />
-          <h1 className="text-2xl font-semibold text-slate-100">
+          <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
             Senha atualizada!
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             Sua senha foi redefinida com sucesso. Você será redirecionado para o login em instantes...
           </p>
         </div>
 
-        <div className="text-center text-sm text-slate-400">
+        <div className="text-center text-sm text-slate-600 dark:text-slate-400">
           <Link href="/login" className="text-blue-500 hover:text-blue-400">
             Ir para o Login agora
           </Link>
@@ -196,10 +196,10 @@ export default function ResetPasswordPage() {
   return (
     <div className="mx-auto max-w-md space-y-6">
       <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-semibold text-slate-100">
+        <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
           Redefinir senha
         </h1>
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-slate-600 dark:text-slate-400">
           Digite sua nova senha abaixo
         </p>
       </div>
@@ -214,13 +214,13 @@ export default function ResetPasswordPage() {
               id="password"
               type={showPassword ? "text" : "password"}
               placeholder="Digite sua nova senha"
-              className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500 pr-10"
+              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
               {...register("password")}
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-300 transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
             >
               {showPassword ? (
                 <EyeOff className="h-5 w-5" />
@@ -243,13 +243,13 @@ export default function ResetPasswordPage() {
               id="confirmPassword"
               type={showConfirmPassword ? "text" : "password"}
               placeholder="Repita sua nova senha"
-              className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500 pr-10"
+              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
               {...register("confirmPassword")}
             />
             <button
               type="button"
               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-slate-300 transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
             >
               {showConfirmPassword ? (
                 <EyeOff className="h-5 w-5" />
@@ -281,7 +281,7 @@ export default function ResetPasswordPage() {
         </Button>
       </form>
 
-      <div className="text-center text-sm text-slate-400">
+      <div className="text-center text-sm text-slate-600 dark:text-slate-400">
         <Link href="/login" className="text-blue-500 hover:text-blue-400">
           Voltar para o Login
         </Link>

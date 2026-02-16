@@ -31,10 +31,10 @@ export function Sidebar() {
   ];
 
   return (
-    <div className="w-64 bg-slate-900 border-r border-slate-800 h-screen flex flex-col">
+    <div className="w-64 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 h-screen flex flex-col">
       {/* Logo */}
-      <div className="p-6 border-b border-slate-800">
-        <h1 className="text-2xl font-bold text-blue-400">AI.Evolui</h1>
+      <div className="p-6 border-b border-slate-200 dark:border-slate-800">
+        <h1 className="text-2xl font-bold text-blue-600 dark:text-blue-400">AI.Evolui</h1>
       </div>
 
       {/* Menu */}
@@ -50,7 +50,7 @@ export function Sidebar() {
                   className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
                     isActive
                       ? "bg-blue-600 text-white font-medium"
-                      : "text-slate-300 hover:bg-slate-800"
+                      : "text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
                   }`}
                 >
                   <Icon className="w-5 h-5" />

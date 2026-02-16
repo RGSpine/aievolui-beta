@@ -164,14 +164,14 @@ export default function ProfilePage() {
   // Tela de conta deletada
   if (isDeleted) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
-        <Card className="max-w-md w-full bg-slate-900 border-slate-800">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center px-4">
+        <Card className="max-w-md w-full bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
           <CardContent className="pt-8 pb-8 text-center space-y-6">
             <div className="text-6xl">😢</div>
-            <h1 className="text-2xl font-bold text-white">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
               Que pena que você está indo...
             </h1>
-            <p className="text-slate-400">
+            <p className="text-slate-600 dark:text-slate-400">
               Mas te desejamos boa sorte na sua jornada!
             </p>
             <p className="text-slate-300">
@@ -191,64 +191,64 @@ export default function ProfilePage() {
   // Loading state
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
-          <p className="text-slate-400">Carregando perfil...</p>
+          <p className="text-slate-600 dark:text-slate-400">Carregando perfil...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 py-8 px-4">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8 px-4">
       <div className="max-w-2xl mx-auto">
         {/* Header */}
         <div className="mb-8">
-          <Link
-            href="/dashboard"
-            className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors mb-6"
+          <button
+            onClick={() => router.back()}
+            className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-6"
           >
             <ArrowLeft className="h-4 w-4" />
-            Voltar ao Dashboard
-          </Link>
+            Voltar
+          </button>
           
-          <h1 className="text-3xl font-bold text-white mb-2">
+          <h1 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">
             Meu Perfil
           </h1>
-          <p className="text-slate-400">
+          <p className="text-slate-600 dark:text-slate-400">
             Visualize e edite seus dados cadastrais
           </p>
         </div>
 
         {/* Formulário */}
-        <Card className="bg-slate-900 border-slate-800 mb-8">
+        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
           <CardHeader>
-            <CardTitle className="text-slate-100">Dados Pessoais</CardTitle>
+            <CardTitle className="text-slate-900 dark:text-slate-100">Dados Pessoais</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
               {/* E-mail (readonly) */}
               <div className="space-y-2">
-                <Label className="text-slate-300">E-mail</Label>
+                <Label className="text-slate-700 dark:text-slate-300">E-mail</Label>
                 <Input
                   type="email"
                   value={profile?.email || ""}
                   readOnly
-                  className="bg-slate-800 border-slate-700 text-slate-400 cursor-not-allowed"
+                  className="bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 cursor-not-allowed"
                 />
                 <p className="text-xs text-slate-500">O e-mail não pode ser alterado</p>
               </div>
 
               {/* Nome */}
               <div className="space-y-2">
-                <Label htmlFor="name" className="text-slate-300">
+                <Label htmlFor="name" className="text-slate-700 dark:text-slate-300">
                   Nome Completo *
                 </Label>
                 <Input
                   id="name"
                   type="text"
-                  className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+                  className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
                   {...register("name")}
                 />
                 {errors.name && (
@@ -258,14 +258,14 @@ export default function ProfilePage() {
 
               {/* Telefone */}
               <div className="space-y-2">
-                <Label htmlFor="phone" className="text-slate-300">
+                <Label htmlFor="phone" className="text-slate-700 dark:text-slate-300">
                   Celular (Opcional)
                 </Label>
                 <Input
                   id="phone"
                   type="tel"
                   placeholder="(11) 99999-9999"
-                  className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+                  className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
                   {...register("phone", {
                     onChange: (e) => {
                       e.target.value = formatPhone(e.target.value);
@@ -277,17 +277,17 @@ export default function ProfilePage() {
               {/* Profissão e Conselho */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="profession" className="text-slate-300">
+                  <Label htmlFor="profession" className="text-slate-700 dark:text-slate-300">
                     Profissão *
                   </Label>
                   <select
                     id="profession"
-                    className="w-full h-10 rounded-md border border-slate-800 bg-slate-950 px-3 py-2 text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    className="w-full h-10 rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                     {...register("profession")}
                   >
-                    <option value="" className="bg-slate-950">Selecione...</option>
+                    <option value="" className="bg-white dark:bg-slate-950">Selecione...</option>
                     {professionOptions.map((option) => (
-                      <option key={option.value} value={option.value} className="bg-slate-950">
+                      <option key={option.value} value={option.value} className="bg-white dark:bg-slate-950">
                         {option.label}
                       </option>
                     ))}
@@ -298,14 +298,14 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="councilType" className="text-slate-300">
+                  <Label htmlFor="councilType" className="text-slate-700 dark:text-slate-300">
                     Conselho
                   </Label>
                   <Input
                     id="councilType"
                     type="text"
                     readOnly
-                    className="bg-slate-800 border-slate-700 text-slate-400 cursor-not-allowed"
+                    className="bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 cursor-not-allowed"
                     {...register("councilType")}
                   />
                 </div>
@@ -313,14 +313,14 @@ export default function ProfilePage() {
 
               {/* Número do Conselho */}
               <div className="space-y-2">
-                <Label htmlFor="councilNumber" className="text-slate-300">
+                <Label htmlFor="councilNumber" className="text-slate-700 dark:text-slate-300">
                   Número do Conselho {!isStudent && "*"}
                 </Label>
                 <Input
                   id="councilNumber"
                   type="text"
                   placeholder="Ex: 123456"
-                  className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+                  className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
                   {...register("councilNumber")}
                 />
                 {errors.councilNumber && (
@@ -330,14 +330,14 @@ export default function ProfilePage() {
 
               {/* Local de Atendimento */}
               <div className="space-y-2">
-                <Label htmlFor="officeAddress" className="text-slate-300">
+                <Label htmlFor="officeAddress" className="text-slate-700 dark:text-slate-300">
                   Local de Atendimento (Opcional)
                 </Label>
                 <Input
                   id="officeAddress"
                   type="text"
                   placeholder="Clínica, hospital ou consultório"
-                  className="bg-slate-950 border-slate-800 text-slate-100 focus-visible:ring-blue-500"
+                  className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
                   {...register("officeAddress")}
                 />
               </div>
@@ -365,7 +365,7 @@ export default function ProfilePage() {
         </Card>
 
         {/* Seção Deletar Conta */}
-        <Card className="bg-slate-900 border-red-500/30">
+        <Card className="bg-white dark:bg-slate-900 border-red-500/30">
           <CardHeader>
             <CardTitle className="text-red-400 flex items-center gap-2">
               <AlertTriangle className="h-5 w-5" />
@@ -375,7 +375,7 @@ export default function ProfilePage() {
           <CardContent>
             {!showDeleteConfirm ? (
               <div className="space-y-4">
-                <p className="text-slate-400 text-sm">
+                <p className="text-slate-600 dark:text-slate-400 text-sm">
                   Ao deletar sua conta, você perderá acesso a todas as suas evoluções e dados de pacientes.
                 </p>
                 <Button
@@ -393,10 +393,10 @@ export default function ProfilePage() {
                   <h3 className="text-red-400 font-semibold mb-2">
                     Você tem certeza que quer deletar?
                   </h3>
-                  <p className="text-slate-300 text-sm mb-3">
+                  <p className="text-slate-600 dark:text-slate-300 text-sm mb-3">
                     Você perderá os benefícios de:
                   </p>
-                  <ul className="text-slate-400 text-sm space-y-1 mb-4">
+                  <ul className="text-slate-600 dark:text-slate-400 text-sm space-y-1 mb-4">
                     <li>• Acesso ilimitado à IA para transcrições</li>
                     <li>• Histórico completo de evoluções</li>
                     <li>• Organização de pacientes e prontuários</li>

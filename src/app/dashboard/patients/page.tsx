@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { 
   ArrowLeft, 
@@ -24,6 +25,7 @@ import { getMyPatients, deletePatient, type PatientWithLastEvolution } from "@/a
 type SortOption = 'alphabetical' | 'oldest' | 'newest';
 
 export default function PatientsPage() {
+  const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [patients, setPatients] = useState<PatientWithLastEvolution[]>([]);
   const [sortOption, setSortOption] = useState<SortOption>('newest');
@@ -117,34 +119,34 @@ export default function PatientsPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
-          <p className="text-slate-400">Carregando pacientes...</p>
+          <p className="text-slate-600 dark:text-slate-400">Carregando pacientes...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <Link 
-                href="/dashboard"
-                className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors"
+              <button 
+                onClick={() => router.back()}
+                className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
               >
                 <ArrowLeft className="h-5 w-5" />
-              </Link>
-              <h1 className="text-3xl font-bold text-slate-100 flex items-center gap-3">
+              </button>
+              <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-3">
                 <Users className="h-8 w-8 text-blue-500" />
                 Meus Pacientes
               </h1>
             </div>
-            <p className="text-slate-400 ml-10">
+            <p className="text-slate-600 dark:text-slate-400 ml-10">
               Visualize e gerencie as evoluções dos seus pacientes
             </p>
           </div>
@@ -158,46 +160,51 @@ export default function PatientsPage() {
 
         {/* Estatísticas */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-400">
+              <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
                 Total de Pacientes
               </CardTitle>
               <Users className="h-5 w-5 text-blue-500" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-100">
+              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
                 {patients.length}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-400">
+              <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
                 Total de Evoluções
               </CardTitle>
               <FileText className="h-5 w-5 text-green-500" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-100">
+              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
                 {patients.reduce((acc, p) => acc + p.evolutionCount, 0)}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-400">
+              <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
                 Última Atividade
               </CardTitle>
               <Calendar className="h-5 w-5 text-orange-500" />
             </CardHeader>
             <CardContent>
-              <div className="text-lg font-bold text-slate-100">
-                {patients.length > 0 && patients[0].lastEvolutionDate
-                  ? formatDate(patients[0].lastEvolutionDate)
-                  : "—"}
+              <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                {(() => {
+                  const allDates = patients
+                    .map(p => p.lastEvolutionDate)
+                    .filter((d): d is Date => d !== null)
+                    .map(d => new Date(d).getTime());
+                  if (allDates.length === 0) return "—";
+                  return formatDate(new Date(Math.max(...allDates)));
+                })()}
               </div>
             </CardContent>
           </Card>
@@ -217,28 +224,28 @@ export default function PatientsPage() {
               </Button>
               
               {showSortMenu && (
-                <div className="absolute right-0 mt-2 w-64 bg-slate-900 border border-slate-700 rounded-lg shadow-lg z-10">
+                <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10">
                   <div className="py-1">
                     <button
                       onClick={() => { setSortOption('alphabetical'); setShowSortMenu(false); }}
-                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-800 transition-colors ${
-                        sortOption === 'alphabetical' ? 'text-blue-400 bg-slate-800' : 'text-slate-300'
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
+                        sortOption === 'alphabetical' ? 'text-blue-600 dark:text-blue-400 bg-slate-100 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       Alfabética (A-Z)
                     </button>
                     <button
                       onClick={() => { setSortOption('newest'); setShowSortMenu(false); }}
-                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-800 transition-colors ${
-                        sortOption === 'newest' ? 'text-blue-400 bg-slate-800' : 'text-slate-300'
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
+                        sortOption === 'newest' ? 'text-blue-600 dark:text-blue-400 bg-slate-100 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       Mais novo para mais antigo
                     </button>
                     <button
                       onClick={() => { setSortOption('oldest'); setShowSortMenu(false); }}
-                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-800 transition-colors ${
-                        sortOption === 'oldest' ? 'text-blue-400 bg-slate-800' : 'text-slate-300'
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
+                        sortOption === 'oldest' ? 'text-blue-600 dark:text-blue-400 bg-slate-100 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       Mais antigo para mais novo
@@ -252,10 +259,10 @@ export default function PatientsPage() {
 
         {/* Grid de Pacientes */}
         {patients.length === 0 ? (
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardContent className="flex flex-col items-center justify-center py-16 gap-4">
               <FolderOpen className="h-16 w-16 text-slate-600" />
-              <p className="text-slate-400 text-lg">Nenhum paciente cadastrado ainda</p>
+              <p className="text-slate-600 dark:text-slate-400 text-lg">Nenhum paciente cadastrado ainda</p>
               <p className="text-slate-500 text-sm">
                 Crie sua primeira evolução para adicionar um paciente
               </p>
@@ -272,7 +279,7 @@ export default function PatientsPage() {
             {sortedPatients.map((patient) => (
               <Card 
                 key={patient.id} 
-                className="bg-slate-900 border-slate-800 hover:border-blue-500/50 transition-all hover:shadow-lg hover:shadow-blue-500/10 relative"
+                className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500/50 transition-all hover:shadow-lg hover:shadow-blue-500/10 relative"
               >
                 <Link href={`/dashboard/patients/${patient.id}`} className="block cursor-pointer">
                   <CardHeader className="pb-2">
@@ -283,7 +290,7 @@ export default function PatientsPage() {
                         </span>
                       </div>
                       <div className="flex-1 min-w-0 overflow-hidden">
-                        <CardTitle className="text-base font-semibold text-slate-100 truncate">
+                        <CardTitle className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {patient.name}
                         </CardTitle>
                         {patient.diagnosis && (
@@ -297,14 +304,14 @@ export default function PatientsPage() {
 
                   <CardContent className="pt-0 space-y-2 pb-12">
                     {/* Resumo Clínico (Prontuário Vivo) */}
-                    <div className="p-2 bg-slate-800/50 rounded-lg border border-slate-700/50">
+                    <div className="p-2 bg-slate-100 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700/50">
                       <div className="flex items-center gap-1.5 mb-1">
                         <Stethoscope className="h-3 w-3 text-teal-500" />
-                        <span className="text-[10px] uppercase tracking-wider text-teal-400 font-medium">
+                        <span className="text-[10px] uppercase tracking-wider text-teal-600 dark:text-teal-400 font-medium">
                           Resumo Clínico
                         </span>
                       </div>
-                      <p className="text-xs text-slate-300 line-clamp-3 leading-relaxed">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3 leading-relaxed">
                         {patient.clinicalSummary || "Paciente novo ou resumo ainda não gerado."}
                       </p>
                     </div>
@@ -315,13 +322,13 @@ export default function PatientsPage() {
                         <div className="flex items-center gap-1.5">
                           <Calendar className="h-3 w-3 text-green-500" />
                           <span className="text-slate-500">Início:</span>
-                          <span className="text-slate-300">
+                          <span className="text-slate-600 dark:text-slate-300">
                             {formatDate(patient.firstEvolutionDate)}
                           </span>
                         </div>
                         <Badge 
                           variant="secondary"
-                          className="bg-slate-800 text-slate-300 border border-slate-700 text-[10px] px-1.5 py-0.5"
+                          className="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 text-[10px] px-1.5 py-0.5"
                         >
                           <FileText className="h-2.5 w-2.5 mr-1" />
                           {patient.evolutionCount}
@@ -330,7 +337,7 @@ export default function PatientsPage() {
                       <div className="flex items-center gap-1.5 text-xs">
                         <Calendar className="h-3 w-3 text-blue-500" />
                         <span className="text-slate-500">Última:</span>
-                        <span className="text-slate-300">
+                        <span className="text-slate-600 dark:text-slate-300">
                           {formatDate(patient.lastEvolutionDate)}
                         </span>
                       </div>
@@ -345,7 +352,7 @@ export default function PatientsPage() {
                     e.stopPropagation();
                     setDeleteConfirm({ show: true, patientId: patient.id, patientName: patient.name });
                   }}
-                  className="absolute bottom-3 right-3 p-2 rounded-lg bg-slate-800 hover:bg-red-500/20 text-slate-500 hover:text-red-400 transition-all"
+                  className="absolute bottom-3 right-3 p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-red-500/20 text-slate-600 dark:text-slate-500 hover:text-red-400 transition-all"
                   title="Deletar paciente"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -358,17 +365,17 @@ export default function PatientsPage() {
         {/* Modal de Confirmação de Deletar */}
         {deleteConfirm.show && (
           <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-            <Card className="bg-slate-900 border-slate-700 max-w-md w-full">
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 max-w-md w-full">
               <CardHeader>
-                <CardTitle className="text-slate-100 flex items-center gap-2">
+                <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <Trash2 className="h-5 w-5 text-red-500" />
                   Deletar Paciente
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <p className="text-slate-300">
+                <p className="text-slate-600 dark:text-slate-300">
                   Tem certeza que quer deletar as evoluções de{" "}
-                  <span className="font-semibold text-white">{deleteConfirm.patientName}</span>?
+                  <span className="font-semibold text-slate-900 dark:text-white">{deleteConfirm.patientName}</span>?
                 </p>
                 <p className="text-red-400 text-sm">
                   Seus dados serão perdidos para sempre.

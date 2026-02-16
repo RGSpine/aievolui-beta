@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useRef } from "react";
-import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X, Wand2, Upload } from "lucide-react";
+import { useState, useEffect, useRef, Suspense } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X, Wand2, Upload, Lightbulb, Users, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -9,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { generatePDF } from "@/app/actions/generate";
 import { getMyProfile } from "@/app/actions/profile";
+import { findSimilarPatients, type SimilarPatient } from "@/app/actions/patient";
 import { toast } from "sonner";
 import Lottie from "lottie-react";
 import recordingMicAnim from "@/assets/recording-mic.json";
@@ -86,7 +88,189 @@ const PROFESSION_COUNCIL_MAP: Record<string, string> = {
 
 const PROFESSIONS = Object.keys(PROFESSION_COUNCIL_MAP);
 
-export default function NewEvolutionPage() {
+// Componente extraído: Card de ferramentas (3 botões) reutilizável em ambos os fluxos
+function ToolsCard({
+  isAddingAudio,
+  startAdditionalRecording,
+  stopAdditionalRecording,
+  isProcessingAdditional,
+  isRevisingWithAI,
+  additionalExamFiles,
+  handleAdditionalExamUpload,
+  handleRemoveAdditionalExam,
+  processAdditionalExams,
+  reviseWithAI,
+  additionalRawTranscription,
+}: {
+  isAddingAudio: boolean;
+  startAdditionalRecording: () => void;
+  stopAdditionalRecording: () => void;
+  isProcessingAdditional: boolean;
+  isRevisingWithAI: boolean;
+  additionalExamFiles: File[];
+  handleAdditionalExamUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  handleRemoveAdditionalExam: (index: number) => void;
+  processAdditionalExams: () => void;
+  reviseWithAI: () => void;
+  additionalRawTranscription: string;
+}) {
+  return (
+    <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 mb-6">
+      <CardContent className="pt-6">
+        <div className="space-y-4">
+          <p className="text-slate-600 dark:text-slate-400 text-sm text-center">
+            Ferramentas opcionais para enriquecer sua evolução
+          </p>
+          
+          <div className="flex flex-wrap gap-3 justify-center">
+            {/* Botão Acrescentar com Áudio */}
+            {!isAddingAudio ? (
+              <Button
+                onClick={startAdditionalRecording}
+                disabled={isProcessingAdditional || isRevisingWithAI}
+                className="bg-blue-600 hover:bg-blue-700 gap-2"
+                size="sm"
+              >
+                <Mic className="h-4 w-4" />
+                Acrescentar com áudio
+              </Button>
+            ) : (
+              <Button
+                onClick={stopAdditionalRecording}
+                className="bg-red-600 hover:bg-red-700 gap-2 animate-pulse"
+                size="sm"
+              >
+                <Square className="h-4 w-4" />
+                Parar gravação
+              </Button>
+            )}
+            
+            {/* Botão Anexar Exames */}
+            <div className="relative">
+              <input
+                type="file"
+                id="additionalExamFileTools"
+                accept=".pdf,.jpg,.jpeg,.png"
+                multiple
+                onChange={handleAdditionalExamUpload}
+                disabled={additionalExamFiles.length >= 3 || isProcessingAdditional || isRevisingWithAI}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+              />
+              <Button
+                disabled={additionalExamFiles.length >= 3 || isProcessingAdditional || isRevisingWithAI}
+                className="bg-purple-600 hover:bg-purple-700 gap-2 pointer-events-none"
+                size="sm"
+              >
+                <Upload className="h-4 w-4" />
+                Anexar exames
+                {additionalExamFiles.length > 0 && (
+                  <span className="bg-purple-800 px-1.5 py-0.5 rounded text-xs">
+                    {additionalExamFiles.length}
+                  </span>
+                )}
+              </Button>
+            </div>
+            
+            {/* Botão Revisar com IA */}
+            <Button
+              onClick={reviseWithAI}
+              disabled={isRevisingWithAI || isProcessingAdditional || isAddingAudio}
+              className="bg-emerald-600 hover:bg-emerald-700 gap-2"
+              size="sm"
+            >
+              {isRevisingWithAI ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Revisando...
+                </>
+              ) : (
+                <>
+                  <Wand2 className="h-4 w-4" />
+                  Revisar com IA
+                </>
+              )}
+            </Button>
+          </div>
+          
+          {/* Transcrição em tempo real do áudio adicional */}
+          {isAddingAudio && (
+            <div className="mt-4">
+              <div className="flex items-center gap-2 justify-center mb-2">
+                <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
+                <p className="text-red-400 text-sm">Gravando áudio adicional...</p>
+              </div>
+              {additionalRawTranscription && (
+                <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg p-3 max-h-32 overflow-y-auto">
+                  <p className="text-slate-700 dark:text-slate-300 text-sm">{additionalRawTranscription}</p>
+                </div>
+              )}
+            </div>
+          )}
+          
+          {/* Processando adicional */}
+          {isProcessingAdditional && (
+            <div className="flex items-center gap-2 justify-center mt-4">
+              <Loader2 className="h-5 w-5 animate-spin text-blue-500" />
+              <p className="text-slate-600 dark:text-slate-300 text-sm">Processando informações...</p>
+            </div>
+          )}
+          
+          {/* Lista de arquivos adicionais anexados */}
+          {additionalExamFiles.length > 0 && (
+            <div className="space-y-2 mt-4">
+              <p className="text-slate-500 dark:text-slate-400 text-xs text-center">Arquivos para processar:</p>
+              {additionalExamFiles.map((file, index) => (
+                <div
+                  key={index}
+                  className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700"
+                >
+                  <p className="text-sm text-slate-700 dark:text-slate-300 truncate flex-1 mr-4">{file.name}</p>
+                  <button
+                    onClick={() => handleRemoveAdditionalExam(index)}
+                    className="text-red-500 hover:text-red-700 transition-colors"
+                    type="button"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              ))}
+              <Button
+                onClick={processAdditionalExams}
+                disabled={isProcessingAdditional}
+                className="w-full bg-purple-600 hover:bg-purple-700 gap-2 mt-2"
+                size="sm"
+              >
+                {isProcessingAdditional ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Processando...
+                  </>
+                ) : (
+                  <>
+                    <FileText className="h-4 w-4" />
+                    Processar {additionalExamFiles.length} arquivo(s)
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function NewEvolutionPageWrapper() {
+  return (
+    <Suspense fallback={null}>
+      <NewEvolutionPage />
+    </Suspense>
+  );
+}
+
+function NewEvolutionPage() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
   const [isUploading, setIsUploading] = useState(false);
 
   const [state, setState] = useState<AppState>("initial");
@@ -98,7 +282,18 @@ export default function NewEvolutionPage() {
   const [isExamsOnlyMode, setIsExamsOnlyMode] = useState(false); // Para mensagem de processamento
   const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
   const finalTranscriptRef = useRef("");
+  // Flag para saber se os dados vieram de um paciente existente (protege contra sobrescrita)
+  const cameFromPatientPage = useRef(false);
   
+  // Detecção de nomes similares (apenas no fluxo de novos pacientes)
+  const [similarPatientMatch, setSimilarPatientMatch] = useState<SimilarPatient | null>(null);
+  const [showSimilarWarning, setShowSimilarWarning] = useState(false);
+  const [linkedToExistingPatient, setLinkedToExistingPatient] = useState(false);
+  const linkedPatientIdRef = useRef<string | null>(null);
+
+  // Modal de sucesso após gerar evolução ("Evolução feita! Agora você deseja:")
+  const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
+
   const [patientData, setPatientData] = useState({
     nome: "",
     idade: "",
@@ -109,6 +304,33 @@ export default function NewEvolutionPage() {
   });
 
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
+
+  // Pré-preencher dados do paciente se vindo da página de um paciente
+  // Usa tanto searchParams (React) quanto window.location.search (fallback) para máxima robustez
+  useEffect(() => {
+    let patientName = searchParams.get("patient");
+    let patientAge = searchParams.get("age");
+    let patientDiagnosis = searchParams.get("diagnosis");
+
+    // Fallback: ler diretamente da URL caso searchParams não tenha os valores
+    if (!patientName && typeof window !== 'undefined') {
+      const urlParams = new URLSearchParams(window.location.search);
+      patientName = urlParams.get("patient");
+      patientAge = urlParams.get("age");
+      patientDiagnosis = urlParams.get("diagnosis");
+    }
+
+    if (patientName) {
+      cameFromPatientPage.current = true;
+      setStep('form'); // Ir direto para o formulário
+      setPatientData(prev => ({
+        ...prev,
+        nome: patientName || prev.nome,
+        idade: patientAge || prev.idade,
+        diagnostico: patientDiagnosis || prev.diagnostico,
+      }));
+    }
+  }, [searchParams]);
 
   // Dados profissionais
   const [professionalData, setProfessionalData] = useState({
@@ -134,6 +356,23 @@ export default function NewEvolutionPage() {
   const [isProcessingAdditional, setIsProcessingAdditional] = useState(false);
   const [isRevisingWithAI, setIsRevisingWithAI] = useState(false);
   const [additionalExamFiles, setAdditionalExamFiles] = useState<File[]>([]);
+
+  // Verificar se há pacientes com nomes similares (apenas no fluxo de novos pacientes)
+  const checkSimilarPatients = async (nome: string) => {
+    // Só verifica se NÃO veio da página do paciente e se o nome tem pelo menos 2 caracteres
+    if (cameFromPatientPage.current || !nome || nome.trim().length < 2) return;
+    
+    try {
+      const result = await findSimilarPatients(nome);
+      if (result.success && result.similarPatients && result.similarPatients.length > 0) {
+        // Mostrar aviso com o primeiro match mais relevante
+        setSimilarPatientMatch(result.similarPatients[0]);
+        setShowSimilarWarning(true);
+      }
+    } catch (error) {
+      console.error("Erro ao verificar nomes similares:", error);
+    }
+  };
 
   // Função para fazer upload da logo
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -375,12 +614,13 @@ export default function NewEvolutionPage() {
       }
 
       // Preencher automaticamente os campos estruturados
+      // Se veio da página de um paciente, preservar nome/idade/diagnóstico já preenchidos
       setPatientData(prev => ({
         ...prev,
-        nome: data.nome || prev.nome,
-        idade: data.idade || prev.idade,
+        nome: (cameFromPatientPage.current && prev.nome) ? prev.nome : (data.nome || prev.nome),
+        idade: (cameFromPatientPage.current && prev.idade) ? prev.idade : (data.idade || prev.idade),
         queixa: data.queixa || prev.queixa,
-        diagnostico: data.diagnostico || prev.diagnostico,
+        diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
         conduta: data.conduta || prev.conduta
       }));
       
@@ -393,6 +633,10 @@ export default function NewEvolutionPage() {
       setIsProcessing(false);
       setState("review");
       setStep('form'); // Sincronizar estado visual: mudar para tela de formulário
+      
+      // Verificar se há pacientes com nomes similares (apenas para novos pacientes)
+      const nomeFinal = (cameFromPatientPage.current && patientData.nome) ? patientData.nome : (data.nome || patientData.nome);
+      checkSimilarPatients(nomeFinal);
     } catch (error) {
       console.error(error);
       alert("Erro ao processar áudio. Tente novamente.");
@@ -448,12 +692,13 @@ export default function NewEvolutionPage() {
       }
 
       // Preencher automaticamente os campos estruturados
+      // Se veio da página de um paciente, preservar nome/idade/diagnóstico já preenchidos
       setPatientData(prev => ({
         ...prev,
-        nome: data.nome || prev.nome,
-        idade: data.idade || prev.idade,
+        nome: (cameFromPatientPage.current && prev.nome) ? prev.nome : (data.nome || prev.nome),
+        idade: (cameFromPatientPage.current && prev.idade) ? prev.idade : (data.idade || prev.idade),
         queixa: data.queixa || prev.queixa,
-        diagnostico: data.diagnostico || prev.diagnostico,
+        diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
         conduta: data.conduta || prev.conduta
       }));
       
@@ -466,6 +711,10 @@ export default function NewEvolutionPage() {
       setIsProcessing(false);
       setState("review");
       setStep('form'); // Mudar para tela de formulário
+      
+      // Verificar se há pacientes com nomes similares (apenas para novos pacientes)
+      const nomeFinal = (cameFromPatientPage.current && patientData.nome) ? patientData.nome : (data.nome || patientData.nome);
+      checkSimilarPatients(nomeFinal);
       
       toast.success("Exames processados!", {
         description: "A IA analisou os arquivos anexados e gerou a evolução.",
@@ -780,6 +1029,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         phone: professionalData.phone,
         email: professionalData.email,
         logo: logo,
+        linkedPatientId: linkedPatientIdRef.current || undefined,
       });
 
       if (!result.success || !result.pdfBase64 || !result.fileName) {
@@ -810,6 +1060,9 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           description: "O PDF foi gerado e o download começou automaticamente.",
         });
       }
+
+      // Mostrar card de sucesso com opções de navegação
+      setShowEvolutionSuccessModal(true);
     } catch (error) {
       console.error("Erro ao gerar PDF:", error);
       toast.error("Erro ao gerar PDF", {
@@ -821,23 +1074,23 @@ ${examsText ? `Exames:\n${examsText}` : ""}
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-4xl mx-auto">
           {/* Barra de Navegação */}
           <div className="flex justify-between items-center w-full px-4 mb-4">
             {step === 'recording' ? (
               <>
-                <Link 
-                  href="/dashboard"
-                  className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
+                <button 
+                  onClick={() => router.back()}
+                  className="flex items-center gap-2 text-slate-700 dark:text-white/80 hover:text-slate-900 dark:hover:text-white transition-colors"
                 >
                   <ChevronLeft size={32} />
                   <span className="text-sm font-medium">Voltar</span>
-                </Link>
+                </button>
                 <button
                   onClick={() => setStep('form')}
-                  className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
+                  className="flex items-center gap-2 text-slate-700 dark:text-white/80 hover:text-slate-900 dark:hover:text-white transition-colors"
                 >
                   <span className="text-sm font-medium">Vou escrever primeiro</span>
                   <ChevronRight size={32} />
@@ -847,31 +1100,52 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               <>
                 <button
                   onClick={() => {
-                    setStep('recording');
-                    // Limpar dados do formulário se necessário
-                    setTranscription("");
-                    setPatientData({
-                      nome: "",
-                      idade: "",
-                      queixa: "",
-                      diagnostico: "",
-                      conduta: "",
-                      dataAtendimento: new Date().toLocaleDateString('pt-BR')
-                    });
+                    // Se veio da página do paciente (dados pré-preenchidos), voltar para a página anterior
+                    if (cameFromPatientPage.current) {
+                      router.back();
+                    } else {
+                      setStep('recording');
+                      // Limpar dados do formulário se necessário
+                      setTranscription("");
+                      setPatientData({
+                        nome: "",
+                        idade: "",
+                        queixa: "",
+                        diagnostico: "",
+                        conduta: "",
+                        dataAtendimento: new Date().toLocaleDateString('pt-BR')
+                      });
+                      // Limpar estados de vínculo
+                      setSimilarPatientMatch(null);
+                      setShowSimilarWarning(false);
+                      setLinkedToExistingPatient(false);
+                      linkedPatientIdRef.current = null;
+                    }
                   }}
-                  className="flex items-center gap-2 text-white/80 hover:text-white transition-colors"
+                  className="flex items-center gap-2 text-slate-700 dark:text-white/80 hover:text-slate-900 dark:hover:text-white transition-colors"
                 >
                   <ChevronLeft size={32} />
                   <span className="text-sm font-medium">Voltar</span>
                 </button>
-                <div className="w-8 h-8" /> {/* Espaço vazio para equilíbrio */}
+                <Link
+                  href="/dashboard/recording-tips"
+                  className="inline-flex items-center gap-1.5 text-sm text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+                >
+                  <Lightbulb className="h-4 w-4" />
+                  <span className="hidden sm:inline">Dicas para a melhor gravação</span>
+                  <span className="sm:hidden">Dicas</span>
+                </Link>
               </>
             )}
           </div>
 
           {/* Título Principal */}
-          <h1 className="text-4xl font-bold text-slate-100 text-center mb-12">
-            {step === 'recording' ? 'Nova Evolução' : 'Sua evolução transcrita pela IA'}
+          <h1 className="text-4xl font-bold text-slate-900 dark:text-slate-100 text-center mb-12">
+            {step === 'recording' 
+              ? 'Nova Evolução' 
+              : cameFromPatientPage.current 
+                ? `Evolução de ${patientData.nome || 'Paciente'}`
+                : 'Sua evolução transcrita pela IA'}
           </h1>
 
           {/* Área Centralizada - Botão de Gravação */}
@@ -890,12 +1164,19 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 
                 <div className="flex flex-col items-center space-y-4 w-full max-w-2xl">
                   <div className="flex flex-col items-center space-y-2">
-                    <p className="text-slate-100 text-3xl font-bold">Grave sua evolução com um áudio!</p>
-                    <p className="text-white text-lg">(você também pode upar exames abaixo 😉)</p>
+                    <p className="text-slate-800 dark:text-slate-100 text-3xl font-bold">Grave sua evolução com um áudio!</p>
+                    <p className="text-slate-700 dark:text-white text-lg">(você também pode upar exames abaixo 😉)</p>
+                    <Link
+                      href="/dashboard/recording-tips"
+                      className="inline-flex items-center gap-2 text-sm text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors mt-1"
+                    >
+                      <Lightbulb className="h-4 w-4" />
+                      Dicas para a melhor gravação
+                    </Link>
                   </div>
                   
                   {/* Card com instruções */}
-                  <Card className="bg-slate-900/50 border-slate-800 w-full">
+                  <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 w-full">
                     <CardContent className="pt-6 pb-6">
                       <div className="flex items-start gap-4">
                         <div className="flex-shrink-0">
@@ -903,7 +1184,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             <Sparkles className="w-6 h-6 text-blue-400" />
                           </div>
                         </div>
-                        <p className="text-slate-300 text-xl leading-relaxed flex-1">
+                        <p className="text-slate-600 dark:text-slate-300 text-xl leading-relaxed flex-1">
                           Você pode gravar sua evolução com o nome, idade, queixa, diagnóstico, HMA, parametros e condutos de forma mais simples e a IA irá tratar e organizar.
                           <br />
                           <span className="font-bold">Se for anexar o arquivo, faça-o antes de gravar!</span>
@@ -911,16 +1192,20 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       </div>
                     </CardContent>
                   </Card>
-                  
+
                   {/* Upload de Exames (Movido para etapa inicial) */}
-                  <Card className="bg-slate-900/50 border-slate-800 w-full mt-4">
+                  <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 w-full mt-4">
                     <CardContent className="pt-6">
                       <div className="space-y-4">
                         <div className="space-y-2">
-                          <Label htmlFor="examFile" className="text-slate-300 text-xl font-semibold">
+                          <p className="inline-flex items-center gap-2 text-sm text-blue-500 dark:text-blue-400">
+                            <Lightbulb className="h-4 w-4" />
+                            Dica: coloque os arquivos antes de gravar ou grave primeiro e os acrescente na página de edição
+                          </p>
+                          <Label htmlFor="examFile" className="text-slate-700 dark:text-slate-300 text-xl font-semibold">
                             Anexar Exame ou Laudo (Opcional) - A IA irá cruzar os dados
                             {examFiles.length > 0 && (
-                              <span className="text-slate-400 ml-2">({examFiles.length}/3)</span>
+                              <span className="text-slate-500 dark:text-slate-400 ml-2">({examFiles.length}/3)</span>
                             )}
                           </Label>
                           
@@ -930,10 +1215,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                               {examFiles.map((file, index) => (
                                 <div
                                   key={index}
-                                  className="flex justify-between items-center bg-slate-800 p-2 rounded border border-slate-700"
+                                  className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700"
                                 >
-                                  <p className="text-sm text-slate-300 truncate flex-1 mr-4">
-                                    <span className="font-medium text-slate-100">{file.name}</span>
+                                  <p className="text-sm text-slate-600 dark:text-slate-300 truncate flex-1 mr-4">
+                                    <span className="font-medium text-slate-800 dark:text-slate-100">{file.name}</span>
                                   </p>
                                   <button
                                     onClick={() => handleRemoveExam(index)}
@@ -955,10 +1240,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             multiple
                             onChange={handleExamUpload}
                             disabled={examFiles.length >= 3}
-                            className="bg-slate-950 border-slate-700 text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           />
                           {examFiles.length >= 3 && (
-                            <p className="text-xs text-slate-400 mt-1">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                               Limite de 3 arquivos atingido. Remova um arquivo para adicionar outro.
                             </p>
                           )}
@@ -984,7 +1269,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                                 </>
                               )}
                             </Button>
-                            <p className="text-xs text-slate-400 mt-2 text-center">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 text-center">
                               A IA irá gerar uma evolução baseada apenas nos exames anexados
                             </p>
                           </div>
@@ -1021,11 +1306,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 
                 {/* Transcrição Bruta em Tempo Real */}
                 {rawTranscription && (
-                  <Card className="bg-slate-900 border-slate-800 w-full max-w-2xl mt-4">
+                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 w-full max-w-2xl mt-4">
                     <CardContent className="pt-6">
-                      <p className="text-xs text-slate-400 mb-2">Transcrição em tempo real:</p>
-                      <div className="bg-slate-950 border border-slate-700 rounded-lg p-4 min-h-[120px] max-h-[200px] overflow-y-auto">
-                        <p className="text-slate-300 text-sm whitespace-pre-wrap">{rawTranscription}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">Transcrição em tempo real:</p>
+                      <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg p-4 min-h-[120px] max-h-[200px] overflow-y-auto">
+                        <p className="text-slate-700 dark:text-slate-300 text-sm whitespace-pre-wrap">{rawTranscription}</p>
                       </div>
                     </CardContent>
                   </Card>
@@ -1037,12 +1322,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               <div className="flex flex-col items-center space-y-6 w-full">
                 <Loader2 className="h-16 w-16 animate-spin text-sky-500" />
                 <div className="text-center space-y-2">
-                  <p className="text-slate-300 font-medium text-lg">
+                  <p className="text-slate-700 dark:text-slate-300 font-medium text-lg">
                     {isExamsOnlyMode 
                       ? "Analisando exames e gerando evolução..." 
                       : "Processando, limpando e estruturando os dados..."}
                   </p>
-                  <p className="text-slate-400 text-sm">
+                  <p className="text-slate-500 dark:text-slate-400 text-sm">
                     {isExamsOnlyMode 
                       ? "A IA está lendo e extraindo informações dos arquivos anexados" 
                       : "A IA está analisando o áudio e organizando as informações"}
@@ -1085,6 +1370,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     });
                     setLogo(null);
                     setExamFiles([]);
+                    // Limpar estados de vínculo de paciente similar
+                    setSimilarPatientMatch(null);
+                    setShowSimilarWarning(false);
+                    setLinkedToExistingPatient(false);
+                    linkedPatientIdRef.current = null;
                     // Limpar input de arquivo
                     const fileInput = document.getElementById('examFile') as HTMLInputElement;
                     if (fileInput) {
@@ -1101,7 +1391,8 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           )}
 
           {/* Feedback de Sucesso na Etapa de Formulário */}
-          {step === 'form' && (
+          {/* Só exibe o botão redondo de "Nova Evolução" quando NÃO veio da página do paciente */}
+          {step === 'form' && !cameFromPatientPage.current && (
             <div className="flex flex-col items-center space-y-4 mb-8">
               <p className="text-green-500 font-semibold text-center mb-4">
                 Evolução processada com sucesso!
@@ -1134,6 +1425,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   });
                   setLogo(null);
                   setExamFiles([]);
+                  // Limpar estados de vínculo de paciente similar
+                  setSimilarPatientMatch(null);
+                  setShowSimilarWarning(false);
+                  setLinkedToExistingPatient(false);
+                  linkedPatientIdRef.current = null;
                   // Limpar input de arquivo
                   const fileInput = document.getElementById('examFile') as HTMLInputElement;
                   if (fileInput) {
@@ -1142,75 +1438,165 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 }}
                 className="w-20 h-20 bg-blue-600 hover:bg-blue-700 rounded-full flex items-center justify-center mx-auto mb-8 transition-all"
               >
-                <RefreshCw size={40} className="text-white" />
+                <RefreshCw size={40} className="text-slate-800 dark:text-white" />
               </Button>
             </div>
           )}
 
+          {/* Botões de Acréscimo - ACIMA dos Dados do Paciente (quando vem de paciente existente) */}
+          {step === 'form' && cameFromPatientPage.current && (
+            <ToolsCard
+              isAddingAudio={isAddingAudio}
+              startAdditionalRecording={startAdditionalRecording}
+              stopAdditionalRecording={stopAdditionalRecording}
+              isProcessingAdditional={isProcessingAdditional}
+              isRevisingWithAI={isRevisingWithAI}
+              additionalExamFiles={additionalExamFiles}
+              handleAdditionalExamUpload={handleAdditionalExamUpload}
+              handleRemoveAdditionalExam={handleRemoveAdditionalExam}
+              processAdditionalExams={processAdditionalExams}
+              reviseWithAI={reviseWithAI}
+              additionalRawTranscription={additionalRawTranscription}
+            />
+          )}
+
           {/* Campos Estruturados - ACIMA da Transcrição */}
           {(state === "review" || step === 'form') && (
-            <Card className="bg-slate-900 border-slate-800 mb-6">
+                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-100">Dados do Paciente</CardTitle>
+                <CardTitle className="text-slate-900 dark:text-slate-100">Dados do Paciente</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="nome" className="text-slate-300">Nome</Label>
+                  <div className="space-y-2 relative">
+                    <Label htmlFor="nome" className="text-slate-700 dark:text-slate-300">Nome</Label>
                     <Input
                       id="nome"
                       value={patientData.nome}
-                      onChange={(e) => setPatientData({...patientData, nome: e.target.value})}
-                      className="bg-slate-950 border-slate-700 text-slate-100"
+                      onChange={(e) => {
+                        setPatientData({...patientData, nome: e.target.value});
+                        // Limpar aviso se o usuário editar o nome
+                        if (showSimilarWarning) {
+                          setShowSimilarWarning(false);
+                          setSimilarPatientMatch(null);
+                        }
+                      }}
+                      onBlur={(e) => {
+                        // Ao sair do campo nome, verificar similares (apenas novos pacientes)
+                        if (!cameFromPatientPage.current && e.target.value.trim().length >= 2) {
+                          checkSimilarPatients(e.target.value.trim());
+                        }
+                      }}
+                      className={`bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 ${
+                        linkedToExistingPatient ? 'border-green-500 dark:border-green-500 ring-1 ring-green-500' : ''
+                      }`}
+                      readOnly={linkedToExistingPatient}
                     />
+                    {linkedToExistingPatient && (
+                      <p className="text-xs text-green-600 dark:text-green-400 mt-1">
+                        Vinculado ao paciente existente
+                      </p>
+                    )}
+
+                    {/* Tooltip de aviso de nome similar */}
+                    {showSimilarWarning && similarPatientMatch && !cameFromPatientPage.current && (
+                      <div className="absolute left-0 right-0 top-full mt-2 z-50">
+                        {/* Seta apontando para cima */}
+                        <div className="absolute -top-2 left-8 w-0 h-0 border-l-8 border-r-8 border-b-8 border-transparent border-b-blue-100 dark:border-b-slate-800" />
+                        <div className="bg-blue-50 dark:bg-slate-800 border border-blue-200 dark:border-slate-600 rounded-lg p-4 shadow-lg">
+                          <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                            Identifiquei que você tem um paciente já cadastrado com o nome de{' '}
+                            <strong className="text-blue-700 dark:text-blue-300">&quot;{similarPatientMatch.name}&quot;</strong>.
+                            {similarPatientMatch.diagnosis && (
+                              <span className="text-slate-500 dark:text-slate-400"> ({similarPatientMatch.diagnosis})</span>
+                            )}
+                            {' '}Deseja vincular essa evolução a esse paciente?
+                          </p>
+                          <div className="flex items-center gap-4 mt-3">
+                            <Button
+                              onClick={() => {
+                                // Vincular ao paciente existente
+                                linkedPatientIdRef.current = similarPatientMatch.id;
+                                setLinkedToExistingPatient(true);
+                                setShowSimilarWarning(false);
+                                setPatientData(prev => ({
+                                  ...prev,
+                                  nome: similarPatientMatch.name,
+                                  idade: similarPatientMatch.age || prev.idade,
+                                  diagnostico: similarPatientMatch.diagnosis || prev.diagnostico,
+                                }));
+                                toast.success(`Evolução vinculada ao paciente "${similarPatientMatch.name}"`);
+                              }}
+                              size="sm"
+                              className="bg-blue-600 hover:bg-blue-700 text-white px-6"
+                            >
+                              SIM
+                            </Button>
+                            <Button
+                              onClick={() => {
+                                setShowSimilarWarning(false);
+                                setSimilarPatientMatch(null);
+                              }}
+                              size="sm"
+                              className="bg-red-600 hover:bg-red-700 text-white px-6"
+                            >
+                              NÃO
+                            </Button>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
+                            Caso não seja o mesmo paciente, diferencie o nome com o sobrenome do novo paciente. Após vincular com o já existente só poderá mudar apagando a evolução.
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="idade" className="text-slate-300">Idade</Label>
+                    <Label htmlFor="idade" className="text-slate-700 dark:text-slate-300">Idade</Label>
                     <Input
                       id="idade"
                       value={patientData.idade}
                       onChange={(e) => setPatientData({...patientData, idade: e.target.value})}
-                      className="bg-slate-950 border-slate-700 text-slate-100"
+                      className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="queixa" className="text-slate-300">Queixa Principal</Label>
+                  <Label htmlFor="queixa" className="text-slate-700 dark:text-slate-300">Queixa Principal</Label>
                   <Input
                     id="queixa"
                     value={patientData.queixa}
                     onChange={(e) => setPatientData({...patientData, queixa: e.target.value})}
-                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="diagnostico" className="text-slate-300">Diagnóstico</Label>
+                  <Label htmlFor="diagnostico" className="text-slate-700 dark:text-slate-300">Diagnóstico</Label>
                   <Input
                     id="diagnostico"
                     value={patientData.diagnostico}
                     onChange={(e) => setPatientData({...patientData, diagnostico: e.target.value})}
-                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="conduta" className="text-slate-300">Conduta</Label>
+                  <Label htmlFor="conduta" className="text-slate-700 dark:text-slate-300">Conduta</Label>
                   <Input
                     id="conduta"
                     value={patientData.conduta}
                     onChange={(e) => setPatientData({...patientData, conduta: e.target.value})}
-                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </CardContent>
             </Card>
           )}
 
-          {/* Botões de Acréscimo na Página de Edição (Fluxo Inverso) */}
-          {step === 'form' && (
-            <Card className="bg-slate-900/50 border-slate-800 mb-6">
+          {/* Botões de Acréscimo na Página de Edição (Fluxo Tradicional - novos pacientes) */}
+          {step === 'form' && !cameFromPatientPage.current && (
+            <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 mb-6">
               <CardContent className="pt-6">
                 <div className="space-y-4">
-                  <p className="text-slate-400 text-sm text-center">
+                  <p className="text-slate-600 dark:text-slate-400 text-sm text-center">
                     Ferramentas opcionais para enriquecer sua evolução
                   </p>
                   
@@ -1292,8 +1678,8 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         <p className="text-red-400 text-sm">Gravando áudio adicional...</p>
                       </div>
                       {additionalRawTranscription && (
-                        <div className="bg-slate-950 border border-slate-700 rounded-lg p-3 max-h-32 overflow-y-auto">
-                          <p className="text-slate-300 text-sm">{additionalRawTranscription}</p>
+                        <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg p-3 max-h-32 overflow-y-auto">
+                          <p className="text-slate-700 dark:text-slate-300 text-sm">{additionalRawTranscription}</p>
                         </div>
                       )}
                     </div>
@@ -1303,20 +1689,20 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   {isProcessingAdditional && (
                     <div className="flex items-center gap-2 justify-center mt-4">
                       <Loader2 className="h-5 w-5 animate-spin text-blue-500" />
-                      <p className="text-slate-300 text-sm">Processando informações...</p>
+                      <p className="text-slate-600 dark:text-slate-300 text-sm">Processando informações...</p>
                     </div>
                   )}
                   
                   {/* Lista de arquivos adicionais anexados */}
                   {additionalExamFiles.length > 0 && (
                     <div className="space-y-2 mt-4">
-                      <p className="text-slate-400 text-xs text-center">Arquivos para processar:</p>
+                      <p className="text-slate-500 dark:text-slate-400 text-xs text-center">Arquivos para processar:</p>
                       {additionalExamFiles.map((file, index) => (
                         <div
                           key={index}
-                          className="flex justify-between items-center bg-slate-800 p-2 rounded border border-slate-700"
+                          className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700"
                         >
-                          <p className="text-sm text-slate-300 truncate flex-1 mr-4">{file.name}</p>
+                          <p className="text-sm text-slate-700 dark:text-slate-300 truncate flex-1 mr-4">{file.name}</p>
                           <button
                             onClick={() => handleRemoveAdditionalExam(index)}
                             className="text-red-500 hover:text-red-700 transition-colors"
@@ -1353,13 +1739,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
           {/* Área de Transcrição Técnica - ABAIXO dos campos */}
           {(state === "review" || step === 'form') && (
-            <Card className="bg-slate-900 border-slate-800 mb-6">
+                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-100">Transcrição Técnica (IA)</CardTitle>
+                <CardTitle className="text-slate-900 dark:text-slate-100">Transcrição Técnica (IA)</CardTitle>
               </CardHeader>
               <CardContent>
                 <Textarea
-                  className="h-64 resize-none bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500"
+                  className="h-64 resize-none bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500"
                   value={transcription}
                   onChange={(e) => setTranscription(e.target.value)}
                   placeholder="A transcrição corrigida aparecerá aqui..."
@@ -1370,13 +1756,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
           {/* Área de Exames Complementares - Separada da transcrição técnica */}
           {(state === "review" || step === 'form') && examsText && (
-            <Card className="bg-slate-900 border-slate-800 mb-6">
+                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-100">Exames Complementares</CardTitle>
+                <CardTitle className="text-slate-900 dark:text-slate-100">Exames Complementares</CardTitle>
               </CardHeader>
               <CardContent>
                 <Textarea
-                  className="h-64 resize-none bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500"
+                  className="h-64 resize-none bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500"
                   value={examsText}
                   onChange={(e) => setExamsText(e.target.value)}
                   placeholder="A análise dos exames complementares aparecerá aqui..."
@@ -1387,14 +1773,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
           {/* Formulário de Dados Profissionais */}
           {(state === "review" || step === 'form') && (
-            <Card className="bg-slate-900 border-slate-800 mb-6">
+                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-100">Dados Profissionais</CardTitle>
+                <CardTitle className="text-slate-900 dark:text-slate-100">Dados Profissionais</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="professionalName" className="text-slate-300">
+                    <Label htmlFor="professionalName" className="text-slate-700 dark:text-slate-300">
                       Nome do Profissional
                     </Label>
                     <Input
@@ -1404,19 +1790,19 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       onChange={(e) =>
                         setProfessionalData({ ...professionalData, nome: e.target.value })
                       }
-                      className="bg-slate-950 border-slate-700 text-slate-100"
+                      className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                       placeholder="Seu nome completo"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="profession" className="text-slate-300">
+                    <Label htmlFor="profession" className="text-slate-700 dark:text-slate-300">
                       Profissão
                     </Label>
                     <select
                       id="profession"
                       value={professionalData.profissao}
                       onChange={(e) => handleProfessionChange(e.target.value)}
-                      className="w-full px-4 py-2 bg-slate-950 border border-slate-700 rounded-lg text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                      className="w-full px-4 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
                     >
                       <option value="">Selecione sua profissão</option>
                       {PROFESSIONS.map((prof) => (
@@ -1429,7 +1815,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="council" className="text-slate-300">
+                    <Label htmlFor="council" className="text-slate-700 dark:text-slate-300">
                       Conselho
                     </Label>
                     <Input
@@ -1437,12 +1823,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       type="text"
                       value={professionalData.conselho}
                       readOnly
-                      className="bg-slate-800 border-slate-700 text-slate-400 cursor-not-allowed"
+                      className="bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed"
                       placeholder="Preenchido automaticamente"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="councilNumber" className="text-slate-300">
+                    <Label htmlFor="councilNumber" className="text-slate-700 dark:text-slate-300">
                       Número do Conselho
                     </Label>
                     <Input
@@ -1455,13 +1841,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                           numeroConselho: e.target.value,
                         })
                       }
-                      className="bg-slate-950 border-slate-700 text-slate-100"
+                      className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                       placeholder={councilNumberLabel}
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="officeAddress" className="text-slate-300">
+                  <Label htmlFor="officeAddress" className="text-slate-700 dark:text-slate-300">
                     Local de Atendimento
                   </Label>
                   <Input
@@ -1474,12 +1860,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         officeAddress: e.target.value,
                       })
                     }
-                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     placeholder="Ex: Rua Exemplo, 123 - São Paulo/SP"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="phone" className="text-slate-300">
+                  <Label htmlFor="phone" className="text-slate-700 dark:text-slate-300">
                     Telefone/WhatsApp
                   </Label>
                   <Input
@@ -1492,12 +1878,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         phone: e.target.value,
                       })
                     }
-                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     placeholder="Ex: (11) 98765-4321"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="email" className="text-slate-300">
+                  <Label htmlFor="email" className="text-slate-700 dark:text-slate-300">
                     E-mail para envio
                   </Label>
                   <Input
@@ -1507,12 +1893,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     onChange={(e) =>
                       setProfessionalData({ ...professionalData, email: e.target.value })
                     }
-                    className="bg-slate-950 border-slate-700 text-slate-100"
+                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                     placeholder="seu@email.com"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="logo" className="text-slate-300">
+                  <Label htmlFor="logo" className="text-slate-700 dark:text-slate-300">
                     Logo do Profissional (Opcional)
                   </Label>
                   {logo && (
@@ -1520,7 +1906,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       <img
                         src={logo}
                         alt="Preview da logo"
-                        className="w-20 h-20 object-contain rounded border border-slate-700 bg-slate-800 p-2"
+                        className="w-20 h-20 object-contain rounded border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-2"
                       />
                     </div>
                   )}
@@ -1529,14 +1915,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     type="file"
                     accept="image/*"
                     onChange={handleLogoUpload}
-                    className="bg-slate-950 border-slate-700 text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
                   />
                 </div>
               </CardContent>
             </Card>
           )}
 
-          {/* Botão Gerar Documento */}
+          {/* Botão Gerar Evolução */}
           {(state === "review" || step === 'form') && (
             <div className="flex justify-end">
               <Button
@@ -1548,12 +1934,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 {isUploading ? (
                   <>
                     <Loader2 className="h-5 w-5 animate-spin" />
-                    Gerando PDF...
+                    Gerando evolução...
                   </>
                 ) : (
                   <>
                     <FileText className="h-5 w-5" />
-                    Gerar Documento
+                    Gerar Evolução
                   </>
                 )}
               </Button>
@@ -1561,6 +1947,43 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           )}
         </div>
       </div>
+
+      {/* Overlay de sucesso: "Evolução feita! Agora você deseja:" */}
+      {showEvolutionSuccessModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 dark:bg-black/70">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl max-w-md w-full p-6 space-y-5">
+            <p className="text-center text-lg font-semibold text-slate-800 dark:text-slate-100">
+              Evolução feita! Agora você deseja:
+            </p>
+            <div className="flex flex-col gap-3">
+              <Button
+                onClick={() => router.push('/dashboard/new-evolution')}
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                size="lg"
+              >
+                <FileText className="h-4 w-4" />
+                Ir para Nova Evolução
+              </Button>
+              <Button
+                onClick={() => router.push('/dashboard/patients')}
+                className="w-full bg-slate-600 hover:bg-slate-700 dark:bg-slate-500 dark:hover:bg-slate-600 text-white gap-2"
+                size="lg"
+              >
+                <Users className="h-4 w-4" />
+                Ir para Pacientes
+              </Button>
+              <Button
+                onClick={() => router.push('/dashboard')}
+                className="w-full bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-900 dark:text-slate-100 gap-2"
+                size="lg"
+              >
+                <LayoutDashboard className="h-4 w-4" />
+                Ir para o Dashboard
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

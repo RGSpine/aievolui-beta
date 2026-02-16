@@ -2,6 +2,7 @@
 
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit, LOGIN_RATE_LIMIT, SIGNUP_RATE_LIMIT } from "@/lib/rate-limit";
 
 export interface SignupActionResult {
   success: boolean;
@@ -153,6 +154,13 @@ export async function logoutAction(): Promise<{ success: boolean; error?: string
 
 export async function loginAction(email: string, password: string): Promise<LoginActionResult> {
   try {
+    const rateCheck = checkRateLimit(`login:${email.toLowerCase()}`, LOGIN_RATE_LIMIT);
+    if (!rateCheck.allowed) {
+      return {
+        success: false,
+        error: `Muitas tentativas de login. Tente novamente em ${rateCheck.resetIn} segundos.`,
+      };
+    }
     let supabase;
     try {
       supabase = await createSupabaseServerClient();
@@ -247,6 +255,13 @@ export async function loginAction(email: string, password: string): Promise<Logi
 
 export async function signupAction(formData: FormData): Promise<SignupActionResult> {
   try {
+    const signupEmail = formData.get("email") as string;
+    if (signupEmail) {
+      const rateCheck = checkRateLimit(`signup:${signupEmail.toLowerCase()}`, SIGNUP_RATE_LIMIT);
+      if (!rateCheck.allowed) {
+        return { success: false, error: "Muitas tentativas de cadastro. Tente novamente mais tarde." };
+      }
+    }
     // Cria o cliente Supabase para operações de servidor
     let supabase;
     try {

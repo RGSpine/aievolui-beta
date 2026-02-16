@@ -3,7 +3,7 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { extractTagFromMeta } from "@/lib/clinical-taxonomy";
+// extractTagFromMeta removido - tags agora são extraídas apenas em saveEvolution (patient.ts)
 
 export interface ClinicalMeta {
   // Fisioterapia/Ed. Fisica/TO
@@ -320,9 +320,30 @@ export async function generateEvolution(
 
     const genAI = new GoogleGenerativeAI(apiKey);
     
+    // Validação de URL contra SSRF (Server-Side Request Forgery)
+    const isUrlSafe = (urlStr: string): boolean => {
+      try {
+        const parsed = new URL(urlStr);
+        if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+        const hostname = parsed.hostname.toLowerCase();
+        if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '0.0.0.0') return false;
+        if (hostname.startsWith('10.') || hostname.startsWith('192.168.')) return false;
+        if (/^172\.(1[6-9]|2\d|3[01])\./.test(hostname)) return false;
+        if (hostname === '169.254.169.254' || hostname === 'metadata.google.internal') return false;
+        if (hostname.startsWith('169.254.')) return false;
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
     // Função auxiliar para baixar arquivo de URL e converter para base64 (PROCESSAMENTO VOLÁTIL - In-Memory)
     const downloadFileFromUrl = async (url: string): Promise<{ base64: string; mimeType: string } | null> => {
       try {
+        if (!isUrlSafe(url)) {
+          console.warn(`⚠️ [SECURITY] URL bloqueada por proteção SSRF: ${url}`);
+          return null;
+        }
         console.log(`🔍 [DEBUG] Processando URL: ${url}`);
         const response = await fetch(url);
         if (!response.ok) {
@@ -738,63 +759,13 @@ Audio fornecido`;
       data.examsAnalysis = '';
     }
 
+    // NOTA: Pacientes NÃO são mais criados aqui. A criação/vinculação acontece apenas
+    // no saveEvolution (patient.ts), quando o PDF é gerado. Isso evita "pacientes fantasma":
+    // ao vincular uma evolução a um paciente existente (aviso de nome similar), não deve
+    // existir outro paciente criado prematuramente com nome parecido (ex: Lourenço).
     let patientMessage = "";
-    
-    // Salvar pacientes vinculados ao usuario logado (ou null se nao estiver logado)
     if (data.nome) {
-      // Buscar paciente do usuario logado (case-insensitive)
-      const whereCondition = loggedUserId 
-        ? { name: { equals: data.nome, mode: 'insensitive' as const }, userId: loggedUserId }
-        : { name: { equals: data.nome, mode: 'insensitive' as const } };
-      
-      const allPatients = await prisma.patient.findMany({
-        where: whereCondition,
-      });
-      
-      let patient = allPatients.find(
-        (p) => p.name.toLowerCase() === data.nome.toLowerCase()
-      );
-
-      if (!patient) {
-        // SEGURANCA: Só criar paciente se tiver usuario logado
-        if (!loggedUserId) {
-          console.warn(`[AI] Tentativa de criar paciente sem usuario logado: ${data.nome}`);
-          patientMessage = `Paciente "${data.nome}" não foi cadastrado (usuário não autenticado)`;
-        } else {
-          console.log(`Criando novo paciente: ${data.nome} (userId: ${loggedUserId})`);
-          patient = await prisma.patient.create({
-            data: {
-              userId: loggedUserId, // Vincular ao usuario logado
-              name: data.nome,
-              age: data.idade !== "Não informado" ? data.idade : null,
-            },
-          });
-          patientMessage = `Novo paciente "${data.nome}" cadastrado com sucesso!`;
-        }
-      } else {
-        // SEGURANCA: NAO roubar pacientes de outros usuarios
-        // Apenas informar que o paciente foi identificado
-        patientMessage = `Paciente "${data.nome}" identificado.`;
-      }
-
-      if (patient) {
-        // Criar conteudo estruturado para salvar
-        const content = `QUEIXA PRINCIPAL:\n${data.queixa || "Nao informado"}\n\nDIAGNOSTICO:\n${data.diagnostico || "Nao informado"}\n\nCONDUTA:\n${data.conduta || "Nao informado"}`;
-
-        // Extrair tags do clinicalMeta
-        const tags = extractTagFromMeta(data.clinicalMeta);
-        console.log(`[Clinical Tagger] Tags extraidas: ${tags.join(', ') || 'nenhuma'}`);
-
-        await prisma.evolution.create({
-          data: {
-            patientId: patient.id,
-            content: data.transcricao_corrigida,
-            rawData: data.transcricao_corrigida, // Transcricao bruta original
-            tags: tags,
-            clinicalMeta: data.clinicalMeta || undefined,
-          },
-        });
-      }
+      patientMessage = `Paciente "${data.nome}" identificado no áudio.`;
     } else {
       patientMessage = "Paciente não identificado no áudio.";
     }

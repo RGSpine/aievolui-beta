@@ -280,6 +280,7 @@ export interface SaveEvolutionInput {
   examsAnalysis?: string;
   pdfUrl?: string;
   clinicalMeta?: Record<string, string | undefined>; // Metadados clínicos da IA
+  linkedPatientId?: string; // ID do paciente existente para vincular (detecção de similares)
 }
 
 export interface SaveEvolutionResult {
@@ -316,16 +317,33 @@ export async function saveEvolution(
     const patientName = data.patientName.trim();
     let isNewPatient = false;
 
-    // Verificar se já existe um paciente com este nome para este usuário
-    let patient = await prisma.patient.findFirst({
-      where: {
-        userId: dbUser.id,
-        name: {
-          equals: patientName,
-          mode: 'insensitive', // Case insensitive
+    // Se há um linkedPatientId, usar diretamente o paciente existente
+    let patient: { id: string; name: string; age: string | null; diagnosis: string | null; history: string | null; clinicalSummary: string | null; metrics: unknown; lastVisit: Date | null; createdAt: Date; updatedAt: Date; userId: string | null; } | null = null;
+
+    if (data.linkedPatientId) {
+      patient = await prisma.patient.findFirst({
+        where: {
+          id: data.linkedPatientId,
+          userId: dbUser.id, // Garantir que pertence ao usuário
         },
-      },
-    });
+      });
+      if (patient) {
+        console.log(`✅ [saveEvolution] Vinculando evolução ao paciente existente: ${patient.name} (${patient.id})`);
+      }
+    }
+
+    // Se não vinculou, verificar se já existe um paciente com este nome
+    if (!patient) {
+      patient = await prisma.patient.findFirst({
+        where: {
+          userId: dbUser.id,
+          name: {
+            equals: patientName,
+            mode: 'insensitive', // Case insensitive
+          },
+        },
+      });
+    }
 
     // Se não existir, criar novo paciente
     if (!patient) {
@@ -390,6 +408,12 @@ export async function saveEvolution(
     });
 
     console.log(`✅ [saveEvolution] Evolução salva: ${evolution.id}`);
+
+    // Atualizar lastVisit do paciente IMEDIATAMENTE (não depende do background task)
+    await prisma.patient.update({
+      where: { id: patient.id },
+      data: { lastVisit: evolution.date },
+    });
 
     // Atualizar resumo clínico do paciente (Prontuário Vivo)
     // Executar em background para não atrasar a resposta
@@ -811,6 +835,11 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
       return { success: false, error: "Paciente não encontrado ou acesso negado" };
     }
 
+    // Calcular lastVisit a partir das evoluções reais (ordenadas por date desc)
+    const lastVisitFromEvolutions = patient.evolutions.length > 0
+      ? patient.evolutions[0].date
+      : patient.lastVisit;
+
     return {
       success: true,
       patient: {
@@ -821,7 +850,7 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
         history: patient.history,
         clinicalSummary: patient.clinicalSummary,
         metrics: patient.metrics as PatientMetrics | null,
-        lastVisit: patient.lastVisit,
+        lastVisit: lastVisitFromEvolutions,
         createdAt: patient.createdAt,
         evolutionCount: patient._count.evolutions,
         evolutions: patient.evolutions,
@@ -836,3 +865,224 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
   }
 }
 
+// ============ DETECÇÃO DE NOMES SIMILARES ============
+
+export interface SimilarPatient {
+  id: string;
+  name: string;
+  age: string | null;
+  diagnosis: string | null;
+  evolutionCount: number;
+}
+
+export interface FindSimilarPatientsResult {
+  success: boolean;
+  similarPatients?: SimilarPatient[];
+  error?: string;
+}
+
+/**
+ * Calcula distância de Levenshtein entre duas strings
+ */
+function levenshteinDistance(a: string, b: string): number {
+  const matrix: number[][] = [];
+  for (let i = 0; i <= b.length; i++) matrix[i] = [i];
+  for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
+  for (let i = 1; i <= b.length; i++) {
+    for (let j = 1; j <= a.length; j++) {
+      if (b.charAt(i - 1) === a.charAt(j - 1)) {
+        matrix[i][j] = matrix[i - 1][j - 1];
+      } else {
+        matrix[i][j] = Math.min(
+          matrix[i - 1][j - 1] + 1, // substituição
+          matrix[i][j - 1] + 1,     // inserção
+          matrix[i - 1][j] + 1      // remoção
+        );
+      }
+    }
+  }
+  return matrix[b.length][a.length];
+}
+
+/**
+ * Normaliza nome para comparação (remove acentos, lowercase, trim)
+ */
+function normalizeName(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "") // remove acentos
+    .replace(/\s+/g, " ");           // normaliza espaços
+}
+
+/**
+ * Verifica se a diferença entre dois nomes é apenas uma variação de gênero
+ * (ex: Roberto/Roberta, Fernando/Fernanda) — nesse caso NÃO devemos alertar
+ */
+function isGenderVariation(name1: string, name2: string): boolean {
+  const n1 = normalizeName(name1);
+  const n2 = normalizeName(name2);
+  
+  // Se os nomes diferem apenas no final (o/a, os/as)
+  const genderPairs: [RegExp, string][] = [
+    [/o$/, "a"],
+    [/a$/, "o"],
+    [/os$/, "as"],
+    [/as$/, "os"],
+  ];
+  
+  for (const [pattern, replacement] of genderPairs) {
+    if (n1.replace(pattern, replacement) === n2) {
+      return true;
+    }
+  }
+  
+  return false;
+}
+
+/**
+ * Busca pacientes do usuário com nomes similares ao nome fornecido
+ * Retorna matches exatos e por similaridade (typos), excluindo variações de gênero
+ */
+export async function findSimilarPatients(patientName: string): Promise<FindSimilarPatientsResult> {
+  try {
+    if (!patientName || patientName.trim().length < 2) {
+      return { success: true, similarPatients: [] };
+    }
+
+    const dbUser = await getAuthenticatedUser();
+    if (!dbUser) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+
+    // Buscar todos os pacientes do usuário
+    const patients = await prisma.patient.findMany({
+      where: { userId: dbUser.id },
+      select: {
+        id: true,
+        name: true,
+        age: true,
+        diagnosis: true,
+        _count: { select: { evolutions: true } },
+      },
+    });
+
+    const normalizedInput = normalizeName(patientName);
+    // Extrair primeiro nome para comparação principal
+    const inputFirstName = normalizedInput.split(" ")[0];
+    
+    const similarPatients: SimilarPatient[] = [];
+
+    for (const patient of patients) {
+      const normalizedExisting = normalizeName(patient.name);
+      const existingFirstName = normalizedExisting.split(" ")[0];
+
+      // 1. Match exato (case-insensitive, sem acentos)
+      if (normalizedExisting === normalizedInput) {
+        similarPatients.push({
+          id: patient.id,
+          name: patient.name,
+          age: patient.age,
+          diagnosis: patient.diagnosis,
+          evolutionCount: patient._count.evolutions,
+        });
+        continue;
+      }
+
+      // 2. Primeiro nome idêntico (ex: "Lorenzo" existe e digitou "Lorenzo Silva")
+      if (inputFirstName === existingFirstName && inputFirstName.length >= 3) {
+        similarPatients.push({
+          id: patient.id,
+          name: patient.name,
+          age: patient.age,
+          diagnosis: patient.diagnosis,
+          evolutionCount: patient._count.evolutions,
+        });
+        continue;
+      }
+
+      // 3. Similaridade por Levenshtein no primeiro nome (typos: "Lorenso" vs "Lorenzo")
+      if (inputFirstName.length >= 3 && existingFirstName.length >= 3) {
+        const distance = levenshteinDistance(inputFirstName, existingFirstName);
+        const maxLen = Math.max(inputFirstName.length, existingFirstName.length);
+        const similarity = 1 - distance / maxLen;
+
+        // Similaridade >= 75% (1-2 letras de diferença em nomes curtos)
+        if (similarity >= 0.75 && distance <= 2) {
+          // Excluir variações de gênero (Roberto/Roberta)
+          if (!isGenderVariation(inputFirstName, existingFirstName)) {
+            similarPatients.push({
+              id: patient.id,
+              name: patient.name,
+              age: patient.age,
+              diagnosis: patient.diagnosis,
+              evolutionCount: patient._count.evolutions,
+            });
+          }
+        }
+      }
+
+      // 4. Similaridade no nome completo (para nomes compostos)
+      if (normalizedInput.length >= 5 && normalizedExisting.length >= 5) {
+        const fullDistance = levenshteinDistance(normalizedInput, normalizedExisting);
+        const fullMaxLen = Math.max(normalizedInput.length, normalizedExisting.length);
+        const fullSimilarity = 1 - fullDistance / fullMaxLen;
+
+        if (fullSimilarity >= 0.8 && fullDistance <= 3) {
+          if (!isGenderVariation(normalizedInput, normalizedExisting)) {
+            // Evitar duplicatas
+            if (!similarPatients.find(p => p.id === patient.id)) {
+              similarPatients.push({
+                id: patient.id,
+                name: patient.name,
+                age: patient.age,
+                diagnosis: patient.diagnosis,
+                evolutionCount: patient._count.evolutions,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return { success: true, similarPatients };
+  } catch (error) {
+    console.error("Erro ao buscar pacientes similares:", error);
+    return { success: false, error: "Erro ao verificar pacientes" };
+  }
+}
+
+/**
+ * Remove pacientes fantasma (com 0 evoluções) de todos os usuários.
+ * Usado quando o ai.ts criava paciente prematuramente e o usuário vinculou a evolução a outro.
+ */
+export async function cleanupGhostPatients(): Promise<{
+  success: boolean;
+  deletedCount?: number;
+  deletedNames?: string[];
+  error?: string;
+}> {
+  try {
+    const ghostPatients = await prisma.patient.findMany({
+      where: { evolutions: { none: {} } },
+      select: { id: true, name: true },
+    });
+
+    if (ghostPatients.length === 0) {
+      return { success: true, deletedCount: 0, deletedNames: [] };
+    }
+
+    const deletedNames = ghostPatients.map((p) => p.name);
+    await prisma.patient.deleteMany({
+      where: { id: { in: ghostPatients.map((p) => p.id) } },
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/patients");
+    return { success: true, deletedCount: ghostPatients.length, deletedNames };
+  } catch (error) {
+    console.error("Erro ao limpar pacientes fantasma:", error);
+    return { success: false, error: "Erro ao limpar pacientes fantasma" };
+  }
+}

@@ -1,4 +1,4 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
  * Cria um cliente Supabase para uso em Server Components/Actions
  * Usa cookies para manter a sessão do usuário
  * NOTA: Esta função é async por causa do Next.js 15+ onde cookies() retorna Promise
+ * IMPORTANTE: Usa getAll/setAll (padrão @supabase/ssr 0.5+) para suportar cookies chunked
  */
 export async function createSupabaseServerClient() {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -23,22 +24,17 @@ export async function createSupabaseServerClient() {
 
   return createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {
-      get(name: string) {
-        return cookieStore.get(name)?.value;
+      getAll() {
+        return cookieStore.getAll();
       },
-      set(name: string, value: string, options: CookieOptions) {
+      setAll(cookiesToSet) {
         try {
-          cookieStore.set({ name, value, ...options });
-        } catch (error) {
-          // O método `set` é chamado do Server Component.
-          // Isso pode ser ignorado se você tiver proxy atualizando sessões.
-        }
-      },
-      remove(name: string, options: CookieOptions) {
-        try {
-          cookieStore.set({ name, value: "", ...options });
-        } catch (error) {
-          // O método `remove` é chamado do Server Component.
+          cookiesToSet.forEach(({ name, value, options }) =>
+            cookieStore.set(name, value, options)
+          );
+        } catch {
+          // O método `setAll` pode falhar em Server Components (read-only).
+          // Isso é seguro se o proxy/middleware estiver atualizando sessões.
         }
       },
     },

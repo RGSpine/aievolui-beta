@@ -293,10 +293,10 @@ export default function AdminDashboard() {
   // Loading state
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
-          <p className="text-slate-400">Verificando permissões...</p>
+          <p className="text-slate-600 dark:text-slate-400">Verificando permissões...</p>
         </div>
       </div>
     );
@@ -308,24 +308,24 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <Link 
-                href="/dashboard"
-                className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors"
+              <button 
+                onClick={() => router.back()}
+                className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
               >
                 <ArrowLeft className="h-5 w-5" />
-              </Link>
-              <h1 className="text-3xl font-bold text-slate-100 flex items-center gap-3">
+              </button>
+              <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-3">
                 <Shield className="h-8 w-8 text-blue-500" />
                 Painel Administrativo
               </h1>
             </div>
-            <p className="text-slate-400 ml-10">
+            <p className="text-slate-600 dark:text-slate-400 ml-10">
               Gerencie usuários e visualize estatísticas do sistema
             </p>
           </div>
@@ -333,57 +333,57 @@ export default function AdminDashboard() {
 
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-400">
+              <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
                 Total de Usuários
               </CardTitle>
               <Users className="h-5 w-5 text-blue-500" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-100">
+              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
                 {stats?.totalUsers ?? 0}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-400">
+              <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
                 Administradores
               </CardTitle>
               <Shield className="h-5 w-5 text-purple-500" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-100">
+              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
                 {stats?.totalAdmins ?? 0}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-400">
+              <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
                 Pacientes
               </CardTitle>
               <Stethoscope className="h-5 w-5 text-green-500" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-100">
+              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
                 {stats?.totalPatients ?? 0}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-400">
+              <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
                 Evoluções
               </CardTitle>
               <FileText className="h-5 w-5 text-orange-500" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-100">
+              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
                 {stats?.totalEvolutions ?? 0}
               </div>
             </CardContent>
@@ -391,12 +391,12 @@ export default function AdminDashboard() {
         </div>
 
         {/* Export Contacts Panel */}
-        <Card className="bg-slate-900 border-slate-800 mb-8">
+        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Download className="h-5 w-5 text-blue-500" />
-                <CardTitle className="text-lg font-semibold text-slate-100">
+                <CardTitle className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   Exportar Contatos para Remarketing
                 </CardTitle>
               </div>
@@ -404,7 +404,7 @@ export default function AdminDashboard() {
                 variant="ghost"
                 size="sm"
                 onClick={() => setShowExportPanel(!showExportPanel)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               >
                 {showExportPanel ? "Fechar" : "Abrir"}
               </Button>
@@ -415,7 +415,7 @@ export default function AdminDashboard() {
             <CardContent className="space-y-4">
               {/* Seleção de profissões */}
               <div>
-                <label className="text-sm font-medium text-slate-300 mb-2 block">
+                <label className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2 block">
                   Filtrar por Profissão (deixe vazio para todos):
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -428,7 +428,7 @@ export default function AdminDashboard() {
                       className={`${
                         selectedProfessions.includes(profession)
                           ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                          : "border-slate-700 text-slate-400 hover:text-white"
+                          : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                       }`}
                     >
                       {profession}
@@ -452,7 +452,7 @@ export default function AdminDashboard() {
 
               {/* Tipo de exportação */}
               <div>
-                <label className="text-sm font-medium text-slate-300 mb-2 block">
+                <label className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2 block">
                   Tipo de contato:
                 </label>
                 <div className="flex gap-2">
@@ -463,7 +463,7 @@ export default function AdminDashboard() {
                     className={`${
                       exportType === 'email'
                         ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                        : "border-slate-700 text-slate-400"
+                        : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400"
                     }`}
                   >
                     <Mail className="h-4 w-4 mr-1" />
@@ -476,7 +476,7 @@ export default function AdminDashboard() {
                     className={`${
                       exportType === 'phone'
                         ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                        : "border-slate-700 text-slate-400"
+                        : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400"
                     }`}
                   >
                     <Phone className="h-4 w-4 mr-1" />
@@ -489,7 +489,7 @@ export default function AdminDashboard() {
                     className={`${
                       exportType === 'both'
                         ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                        : "border-slate-700 text-slate-400"
+                        : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400"
                     }`}
                   >
                     Ambos
@@ -513,10 +513,10 @@ export default function AdminDashboard() {
 
               {/* Resultados */}
               {exportedContacts && (
-                <div className="mt-4 border-t border-slate-800 pt-4">
+                <div className="mt-4 border-t border-slate-200 dark:border-slate-800 pt-4">
                   <div className="flex items-center justify-between mb-3">
-                    <p className="text-sm text-slate-300">
-                      <span className="font-semibold text-white">{exportedContacts.length}</span> contato(s) encontrado(s)
+                    <p className="text-sm text-slate-600 dark:text-slate-300">
+                      <span className="font-semibold text-slate-900 dark:text-white">{exportedContacts.length}</span> contato(s) encontrado(s)
                     </p>
                     <div className="flex gap-2">
                       {(exportType === 'email' || exportType === 'both') && (
@@ -524,7 +524,7 @@ export default function AdminDashboard() {
                           variant="outline"
                           size="sm"
                           onClick={() => copyToClipboard('emails')}
-                          className="border-slate-700 text-slate-400 hover:text-white"
+                          className="border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                         >
                           {copiedField === 'emails' ? (
                             <Check className="h-4 w-4 mr-1 text-green-500" />
@@ -539,7 +539,7 @@ export default function AdminDashboard() {
                           variant="outline"
                           size="sm"
                           onClick={() => copyToClipboard('phones')}
-                          className="border-slate-700 text-slate-400 hover:text-white"
+                          className="border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                         >
                           {copiedField === 'phones' ? (
                             <Check className="h-4 w-4 mr-1 text-green-500" />
@@ -553,7 +553,7 @@ export default function AdminDashboard() {
                         variant="outline"
                         size="sm"
                         onClick={() => copyToClipboard('all')}
-                        className="border-slate-700 text-slate-400 hover:text-white"
+                        className="border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                       >
                         {copiedField === 'all' ? (
                           <Check className="h-4 w-4 mr-1 text-green-500" />
@@ -566,31 +566,31 @@ export default function AdminDashboard() {
                   </div>
                   
                   {/* Tabela de resultados */}
-                  <div className="max-h-60 overflow-y-auto border border-slate-800 rounded-lg">
+                  <div className="max-h-60 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg">
                     <table className="w-full text-sm">
-                      <thead className="bg-slate-800 sticky top-0">
+                      <thead className="bg-slate-100 dark:bg-slate-800 sticky top-0">
                         <tr>
-                          <th className="text-left p-2 text-slate-300 font-medium">Nome</th>
+                          <th className="text-left p-2 text-slate-700 dark:text-slate-300 font-medium">Nome</th>
                           {(exportType === 'email' || exportType === 'both') && (
-                            <th className="text-left p-2 text-slate-300 font-medium">E-mail</th>
+                            <th className="text-left p-2 text-slate-700 dark:text-slate-300 font-medium">E-mail</th>
                           )}
                           {(exportType === 'phone' || exportType === 'both') && (
-                            <th className="text-left p-2 text-slate-300 font-medium">Telefone</th>
+                            <th className="text-left p-2 text-slate-700 dark:text-slate-300 font-medium">Telefone</th>
                           )}
-                          <th className="text-left p-2 text-slate-300 font-medium">Profissão</th>
+                          <th className="text-left p-2 text-slate-700 dark:text-slate-300 font-medium">Profissão</th>
                         </tr>
                       </thead>
                       <tbody>
                         {exportedContacts.map((contact, idx) => (
-                          <tr key={idx} className="border-t border-slate-800 hover:bg-slate-800/50">
-                            <td className="p-2 text-slate-400">{contact.name || '-'}</td>
+                          <tr key={idx} className="border-t border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                            <td className="p-2 text-slate-600 dark:text-slate-400">{contact.name || '-'}</td>
                             {(exportType === 'email' || exportType === 'both') && (
-                              <td className="p-2 text-slate-400">{contact.email || '-'}</td>
+                              <td className="p-2 text-slate-600 dark:text-slate-400">{contact.email || '-'}</td>
                             )}
                             {(exportType === 'phone' || exportType === 'both') && (
-                              <td className="p-2 text-slate-400">{contact.phone || '-'}</td>
+                              <td className="p-2 text-slate-600 dark:text-slate-400">{contact.phone || '-'}</td>
                             )}
-                            <td className="p-2 text-slate-400">{contact.profession || '-'}</td>
+                            <td className="p-2 text-slate-600 dark:text-slate-400">{contact.profession || '-'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -605,14 +605,14 @@ export default function AdminDashboard() {
         {/* Users Section Title */}
         <div className="flex items-center gap-2 mb-6">
           <Users className="h-6 w-6 text-blue-500" />
-          <h2 className="text-xl font-semibold text-slate-100">
+          <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
             Usuários Cadastrados ({users.length})
           </h2>
         </div>
 
         {/* Users Grid */}
         {users.length === 0 ? (
-          <Card className="bg-slate-900 border-slate-800">
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardContent className="flex items-center justify-center py-12">
               <p className="text-slate-500">Nenhum usuário encontrado</p>
             </CardContent>
@@ -622,14 +622,14 @@ export default function AdminDashboard() {
             {users.map((user) => (
               <Card 
                 key={user.id} 
-                className={`bg-slate-900 border-slate-800 transition-all hover:shadow-lg ${
+                className={`bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 transition-all hover:shadow-lg ${
                   user.isBlocked ? "opacity-75 border-red-500/30" : ""
                 }`}
               >
                 {/* Header: Avatar e Nome */}
                 <CardHeader className="pb-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center overflow-hidden flex-shrink-0">
+                    <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center overflow-hidden flex-shrink-0">
                       {user.avatarUrl || user.image ? (
                         <img 
                           src={user.avatarUrl || user.image || ""} 
@@ -641,10 +641,10 @@ export default function AdminDashboard() {
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <CardTitle className="text-base font-semibold text-slate-100 truncate">
+                      <CardTitle className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {user.name || "Sem nome"}
                       </CardTitle>
-                      <p className="text-xs text-slate-400 truncate">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                         {user.profession || "Profissão não informada"}
                       </p>
                     </div>
@@ -654,7 +654,7 @@ export default function AdminDashboard() {
                 {/* Body: Email, Telefone, Role e Status */}
                 <CardContent className="pb-3 space-y-2">
                   {/* Email */}
-                  <div className="flex items-center gap-2 text-sm text-slate-300">
+                  <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
                     <Mail className="h-3 w-3 text-slate-500 flex-shrink-0" />
                     <span className="truncate" title={user.email || ""}>
                       {user.email || "-"}
@@ -662,7 +662,7 @@ export default function AdminDashboard() {
                   </div>
 
                   {/* Telefone */}
-                  <div className="flex items-center gap-2 text-sm text-slate-300">
+                  <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
                     <Phone className="h-3 w-3 text-slate-500 flex-shrink-0" />
                     <span className="truncate" title={user.phone || ""}>
                       {user.phone || "Não informado"}
@@ -684,7 +684,7 @@ export default function AdminDashboard() {
                       className={`${
                         user.role === "ADMIN"
                           ? "bg-purple-500/20 text-purple-400 border border-purple-500/30 hover:bg-purple-500/30"
-                          : "bg-slate-700/50 text-slate-400 border border-slate-600/30"
+                          : "bg-slate-200/50 dark:bg-slate-700/50 text-slate-600 dark:text-slate-400 border border-slate-300/30 dark:border-slate-600/30"
                       }`}
                     >
                       {user.role === "ADMIN" ? (
@@ -725,7 +725,7 @@ export default function AdminDashboard() {
                 </CardContent>
 
                 {/* Footer: Ações */}
-                <CardFooter className="pt-3 border-t border-slate-800 flex flex-wrap gap-2">
+                <CardFooter className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-2">
                   {/* Botão Bloquear/Liberar */}
                   {user.isBlocked ? (
                     <Button
@@ -772,7 +772,7 @@ export default function AdminDashboard() {
                     disabled={updatingRoleId === user.id}
                     className={`${
                       user.role === "ADMIN"
-                        ? "border-slate-600 text-slate-400 hover:text-slate-300 hover:bg-slate-800"
+                        ? "border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
                         : "border-purple-500/30 text-purple-400 hover:text-purple-300 hover:bg-purple-500/10"
                     }`}
                   >
