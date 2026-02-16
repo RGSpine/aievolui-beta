@@ -15,7 +15,8 @@ function cleanupExpired() {
   const now = Date.now();
   if (now - lastCleanup < 60000) return;
   lastCleanup = now;
-  for (const [key, entry] of rateLimitStore.entries()) {
+  const entries = Array.from(rateLimitStore.entries());
+  for (const [key, entry] of entries) {
     if (now > entry.resetTime) rateLimitStore.delete(key);
   }
 }
