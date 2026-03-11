@@ -37,8 +37,8 @@ export async function sendFeedbackAction(data: {
     }
 
     const rateCheck = checkRateLimit(`support:${authUser.email}`, {
-      maxAttempts: 5,
-      windowMs: 60 * 60 * 1000, // 5 por hora
+      maxRequests: 5,
+      windowSeconds: 3600, // 5 por hora
     });
     if (!rateCheck.allowed) {
       return {
