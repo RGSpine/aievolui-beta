@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { extractTagFromMeta, normalizeToUmbrella } from "@/lib/clinical-taxonomy";
+import { canCreateEvolution } from "@/lib/plan-limits";
 
 // Interface para paciente com última evolução
 export interface PatientWithLastEvolution {
@@ -314,6 +315,21 @@ export async function saveEvolution(
       };
     }
 
+    // Feature gating: verificar limite de evoluções (Super Admin ignora)
+    const userForLimit = await prisma.user.findUnique({
+      where: { id: dbUser.id },
+      select: { plan: true, evolutionCount: true, email: true },
+    });
+    if (!userForLimit) {
+      return { success: false, error: "Usuário não encontrado." };
+    }
+    if (!canCreateEvolution(userForLimit.plan, userForLimit.evolutionCount, userForLimit.email)) {
+      return {
+        success: false,
+        error: "Limite de evoluções atingido. Faça upgrade para continuar.",
+      };
+    }
+
     const patientName = data.patientName.trim();
     let isNewPatient = false;
 
@@ -405,6 +421,12 @@ export async function saveEvolution(
         tags: tags,
         clinicalMeta: data.clinicalMeta || undefined,
       },
+    });
+
+    // Incrementar contador mensal de evoluções do usuário
+    await prisma.user.update({
+      where: { id: dbUser.id },
+      data: { evolutionCount: { increment: 1 } },
     });
 
     console.log(`✅ [saveEvolution] Evolução salva: ${evolution.id}`);
@@ -1064,6 +1086,19 @@ export async function cleanupGhostPatients(): Promise<{
   error?: string;
 }> {
   try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+    if (authError || !authUser?.email) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+    const dbUser = await prisma.user.findUnique({
+      where: { email: authUser.email },
+      select: { role: true },
+    });
+    if (!dbUser || dbUser.role !== "ADMIN") {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
     const ghostPatients = await prisma.patient.findMany({
       where: { evolutions: { none: {} } },
       select: { id: true, name: true },

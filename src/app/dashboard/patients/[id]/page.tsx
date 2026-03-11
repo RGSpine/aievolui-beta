@@ -18,6 +18,7 @@ import {
   Trash2,
   RefreshCw
 } from "lucide-react";
+import { ShareButton } from "@/components/ui/ShareButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -435,6 +436,11 @@ export default function PatientDetailsPage() {
                               Baixar
                             </a>
                           )}
+                          <ShareButton
+                            title={`Evolução - ${patient?.name || "Paciente"} - ${formatDate(evolution.date)}`}
+                            url={evolution.pdfUrl || (typeof window !== "undefined" ? window.location.href : "")}
+                            text={evolution.content?.slice(0, 200) || undefined}
+                          />
                           <button
                             onClick={() => setDeleteConfirm({ show: true, evolutionId: evolution.id })}
                             className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-700/50 hover:bg-red-500/20 text-slate-600 dark:text-slate-400 hover:text-red-400 transition-colors"

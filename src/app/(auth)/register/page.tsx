@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Eye, EyeOff } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { signupAction } from "@/app/actions/auth";
+import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 const professionOptions = [
   { label: "Cirurgião-Dentista", value: "Cirurgiao-Dentista", council: "CRO" },
@@ -72,6 +74,7 @@ const formatPhone = (value: string) => {
 const STORAGE_KEY = "register_form_data";
 
 export default function RegisterPage() {
+  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   
@@ -161,9 +164,19 @@ export default function RegisterPage() {
         return;
       }
 
-      // Limpar dados salvos após cadastro bem-sucedido
+      // Login no cliente para garantir sessão em cookies (servidor lê cookies)
+      const supabase = createSupabaseBrowserClient();
+      const { error: signInErr } = await supabase.auth.signInWithPassword({
+        email: data.email,
+        password: data.password,
+      });
+      if (signInErr) {
+        console.warn("[register] Login após cadastro:", signInErr.message);
+      }
+
       clearFormData();
-      toast.success("Cadastro realizado com sucesso! Verifique seu e-mail e confirme seu cadastro.");
+      toast.success("Cadastro realizado! Escolha seu plano abaixo.");
+      router.push("/dashboard/planos?from=signup");
     } catch (error) {
       console.error("Erro ao cadastrar:", error);
       toast.error("Erro inesperado ao cadastrar.");

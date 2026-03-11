@@ -192,28 +192,45 @@ export async function deleteUser(userId: string): Promise<DeleteUserResult> {
       return { success: false, error: "Você não pode deletar sua própria conta." };
     }
 
-    // Verifica se o usuário existe
     const userToDelete = await prisma.user.findUnique({
       where: { id: userId },
+      select: {
+        id: true,
+        authUserId: true,
+        email: true,
+        name: true,
+        phone: true,
+        profession: true,
+      },
     });
 
     if (!userToDelete) {
       return { success: false, error: "Usuário não encontrado." };
     }
 
-    // Deleta o usuário (cascade vai deletar relações)
+    // Salvar dados para remarketing (admin)
+    await prisma.remarketingContact.create({
+      data: {
+        email: userToDelete.email ?? "",
+        name: userToDelete.name ?? null,
+        profession: userToDelete.profession ?? null,
+        phone: userToDelete.phone ?? null,
+      },
+    });
+
+    // Deletar do Supabase Auth (usa authUserId, não userId do Prisma)
+    const authUserId = userToDelete.authUserId ?? userToDelete.id;
+    try {
+      const supabaseAdmin = createSupabaseAdminClient();
+      await supabaseAdmin.auth.admin.deleteUser(authUserId);
+    } catch (authError) {
+      console.warn("Não foi possível deletar do Supabase Auth:", authError);
+    }
+
+    // Deleta o usuário do Prisma (cascade deleta Account, Session, UserGoal, etc.)
     await prisma.user.delete({
       where: { id: userId },
     });
-
-    // Tenta deletar do Supabase Auth também (precisa de admin client)
-    try {
-      const supabaseAdmin = createSupabaseAdminClient();
-      await supabaseAdmin.auth.admin.deleteUser(userId);
-    } catch (authError) {
-      console.warn("Não foi possível deletar do Supabase Auth:", authError);
-      // Continua mesmo se falhar no Supabase Auth
-    }
 
     return { success: true };
   } catch (error) {

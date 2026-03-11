@@ -20,11 +20,15 @@ export async function GET() {
     // Buscar usuário
     const currentUser = await prisma.user.findUnique({
       where: { email: authUser.email },
-      select: { id: true, email: true },
+      select: { id: true, email: true, role: true },
     });
 
     if (!currentUser) {
       return NextResponse.json({ success: false, message: "Usuário não encontrado" }, { status: 404 });
+    }
+
+    if (currentUser.role !== "ADMIN") {
+      return NextResponse.json({ success: false, message: "Acesso negado. Apenas administradores." }, { status: 403 });
     }
 
     // Buscar evoluções com tags do usuário

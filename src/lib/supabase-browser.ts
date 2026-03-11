@@ -1,8 +1,8 @@
-import { createClient } from "@supabase/supabase-js";
+import { createBrowserClient } from "@supabase/ssr";
 
 /**
  * Cria um cliente Supabase para uso no cliente (browser)
- * Usa NEXT_PUBLIC_SUPABASE_ANON_KEY para operações do lado do cliente
+ * Usa cookies (igual ao server) para que a sessão seja lida pelo servidor
  */
 export function createSupabaseBrowserClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -18,5 +18,5 @@ export function createSupabaseBrowserClient() {
     );
   }
 
-  return createClient(supabaseUrl, supabaseKey);
+  return createBrowserClient(supabaseUrl, supabaseKey);
 }

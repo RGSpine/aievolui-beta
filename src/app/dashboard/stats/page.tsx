@@ -36,6 +36,7 @@ import {
   type TagCount
 } from "@/app/actions/stats";
 import { ClinicalInsights } from "@/components/dashboard/ClinicalInsights";
+import { ShareButton } from "@/components/ui/ShareButton";
 import {
   getGoals,
   setGoal,
@@ -994,8 +995,8 @@ export default function StatsPage() {
           </CardContent>
         </Card>
 
-        {/* Botão Exportar */}
-        <div className="flex justify-center">
+        {/* Botões Exportar e Compartilhar */}
+        <div className="flex justify-center items-center gap-3 flex-wrap">
           <Button
             onClick={exportToPDF}
             disabled={isExporting}
@@ -1013,6 +1014,12 @@ export default function StatsPage() {
               </>
             )}
           </Button>
+          <ShareButton
+            title="Minhas Estatísticas - AI.Evolui"
+            url={typeof window !== "undefined" ? window.location.href : ""}
+            text={stats ? `Total de atendimentos: ${stats.totalEvolutions} | Pacientes: ${stats.totalPatients} | Dias na plataforma: ${stats.daysSinceRegistration}` : undefined}
+            className="p-2.5"
+          />
         </div>
       </div>
     </div>

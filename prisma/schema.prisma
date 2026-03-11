@@ -17,6 +17,7 @@ enum Role {
 
 model User {
   id            String   @id @default(cuid())
+  authUserId    String?  @unique @map("auth_user_id") // UUID do Supabase Auth; usado por RLS/PostgREST quando habilitado
   name          String?
   email         String?    @unique
   emailVerified DateTime?
@@ -32,6 +33,16 @@ model User {
   councilNumber String?   // <--- Opcional (Regra do Estudante)
   officeAddress String?
   clinicLogoUrl String?
+
+  // --- Campos de Billing (Stripe) ---
+  stripeCustomerId    String?   @unique @map("stripe_customer_id")
+  stripeSubscriptionId String?  @unique @map("stripe_subscription_id")
+  stripePriceId       String?   @map("stripe_price_id")
+  currentPeriodEnd    DateTime? @map("current_period_end")
+  plan                String    @default("FREE") // "FREE", "STARTER", "PRO"
+  planInterval        String?   @map("plan_interval") // "MONTHLY" ou "ANNUAL"
+  evolutionCount      Int       @default(0) // Contador mensal (resetar por ciclo)
+  patientCount        Int       @default(0) // Contador absoluto
 
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -130,4 +141,16 @@ model UserGoal {
 
   @@unique([userId, type]) // Uma meta por tipo por usuário
   @@index([userId])
+}
+
+// Contatos de ex-usuários para remarketing (admin) — não vinculados a usuário ativo
+model RemarketingContact {
+  id        String   @id @default(cuid())
+  email     String
+  name      String?
+  profession String?
+  phone     String?
+  deletedAt DateTime @default(now())
+
+  @@index([email])
 }

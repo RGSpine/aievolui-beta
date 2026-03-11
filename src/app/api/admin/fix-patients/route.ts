@@ -1,16 +1,32 @@
-"use server";
-
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { fixPatientOwnershipSmart } from "@/app/actions/stats";
 
 /**
  * API Route para corrigir a propriedade dos pacientes
  * Apenas admins podem executar
- * 
+ *
  * GET /api/admin/fix-patients
  */
 export async function GET() {
   try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.email) {
+      return NextResponse.json({ success: false, message: "Não autenticado" }, { status: 401 });
+    }
+
+    const dbUser = await prisma.user.findUnique({
+      where: { email: authUser.email },
+      select: { id: true, role: true },
+    });
+
+    if (!dbUser || dbUser.role !== "ADMIN") {
+      return NextResponse.json({ success: false, message: "Acesso negado. Apenas administradores." }, { status: 403 });
+    }
+
     const result = await fixPatientOwnershipSmart();
     
     if (result.success) {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FileText, Users, History, Settings } from "lucide-react";
+import { FileText, Users, History, Settings, MessageSquareText } from "lucide-react";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -27,6 +27,11 @@ export function Sidebar() {
       label: "Meu Perfil",
       href: "/dashboard/profile",
       icon: Settings,
+    },
+    {
+      label: "Suporte",
+      href: "/dashboard/suporte",
+      icon: MessageSquareText,
     },
   ];
 

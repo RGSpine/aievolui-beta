@@ -172,23 +172,46 @@ export async function loginAction(email: string, password: string): Promise<Logi
       };
     }
 
-    const { data, error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    let signInError: { message?: string; cause?: { code?: string } } | null = null;
+    let data: { user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } } | null = null;
+
+    try {
+      const result = await supabase.auth.signInWithPassword({ email, password });
+      data = result.data;
+      signInError = result.error;
+    } catch (networkError) {
+      const err = networkError as Error & { cause?: { code?: string } };
+      const msg = err.message || "";
+      const code = err.cause?.code;
+      if (msg.includes("fetch failed") || code === "ENOTFOUND" || code === "ECONNREFUSED") {
+        return {
+          success: false,
+          error:
+            "Não foi possível conectar ao servidor. Verifique sua conexão com a internet, se está no WSL confira o DNS (/etc/resolv.conf) ou se o projeto Supabase está ativo no dashboard.",
+        };
+      }
+      throw networkError;
+    }
 
     if (signInError) {
       console.error("Erro no login Supabase:", signInError);
-      
-      // Traduz mensagens de erro comuns
-      if (signInError.message.includes("Invalid login credentials")) {
+
+      const errMsg = signInError.message ?? "";
+      const errCause = signInError as { cause?: { code?: string } };
+      if (errMsg.includes("fetch failed") || errCause?.cause?.code === "ENOTFOUND" || errCause?.cause?.code === "ECONNREFUSED") {
+        return {
+          success: false,
+          error: "Não foi possível conectar ao servidor. Verifique sua conexão com a internet. Se estiver no WSL, confira o DNS ou se o projeto Supabase está ativo.",
+        };
+      }
+      if (errMsg.includes("Invalid login credentials")) {
         return { success: false, error: "E-mail ou senha incorretos." };
       }
-      if (signInError.message.includes("Email not confirmed")) {
+      if (errMsg.includes("Email not confirmed")) {
         return { success: false, error: "Confirme seu e-mail antes de fazer login. Verifique sua caixa de entrada." };
       }
-      
-      return { success: false, error: signInError.message };
+
+      return { success: false, error: errMsg || "Erro ao fazer login." };
     }
 
     if (!data.user) {
@@ -215,6 +238,7 @@ export async function loginAction(email: string, password: string): Promise<Logi
         dbUser = await prisma.user.create({
           data: {
             id: data.user.id,
+            authUserId: data.user.id,
             email: data.user.email,
             name: data.user.user_metadata?.name || data.user.email?.split('@')[0] || "Usuário",
           },
@@ -235,11 +259,23 @@ export async function loginAction(email: string, password: string): Promise<Logi
       try {
         await prisma.user.update({
           where: { email: data.user.email ?? "" },
-          data: { id: data.user.id },
+          data: { id: data.user.id, authUserId: data.user.id },
         });
       } catch (updateError) {
         console.warn("Não foi possível atualizar ID do usuário:", updateError);
         // Não falha o login por isso
+      }
+    }
+
+    // Garante auth_user_id preenchido (para RLS/PostgREST quando habilitado)
+    if (!dbUser.authUserId && data.user.id) {
+      try {
+        await prisma.user.update({
+          where: { id: dbUser.id },
+          data: { authUserId: data.user.id },
+        });
+      } catch {
+        // Não falha o login
       }
     }
 
@@ -341,13 +377,13 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
       }
     }
 
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        data: {
-          name,
-        },
+        data: { name },
+        emailRedirectTo: `${appUrl}/auth/confirm`,
       },
     });
 
@@ -356,6 +392,21 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
     }
 
     const authUserId = signUpData.user?.id;
+
+    // Se não há sessão (confirmação de e-mail ativada), confirma o usuário e faz login
+    // para que possa assinar um plano imediatamente na página de planos
+    if (!signUpData.session && authUserId) {
+      try {
+        const supabaseAdmin = createSupabaseAdminClient();
+        await supabaseAdmin.auth.admin.updateUserById(authUserId, { email_confirm: true });
+        const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
+        if (signInErr) {
+          console.warn("[signup] Login automático após confirmação falhou:", signInErr.message);
+        }
+      } catch (autoConfirmErr) {
+        console.warn("[signup] Erro ao confirmar usuário automaticamente:", autoConfirmErr);
+      }
+    }
     const userData: {
       id?: string;
       email: string;
@@ -386,25 +437,30 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
     } catch (dbError) {
       console.error("Erro ao criar usuário no banco de dados:", dbError);
       
-      // Se o erro for de conexão, fornece mensagem mais clara
-      if (dbError instanceof Error) {
-        if (dbError.message.includes("FATAL") || dbError.message.includes("Tenant or user not found")) {
-          return {
-            success: false,
-            error: "Erro de conexão com o banco de dados. A DATABASE_URL pode estar desatualizada. Copie a connection string ATUALIZADA do Supabase Dashboard (Settings > Database > Transaction pooler) e adicione ?pgbouncer=true no final.",
-          };
-        }
-        if (dbError.message.includes("Unique constraint")) {
-          return {
-            success: false,
-            error: "Este e-mail já está cadastrado. Tente fazer login.",
-          };
-        }
+      const msg = dbError instanceof Error ? dbError.message : "";
+      
+      if (msg.includes("Can't reach database server") || msg.includes("can't reach database server")) {
+        return {
+          success: false,
+          error: "Não foi possível conectar ao banco de dados. Verifique: (1) Supabase Dashboard se o projeto está ativo (sem pausa), (2) DATABASE_URL no .env está correta e copiada do Supabase (Settings > Database > Connection string), (3) Tente a porta 5432 (Session pooler) em vez da 6543. Veja docs/SUPABASE-DB-TROUBLESHOOTING.md",
+        };
+      }
+      if (msg.includes("FATAL") || msg.includes("Tenant or user not found")) {
+        return {
+          success: false,
+          error: "Erro de conexão. Atualize a DATABASE_URL no .env com a connection string do Supabase (Settings > Database). Use o pooler na porta 5432 (Session) e adicione ?pgbouncer=true se usar porta 6543 (Transaction).",
+        };
+      }
+      if (msg.includes("Unique constraint") || msg.includes("duplicate key")) {
+        return {
+          success: false,
+          error: "Este e-mail já está cadastrado. Tente fazer login.",
+        };
       }
       
       return {
         success: false,
-        error: `Erro ao salvar dados: ${dbError instanceof Error ? dbError.message : "Erro desconhecido"}`,
+        error: msg || "Erro ao salvar dados. Tente novamente.",
       };
     }
 

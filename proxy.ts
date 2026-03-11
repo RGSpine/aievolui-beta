@@ -19,9 +19,12 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
-  // Só chama Supabase em rotas que precisam de auth (evita timeout em produção)
+  // Rotas que precisam de refresh de sessão Supabase (evita timeout em estáticas)
   const needsAuthCheck =
     pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/api/stripe') ||
+    pathname.startsWith('/api/evolution') ||
+    pathname.startsWith('/auth/') ||
     pathname === '/login' ||
     pathname === '/register';
 

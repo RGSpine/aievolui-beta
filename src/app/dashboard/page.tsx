@@ -1,42 +1,59 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useRef, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, Users, Plus, Activity, LogOut, Loader2, Shield, User } from "lucide-react";
+import { FileText, Users, Plus, Activity, LogOut, Loader2, Shield, User, Sparkles, MessageSquareText } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import { getCurrentAdmin } from "@/app/actions/admin";
 import { getMyStats, type UserStats } from "@/app/actions/patient";
+import { getCurrentPlan } from "@/app/actions/billing";
 import { toast } from "sonner";
 
-export default function DashboardPage() {
+function DashboardContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const checkoutToastShown = useRef(false);
+
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
+  const [plan, setPlan] = useState<"FREE" | "PRO" | null>(null);
 
-  // Verificar se o usuário é admin e carregar estatísticas
+  // Toast ao retornar do checkout Stripe
+  useEffect(() => {
+    const checkout = searchParams.get("checkout");
+    if (!checkout || checkoutToastShown.current) return;
+    checkoutToastShown.current = true;
+    if (checkout === "success") {
+      toast.success("Assinatura concluída! Bem-vindo ao plano PRO.");
+      setPlan("PRO");
+      router.replace("/dashboard", { scroll: false });
+    } else if (checkout === "cancelled") {
+      toast.info("Checkout cancelado. Você pode assinar quando quiser.");
+    }
+  }, [searchParams, router]);
+
+  // Verificar admin, estatísticas e plano
   useEffect(() => {
     const loadData = async () => {
       try {
-        // Carregar em paralelo
-        const [adminResult, statsResult] = await Promise.all([
+        const [adminResult, statsResult, planResult] = await Promise.all([
           getCurrentAdmin(),
           getMyStats(),
+          getCurrentPlan(),
         ]);
-        
-        if (adminResult.success && adminResult.isAdmin) {
-          setIsAdmin(true);
-        }
-        
-        if (statsResult.success && statsResult.stats) {
-          setStats(statsResult.stats);
-        }
+
+        if (adminResult.success && adminResult.isAdmin) setIsAdmin(true);
+        if (statsResult.success && statsResult.stats) setStats(statsResult.stats);
+        // Sempre definir plano: evita loading infinito se a action falhar
+        setPlan(planResult.success && planResult.plan ? planResult.plan : "FREE");
       } catch (error) {
         console.error("Erro ao carregar dados:", error);
+        setPlan("FREE");
       } finally {
         setIsLoadingStats(false);
       }
@@ -72,6 +89,40 @@ export default function DashboardPage() {
           <p className="text-slate-600 dark:text-slate-400">
             Sistema inteligente para criação de evoluções clínicas
           </p>
+        </div>
+
+        {/* Plano atual + link para planos */}
+        <div className="mb-6 max-w-2xl">
+          <Link href="/dashboard/planos" className="group block">
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:shadow-md transition-shadow cursor-pointer">
+              <CardContent className="py-4 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium ${
+                      plan === "PRO"
+                        ? "bg-violet-500/20 text-violet-400 dark:text-violet-300"
+                        : plan === "STARTER"
+                          ? "bg-amber-500/20 text-amber-600 dark:text-amber-400"
+                          : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400"
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    {plan === null ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      plan
+                    )}
+                  </div>
+                  <span className="text-sm text-slate-600 dark:text-slate-400">
+                    {plan === "PRO" || plan === "STARTER" ? "Plano ativo" : "Ver planos e assinar"}
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400 text-sm font-semibold group-hover:bg-blue-500/25 dark:group-hover:bg-blue-500/30 transition-colors">
+                  Ver planos →
+                </span>
+              </CardContent>
+            </Card>
+          </Link>
         </div>
 
         <div className="flex flex-col gap-6 max-w-2xl">
@@ -192,6 +243,26 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
 
+          {/* Card Suporte */}
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+                <MessageSquareText className="w-5 h-5" />
+                Suporte & Feedback
+              </CardTitle>
+              <CardDescription className="text-slate-600 dark:text-slate-400">
+                Envie dúvidas, sugestões ou reporte problemas
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Link href="/dashboard/suporte">
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                  Abrir Suporte
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+
           {/* Card Admin - Apenas para administradores */}
           {isAdmin && (
             <Card className="hover:shadow-lg transition-shadow bg-gradient-to-r from-purple-100 to-slate-100 dark:from-purple-900/50 dark:to-slate-900 border-purple-300 dark:border-purple-500/30">
@@ -238,5 +309,19 @@ export default function DashboardPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
+        </div>
+      }
+    >
+      <DashboardContent />
+    </Suspense>
   );
 }

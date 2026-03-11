@@ -12,6 +12,8 @@ export interface GeneratePDFResult {
   fileName?: string;
   emailSent?: boolean;
   evolutionSaved?: boolean;
+  /** Erro ao salvar evolução (ex: limite atingido) — frontend pode mostrar UpgradeModal */
+  evolutionError?: string;
   error?: string;
 }
 
@@ -322,6 +324,7 @@ export async function generatePDF(
 
     // Salvar evolução no banco de dados (se houver nome do paciente)
     let evolutionSaved = false;
+    let evolutionError: string | undefined;
     let pdfUrl: string | undefined = undefined;
     
     if (patientData.nome && patientData.nome.trim() !== "") {
@@ -379,6 +382,7 @@ export async function generatePDF(
           }
         } else {
           console.warn("⚠️ [PDF] Falha ao salvar evolução:", saveResult.error);
+          evolutionError = saveResult.error;
         }
       } catch (saveError) {
         console.error("❌ [PDF] Erro ao salvar evolução:", saveError);
@@ -394,6 +398,7 @@ export async function generatePDF(
       fileName,
       emailSent,
       evolutionSaved,
+      evolutionError,
     };
   } catch (error) {
     console.error("Erro ao gerar PDF:", error);

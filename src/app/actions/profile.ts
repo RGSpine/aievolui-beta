@@ -1,7 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
 
 export interface ProfileData {
@@ -116,7 +116,8 @@ export async function updateMyProfile(data: {
 }
 
 // Deletar conta do usuário
-// Nota: Mantemos nome, email, phone e profession para fins internos
+// Salva email, nome, profissão e celular em RemarketingContact para admin/remarketing
+// Remove usuário do Supabase Auth e Prisma, liberando o e-mail para novo cadastro
 export async function deleteMyAccount(): Promise<DeleteAccountResult> {
   try {
     const supabase = await createSupabaseServerClient();
@@ -126,11 +127,11 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
       return { success: false, error: "Usuário não autenticado" };
     }
 
-    // Buscar dados do usuário antes de deletar
     const user = await prisma.user.findUnique({
       where: { email: authUser.email },
       select: {
         id: true,
+        authUserId: true,
         name: true,
         email: true,
         phone: true,
@@ -142,31 +143,31 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
       return { success: false, error: "Usuário não encontrado" };
     }
 
-    // Salvar dados de contato para remarketing (tabela separada ou soft delete)
-    // Por simplicidade, vamos apenas marcar como bloqueado e limpar dados sensíveis
-    // Em produção, você poderia criar uma tabela "archived_contacts" ou similar
-    await prisma.user.update({
-      where: { id: user.id },
+    // 1. Salvar dados para remarketing (não vinculados a usuário ativo)
+    await prisma.remarketingContact.create({
       data: {
-        isBlocked: true,
-        // Limpar dados sensíveis mas manter contato
-        councilNumber: null,
-        officeAddress: null,
-        clinicLogoUrl: null,
-        // Manter: name, email, phone, profession para marketing
+        email: user.email ?? "",
+        name: user.name ?? null,
+        profession: user.profession ?? null,
+        phone: user.phone ?? null,
       },
     });
 
-    // Deletar do Supabase Auth
+    // 2. Deletar do Supabase Auth (libera e-mail para novo cadastro)
+    const authUserId = user.authUserId ?? authUser.id;
     try {
-      const supabase = await createSupabaseServerClient();
-      
-      // Fazer logout do usuário
-      await supabase.auth.signOut();
-    } catch (authError) {
-      console.error("Erro ao deletar do Supabase Auth:", authError);
-      // Continuar mesmo se falhar, pois o usuário já está bloqueado
+      const supabaseAdmin = createSupabaseAdminClient();
+      await supabaseAdmin.auth.admin.deleteUser(authUserId);
+    } catch (authErr) {
+      console.error("Erro ao deletar do Supabase Auth:", authErr);
+      // Tenta continuar — pode ser que authUserId não exista (ex: login Google)
     }
+
+    // 3. Deletar usuário do Prisma (cascade: Account, Session, UserGoal, Patients)
+    await prisma.user.delete({ where: { id: user.id } });
+
+    // 4. Logout (limpa sessão no cliente)
+    await supabase.auth.signOut();
 
     return { success: true };
   } catch (error) {

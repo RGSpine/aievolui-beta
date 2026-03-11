@@ -1,0 +1,104 @@
+/**
+ * Limites e permissões por plano (FREE, STARTER, PRO).
+ * Usado para validar criação de evoluções, pacientes e uso de áudio/imagens.
+ * O Super Admin (ADMIN_EMAIL) tem acesso total independente do plano.
+ */
+
+export type PlanType = "FREE" | "STARTER" | "PRO";
+
+/** E-mail do dono do SaaS: acesso total (limites ignorados). */
+export const ADMIN_EMAIL = "robertoguanaes@gmail.com";
+
+export interface PlanLimits {
+  maxEvolutions: number;
+  maxPatients: number;
+  maxAudioMinutes: number;
+  canAnalyzeImages: boolean;
+}
+
+const LIMITS: Record<PlanType, PlanLimits> = {
+  FREE: {
+    maxEvolutions: 40,
+    maxPatients: 20,
+    maxAudioMinutes: 2,
+    canAnalyzeImages: false,
+  },
+  STARTER: {
+    maxEvolutions: 200,
+    maxPatients: Infinity,
+    maxAudioMinutes: 15,
+    canAnalyzeImages: false,
+  },
+  PRO: {
+    maxEvolutions: Infinity,
+    maxPatients: Infinity,
+    maxAudioMinutes: 60,
+    canAnalyzeImages: true,
+  },
+};
+
+/** Limites máximos para Super Admin (tudo liberado). */
+const ADMIN_LIMITS: PlanLimits = {
+  maxEvolutions: Infinity,
+  maxPatients: Infinity,
+  maxAudioMinutes: Infinity,
+  canAnalyzeImages: true,
+};
+
+function isAdmin(email: string | null | undefined): boolean {
+  return typeof email === "string" && email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
+}
+
+/**
+ * Retorna os limites do plano. Planos desconhecidos são tratados como FREE.
+ * Se email === ADMIN_EMAIL, retorna limites totais (Super Admin).
+ */
+export function getPlanLimits(
+  userPlan: string | null | undefined,
+  email?: string | null
+): PlanLimits {
+  if (isAdmin(email)) return { ...ADMIN_LIMITS };
+  const plan = (userPlan === "STARTER" || userPlan === "PRO" ? userPlan : "FREE") as PlanType;
+  return { ...LIMITS[plan] };
+}
+
+/**
+ * Verifica se o usuário pode criar uma nova evolução (dentro do limite mensal).
+ * Super Admin sempre pode.
+ */
+export function canCreateEvolution(
+  userPlan: string | null | undefined,
+  currentCount: number,
+  email?: string | null
+): boolean {
+  if (isAdmin(email)) return true;
+  const limits = getPlanLimits(userPlan, email);
+  return currentCount < limits.maxEvolutions;
+}
+
+/**
+ * Verifica se o usuário pode adicionar um novo paciente.
+ * Super Admin sempre pode.
+ */
+export function canAddPatient(
+  userPlan: string | null | undefined,
+  currentCount: number,
+  email?: string | null
+): boolean {
+  if (isAdmin(email)) return true;
+  const limits = getPlanLimits(userPlan, email);
+  return currentCount < limits.maxPatients;
+}
+
+/**
+ * Verifica se o usuário pode usar análise de imagens (exames).
+ * Super Admin sempre pode.
+ */
+export function canAnalyzeImages(
+  userPlan: string | null | undefined,
+  email?: string | null
+): boolean {
+  if (isAdmin(email)) return true;
+  const limits = getPlanLimits(userPlan, email);
+  return limits.canAnalyzeImages;
+}

@@ -27,7 +27,11 @@ export async function GET() {
       return NextResponse.json({ success: false, message: "Usuário não encontrado" }, { status: 404 });
     }
 
-    // 1. Todas as evoluções com tags (não vazias)
+    if (currentUser.role !== "ADMIN") {
+      return NextResponse.json({ success: false, message: "Acesso negado. Apenas administradores." }, { status: 403 });
+    }
+
+    // 1. Todas as evoluções com tags (não vazias) — apenas para diagnóstico admin
     const evolutionsWithTags = await prisma.evolution.findMany({
       where: {
         OR: [

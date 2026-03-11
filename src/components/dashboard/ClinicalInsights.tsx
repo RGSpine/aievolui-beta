@@ -11,6 +11,7 @@ import {
   LabelList
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ShareButton } from "@/components/ui/ShareButton";
 import { Stethoscope, TrendingUp, Tag } from "lucide-react";
 import { useTheme } from "next-themes";
 
@@ -23,12 +24,15 @@ interface ClinicalInsightsProps {
   topTags: TagCount[];
   totalTags: number;
   mostFrequentTag: string | null;
+  /** URL para compartilhar (ex: link da página de estatísticas). Se não passado, usa a URL atual. */
+  shareUrl?: string;
 }
 
 export function ClinicalInsights({ 
   topTags, 
   totalTags, 
-  mostFrequentTag 
+  mostFrequentTag,
+  shareUrl 
 }: ClinicalInsightsProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
@@ -81,13 +85,23 @@ export function ClinicalInsights({
   // Calcular máximo para escala
   const maxValue = Math.max(...topTags.map(t => t.count));
 
+  const shareTitle = "Perfil Clínico - AI.Evolui";
+  const shareText = [
+    mostFrequentTag && `Foco principal: ${mostFrequentTag}`,
+    topTags.length > 0 && `Top áreas: ${topTags.slice(0, 5).map((t) => `${t.tag} (${t.count})`).join(", ")}`,
+    `Total de registros: ${totalTags}`,
+  ].filter(Boolean).join("\n");
+
   return (
     <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
       <CardHeader>
-        <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-          <Stethoscope className="h-5 w-5 text-teal-500" />
-          Perfil Clínico
-        </CardTitle>
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <Stethoscope className="h-5 w-5 text-teal-500" />
+            Perfil Clínico
+          </CardTitle>
+          <ShareButton title={shareTitle} url={shareUrl} text={shareText} />
+        </div>
       </CardHeader>
       <CardContent>
         {/* Card de Resumo - Foco Principal */}

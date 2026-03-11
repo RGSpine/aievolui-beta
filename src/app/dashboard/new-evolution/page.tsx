@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import Lottie from "lottie-react";
 import recordingMicAnim from "@/assets/recording-mic.json";
 import Link from "next/link";
+import { UpgradeModal } from "@/components/UpgradeModal";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
 
@@ -293,6 +294,7 @@ function NewEvolutionPage() {
 
   // Modal de sucesso após gerar evolução ("Evolução feita! Agora você deseja:")
   const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
 
   const [patientData, setPatientData] = useState({
     nome: "",
@@ -1058,6 +1060,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       } else {
         toast.success("Download iniciado!", {
           description: "O PDF foi gerado e o download começou automaticamente.",
+        });
+      }
+
+      // Se a evolução não foi salva por limite do plano, mostrar modal de upgrade
+      if (result.evolutionError && result.evolutionError.includes("Limite")) {
+        setUpgradeModalOpen(true);
+        toast.warning("PDF gerado, mas o histórico não foi atualizado.", {
+          description: result.evolutionError,
         });
       }
 
@@ -1984,6 +1994,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           </div>
         </div>
       )}
+
+      <UpgradeModal
+        open={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        title="Limite atingido"
+        message="Você atingiu o limite de evoluções do seu plano. O PDF foi gerado, mas a evolução não foi salva no histórico. Faça upgrade para continuar."
+      />
     </div>
   );
 }
