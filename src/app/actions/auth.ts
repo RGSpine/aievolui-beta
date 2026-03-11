@@ -172,12 +172,14 @@ export async function loginAction(email: string, password: string): Promise<Logi
       };
     }
 
-    let signInError: { message?: string; cause?: { code?: string } } | null = null;
-    let data: { user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } | null } = { user: null };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let signInError: any = null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let data: any = null;
 
     try {
       const result = await supabase.auth.signInWithPassword({ email, password });
-      data = result.data as typeof data;
+      data = result.data;
       signInError = result.error;
     } catch (networkError) {
       const err = networkError as Error & { cause?: { code?: string } };
