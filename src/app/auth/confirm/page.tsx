@@ -1,17 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-/**
- * Página de callback para confirmação de e-mail do Supabase.
- * O usuário é redirecionado aqui após clicar no link de confirmação.
- * Estabelece a sessão e redireciona para /dashboard/planos.
- */
 export default function AuthConfirmPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-50 dark:bg-slate-950">
+          <Loader2 className="w-8 h-8 animate-spin text-blue-500 mb-4" />
+          <p className="text-slate-600 dark:text-slate-400">Carregando...</p>
+        </div>
+      }
+    >
+      <AuthConfirmContent />
+    </Suspense>
+  );
+}
+
+function AuthConfirmContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
