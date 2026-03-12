@@ -21,7 +21,7 @@ function DashboardContent() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
-  const [plan, setPlan] = useState<"FREE" | "PRO" | null>(null);
+  const [plan, setPlan] = useState<"FREE" | "STARTER" | "PRO" | null>(null);
 
   // Toast ao retornar do checkout Stripe
   useEffect(() => {
