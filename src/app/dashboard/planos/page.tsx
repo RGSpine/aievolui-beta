@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,6 +40,20 @@ const PRICING = {
 } as const;
 
 export default function PlanosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
+        </div>
+      }
+    >
+      <PlanosContent />
+    </Suspense>
+  );
+}
+
+function PlanosContent() {
   const searchParams = useSearchParams();
   const fromSignup = searchParams.get("from") === "signup";
   const [result, setResult] = useState<GetCurrentPlanResult | null>(null);
