@@ -41,8 +41,8 @@ export async function POST(request: NextRequest) {
           break;
         }
 
-        const subscription = await stripe.subscriptions.retrieve(session.subscription);
-        const priceId = subscription.items.data[0]?.price?.id ?? null;
+        const subscription = await stripe.subscriptions.retrieve(session.subscription) as any;
+        const priceId = subscription.items?.data?.[0]?.price?.id ?? null;
         const periodEnd = subscription.current_period_end
           ? new Date(subscription.current_period_end * 1000)
           : null;
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
 
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
-        const subscription = event.data.object as Stripe.Subscription;
+        const subscription = event.data.object as any;
 
         const user = await prisma.user.findFirst({
           where: { stripeSubscriptionId: subscription.id },
