@@ -16,8 +16,8 @@ export const authConfig = {
         return true;
       }
 
-      // Para todas as outras rotas, deixar o middleware lidar
-      // O callback authorized é usado principalmente pelo middleware
+      // Para todas as outras rotas, deixar o proxy lidar
+      // O callback authorized é usado principalmente pelo proxy
       // Não vamos bloquear nada aqui para evitar interferir no fluxo de autenticação
       return true;
     },

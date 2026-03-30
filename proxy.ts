@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Rotas que requerem autenticação
-const PROTECTED_ROUTES = ['/dashboard'];
+const PROTECTED_ROUTES = ["/dashboard", "/admin"];
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -63,7 +63,9 @@ export async function proxy(request: NextRequest) {
       if (process.env.NODE_ENV === 'production') {
         console.log(`[Proxy] Redirecionando usuário não autenticado de ${pathname} para /`);
       }
-      return NextResponse.redirect(new URL('/', request.url));
+      const url = new URL("/login", request.url);
+      url.searchParams.set("redirect", pathname);
+      return NextResponse.redirect(url);
     }
 
     const isAuthRoute = pathname === '/login' || pathname === '/register';
@@ -85,8 +87,4 @@ export async function proxy(request: NextRequest) {
   return supabaseResponse;
 }
 
-export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|monitoring|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
-};
+// Obs: `config.matcher` do middleware fica em middleware.ts (Next.js não permite reexportar `config`).

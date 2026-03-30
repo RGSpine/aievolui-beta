@@ -12,6 +12,7 @@ import {
   Loader2, 
   ArrowLeft,
   Crown,
+  Zap,
   User as UserIcon,
   Ban,
   CheckCircle,
@@ -22,7 +23,8 @@ import {
   Download,
   Filter,
   Copy,
-  Check
+  Check,
+  Megaphone
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,10 +39,18 @@ import {
   toggleUserBlockStatus,
   getAvailableProfessions,
   exportContactsByProfession,
+  setUserInfluencerStatus,
   type AdminUser,
   type AdminStats,
   type ContactExport
 } from "@/app/actions/admin";
+
+type BillingPlanLabel = "FREE" | "STARTER" | "PRO";
+
+function normalizeUserPlan(plan: string | null | undefined): BillingPlanLabel {
+  if (plan === "STARTER" || plan === "PRO") return plan;
+  return "FREE";
+}
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -51,6 +61,7 @@ export default function AdminDashboard() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
   const [togglingBlockId, setTogglingBlockId] = useState<string | null>(null);
+  const [togglingInfluencerId, setTogglingInfluencerId] = useState<string | null>(null);
   
   // Estados para exportação de contatos
   const [availableProfessions, setAvailableProfessions] = useState<string[]>([]);
@@ -179,6 +190,38 @@ export default function AdminDashboard() {
       toast.error("Erro ao alterar cargo");
     } finally {
       setUpdatingRoleId(null);
+    }
+  };
+
+  const handleToggleInfluencer = async (user: AdminUser) => {
+    const next = !user.isInfluencer;
+    const action = next ? "marcar como Influencer (PRO sem Stripe)" : "remover parceria Influencer";
+    if (!confirm(`Confirma ${action} para "${user.name || user.email || "usuário"}"?`)) {
+      return;
+    }
+    setTogglingInfluencerId(user.id);
+    try {
+      const res = await setUserInfluencerStatus(user.id, next);
+      if (!res.success) {
+        toast.error(res.error || "Erro ao atualizar");
+        return;
+      }
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === user.id
+            ? {
+                ...u,
+                isInfluencer: next,
+                plan: next ? "PRO" : "FREE",
+              }
+            : u
+        )
+      );
+      toast.success(next ? "Influencer ativado (PRO, sem Stripe)." : "Influencer removido.");
+    } catch {
+      toast.error("Erro ao atualizar influenciador");
+    } finally {
+      setTogglingInfluencerId(null);
     }
   };
 
@@ -619,7 +662,9 @@ export default function AdminDashboard() {
           </Card>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {users.map((user) => (
+            {users.map((user) => {
+              const billingPlan = user.isInfluencer ? "PRO" : normalizeUserPlan(user.plan);
+              return (
               <Card 
                 key={user.id} 
                 className={`bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 transition-all hover:shadow-lg ${
@@ -716,6 +761,34 @@ export default function AdminDashboard() {
                         </>
                       )}
                     </Badge>
+
+                    {/* Plano de assinatura */}
+                    <Badge
+                      variant="secondary"
+                      className={
+                        billingPlan === "PRO"
+                          ? "bg-violet-500/20 text-violet-600 dark:text-violet-300 border border-violet-500/40"
+                          : billingPlan === "STARTER"
+                            ? "bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/40"
+                            : "bg-slate-200/80 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border border-slate-300/50 dark:border-slate-600/50"
+                      }
+                    >
+                      {billingPlan === "PRO" ? (
+                        <Crown className="h-3 w-3 mr-1" />
+                      ) : billingPlan === "STARTER" ? (
+                        <Zap className="h-3 w-3 mr-1" />
+                      ) : (
+                        <UserIcon className="h-3 w-3 mr-1" />
+                      )}
+                      Plano {billingPlan}
+                    </Badge>
+
+                    {user.isInfluencer && (
+                      <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/40">
+                        <Megaphone className="h-3 w-3 mr-1" />
+                        Influencer
+                      </Badge>
+                    )}
                   </div>
 
                   {/* Data de cadastro */}
@@ -785,6 +858,28 @@ export default function AdminDashboard() {
                     )}
                   </Button>
 
+                  {user.role !== "ADMIN" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleToggleInfluencer(user)}
+                      disabled={togglingInfluencerId === user.id}
+                      className={
+                        user.isInfluencer
+                          ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
+                          : "border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-400"
+                      }
+                    >
+                      {togglingInfluencerId === user.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : user.isInfluencer ? (
+                        "Remover Influencer"
+                      ) : (
+                        "Influencer"
+                      )}
+                    </Button>
+                  )}
+
                   {/* Botão Deletar */}
                   <Button
                     variant="outline"
@@ -801,7 +896,8 @@ export default function AdminDashboard() {
                   </Button>
                 </CardFooter>
               </Card>
-            ))}
+            );
+            })}
           </div>
         )}
       </div>

@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { generatePDF } from "@/app/actions/generate";
 import { getMyProfile } from "@/app/actions/profile";
 import { findSimilarPatients, type SimilarPatient } from "@/app/actions/patient";
+import { getMyPlanLimits } from "@/app/actions/billing";
 import { toast } from "sonner";
 import Lottie from "lottie-react";
 import recordingMicAnim from "@/assets/recording-mic.json";
@@ -20,6 +21,15 @@ import { UpgradeModal } from "@/components/UpgradeModal";
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
 
 type AppState = "initial" | "recording" | "processing" | "review";
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
 
 // Tipos para Speech Recognition
 interface SpeechRecognitionConstructor {
@@ -348,7 +358,23 @@ function NewEvolutionPage() {
   const [councilNumberLabel, setCouncilNumberLabel] = useState("Ex: 123456-F");
   const [logo, setLogo] = useState<string | null>(null);
   const [examFiles, setExamFiles] = useState<File[]>([]);
-  
+
+  // Limites de áudio do plano
+  const [maxAudioSeconds, setMaxAudioSeconds] = useState<number>(2 * 60);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const maxAudioSecondsRef = useRef(2 * 60);
+
+  useEffect(() => {
+    getMyPlanLimits().then((res) => {
+      if (res.success && res.limits) {
+        const secs = res.limits.maxAudioMinutes * 60;
+        setMaxAudioSeconds(secs);
+        maxAudioSecondsRef.current = secs;
+      }
+    });
+  }, []);
+
   // Estados para o fluxo inverso (página de edição)
   const [isAddingAudio, setIsAddingAudio] = useState(false);
   const [additionalAudioRecorder, setAdditionalAudioRecorder] = useState<MediaRecorder | null>(null);
@@ -534,13 +560,19 @@ function NewEvolutionPage() {
     }
   }, []);
 
+  const clearRecordingTimer = () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    setRecordingSeconds(0);
+  };
+
   const startRecording = async () => {
     try {
-      // Limpar transcrições anteriores
       setRawTranscription("");
       finalTranscriptRef.current = "";
       
-      // Iniciar MediaRecorder para capturar áudio
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
       const chunks: Blob[] = [];
@@ -553,8 +585,25 @@ function NewEvolutionPage() {
 
       recorder.start();
       setMediaRecorder(recorder);
+
+      // Timer de gravação com auto-stop no limite do plano
+      setRecordingSeconds(0);
+      let elapsed = 0;
+      recordingTimerRef.current = setInterval(() => {
+        elapsed += 1;
+        setRecordingSeconds(elapsed);
+        if (elapsed >= maxAudioSecondsRef.current) {
+          recorder.stop();
+          if (recognition) recognition.stop();
+          clearRecordingTimer();
+          setIsProcessing(true);
+          setState("processing");
+          toast.warning("Limite de gravação atingido", {
+            description: `Seu plano permite até ${Math.floor(maxAudioSecondsRef.current / 60)} minutos de áudio. Faça upgrade para gravar mais.`,
+          });
+        }
+      }, 1000);
       
-      // Iniciar Speech Recognition para transcrição em tempo real
       if (recognition) {
         try {
           recognition.start();
@@ -570,14 +619,13 @@ function NewEvolutionPage() {
   };
 
   const stopRecording = () => {
+    clearRecordingTimer();
     if (mediaRecorder) {
       mediaRecorder.stop();
     }
-    
     if (recognition) {
       recognition.stop();
     }
-    
     setIsProcessing(true);
     setState("processing");
   };
@@ -752,8 +800,25 @@ function NewEvolutionPage() {
 
       recorder.start();
       setAdditionalAudioRecorder(recorder);
+
+      // Timer com auto-stop no limite do plano
+      setRecordingSeconds(0);
+      let elapsed = 0;
+      recordingTimerRef.current = setInterval(() => {
+        elapsed += 1;
+        setRecordingSeconds(elapsed);
+        if (elapsed >= maxAudioSecondsRef.current) {
+          recorder.stop();
+          recorder.stream.getTracks().forEach(track => track.stop());
+          clearRecordingTimer();
+          setIsAddingAudio(false);
+          setIsProcessingAdditional(true);
+          toast.warning("Limite de gravação atingido", {
+            description: `Seu plano permite até ${Math.floor(maxAudioSecondsRef.current / 60)} minutos de áudio. Faça upgrade para gravar mais.`,
+          });
+        }
+      }, 1000);
       
-      // Criar nova instância do Speech Recognition para o áudio adicional
       if (typeof window !== "undefined") {
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (SpeechRecognition) {
@@ -792,11 +857,10 @@ function NewEvolutionPage() {
     }
   };
 
-  // Parar gravação de áudio adicional
   const stopAdditionalRecording = () => {
+    clearRecordingTimer();
     if (additionalAudioRecorder) {
       additionalAudioRecorder.stop();
-      // Parar todas as tracks do stream
       additionalAudioRecorder.stream.getTracks().forEach(track => track.stop());
     }
     if (additionalRecognition) {
@@ -1013,6 +1077,33 @@ ${examsText ? `Exames:\n${examsText}` : ""}
     setIsUploading(true);
     
     try {
+      let examAttachments:
+        | { base64: string; mimeType: string; fileName: string }[]
+        | undefined;
+      if (examFiles.length > 0) {
+        examAttachments = await Promise.all(
+          examFiles.map(async (f) => {
+            const buf = await f.arrayBuffer();
+            let mimeType = f.type || "application/octet-stream";
+            if (!mimeType || mimeType === "application/octet-stream") {
+              const n = f.name.toLowerCase();
+              if (n.endsWith(".pdf")) mimeType = "application/pdf";
+              else if (n.endsWith(".png")) mimeType = "image/png";
+              else if (n.endsWith(".webp")) mimeType = "image/webp";
+              else if (n.endsWith(".gif")) mimeType = "image/gif";
+              else if (n.endsWith(".jpg") || n.endsWith(".jpeg"))
+                mimeType = "image/jpeg";
+              else mimeType = "image/jpeg";
+            }
+            return {
+              base64: arrayBufferToBase64(buf),
+              mimeType,
+              fileName: f.name,
+            };
+          })
+        );
+      }
+
       // Chamar Server Action para gerar PDF
       const result = await generatePDF({
         nome: patientData.nome,
@@ -1032,6 +1123,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         email: professionalData.email,
         logo: logo,
         linkedPatientId: linkedPatientIdRef.current || undefined,
+        examAttachments,
       });
 
       if (!result.success || !result.pdfBase64 || !result.fileName) {
@@ -1308,9 +1400,16 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   >
                     <Square className="w-20 h-20" />
                   </Button>
-                  <div className="flex items-center gap-2 mt-4">
-                    <div className="w-3 h-3 bg-red-500 rounded-full animate-pulse" />
-                    <p className="text-red-400 font-medium">Gravando...</p>
+                  <div className="flex flex-col items-center gap-2 mt-4">
+                    <div className="flex items-center gap-2">
+                      <div className="w-3 h-3 bg-red-500 rounded-full animate-pulse" />
+                      <p className="text-red-400 font-medium">Gravando...</p>
+                    </div>
+                    <p className="text-slate-500 dark:text-slate-400 text-sm tabular-nums">
+                      {String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}
+                      {" / "}
+                      {maxAudioSeconds >= 3600 ? "∞" : `${String(Math.floor(maxAudioSeconds / 60)).padStart(2, '0')}:00`}
+                    </p>
                   </div>
                 </div>
                 

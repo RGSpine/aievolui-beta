@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import Stripe from "stripe";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+const CheckoutSchema = z.object({
+  planType: z.enum(["STARTER", "PRO"], { error: "planType deve ser 'STARTER' ou 'PRO'" }),
+  interval: z.enum(["MONTHLY", "ANNUAL"], { error: "interval deve ser 'MONTHLY' ou 'ANNUAL'" }),
+});
+
+// Limite conservador para checkout: 5 tentativas por 10 minutos por IP/email
+const CHECKOUT_RATE_LIMIT = { maxRequests: 5, windowSeconds: 600 };
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 
@@ -24,25 +34,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let body: { planType?: string; interval?: string } = {};
-    try {
-      body = await request.json();
-    } catch {
+    const rawBody = await request.json().catch(() => null);
+    const parsed = CheckoutSchema.safeParse(rawBody ?? {});
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Corpo da requisição inválido. Envie planType e interval." },
+        { error: parsed.error.issues.map((i) => i.message).join("; ") },
         { status: 400 }
       );
     }
-
-    const planType = body.planType === "STARTER" || body.planType === "PRO" ? body.planType : null;
-    const interval = body.interval === "MONTHLY" || body.interval === "ANNUAL" ? body.interval : null;
-
-    if (!planType || !interval) {
-      return NextResponse.json(
-        { error: "Envie planType (STARTER ou PRO) e interval (MONTHLY ou ANNUAL)." },
-        { status: 400 }
-      );
-    }
+    const { planType, interval } = parsed.data;
 
     const key =
       planType === "STARTER"
@@ -75,8 +75,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Rate limiting por email autenticado
+    const rl = checkRateLimit(`checkout:${authUser.email}`, CHECKOUT_RATE_LIMIT);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Muitas tentativas de checkout. Aguarde ${rl.resetIn}s.` },
+        { status: 429 }
+      );
+    }
+
     // Busca usuário no banco por authUserId ou email
-    let dbUser = await prisma.user.findFirst({
+    const dbUser = await prisma.user.findFirst({
       where: {
         OR: [
           { authUserId: authUser.id },
@@ -89,6 +98,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Usuário não encontrado. Complete seu cadastro." },
         { status: 404 }
+      );
+    }
+
+    if (dbUser.isInfluencer) {
+      return NextResponse.json(
+        {
+          error:
+            "Seu acesso PRO é via parceria (influenciador). Não é necessário assinar nem pagar.",
+        },
+        { status: 403 }
       );
     }
 

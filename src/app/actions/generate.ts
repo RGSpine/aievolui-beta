@@ -3,6 +3,7 @@
 import jsPDF from "jspdf";
 import { sendEvolutionEmail } from "@/lib/email";
 import { saveEvolution } from "./patient";
+import { persistEvolutionExamAttachmentsSilently } from "./patient-exams";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 
@@ -35,6 +36,8 @@ interface PatientData {
   email?: string;
   logo?: string | null;
   linkedPatientId?: string; // ID do paciente existente para vincular (detecção de similares)
+  /** Anexos da Nova Evolução — persistidos na pasta PRO do paciente após salvar (best-effort). */
+  examAttachments?: { base64: string; mimeType: string; fileName: string }[];
 }
 
 /**
@@ -128,7 +131,7 @@ export async function generatePDF(
       yPosition += 7;
 
       // Preparar texto (remover markdown se houver)
-      let cleanContent = content
+      const cleanContent = content
         .replace(/\*\*/g, "") // Remove negrito **
         .replace(/#{1,6}\s/g, "") // Remove títulos #
         .replace(/##\s/g, "") // Remove títulos ##
@@ -180,7 +183,7 @@ export async function generatePDF(
       yPosition += 7;
 
       // Texto dos exames
-      let cleanExamsText = patientData.examsAnalysis
+      const cleanExamsText = patientData.examsAnalysis
         .replace(/\*\*/g, "")
         .replace(/#{1,6}\s/g, "")
         .replace(/##\s/g, "")
@@ -379,6 +382,20 @@ export async function generatePDF(
           console.log(`✅ [PDF] Evolução salva! ID: ${saveResult.evolutionId}`);
           if (saveResult.isNewPatient) {
             console.log(`✅ [PDF] Novo paciente criado: ${patientData.nome}`);
+          }
+          if (
+            saveResult.patientId &&
+            patientData.examAttachments &&
+            patientData.examAttachments.length > 0
+          ) {
+            try {
+              await persistEvolutionExamAttachmentsSilently(
+                saveResult.patientId,
+                patientData.examAttachments
+              );
+            } catch {
+              /* pasta PRO / storage: não interromper fluxo */
+            }
           }
         } else {
           console.warn("⚠️ [PDF] Falha ao salvar evolução:", saveResult.error);

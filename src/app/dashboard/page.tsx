@@ -29,8 +29,11 @@ function DashboardContent() {
     if (!checkout || checkoutToastShown.current) return;
     checkoutToastShown.current = true;
     if (checkout === "success") {
-      toast.success("Assinatura concluída! Bem-vindo ao plano PRO.");
-      setPlan("PRO");
+      toast.success("Assinatura concluída! Seu plano será atualizado em instantes.");
+      getCurrentPlan().then((planResult) => {
+        if (planResult.success && planResult.plan) setPlan(planResult.plan);
+        else setPlan("FREE");
+      });
       router.replace("/dashboard", { scroll: false });
     } else if (checkout === "cancelled") {
       toast.info("Checkout cancelado. Você pode assinar quando quiser.");

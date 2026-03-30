@@ -34,9 +34,10 @@ export default function TermsPage() {
               1. Aceitação dos Termos
             </h2>
             <p className="mb-3">
-              Ao acessar e utilizar a plataforma AI.Evolui ("Plataforma"), você ("Usuário" ou "Profissional de Saúde") 
-              concorda integralmente com estes Termos de Uso e Política de Privacidade. Caso não concorde com 
-              qualquer disposição aqui apresentada, você não deverá utilizar nossos serviços.
+              Ao acessar e utilizar a plataforma AI.Evolui (&quot;Plataforma&quot;), você
+              (&quot;Usuário&quot; ou &quot;Profissional de Saúde&quot;) concorda integralmente com estes Termos
+              de Uso e Política de Privacidade. Caso não concorde com qualquer disposição aqui apresentada, você
+              não deverá utilizar nossos serviços.
             </p>
             <p>
               A AI.Evolui é uma plataforma de Software como Serviço (SaaS) destinada a profissionais de saúde 

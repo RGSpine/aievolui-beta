@@ -151,7 +151,7 @@ src/
 │   └── actions/
 │       ├── user.ts                  # Server Action para atualizar perfil
 │       └── ai.ts                     # Server Action atualizada com userId
-├── middleware.ts                    # Middleware de proteção de rotas
+├── proxy.ts                    # Proxy de proteção de rotas
 └── types/
     └── next-auth.d.ts               # Tipos TypeScript para NextAuth
 ```

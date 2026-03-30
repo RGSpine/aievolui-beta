@@ -35,7 +35,7 @@ reqLogger.error("Erro no Gemini", { durationMs: 1200 });
 
 ### 2. **Sentry** (erros + traces)
 
-- **Erros**: captura automática de exceções no servidor (Server Components, middleware, API routes) e no cliente.
+- **Erros**: captura automática de exceções no servidor (Server Components, proxy, API routes) e no cliente.
 - **Traces**: amostragem de performance (10% em produção, 100% em dev).
 - **Tunnel**: eventos enviados via `/monitoring` para evitar bloqueio por ad blockers.
 - Ativo **somente** quando `NEXT_PUBLIC_SENTRY_DSN` está definido.
@@ -66,7 +66,7 @@ reqLogger.error("Erro no Gemini", { durationMs: 1200 });
 3. No `.env` (e na Vercel): `NEXT_PUBLIC_SENTRY_DSN=https://...@....ingest.sentry.io/...`
 4. (Opcional) Para source maps em produção: `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` no CI.
 
-**CSP:** Com tunnel em `/monitoring`, o cliente não precisa de `connect-src` para Sentry. O middleware já exclui `/monitoring` do matcher.
+**CSP:** Com tunnel em `/monitoring`, o cliente não precisa de `connect-src` para Sentry. O proxy já exclui `/monitoring` do matcher.
 
 ---
 
@@ -85,7 +85,7 @@ reqLogger.error("Erro no Gemini", { durationMs: 1200 });
 
 - O app hoje é um monolito Next.js que chama **Supabase** (auth, DB, storage) e **Gemini** (IA).
 - **Sentry** já correlaciona:
-  - Erros de Server Components, API routes e middleware.
+  - Erros de Server Components, API routes e proxy.
   - Performance de páginas e de chamadas automáticas.
 - Para **traces distribuídos** (mesmo trace entre Next.js ↔ Supabase ↔ Gemini):
   - Sentry propaga `sentry-trace` em headers quando você usa `fetch` ou o cliente HTTP instrumentado.

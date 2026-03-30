@@ -1,6 +1,7 @@
 /**
- * Rate Limiter em memória para proteção de API routes
- * Protege contra força bruta e exaustão de API.
+ * Rate Limiter em memória para proteção de API routes.
+ * Em ambientes serverless (ex.: Vercel) o Map não é partilhado entre instâncias:
+ * o limite é “melhor que nada” por instância; para produção exigente use Redis/Upstash.
  */
 
 interface RateLimitEntry {

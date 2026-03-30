@@ -1,21 +1,56 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+function configWarnings(): string[] {
+  const w: string[] = [];
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    w.push("Supabase (NEXT_PUBLIC_SUPABASE_URL / ANON_KEY) ausente — auth e storage falham.");
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    w.push("GEMINI_API_KEY ausente — IA e Evolução Visual automática falham.");
+  }
+  if (!process.env.STRIPE_SECRET_KEY) {
+    w.push("STRIPE_SECRET_KEY ausente — checkout/porta Stripe falham.");
+  }
+  return w;
+}
+
 /**
- * Health check para monitoramento e load balancer.
- * GET /api/health — retorna 200 se o app e o banco estiverem ok, 503 caso contrário.
+ * Health check: base de dados obrigatória; avisos de config no corpo (200).
  */
 export async function GET() {
+  if (!process.env.DATABASE_URL) {
+    return NextResponse.json(
+      {
+        status: "error",
+        database: "not_configured",
+        missingEnv: ["DATABASE_URL"],
+        timestamp: new Date().toISOString(),
+      },
+      { status: 503 }
+    );
+  }
+
   try {
     await prisma.$queryRaw`SELECT 1`;
+    const warnings = configWarnings();
     return NextResponse.json(
-      { status: "ok", database: "connected", timestamp: new Date().toISOString() },
+      {
+        status: warnings.length ? "ok_with_warnings" : "ok",
+        database: "connected",
+        warnings: warnings.length ? warnings : undefined,
+        timestamp: new Date().toISOString(),
+      },
       { status: 200 }
     );
   } catch (error) {
     console.error("[health] Database check failed:", error);
     return NextResponse.json(
-      { status: "error", database: "disconnected", timestamp: new Date().toISOString() },
+      {
+        status: "error",
+        database: "disconnected",
+        timestamp: new Date().toISOString(),
+      },
       { status: 503 }
     );
   }

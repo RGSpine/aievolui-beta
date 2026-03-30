@@ -15,12 +15,12 @@ export function Sidebar() {
     },
     {
       label: "Meus Pacientes",
-      href: "/dashboard/pacientes",
+      href: "/dashboard/patients",
       icon: Users,
     },
     {
       label: "Histórico",
-      href: "/dashboard/historico",
+      href: "/dashboard/patients",
       icon: History,
     },
     {

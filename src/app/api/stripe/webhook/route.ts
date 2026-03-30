@@ -41,10 +41,14 @@ export async function POST(request: NextRequest) {
           break;
         }
 
-        const subscription = await stripe.subscriptions.retrieve(session.subscription) as any;
-        const priceId = subscription.items?.data?.[0]?.price?.id ?? null;
-        const periodEnd = subscription.current_period_end
-          ? new Date(subscription.current_period_end * 1000)
+        const subscription = await stripe.subscriptions.retrieve(
+          session.subscription
+        );
+        const primaryItem = subscription.items?.data?.[0];
+        const priceId = primaryItem?.price?.id ?? null;
+        const periodEndUnix = primaryItem?.current_period_end;
+        const periodEnd = periodEndUnix
+          ? new Date(periodEndUnix * 1000)
           : null;
 
         // userId pode vir do metadata (nosso id) ou precisamos buscar pelo customer
@@ -61,6 +65,16 @@ export async function POST(request: NextRequest) {
         }
 
         if (dbUserId) {
+          const existing = await prisma.user.findUnique({
+            where: { id: dbUserId },
+            select: { isInfluencer: true },
+          });
+          if (existing?.isInfluencer) {
+            console.log(
+              `[stripe/webhook] checkout.session.completed ignorado — userId=${dbUserId} é influenciador`
+            );
+            break;
+          }
           const planType = session.metadata?.planType === "STARTER" ? "STARTER" : "PRO";
           const planInterval =
             session.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY";
@@ -81,7 +95,7 @@ export async function POST(request: NextRequest) {
 
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
-        const subscription = event.data.object as any;
+        const subscription = event.data.object as Stripe.Subscription;
 
         const user = await prisma.user.findFirst({
           where: { stripeSubscriptionId: subscription.id },
@@ -95,39 +109,56 @@ export async function POST(request: NextRequest) {
         }
 
         if (event.type === "customer.subscription.deleted") {
-          await prisma.user.update({
-            where: { id: user.id },
-            data: {
-              stripeSubscriptionId: null,
-              stripePriceId: null,
-              currentPeriodEnd: null,
-              plan: "FREE",
-              planInterval: null,
-            },
-          });
-          console.log(`[stripe/webhook] Assinatura cancelada para userId=${user.id}`);
+          if (user.isInfluencer) {
+            await prisma.user.update({
+              where: { id: user.id },
+              data: {
+                stripeSubscriptionId: null,
+                stripePriceId: null,
+                currentPeriodEnd: null,
+                planInterval: null,
+                plan: "PRO",
+              },
+            });
+            console.log(
+              `[stripe/webhook] Assinatura cancelada; userId=${user.id} mantém PRO (influenciador)`
+            );
+          } else {
+            await prisma.user.update({
+              where: { id: user.id },
+              data: {
+                stripeSubscriptionId: null,
+                stripePriceId: null,
+                currentPeriodEnd: null,
+                plan: "FREE",
+                planInterval: null,
+              },
+            });
+            console.log(`[stripe/webhook] Assinatura cancelada para userId=${user.id}`);
+          }
         } else {
-          const priceId = subscription.items.data[0]?.price?.id ?? null;
-          const periodEnd = subscription.current_period_end
-            ? new Date(subscription.current_period_end * 1000)
+          const primaryItem = subscription.items.data?.[0];
+          const priceId = primaryItem?.price?.id ?? null;
+          const periodEndUnix = primaryItem?.current_period_end;
+          const periodEnd = periodEndUnix
+            ? new Date(periodEndUnix * 1000)
             : null;
           const planType = subscription.metadata?.planType === "STARTER" ? "STARTER" : "PRO";
           const planInterval =
             subscription.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY";
+
+          const active =
+            subscription.status === "active" || subscription.status === "trialing";
+          const nextPlan =
+            active ? planType : user.isInfluencer ? "PRO" : "FREE";
 
           await prisma.user.update({
             where: { id: user.id },
             data: {
               stripePriceId: priceId,
               currentPeriodEnd: periodEnd,
-              plan:
-                subscription.status === "active" || subscription.status === "trialing"
-                  ? planType
-                  : "FREE",
-              planInterval:
-                subscription.status === "active" || subscription.status === "trialing"
-                  ? planInterval
-                  : null,
+              plan: nextPlan,
+              planInterval: active ? planInterval : null,
             },
           });
           console.log(

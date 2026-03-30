@@ -16,6 +16,10 @@ export interface AdminUser {
   councilType: string | null;
   councilNumber: string | null;
   phone: string | null;
+  /** Plano de assinatura: FREE, STARTER ou PRO */
+  plan: string;
+  /** Acesso PRO via parceria (sem Stripe) */
+  isInfluencer: boolean;
   createdAt: Date;
 }
 
@@ -56,22 +60,16 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
     const supabase = await createSupabaseServerClient();
     const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
 
-    // DEBUG: Log do estado da autenticação
-    console.log("🔍 [getCurrentAdmin] Verificando autenticação...");
-    console.log("🔍 [getCurrentAdmin] Auth User:", authUser?.email || "NÃO AUTENTICADO");
-    console.log("🔍 [getCurrentAdmin] Auth Error:", authError?.message || "Nenhum erro");
-
     if (authError || !authUser) {
-      console.log("🔍 [getCurrentAdmin] Resultado: Usuário não autenticado");
       return { success: false, isAdmin: false, error: "Usuário não autenticado" };
     }
 
     const dbUser = await prisma.user.findFirst({
       where: {
         OR: [
-          { id: authUser.id },
-          { email: authUser.email }
-        ]
+          { authUserId: authUser.id },
+          { email: authUser.email ?? "" },
+        ],
       },
       select: {
         id: true,
@@ -85,25 +83,20 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
         councilType: true,
         councilNumber: true,
         phone: true,
+        plan: true,
+        isInfluencer: true,
         createdAt: true,
       },
     });
 
-    // DEBUG: Log do estado do banco
-    console.log("🔍 [getCurrentAdmin] DB User:", dbUser?.email || "NÃO ENCONTRADO");
-    console.log("🔍 [getCurrentAdmin] Role:", dbUser?.role || "N/A");
-
     if (!dbUser) {
-      console.log("🔍 [getCurrentAdmin] Resultado: Usuário não encontrado no banco Prisma");
       return { success: false, isAdmin: false, error: "Usuário não encontrado no banco" };
     }
 
     if (dbUser.role !== "ADMIN") {
-      console.log("🔍 [getCurrentAdmin] Resultado: Usuário não é admin");
       return { success: true, isAdmin: false };
     }
 
-    console.log("🔍 [getCurrentAdmin] Resultado: ADMIN confirmado!");
     return { success: true, isAdmin: true, user: dbUser };
   } catch (error) {
     console.error("❌ [getCurrentAdmin] Erro ao verificar admin:", error);
@@ -133,6 +126,8 @@ export async function getAllUsers(): Promise<GetAllUsersResult> {
         councilType: true,
         councilNumber: true,
         phone: true,
+        plan: true,
+        isInfluencer: true,
         createdAt: true,
       },
       orderBy: {
@@ -308,6 +303,70 @@ export async function toggleUserBlockStatus(
   } catch (error) {
     console.error("Erro ao alterar status de bloqueio:", error);
     return { success: false, error: "Erro ao alterar status do usuário" };
+  }
+}
+
+/**
+ * Marca ou remove parceria de influenciador: PRO com limites completos, sem Stripe.
+ * Só ADMIN. Ao ativar: plano PRO e limpa vínculos Stripe. Ao desativar: remove flag e volta a FREE
+ * (quem paga via Stripe deve ser reativado pelo fluxo normal ou webhook).
+ */
+export async function setUserInfluencerStatus(
+  userId: string,
+  enabled: boolean
+): Promise<DeleteUserResult> {
+  try {
+    const adminCheck = await getCurrentAdmin();
+    if (!adminCheck.isAdmin) {
+      return { success: false, error: "Acesso negado. Apenas administradores." };
+    }
+
+    if (adminCheck.user?.id === userId) {
+      return { success: false, error: "Você não pode alterar a si mesmo." };
+    }
+
+    const target = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+    if (!target) {
+      return { success: false, error: "Usuário não encontrado." };
+    }
+    if (target.role === "ADMIN") {
+      return { success: false, error: "Não aplicável a administradores." };
+    }
+
+    if (enabled) {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          isInfluencer: true,
+          plan: "PRO",
+          stripeCustomerId: null,
+          stripeSubscriptionId: null,
+          stripePriceId: null,
+          currentPeriodEnd: null,
+          planInterval: null,
+        },
+      });
+    } else {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          isInfluencer: false,
+          plan: "FREE",
+          stripeSubscriptionId: null,
+          stripePriceId: null,
+          currentPeriodEnd: null,
+          planInterval: null,
+        },
+      });
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("Erro ao definir influenciador:", error);
+    return { success: false, error: "Erro ao atualizar parceria de influenciador." };
   }
 }
 

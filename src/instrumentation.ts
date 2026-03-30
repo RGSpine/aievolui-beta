@@ -1,6 +1,6 @@
 /**
  * Next.js Instrumentation - carrega Sentry no servidor e edge.
- * Erros de Server Components, middleware e proxies são capturados via onRequestError.
+ * Erros de Server Components, proxy são capturados via onRequestError.
  */
 import * as Sentry from "@sentry/nextjs";
 

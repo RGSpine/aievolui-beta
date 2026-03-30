@@ -30,7 +30,10 @@ export async function uploadPDFToDrive(
     }
 
     // Verificar se há accessToken na sessão
-    const accessToken = (session as any).accessToken;
+    const accessToken =
+      session && "accessToken" in session
+        ? (session as { accessToken?: string }).accessToken
+        : undefined;
     if (!accessToken) {
       return {
         success: false,

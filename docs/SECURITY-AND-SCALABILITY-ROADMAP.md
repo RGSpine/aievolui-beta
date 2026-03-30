@@ -9,7 +9,7 @@ Roadmap priorizado para um SaaS multi-tenant com dados de saúde (LGPD/HIPAA), p
 ### 1.1 Autenticação e sessão
 | Passo | O que fazer | Por quê |
 |-------|----------------|--------|
-| **Refresh de token** | Garantir que o Supabase refresh token rode no proxy/middleware em toda requisição protegida | Evita sessão “mortas” e reduz “Usuário não autenticado” em produção |
+| **Refresh de token** | Garantir que o Supabase refresh token rode no proxy em toda requisição protegida | Evita sessão “mortas” e reduz “Usuário não autenticado” em produção |
 | **Sessão e dispositivo** | Opcional: listar sessões ativas no perfil e “Encerrar outras sessões” | Usuário consegue revogar acessos em dispositivos perdidos ou públicos |
 | **2FA (MFA)** | Habilitar segundo fator (ex.: TOTP) no Supabase Auth para contas profissionais | Fortalece login; ajuda em auditorias e LGPD |
 

@@ -43,6 +43,7 @@ import {
   deleteGoalByType,
   type GoalWithProgress
 } from "@/app/actions/goals";
+import { getCurrentPlan } from "@/app/actions/billing";
 import {
   AreaChart,
   Area,
@@ -80,7 +81,9 @@ export default function StatsPage() {
   const [goalTarget, setGoalTarget] = useState<string>("");
   const [goalType, setGoalType] = useState<string>("MONTHLY");
   const [isSavingGoal, setIsSavingGoal] = useState(false);
-  const [shownAlerts, setShownAlerts] = useState<Set<string>>(new Set()); // Evitar mostrar alertas repetidos
+  const [shownAlerts, setShownAlerts] = useState<Set<string>>(new Set());
+  const [userPlan, setUserPlan] = useState<string>("FREE");
+  const isStarterPlus = userPlan === "STARTER" || userPlan === "PRO";
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
@@ -101,11 +104,15 @@ export default function StatsPage() {
     const loadData = async () => {
       try {
         // Carregar estatísticas, metas e clinical stats em paralelo
-        const [statsResult, goalsResult, clinicalResult] = await Promise.all([
+        const [statsResult, goalsResult, clinicalResult, planResult] = await Promise.all([
           getDetailedStats(),
           getGoals(),
-          getClinicalStats()
+          getClinicalStats(),
+          getCurrentPlan()
         ]);
+        if (planResult.success && planResult.plan) {
+          setUserPlan(planResult.plan);
+        }
         
         if (!statsResult.success || !statsResult.stats) {
           toast.error(statsResult.error || "Erro ao carregar estatísticas");
@@ -499,7 +506,16 @@ export default function StatsPage() {
           </Card>
         </div>
 
-        {/* Card de Metas de Volume */}
+        {/* Card de Metas de Volume (STARTER+) */}
+        {!isStarterPlus ? (
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8 opacity-60">
+            <CardContent className="py-10 text-center">
+              <Target className="h-10 w-10 mx-auto text-slate-400 mb-3" />
+              <p className="text-slate-500 dark:text-slate-400 font-medium mb-1">Metas de Volume</p>
+              <p className="text-slate-400 dark:text-slate-500 text-sm">Disponível a partir do plano Starter.</p>
+            </CardContent>
+          </Card>
+        ) : (
         <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
           <CardHeader>
             <div className="flex items-center justify-between">
@@ -644,6 +660,7 @@ export default function StatsPage() {
             )}
           </CardContent>
         </Card>
+        )}
 
         {/* Modal de Configuracao de Meta */}
         {showGoalModal && (
@@ -759,14 +776,24 @@ export default function StatsPage() {
           </div>
         )}
 
-        {/* Seção: Perfil Clínico (Clinical Insights) */}
-        <div className="mb-8">
-          <ClinicalInsights 
-            topTags={clinicalStats?.topTags || []}
-            totalTags={clinicalStats?.totalTags || 0}
-            mostFrequentTag={clinicalStats?.mostFrequentTag || null}
-          />
-        </div>
+        {/* Seção: Perfil Clínico (Clinical Insights) — STARTER+ */}
+        {isStarterPlus ? (
+          <div className="mb-8">
+            <ClinicalInsights 
+              topTags={clinicalStats?.topTags || []}
+              totalTags={clinicalStats?.totalTags || 0}
+              mostFrequentTag={clinicalStats?.mostFrequentTag || null}
+            />
+          </div>
+        ) : (
+          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8 opacity-60">
+            <CardContent className="py-10 text-center">
+              <BarChart3 className="h-10 w-10 mx-auto text-slate-400 mb-3" />
+              <p className="text-slate-500 dark:text-slate-400 font-medium mb-1">Perfil Clínico</p>
+              <p className="text-slate-400 dark:text-slate-500 text-sm">Disponível a partir do plano Starter.</p>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Gráfico de Atendimentos */}
         <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
@@ -1019,6 +1046,7 @@ export default function StatsPage() {
             url={typeof window !== "undefined" ? window.location.href : ""}
             text={stats ? `Total de atendimentos: ${stats.totalEvolutions} | Pacientes: ${stats.totalPatients} | Dias na plataforma: ${stats.daysSinceRegistration}` : undefined}
             className="p-2.5"
+            hidden={!isStarterPlus}
           />
         </div>
       </div>

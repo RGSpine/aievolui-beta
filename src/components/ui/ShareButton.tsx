@@ -12,6 +12,8 @@ export interface ShareButtonProps {
   text?: string;
   /** Classes adicionais para o botão trigger */
   className?: string;
+  /** Se true, oculta o botão (plano não tem acesso a compartilhamento gamificado) */
+  hidden?: boolean;
 }
 
 const GmailIcon = () => (
@@ -32,7 +34,7 @@ const TelegramIcon = () => (
   </svg>
 );
 
-export function ShareButton({ title, url, text = "", className = "" }: ShareButtonProps) {
+export function ShareButton({ title, url, text = "", className = "", hidden = false }: ShareButtonProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -47,6 +49,8 @@ export function ShareButton({ title, url, text = "", className = "" }: ShareButt
     }
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [open]);
+
+  if (hidden) return null;
 
   const resolvedUrl = url || (typeof window !== "undefined" ? window.location.href : "");
   const fullText = text ? `${title}\n\n${text}` : title;

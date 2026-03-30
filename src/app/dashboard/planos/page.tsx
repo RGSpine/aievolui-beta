@@ -9,7 +9,7 @@ import { UpgradeButton } from "@/components/stripe/UpgradeButton";
 import { ManageSubscriptionButton } from "@/components/stripe/ManageSubscriptionButton";
 import { getCurrentPlan, type GetCurrentPlanResult } from "@/app/actions/billing";
 import { getPlanLimits, type PlanLimits } from "@/lib/plan-limits";
-import { ArrowLeft, Check, Loader2, Sparkles, Zap, Crown } from "lucide-react";
+import { ArrowLeft, Check, Loader2, Zap, Crown } from "lucide-react";
 
 function formatRenewalDate(date: Date | null | undefined): string {
   if (!date) return "";
@@ -24,13 +24,49 @@ function formatLimit(value: number): string {
   return value === Infinity ? "Ilimitado" : String(value);
 }
 
-function featureList(limits: PlanLimits): string[] {
-  const items = [
+/** Benefícios exibidos nos cards (valores numéricos vêm de `plan-limits`). */
+function freePlanFeatures(limits: PlanLimits): string[] {
+  return [
+    `Até ${limits.maxAudioMinutes} min de áudio por evolução`,
     `${formatLimit(limits.maxEvolutions)} evoluções/mês`,
     `${formatLimit(limits.maxPatients)} pacientes`,
-    `${limits.maxAudioMinutes} min de áudio`,
+    "Áudio, texto e upload de exames/fotos na evolução",
+    "Lista de pacientes e resumo clínico básico",
+    "Organização manual de pacientes",
+    "Estatísticas básicas (totais, períodos, médias)",
+    "Exportação em PDF simples",
   ];
-  if (limits.canAnalyzeImages) items.push("Análise de imagens");
+}
+
+function starterPlanFeatures(limits: PlanLimits): string[] {
+  return [
+    `Até ${limits.maxAudioMinutes} min de áudio por evolução`,
+    `${formatLimit(limits.maxEvolutions)} evoluções/mês`,
+    `${formatLimit(limits.maxPatients)} pacientes`,
+    "Áudio, texto e upload de exames/fotos na evolução",
+    "Perfil Clínico detalhado na aba do paciente",
+    "Alerta de homônimos e pacientes parecidos",
+    "Estatísticas avançadas, perfil de atuação e metas",
+    "Evolução Visual (compartilhamento gráfico gamificado)",
+  ];
+}
+
+function proPlanFeatures(limits: PlanLimits): string[] {
+  const items: string[] = [
+    `Até ${limits.maxAudioMinutes} min de áudio por evolução`,
+    `${formatLimit(limits.maxEvolutions)} evoluções/mês`,
+    `${formatLimit(limits.maxPatients)} pacientes`,
+    "Tudo do plano Starter (inclui Evolução Visual, metas e alertas)",
+    "Pasta de Exames (imagens e PDFs permanentes por paciente)",
+  ];
+  if (limits.canAnalyzeImages) {
+    items.push("Leitura e interpretação de imagens de exames (IA)");
+  }
+  items.push(
+    "Insights baseados em revisões sistemáticas",
+    "Agente de WhatsApp e agenda integrados",
+    "Suporte prioritário"
+  );
   return items;
 }
 
@@ -67,6 +103,7 @@ function PlanosContent() {
 
   const plan = result?.plan ?? "FREE";
   const planInterval = result?.planInterval;
+  const isInfluencer = result?.isInfluencer === true;
   const isLoading = result === null;
   const interval = isAnnual ? "ANNUAL" : "MONTHLY";
 
@@ -149,13 +186,19 @@ function PlanosContent() {
                         </span>
                       )}
                     </span>
-                    {result?.currentPeriodEnd && (
+                    {result?.currentPeriodEnd && !isInfluencer && (
                       <span className="text-sm text-slate-500 dark:text-slate-400">
                         Renovação em {formatRenewalDate(result.currentPeriodEnd)}
                       </span>
                     )}
                   </div>
-                  <ManageSubscriptionButton className="w-auto shrink-0" />
+                  {isInfluencer ? (
+                    <p className="text-sm text-emerald-700 dark:text-emerald-400 text-right max-w-xs sm:max-w-md">
+                      Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
+                    </p>
+                  ) : (
+                    <ManageSubscriptionButton className="w-auto shrink-0" />
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -170,7 +213,7 @@ function PlanosContent() {
                     Free
                   </CardTitle>
                   <CardDescription className="text-slate-600 dark:text-slate-400">
-                    Para experimentar
+                    Para experimentar e conhecer o AI.Evolui
                   </CardDescription>
                   <div className="mt-4">
                     <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
@@ -181,10 +224,10 @@ function PlanosContent() {
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
                   <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
-                    {featureList(getPlanLimits("FREE")).map((f) => (
-                      <li key={f} className="flex items-center gap-2">
-                        <Check className="w-4 h-4 text-green-500 shrink-0" />
-                        {f}
+                    {freePlanFeatures(getPlanLimits("FREE")).map((f) => (
+                      <li key={f} className="flex items-start gap-2 text-sm">
+                        <Check className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+                        <span>{f}</span>
                       </li>
                     ))}
                   </ul>
@@ -218,7 +261,7 @@ function PlanosContent() {
                     Starter
                   </CardTitle>
                   <CardDescription className="text-slate-600 dark:text-slate-400">
-                    Para prática regular
+                    Tração e engajamento na prática clínica
                   </CardDescription>
                   <div className="mt-4">
                     {isAnnual ? (
@@ -243,10 +286,10 @@ function PlanosContent() {
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
                   <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
-                    {featureList(getPlanLimits("STARTER")).map((f) => (
-                      <li key={f} className="flex items-center gap-2">
-                        <Check className="w-4 h-4 text-green-500 shrink-0" />
-                        {f}
+                    {starterPlanFeatures(getPlanLimits("STARTER")).map((f) => (
+                      <li key={f} className="flex items-start gap-2 text-sm">
+                        <Check className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+                        <span>{f}</span>
                       </li>
                     ))}
                   </ul>
@@ -281,7 +324,7 @@ function PlanosContent() {
                     Pro
                   </CardTitle>
                   <CardDescription className="text-slate-600 dark:text-slate-400">
-                    Recursos ilimitados e análise de imagens
+                    Escala e clínica inteligente
                   </CardDescription>
                   <div className="mt-4">
                     {isAnnual ? (
@@ -306,20 +349,22 @@ function PlanosContent() {
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
                   <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
-                    {featureList(getPlanLimits("PRO")).map((f) => (
-                      <li key={f} className="flex items-center gap-2">
-                        <Check className="w-4 h-4 text-green-500 shrink-0" />
-                        {f}
+                    {proPlanFeatures(getPlanLimits("PRO")).map((f) => (
+                      <li key={f} className="flex items-start gap-2 text-sm">
+                        <Check className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+                        <span>{f}</span>
                       </li>
                     ))}
-                    <li className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-green-500 shrink-0" />
-                      Suporte prioritário
-                    </li>
                   </ul>
                   <div className="mt-auto pt-4">
                     {plan === "PRO" ? (
-                      <ManageSubscriptionButton />
+                      isInfluencer ? (
+                        <p className="text-center text-sm text-emerald-700 dark:text-emerald-400 py-2">
+                          Seu PRO é via parceria (Influencer).
+                        </p>
+                      ) : (
+                        <ManageSubscriptionButton />
+                      )
                     ) : (
                       <UpgradeButton
                         planType="PRO"

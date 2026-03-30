@@ -1,8 +1,8 @@
 "use server";
 
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { getGeminiModel } from "@/lib/gemini";
 // extractTagFromMeta removido - tags agora são extraídas apenas em saveEvolution (patient.ts)
 
 export interface ClinicalMeta {
@@ -38,6 +38,14 @@ export interface ExtractedPatientData {
   technicalTranscription?: string; // Transcricao tecnica (evolucao)
   examsAnalysis?: string; // Analise de exames complementares
   clinicalMeta?: ClinicalMeta; // Metadados clinicos extraidos pela IA
+}
+
+// Métricas clínicas estruturadas para a "Evolução Visual"
+export interface VisualMetric {
+  name: string; // Ex.: "Dor (EVA)", "Total SF-36", "Carga (kg)"
+  value: number; // escala definida pelo nome/contexto (não limitada a 0–10)
+  date: string; // ISO date (YYYY-MM-DD)
+  sourceEvolutionId?: string;
 }
 
 // Funcao para gerar instrucoes de extracao de metadados baseadas na profissao
@@ -178,9 +186,6 @@ export async function reviseEvolutionContent(
   content: string
 ): Promise<ExtractedPatientData | { error: string }> {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error("Chave de API não configurada");
-
     // Buscar profissao do usuario logado
     let userProfession: string | null = null;
     try {
@@ -197,7 +202,6 @@ export async function reviseEvolutionContent(
       console.warn("[Revision] Nao foi possivel buscar dados do usuario:", e);
     }
 
-    const genAI = new GoogleGenerativeAI(apiKey);
     const clinicalTaggingInstruction = getClinicalTaggingInstruction(userProfession);
 
     const systemInstruction = `Voce e um assistente medico especializado em organizar e estruturar evolucoes clinicas.
@@ -212,10 +216,7 @@ ${userProfession ? `Contexto: Profissional da area de ${userProfession}` : ''}
 
 ${clinicalTaggingInstruction}`;
 
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.5-flash",
-      systemInstruction: systemInstruction
-    });
+    const model = getGeminiModel({ systemInstruction });
 
     const prompt = `Revise e organize o seguinte texto de evolucao clinica:
 
@@ -315,11 +316,6 @@ export async function generateEvolution(
       });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error("Chave de API não configurada");
-
-    const genAI = new GoogleGenerativeAI(apiKey);
-    
     // Validação de URL contra SSRF (Server-Side Request Forgery)
     const isUrlSafe = (urlStr: string): boolean => {
       try {
@@ -448,7 +444,12 @@ export async function generateEvolution(
         else if (item && typeof item === 'object') {
           try {
             // Verificar se tem propriedade base64
-            if ('base64' in item && typeof (item as any).base64 === 'string') {
+            if (
+              "base64" in item &&
+              typeof item === "object" &&
+              item !== null &&
+              typeof (item as { base64?: unknown }).base64 === "string"
+            ) {
               const obj = item as { base64: string; mimeType?: string };
               const cleanBase64 = obj.base64.includes(',') ? obj.base64.split(',')[1] : obj.base64;
               const mimeType = obj.mimeType || 'image/jpeg';
@@ -538,11 +539,8 @@ Se nao houver arquivos legiveis, deixe 'examsAnalysis' como string vazia.
 
 ${clinicalTaggingInstruction}`;
 
-    const model = genAI.getGenerativeModel({ 
-      model: "gemini-2.5-flash",
-      systemInstruction: systemInstruction
-    });
-    
+    const model = getGeminiModel({ systemInstruction });
+
     // Verificar se estamos processando apenas exames (sem áudio)
     const isExamsOnly = !audioBase64 && filesToProcess.length > 0;
     
@@ -689,7 +687,10 @@ Audio fornecido`;
 
     // Montagem do Payload (Parts): array de parts para multimodalidade
     // Estrutura: 1. Prompt de texto, 2. Arquivos convertidos, 3. Áudio (se houver)
-    const parts: any[] = [];
+    type GeminiContentPart =
+      | string
+      | { inlineData: { data: string; mimeType: string } };
+    const parts: GeminiContentPart[] = [];
     
     // 1. Prompt de texto (instruções)
     parts.push(prompt);
@@ -779,5 +780,116 @@ Audio fornecido`;
           ? error.message
           : "Erro desconhecido ao processar com IA",
     };
+  }
+}
+
+// Extrai métricas clínicas estruturadas ("Evolução Visual") a partir das evoluções de um paciente
+export async function extractVisualMetricsForPatient(
+  patientId: string
+): Promise<VisualMetric[]> {
+  try {
+    const patient = await prisma.patient.findUnique({
+      where: { id: patientId },
+      include: {
+        evolutions: {
+          orderBy: { date: "asc" },
+          take: 20, // evoluções para contexto
+        },
+      },
+    });
+
+    if (!patient || patient.evolutions.length === 0) {
+      return [];
+    }
+
+    const model = getGeminiModel({
+      systemInstruction: `Você é um assistente clínico especializado em transformar evoluções em MÉTRICAS QUANTITATIVAS.
+
+TAREFA: Ler a sequência de evoluções de um mesmo paciente e gerar MÉTRICAS NUMÉRICAS que representem a evolução ao longo do tempo, usando a ESCALA QUE FIZER SENTIDO para cada medida (não force tudo para 0–10).
+
+EXEMPLOS DE NOME DE MÉTRICAS:
+- "EVA (0–10)" ou "Dor (EVA)"
+- "Pontuação/questionário (total)"
+- "Mobilidade", "Força", "1RM estimado (kg)"
+- "Função Global", "Qualidade do Sono", "Adesão ao Tratamento"
+
+REGRAS:
+1. O campo "value" deve ser um número coerente com o nome da métrica e o texto da evolução (pode ser > 10, ex.: totais de questionário, cargas, repetições).
+2. Se usar EVA ou escala 0–10, mantenha o valor dentro desse intervalo apenas para essa métrica.
+3. A data da métrica deve ser coerente com a evolução de origem.
+4. Não invente datas futuras.
+5. Use no máximo 5 tipos diferentes de métricas por paciente para manter o gráfico legível.
+6. Só gere métricas quando houver informação mínima para isso.
+
+FORMATO EXATO DE RESPOSTA (JSON PURO):
+{
+  "metrics": [
+    {
+      "name": "Exemplo de métrica",
+      "value": 3.5,
+      "date": "2026-03-18",
+      "sourceEvolutionId": "evolution-id-1"
+    }
+  ]
+}
+
+NÃO use markdown, não use comentários, não adicione texto fora do JSON.`,
+    });
+
+    const evolutionsSummary = patient.evolutions
+      .map((ev) => {
+        const dateIso = ev.date.toISOString().split("T")[0];
+        const content = (ev.content || "").slice(0, 1200);
+        return `- ID: ${ev.id}\n  Data: ${dateIso}\n  Texto: ${content}`;
+      })
+      .join("\n\n");
+
+    const prompt = `Paciente: ${patient.name}
+Diagnóstico principal (se houver): ${patient.diagnosis || "não informado"}
+
+Evoluções (da mais antiga para a mais recente):
+
+${evolutionsSummary}
+
+Gerar as métricas conforme o formato JSON especificado.`;
+
+    const result = await model.generateContent(prompt);
+    let text = result.response.text().trim();
+
+    text = text
+      .replace(/```json\n?/g, "")
+      .replace(/```\n?/g, "")
+      .trim();
+
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      text = jsonMatch[0];
+    }
+
+    const parsed = JSON.parse(text) as { metrics?: VisualMetric[] };
+    if (!parsed.metrics || !Array.isArray(parsed.metrics)) {
+      return [];
+    }
+
+    return parsed.metrics
+      .filter(
+        (m) =>
+          typeof m.name === "string" &&
+          typeof m.value === "number" &&
+          Number.isFinite(m.value) &&
+          typeof m.date === "string"
+      )
+      .map((m) => {
+        const v = Math.max(-1e7, Math.min(1e7, m.value));
+        return {
+          name: m.name.trim(),
+          value: v,
+          date: m.date.split("T")[0],
+          sourceEvolutionId: m.sourceEvolutionId,
+        };
+      });
+  } catch (error) {
+    console.error("[extractVisualMetricsForPatient] Erro:", error);
+    return [];
   }
 }

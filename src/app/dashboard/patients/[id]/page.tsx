@@ -23,12 +23,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { 
-  getPatientDetails, 
+import {
+  getPatientDetails,
   deleteEvolution,
   updatePatientSummary,
-  type PatientDetails 
+  type PatientDetails,
 } from "@/app/actions/patient";
+import { getCurrentPlan } from "@/app/actions/billing";
 import {
   LineChart,
   Line,
@@ -39,6 +40,9 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { useTheme } from "next-themes";
+import { VisualProgress } from "@/components/dashboard/VisualProgress";
+import { PatientExamFolder } from "@/components/dashboard/PatientExamFolder";
+import { getPatientExamFolderAccess } from "@/app/actions/patient-exams";
 
 export default function PatientDetailsPage() {
   const params = useParams();
@@ -53,6 +57,12 @@ export default function PatientDetailsPage() {
     evolutionId: "",
   });
   const [isDeleting, setIsDeleting] = useState(false);
+  const [userPlan, setUserPlan] = useState<string>("FREE");
+  const [examFolderAllowed, setExamFolderAllowed] = useState(false);
+  const isStarterPlus = userPlan === "STARTER" || userPlan === "PRO";
+  const [activeTab, setActiveTab] = useState<"history" | "visual" | "exams">(
+    "history"
+  );
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
@@ -69,8 +79,20 @@ export default function PatientDetailsPage() {
   useEffect(() => {
     const loadPatient = async () => {
       try {
-        const result = await getPatientDetails(patientId);
-        
+        const [result, planResult, examAccessResult] = await Promise.all([
+          getPatientDetails(patientId),
+          getCurrentPlan(),
+          getPatientExamFolderAccess(),
+        ]);
+
+        if (planResult.success && planResult.plan) {
+          setUserPlan(planResult.plan);
+        }
+
+        setExamFolderAllowed(
+          !!(examAccessResult.success && examAccessResult.allowed)
+        );
+
         if (!result.success || !result.patient) {
           toast.error(result.error || "Erro ao carregar paciente");
           return;
@@ -330,139 +352,191 @@ export default function PatientDetailsPage() {
           </CardContent>
         </Card>
 
-        {/* Gráfico de Métricas (se houver dados) */}
-        {metricsChartData && metricsChartData.length > 1 && (
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
-            <CardHeader>
-              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-cyan-500" />
-                Evolução da Dor (EVA)
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={metricsChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                    <XAxis 
-                      dataKey="sessao" 
-                      stroke={chartColors.axisStroke}
-                      tick={{ fill: chartColors.tickFill, fontSize: 12 }}
-                    />
-                    <YAxis 
-                      domain={[0, 10]}
-                      stroke={chartColors.axisStroke}
-                      tick={{ fill: chartColors.tickFill, fontSize: 12 }}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: chartColors.tooltipBg,
-                        border: `1px solid ${chartColors.tooltipBorder}`,
-                        borderRadius: '8px',
-                        color: chartColors.tooltipText,
-                      }}
-                    />
-                    <Line 
-                      type="monotone" 
-                      dataKey="valor" 
-                      stroke="#14b8a6" 
-                      strokeWidth={2}
-                      dot={{ fill: '#14b8a6', strokeWidth: 2 }}
-                      name="EVA"
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-        )}
+        {/* Tabs: Histórico x Evolução Visual x Exames/Documentos */}
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          <button
+            type="button"
+            onClick={() => setActiveTab("history")}
+            className={`px-4 py-2 rounded-full text-sm font-medium border transition-colors ${
+              activeTab === "history"
+                ? "bg-blue-600 text-white border-blue-600"
+                : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            Histórico
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("visual")}
+            className={`px-4 py-2 rounded-full text-sm font-medium border transition-colors ${
+              activeTab === "visual"
+                ? "bg-violet-600 text-white border-violet-600"
+                : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            Evolução Visual
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("exams")}
+            className={`px-4 py-2 rounded-full text-sm font-medium border transition-colors ${
+              activeTab === "exams"
+                ? "bg-amber-600 text-white border-amber-600"
+                : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            Exames / Documentos
+          </button>
+        </div>
 
-        {/* Histórico de Evoluções (Timeline) */}
-        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-          <CardHeader>
-            <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <FileText className="h-5 w-5 text-blue-500" />
-              Histórico de Evoluções
-            </CardTitle>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Ordenado da mais recente para a mais antiga
-            </p>
-          </CardHeader>
-          <CardContent>
-            {patient.evolutions.length === 0 ? (
-              <div className="text-center py-12">
-                <FileText className="h-12 w-12 mx-auto text-slate-400 dark:text-slate-600 mb-4" />
-                <p className="text-slate-600 dark:text-slate-400">Nenhuma evolução registrada</p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {patient.evolutions.map((evolution, index) => (
-                  <div 
-                    key={evolution.id}
-                    className="relative pl-6 pb-4 border-l-2 border-slate-200 dark:border-slate-700 last:border-l-0"
-                  >
-                    {/* Dot na timeline */}
-                    <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-800 border-2 border-blue-500" />
-                    
-                    {/* Card da evolução */}
-                    <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-4 ml-2">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-3">
-                          <div className="flex items-center gap-2 text-sm">
-                            <Calendar className="h-4 w-4 text-slate-500" />
-                            <span className="text-slate-700 dark:text-slate-300 font-medium">
-                              {formatDate(evolution.date)}
-                            </span>
-                            <span className="text-slate-500">
-                              @ {formatTime(evolution.date)}
-                            </span>
-                          </div>
-                          {index === 0 && (
-                            <Badge className="bg-green-500/20 text-green-400 border-green-500/30 text-xs">
-                              Mais recente
-                            </Badge>
-                          )}
-                        </div>
+        {activeTab === "exams" ? (
+          <PatientExamFolder patientId={patient.id} accessAllowed={examFolderAllowed} />
+        ) : activeTab === "visual" ? (
+          <VisualProgress
+            patientId={patient.id}
+            patientName={patient.name}
+            canShare={isStarterPlus}
+            canGenerateFromText={isStarterPlus}
+            canAnalyzeExamFile={examFolderAllowed}
+          />
+        ) : (
+          <>
+            {/* Gráfico de Métricas (se houver dados) */}
+            {metricsChartData && metricsChartData.length > 1 && (
+              <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
+                <CardHeader>
+                  <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <TrendingUp className="h-5 w-5 text-cyan-500" />
+                    Evolução da Dor (EVA)
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="h-64">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={metricsChartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
+                        <XAxis 
+                          dataKey="sessao" 
+                          stroke={chartColors.axisStroke}
+                          tick={{ fill: chartColors.tickFill, fontSize: 12 }}
+                        />
+                        <YAxis 
+                          domain={[0, 10]}
+                          stroke={chartColors.axisStroke}
+                          tick={{ fill: chartColors.tickFill, fontSize: 12 }}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: chartColors.tooltipBg,
+                            border: `1px solid ${chartColors.tooltipBorder}`,
+                            borderRadius: '8px',
+                            color: chartColors.tooltipText,
+                          }}
+                        />
+                        <Line 
+                          type="monotone" 
+                          dataKey="valor" 
+                          stroke="#14b8a6" 
+                          strokeWidth={2}
+                          dot={{ fill: '#14b8a6', strokeWidth: 2 }}
+                          name="EVA"
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Histórico de Evoluções (Timeline) */}
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+              <CardHeader>
+                <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <FileText className="h-5 w-5 text-blue-500" />
+                  Histórico de Evoluções
+                </CardTitle>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Ordenado da mais recente para a mais antiga
+                </p>
+              </CardHeader>
+              <CardContent>
+                {patient.evolutions.length === 0 ? (
+                  <div className="text-center py-12">
+                    <FileText className="h-12 w-12 mx-auto text-slate-400 dark:text-slate-600 mb-4" />
+                    <p className="text-slate-600 dark:text-slate-400">Nenhuma evolução registrada</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {patient.evolutions.map((evolution, index) => (
+                      <div 
+                        key={evolution.id}
+                        className="relative pl-6 pb-4 border-l-2 border-slate-200 dark:border-slate-700 last:border-l-0"
+                      >
+                        {/* Dot na timeline */}
+                        <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-800 border-2 border-blue-500" />
                         
-                        <div className="flex items-center gap-2">
-                          {evolution.pdfUrl && (
-                            <a
-                              href={evolution.pdfUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition-colors text-sm"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              Baixar
-                            </a>
-                          )}
-                          <ShareButton
-                            title={`Evolução - ${patient?.name || "Paciente"} - ${formatDate(evolution.date)}`}
-                            url={evolution.pdfUrl || (typeof window !== "undefined" ? window.location.href : "")}
-                            text={evolution.content?.slice(0, 200) || undefined}
-                          />
-                          <button
-                            onClick={() => setDeleteConfirm({ show: true, evolutionId: evolution.id })}
-                            className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-700/50 hover:bg-red-500/20 text-slate-600 dark:text-slate-400 hover:text-red-400 transition-colors"
-                            title="Deletar evolução"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                        {/* Card da evolução */}
+                        <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-4 ml-2">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-3">
+                              <div className="flex items-center gap-2 text-sm">
+                                <Calendar className="h-4 w-4 text-slate-500" />
+                                <span className="text-slate-700 dark:text-slate-300 font-medium">
+                                  {formatDate(evolution.date)}
+                                </span>
+                                <span className="text-slate-500">
+                                  @ {formatTime(evolution.date)}
+                                </span>
+                              </div>
+                              {index === 0 && (
+                                <Badge className="bg-green-500/20 text-green-400 border-green-500/30 text-xs">
+                                  Mais recente
+                                </Badge>
+                              )}
+                            </div>
+                            
+                            <div className="flex items-center gap-2">
+                              {evolution.pdfUrl && (
+                                <a
+                                  href={evolution.pdfUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition-colors text-sm"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  Baixar
+                                </a>
+                              )}
+                              <ShareButton
+                                title={`Evolução - ${patient?.name || "Paciente"} - ${formatDate(evolution.date)}`}
+                                url={evolution.pdfUrl || (typeof window !== "undefined" ? window.location.href : "")}
+                                text={evolution.content?.slice(0, 200) || undefined}
+                                hidden={!isStarterPlus}
+                              />
+                              <button
+                                onClick={() => setDeleteConfirm({ show: true, evolutionId: evolution.id })}
+                                className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-700/50 hover:bg-red-500/20 text-slate-600 dark:text-slate-400 hover:text-red-400 transition-colors"
+                                title="Deletar evolução"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+                          
+                          {/* Preview do conteúdo */}
+                          <p className="text-slate-600 dark:text-slate-400 text-sm line-clamp-3 leading-relaxed">
+                            {evolution.content?.slice(0, 300) || "Sem conteúdo disponível"}
+                            {(evolution.content?.length || 0) > 300 && "..."}
+                          </p>
                         </div>
                       </div>
-                      
-                      {/* Preview do conteúdo */}
-                      <p className="text-slate-600 dark:text-slate-400 text-sm line-clamp-3 leading-relaxed">
-                        {evolution.content?.slice(0, 300) || "Sem conteúdo disponível"}
-                        {(evolution.content?.length || 0) > 300 && "..."}
-                      </p>
-                    </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                )}
+              </CardContent>
+            </Card>
+          </>
+        )}
 
         {/* Modal de Confirmação de Deletar */}
         {deleteConfirm.show && (

@@ -22,11 +22,23 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
+function readRememberMeFromStorage(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return false;
+    const { email } = JSON.parse(saved) as { email?: string };
+    return Boolean(email);
+  } catch {
+    return false;
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
-  
+  const [rememberMe, setRememberMe] = useState(readRememberMeFromStorage);
+
   const {
     register,
     handleSubmit,
@@ -44,7 +56,6 @@ export default function LoginPage() {
         const { email, password } = JSON.parse(savedData);
         if (email) {
           setValue("email", email);
-          setRememberMe(true);
         }
         if (password) {
           setValue("password", password);
@@ -54,6 +65,14 @@ export default function LoginPage() {
       console.error("Erro ao carregar dados salvos:", error);
     }
   }, [setValue]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.get("reason") === "blocked") {
+      toast.error("Sua conta está bloqueada. Entre em contato com o suporte.");
+    }
+  }, []);
 
   const onSubmit = async (data: LoginFormValues) => {
     try {
@@ -75,7 +94,13 @@ export default function LoginPage() {
       }
 
       toast.success("Login realizado com sucesso!");
-      router.push("/dashboard");
+      let nextPath = "/dashboard";
+      if (typeof window !== "undefined") {
+        const p = new URLSearchParams(window.location.search);
+        const r = p.get("redirect");
+        if (r?.startsWith("/") && !r.startsWith("//")) nextPath = r;
+      }
+      router.push(nextPath);
     } catch (error) {
       console.error("Erro ao fazer login:", error);
       toast.error("Erro inesperado ao fazer login.");

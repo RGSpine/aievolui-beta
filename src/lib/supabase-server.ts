@@ -34,7 +34,7 @@ export async function createSupabaseServerClient() {
           );
         } catch {
           // O método `setAll` pode falhar em Server Components (read-only).
-          // Isso é seguro se o proxy/middleware estiver atualizando sessões.
+          // Isso é seguro se o proxy estiver atualizando sessões.
         }
       },
     },

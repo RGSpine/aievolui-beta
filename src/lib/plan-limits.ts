@@ -50,15 +50,28 @@ function isAdmin(email: string | null | undefined): boolean {
 }
 
 /**
+ * Plano armazenado + flag influenciador → tier usado em limites (PRO sem Stripe).
+ */
+export function effectivePlanForFeatures(
+  storedPlan: string | null | undefined,
+  isInfluencer: boolean
+): PlanType {
+  if (isInfluencer) return "PRO";
+  return (storedPlan === "STARTER" || storedPlan === "PRO" ? storedPlan : "FREE") as PlanType;
+}
+
+/**
  * Retorna os limites do plano. Planos desconhecidos são tratados como FREE.
  * Se email === ADMIN_EMAIL, retorna limites totais (Super Admin).
+ * Influenciadores recebem os mesmos limites do PRO.
  */
 export function getPlanLimits(
   userPlan: string | null | undefined,
-  email?: string | null
+  email?: string | null,
+  isInfluencer?: boolean
 ): PlanLimits {
   if (isAdmin(email)) return { ...ADMIN_LIMITS };
-  const plan = (userPlan === "STARTER" || userPlan === "PRO" ? userPlan : "FREE") as PlanType;
+  const plan = effectivePlanForFeatures(userPlan, !!isInfluencer);
   return { ...LIMITS[plan] };
 }
 
@@ -69,10 +82,11 @@ export function getPlanLimits(
 export function canCreateEvolution(
   userPlan: string | null | undefined,
   currentCount: number,
-  email?: string | null
+  email?: string | null,
+  isInfluencer?: boolean
 ): boolean {
   if (isAdmin(email)) return true;
-  const limits = getPlanLimits(userPlan, email);
+  const limits = getPlanLimits(userPlan, email, isInfluencer);
   return currentCount < limits.maxEvolutions;
 }
 
@@ -83,10 +97,11 @@ export function canCreateEvolution(
 export function canAddPatient(
   userPlan: string | null | undefined,
   currentCount: number,
-  email?: string | null
+  email?: string | null,
+  isInfluencer?: boolean
 ): boolean {
   if (isAdmin(email)) return true;
-  const limits = getPlanLimits(userPlan, email);
+  const limits = getPlanLimits(userPlan, email, isInfluencer);
   return currentCount < limits.maxPatients;
 }
 
@@ -96,9 +111,38 @@ export function canAddPatient(
  */
 export function canAnalyzeImages(
   userPlan: string | null | undefined,
-  email?: string | null
+  email?: string | null,
+  isInfluencer?: boolean
 ): boolean {
   if (isAdmin(email)) return true;
-  const limits = getPlanLimits(userPlan, email);
+  const limits = getPlanLimits(userPlan, email, isInfluencer);
   return limits.canAnalyzeImages;
+}
+
+/**
+ * Verifica se o plano é STARTER ou superior (STARTER, PRO).
+ * Features como detecção de homônimos, metas e compartilhamento gamificado
+ * requerem pelo menos STARTER. Super Admin sempre tem acesso.
+ */
+export function isStarterOrAbove(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  if (isAdmin(email)) return true;
+  if (isInfluencer) return true;
+  return userPlan === "STARTER" || userPlan === "PRO";
+}
+
+/**
+ * Pasta de Exames no perfil do paciente: apenas PRO (Super Admin ignora).
+ */
+export function canUsePatientExamFolder(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  if (isAdmin(email)) return true;
+  if (isInfluencer) return true;
+  return userPlan === "PRO";
 }

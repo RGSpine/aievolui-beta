@@ -3,9 +3,10 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { getGeminiModel } from "@/lib/gemini";
 import { extractTagFromMeta, normalizeToUmbrella } from "@/lib/clinical-taxonomy";
-import { canCreateEvolution } from "@/lib/plan-limits";
+import { canCreateEvolution, canAddPatient, isStarterOrAbove } from "@/lib/plan-limits";
+import { sanitizeText } from "@/lib/sanitize";
 
 // Interface para paciente com última evolução
 export interface PatientWithLastEvolution {
@@ -59,9 +60,9 @@ async function getAuthenticatedUser() {
   const dbUser = await prisma.user.findFirst({
     where: {
       OR: [
-        { id: authUser.id },
-        { email: authUser.email }
-      ]
+        { authUserId: authUser.id },
+        { email: authUser.email ?? "" },
+      ],
     },
     select: { id: true },
   });
@@ -228,9 +229,9 @@ export async function createPatient(
     const dbUser = await prisma.user.findFirst({
       where: {
         OR: [
-          { id: authUser.id },
-          { email: authUser.email }
-        ]
+          { authUserId: authUser.id },
+          { email: authUser.email ?? "" },
+        ],
       },
       select: { id: true },
     });
@@ -315,15 +316,46 @@ export async function saveEvolution(
       };
     }
 
-    // Feature gating: verificar limite de evoluções (Super Admin ignora)
+    // Feature gating: verificar limites do plano (Super Admin ignora)
     const userForLimit = await prisma.user.findUnique({
       where: { id: dbUser.id },
-      select: { plan: true, evolutionCount: true, email: true },
+      select: {
+        plan: true,
+        isInfluencer: true,
+        evolutionCount: true,
+        evolutionCountResetAt: true,
+        patientCount: true,
+        email: true,
+      },
     });
     if (!userForLimit) {
       return { success: false, error: "Usuário não encontrado." };
     }
-    if (!canCreateEvolution(userForLimit.plan, userForLimit.evolutionCount, userForLimit.email)) {
+
+    // Lazy reset mensal: se mudou o mês, zerar evolutionCount
+    let effectiveEvolutionCount = userForLimit.evolutionCount;
+    const now = new Date();
+    const lastReset = userForLimit.evolutionCountResetAt;
+    if (
+      !lastReset ||
+      lastReset.getUTCMonth() !== now.getUTCMonth() ||
+      lastReset.getUTCFullYear() !== now.getUTCFullYear()
+    ) {
+      await prisma.user.update({
+        where: { id: dbUser.id },
+        data: { evolutionCount: 0, evolutionCountResetAt: now },
+      });
+      effectiveEvolutionCount = 0;
+    }
+
+    if (
+      !canCreateEvolution(
+        userForLimit.plan,
+        effectiveEvolutionCount,
+        userForLimit.email,
+        userForLimit.isInfluencer
+      )
+    ) {
       return {
         success: false,
         error: "Limite de evoluções atingido. Faça upgrade para continuar.",
@@ -361,8 +393,21 @@ export async function saveEvolution(
       });
     }
 
-    // Se não existir, criar novo paciente
+    // Se não existir, verificar limite de pacientes e criar
     if (!patient) {
+      if (
+        !canAddPatient(
+          userForLimit.plan,
+          userForLimit.patientCount,
+          userForLimit.email,
+          userForLimit.isInfluencer
+        )
+      ) {
+        return {
+          success: false,
+          error: "Limite de pacientes atingido. Faça upgrade para cadastrar mais pacientes.",
+        };
+      }
       patient = await prisma.patient.create({
         data: {
           name: patientName,
@@ -370,6 +415,10 @@ export async function saveEvolution(
           diagnosis: data.patientDiagnosis?.trim() || null,
           userId: dbUser.id,
         },
+      });
+      await prisma.user.update({
+        where: { id: dbUser.id },
+        data: { patientCount: { increment: 1 } },
       });
       isNewPatient = true;
       console.log(`✅ [saveEvolution] Novo paciente criado: ${patientName}`);
@@ -387,10 +436,10 @@ export async function saveEvolution(
       console.log(`✅ [saveEvolution] Paciente existente encontrado: ${patientName}`);
     }
 
-    // Montar conteúdo completo (evolução + exames se houver)
-    let fullContent = data.content || "";
+    // Montar conteúdo completo (evolução + exames se houver) e sanitizar antes de persistir
+    let fullContent = sanitizeText(data.content || "");
     if (data.examsAnalysis && data.examsAnalysis.trim() !== "") {
-      fullContent += "\n\n---\n\nEXAMES COMPLEMENTARES:\n" + data.examsAnalysis;
+      fullContent += "\n\n---\n\nEXAMES COMPLEMENTARES:\n" + sanitizeText(data.examsAnalysis);
     }
 
     // Gerar tags para o Perfil Clínico
@@ -735,14 +784,7 @@ METRICAS: {"eva": [valores], "peso": [valores], ...} ou METRICAS: null se não h
 Seja objetivo e profissional. Não invente dados que não estejam nas evoluções.`;
 
     // Chamar Gemini
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      console.warn("[updatePatientSummary] GEMINI_API_KEY não configurada");
-      return { success: false, error: "API Key não configurada" };
-    }
-
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    const model = getGeminiModel();
 
     const result = await model.generateContent(prompt);
     const response = result.response.text();
@@ -976,6 +1018,15 @@ export async function findSimilarPatients(patientName: string): Promise<FindSimi
     const dbUser = await getAuthenticatedUser();
     if (!dbUser) {
       return { success: false, error: "Usuário não autenticado" };
+    }
+
+    // Detecção de homônimos requer STARTER ou superior
+    const userPlan = await prisma.user.findUnique({
+      where: { id: dbUser.id },
+      select: { plan: true, email: true, isInfluencer: true },
+    });
+    if (!userPlan || !isStarterOrAbove(userPlan.plan, userPlan.email, userPlan.isInfluencer)) {
+      return { success: true, similarPatients: [] };
     }
 
     // Buscar todos os pacientes do usuário

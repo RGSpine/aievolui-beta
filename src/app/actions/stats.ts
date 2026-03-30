@@ -164,7 +164,7 @@ function calculateStreak(evolutions: { createdAt: Date }[]): StreakStats {
   // Verificar se há atividade hoje ou ontem para começar a contar
   if (uniqueDays[0] === today || uniqueDays[0] === yesterday) {
     currentStreak = 1;
-    let expectedDate = new Date(uniqueDays[0]);
+    const expectedDate = new Date(uniqueDays[0]);
     
     for (let i = 1; i < uniqueDays.length; i++) {
       expectedDate.setDate(expectedDate.getDate() - 1);

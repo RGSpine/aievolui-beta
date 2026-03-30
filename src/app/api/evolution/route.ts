@@ -1,8 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { generateEvolution, reviseEvolutionContent } from "@/app/actions/ai";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
+import { prisma } from "@/lib/prisma";
+import { canAnalyzeImages } from "@/lib/plan-limits";
+
+const ALLOWED_AUDIO_MIME = new Set(["audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-m4a"]);
+const ALLOWED_EXAM_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024;  // 25 MB
+const MAX_EXAM_BYTES = 8 * 1024 * 1024;    // 8 MB
+const MAX_EXAM_FILES = 5;
+
+const EvolutionFormSchema = z.object({
+  mergeMode: z.boolean().default(false),
+  revisionMode: z.boolean().default(false),
+  existingContent: z.string().max(200_000).optional().nullable(),
+  revisionContent: z.string().max(200_000).optional().nullable(),
+});
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,15 +51,23 @@ export async function POST(request: NextRequest) {
     }
     // ===============================================
 
-    // Receber FormData do frontend
+    // Receber e validar FormData
     const formData = await request.formData();
-    
-    // Verificar modos especiais
-    const mergeMode = formData.get('mergeMode') === 'true';
-    const revisionMode = formData.get('revisionMode') === 'true';
-    const existingContent = formData.get('existingContent') as string | null;
-    const revisionContent = formData.get('revisionContent') as string | null;
-    
+
+    const parsedForm = EvolutionFormSchema.safeParse({
+      mergeMode: formData.get('mergeMode') === 'true',
+      revisionMode: formData.get('revisionMode') === 'true',
+      existingContent: formData.get('existingContent') as string | null,
+      revisionContent: formData.get('revisionContent') as string | null,
+    });
+    if (!parsedForm.success) {
+      return NextResponse.json(
+        { error: parsedForm.error.issues.map((i) => i.message).join("; ") },
+        { status: 400 }
+      );
+    }
+    const { mergeMode, revisionMode, existingContent, revisionContent } = parsedForm.data;
+
     // Modo de revisão: apenas organiza o texto existente
     if (revisionMode && revisionContent) {
       console.log(`📝 [DEBUG] Modo REVISÃO - organizando texto existente`);
@@ -56,23 +80,59 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result);
     }
     
-    // Recuperar áudio (agora opcional)
+    // Recuperar e validar áudio (opcional)
     const audioFile = formData.get('audio') as File | null;
     let audioBase64: string | null = null;
-    
+
     if (audioFile && audioFile.size > 0) {
-      // Converter áudio para base64
+      if (audioFile.size > MAX_AUDIO_BYTES) {
+        return NextResponse.json({ error: "Arquivo de áudio excede o limite de 25 MB." }, { status: 400 });
+      }
+      const audioMime = audioFile.type || "";
+      if (audioMime && !ALLOWED_AUDIO_MIME.has(audioMime)) {
+        return NextResponse.json({ error: `Tipo de áudio não permitido: ${audioMime}` }, { status: 400 });
+      }
       const audioArrayBuffer = await audioFile.arrayBuffer();
       const audioBuffer = Buffer.from(audioArrayBuffer);
       audioBase64 = audioBuffer.toString('base64');
-      console.log(`📥 [DEBUG] Áudio recebido: ${audioBuffer.length} bytes`);
-    } else {
-      console.log(`📥 [DEBUG] Nenhum áudio fornecido${mergeMode ? ' - modo MERGE' : ' - modo SOMENTE EXAMES'}`);
     }
-    
-    // Recuperar todos os arquivos de exame
+
+    // Recuperar e validar arquivos de exame
     const examFilesData = formData.getAll('examFiles') as File[];
+    if (examFilesData.length > MAX_EXAM_FILES) {
+      return NextResponse.json(
+        { error: `Máximo de ${MAX_EXAM_FILES} arquivos de exame por requisição.` },
+        { status: 400 }
+      );
+    }
+    for (const f of examFilesData) {
+      if (f.size > MAX_EXAM_BYTES) {
+        return NextResponse.json({ error: `Arquivo "${f.name}" excede o limite de 8 MB.` }, { status: 400 });
+      }
+      if (f.type && !ALLOWED_EXAM_MIME.has(f.type)) {
+        return NextResponse.json({ error: `Tipo de arquivo não permitido: ${f.type}` }, { status: 400 });
+      }
+    }
     console.log(`📥 [DEBUG] Recebidos ${examFilesData.length} arquivo(s) de exame via FormData`);
+
+    // Verificar se o plano permite análise de imagens (IA Clínica = PRO only)
+    let planAllowsImageAnalysis = true;
+    if (examFilesData.length > 0) {
+      const dbUser = await prisma.user.findFirst({
+        where: { OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }] },
+        select: { plan: true, email: true, isInfluencer: true },
+      });
+      if (dbUser && !canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+        planAllowsImageAnalysis = false;
+        if (!audioBase64) {
+          return NextResponse.json(
+            { error: "A análise de exames por IA é exclusiva do plano PRO. Faça upgrade para usar esta funcionalidade." },
+            { status: 403 }
+          );
+        }
+        console.log(`⚠️ [DEBUG] Plano não permite IA Clínica — exames ignorados, processando apenas áudio`);
+      }
+    }
     
     // Validar: precisa ter áudio OU exames (pelo menos um)
     if (!audioBase64 && examFilesData.length === 0) {
@@ -121,12 +181,12 @@ export async function POST(request: NextRequest) {
     
     console.log(`📤 [DEBUG] Enviando ${processedExamFiles.length} arquivo(s) processado(s) para generateEvolution`);
     
-    // Chamar generateEvolution com os dados processados
-    // Passar existingContent para merge se estiver no modo merge
+    // Chamar generateEvolution — exames só passam para IA se o plano permitir
+    const examFilesForAI = planAllowsImageAnalysis && processedExamFiles.length > 0 ? processedExamFiles : undefined;
     const result = await generateEvolution(
       audioBase64,
       null,
-      processedExamFiles.length > 0 ? processedExamFiles : undefined,
+      examFilesForAI,
       mergeMode && existingContent ? existingContent : undefined
     );
     

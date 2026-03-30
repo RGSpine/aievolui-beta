@@ -127,5 +127,5 @@ Verifique se a connection string do PostgreSQL está correta.
 Certifique-se de que a URI de redirecionamento no Google Console corresponde exatamente à URL do seu app.
 
 ### Middleware não funciona
-Verifique se o arquivo `src/middleware.ts` está na raiz de `src/` e não dentro de `app/`.
+Verifique se o arquivo `proxy.ts` está na raiz de `src/` e não dentro de `app/`.
 
