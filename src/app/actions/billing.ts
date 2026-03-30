@@ -107,6 +107,97 @@ export interface GetMyPlanLimitsResult {
   error?: string;
 }
 
+// ========== DADOS UNIFICADOS DO DASHBOARD ==========
+
+export interface DashboardData {
+  plan: PlanType;
+  isOwnerLifetimePro: boolean;
+  isInfluencer: boolean;
+  isAdmin: boolean;
+  totalPatients: number;
+  totalEvolutions: number;
+}
+
+export interface GetDashboardDataResult {
+  success: boolean;
+  data?: DashboardData;
+  error?: string;
+}
+
+/**
+ * Busca todos os dados necessários para o dashboard em uma única chamada.
+ * Faz UMA autenticação Supabase (evita race-condition de JWT refresh em paralelo).
+ */
+export async function getDashboardData(): Promise<GetDashboardDataResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.id) {
+      return { success: false, error: "Não autenticado." };
+    }
+
+    const { hasAdminRole } = await import("@/lib/plan-limits");
+
+    const dbUser = await prisma.user.findFirst({
+      where: {
+        OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
+      },
+      select: {
+        id: true,
+        plan: true,
+        email: true,
+        role: true,
+        isInfluencer: true,
+      },
+    });
+
+    if (!dbUser) {
+      return { success: false, error: "Usuário não encontrado." };
+    }
+
+    const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
+
+    const ownerLifetime = isPlatformOwnerEmail(sessionEmail);
+    const plan: PlanType = ownerLifetime
+      ? "PRO"
+      : dbUser.isInfluencer
+        ? "PRO"
+        : dbUser.plan === "PRO"
+          ? "PRO"
+          : dbUser.plan === "STARTER"
+            ? "STARTER"
+            : "FREE";
+
+    const isAdmin = hasAdminRole(dbUser.role, sessionEmail);
+
+    const [totalPatients, totalEvolutions] = await Promise.all([
+      prisma.patient.count({ where: { userId: dbUser.id } }),
+      prisma.evolution.count({ where: { patient: { userId: dbUser.id } } }),
+    ]);
+
+    return {
+      success: true,
+      data: {
+        plan,
+        isOwnerLifetimePro: ownerLifetime,
+        isInfluencer: dbUser.isInfluencer,
+        isAdmin,
+        totalPatients,
+        totalEvolutions,
+      },
+    };
+  } catch (error) {
+    console.error("[getDashboardData]", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao carregar dados do dashboard.",
+    };
+  }
+}
+
+// ========== LIMITES DO PLANO ==========
+
 export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
   try {
     const supabase = await createSupabaseServerClient();

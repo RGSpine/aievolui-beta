@@ -62,6 +62,7 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
     const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
 
     if (authError || !authUser) {
+      console.warn("[getCurrentAdmin] Não autenticado:", authError?.message);
       return { success: false, isAdmin: false, error: "Usuário não autenticado" };
     }
 
@@ -91,10 +92,13 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
     });
 
     if (!dbUser) {
+      console.warn("[getCurrentAdmin] Usuário não encontrado. authId:", authUser.id, "authEmail:", authUser.email);
       return { success: false, isAdmin: false, error: "Usuário não encontrado no banco" };
     }
 
     const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
+    console.log("[getCurrentAdmin] authEmail:", authUser.email, "dbEmail:", dbUser.email, "resolved:", sessionEmail, "role:", dbUser.role);
+
     if (!hasAdminRole(dbUser.role, sessionEmail)) {
       return { success: true, isAdmin: false };
     }
@@ -105,7 +109,7 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
       user: { ...dbUser, role: Role.ADMIN },
     };
   } catch (error) {
-    console.error("❌ [getCurrentAdmin] Erro ao verificar admin:", error);
+    console.error("[getCurrentAdmin] Erro ao verificar admin:", error);
     return { success: false, isAdmin: false, error: "Erro ao verificar permissões" };
   }
 }

@@ -7,9 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { FileText, Users, Plus, Activity, LogOut, Loader2, Shield, User, Sparkles, MessageSquareText } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
-import { getCurrentAdmin } from "@/app/actions/admin";
-import { getMyStats, type UserStats } from "@/app/actions/patient";
-import { getCurrentPlan } from "@/app/actions/billing";
+import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
 
 function DashboardContent() {
@@ -19,7 +17,8 @@ function DashboardContent() {
 
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [stats, setStats] = useState<UserStats | null>(null);
+  const [totalPatients, setTotalPatients] = useState(0);
+  const [totalEvolutions, setTotalEvolutions] = useState(0);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
   const [plan, setPlan] = useState<"FREE" | "STARTER" | "PRO" | null>(null);
   const [isOwnerLifetimePro, setIsOwnerLifetimePro] = useState(false);
@@ -31,10 +30,13 @@ function DashboardContent() {
     checkoutToastShown.current = true;
     if (checkout === "success") {
       toast.success("Assinatura concluída! Seu plano será atualizado em instantes.");
-      getCurrentPlan().then((planResult) => {
-        if (planResult.success && planResult.plan) {
-          setPlan(planResult.plan);
-          setIsOwnerLifetimePro(!!planResult.isOwnerLifetimePro);
+      getDashboardData().then((result) => {
+        if (result.success && result.data) {
+          setPlan(result.data.plan);
+          setIsOwnerLifetimePro(result.data.isOwnerLifetimePro);
+          setIsAdmin(result.data.isAdmin);
+          setTotalPatients(result.data.totalPatients);
+          setTotalEvolutions(result.data.totalEvolutions);
         } else setPlan("FREE");
       });
       router.replace("/dashboard", { scroll: false });
@@ -43,31 +45,31 @@ function DashboardContent() {
     }
   }, [searchParams, router]);
 
-  // Verificar admin, estatísticas e plano
+  // Busca unificada: 1 chamada Supabase = plano + admin + stats (sem race-condition de JWT)
   useEffect(() => {
-    const loadData = async () => {
-      try {
-        const [adminResult, statsResult, planResult] = await Promise.all([
-          getCurrentAdmin(),
-          getMyStats(),
-          getCurrentPlan(),
-        ]);
-
-        if (adminResult.success && adminResult.isAdmin) setIsAdmin(true);
-        if (statsResult.success && statsResult.stats) setStats(statsResult.stats);
-        // Sempre definir plano: evita loading infinito se a action falhar
-        if (planResult.success && planResult.plan) {
-          setPlan(planResult.plan);
-          setIsOwnerLifetimePro(!!planResult.isOwnerLifetimePro);
-        } else setPlan("FREE");
-      } catch (error) {
-        console.error("Erro ao carregar dados:", error);
-        setPlan("FREE");
-      } finally {
-        setIsLoadingStats(false);
-      }
-    };
-    loadData();
+    let mounted = true;
+    getDashboardData()
+      .then((result) => {
+        if (!mounted) return;
+        if (result.success && result.data) {
+          setPlan(result.data.plan);
+          setIsOwnerLifetimePro(result.data.isOwnerLifetimePro);
+          setIsAdmin(result.data.isAdmin);
+          setTotalPatients(result.data.totalPatients);
+          setTotalEvolutions(result.data.totalEvolutions);
+        } else {
+          console.error("[dashboard] getDashboardData erro:", result.error);
+          setPlan("FREE");
+        }
+      })
+      .catch((err) => {
+        console.error("[dashboard] getDashboardData falhou:", err);
+        if (mounted) setPlan("FREE");
+      })
+      .finally(() => {
+        if (mounted) setIsLoadingStats(false);
+      });
+    return () => { mounted = false; };
   }, []);
 
   const handleLogout = async () => {
@@ -179,7 +181,7 @@ function DashboardContent() {
                     {isLoadingStats ? (
                       <Loader2 className="w-4 h-4 animate-spin inline" />
                     ) : (
-                      stats?.totalPatients ?? 0
+                      totalPatients
                     )}
                   </span>
                 </div>
@@ -212,7 +214,7 @@ function DashboardContent() {
                       {isLoadingStats ? (
                         <Loader2 className="w-4 h-4 animate-spin inline" />
                       ) : (
-                        stats?.totalEvolutions ?? 0
+                        totalEvolutions
                       )}
                     </span>
                   </div>
@@ -222,7 +224,7 @@ function DashboardContent() {
                       {isLoadingStats ? (
                         <Loader2 className="w-4 h-4 animate-spin inline" />
                       ) : (
-                        stats?.totalPatients ?? 0
+                        totalPatients
                       )}
                     </span>
                   </div>
