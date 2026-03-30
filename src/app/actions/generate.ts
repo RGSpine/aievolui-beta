@@ -1,6 +1,5 @@
 "use server";
 
-import jsPDF from "jspdf";
 import { sendEvolutionEmail } from "@/lib/email";
 import { saveEvolution } from "./patient";
 import { persistEvolutionExamAttachmentsSilently } from "./patient-exams";
@@ -63,6 +62,8 @@ export async function generatePDF(
       // Ignorar erros de autenticação - dados do profissional virão do formulário
     }
 
+    // Import dinâmico: evita Turbopack/Webpack puxar jspdf.node + fflate com Worker dinâmico no build
+    const { default: jsPDF } = await import("jspdf");
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
     const margin = 20;

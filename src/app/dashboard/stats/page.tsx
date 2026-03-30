@@ -55,7 +55,6 @@ import {
   BarChart,
   Bar,
 } from "recharts";
-import jsPDF from "jspdf";
 import { useTheme } from "next-themes";
 
 type ChartView = 'daily' | 'weekly' | 'monthly';
@@ -293,6 +292,8 @@ export default function StatsPage() {
     setIsExporting(true);
     
     try {
+      // Dynamic import evita resolução de jspdf/fflate no SSR durante `next build` (Vercel)
+      const { default: jsPDF } = await import("jspdf");
       const doc = new jsPDF();
       const pageWidth = doc.internal.pageSize.getWidth();
       let y = 20;
