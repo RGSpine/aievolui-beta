@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { Role } from "@prisma/client";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
-import { hasAdminRole } from "@/lib/plan-limits";
+import { hasAdminRole, resolveSessionEmail } from "@/lib/plan-limits";
 
 export default async function AdminLayout({
   children,
@@ -26,14 +26,14 @@ export default async function AdminLayout({
         { email: authUser.email ?? "" },
       ],
     },
-    select: { role: true, isBlocked: true },
+    select: { role: true, isBlocked: true, email: true },
   });
 
   if (!dbUser || dbUser.isBlocked) {
     redirect("/login");
   }
 
-  if (!hasAdminRole(dbUser.role, authUser.email)) {
+  if (!hasAdminRole(dbUser.role, resolveSessionEmail(authUser.email, dbUser.email))) {
     redirect("/dashboard");
   }
 

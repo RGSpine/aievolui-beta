@@ -104,6 +104,7 @@ function PlanosContent() {
   const plan = result?.plan ?? "FREE";
   const planInterval = result?.planInterval;
   const isInfluencer = result?.isInfluencer === true;
+  const isOwnerLifetimePro = result?.isOwnerLifetimePro === true;
   const isLoading = result === null;
   const interval = isAnnual ? "ANNUAL" : "MONTHLY";
 
@@ -186,7 +187,7 @@ function PlanosContent() {
                         </span>
                       )}
                     </span>
-                    {result?.currentPeriodEnd && !isInfluencer && (
+                    {result?.currentPeriodEnd && !isInfluencer && !isOwnerLifetimePro && (
                       <span className="text-sm text-slate-500 dark:text-slate-400">
                         Renovação em {formatRenewalDate(result.currentPeriodEnd)}
                       </span>
@@ -195,6 +196,10 @@ function PlanosContent() {
                   {isInfluencer ? (
                     <p className="text-sm text-emerald-700 dark:text-emerald-400 text-right max-w-xs sm:max-w-md">
                       Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
+                    </p>
+                  ) : isOwnerLifetimePro ? (
+                    <p className="text-sm text-violet-700 dark:text-violet-400 text-right max-w-xs sm:max-w-md">
+                      Plano PRO vitalício (dono da plataforma). Sem assinatura Stripe.
                     </p>
                   ) : (
                     <ManageSubscriptionButton className="w-auto shrink-0" />

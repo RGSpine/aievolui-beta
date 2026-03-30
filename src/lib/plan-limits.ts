@@ -20,6 +20,20 @@ export function hasAdminRole(role: string | null | undefined, email: string | nu
   return role === "ADMIN";
 }
 
+/**
+ * E-mail para checagem de dono/admin: prioriza o da sessão Supabase; fallback no registro Prisma
+ * (em deploy o JWT às vezes não inclui `email` dependendo da versão do cliente / cookies).
+ */
+export function resolveSessionEmail(
+  authEmail: string | null | undefined,
+  dbEmail: string | null | undefined
+): string | null {
+  const fromAuth = typeof authEmail === "string" ? authEmail.trim() : "";
+  if (fromAuth) return fromAuth;
+  const fromDb = typeof dbEmail === "string" ? dbEmail.trim() : "";
+  return fromDb || null;
+}
+
 export interface PlanLimits {
   maxEvolutions: number;
   maxPatients: number;

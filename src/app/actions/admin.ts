@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { Role } from "@prisma/client";
-import { hasAdminRole, isPlatformOwnerEmail } from "@/lib/plan-limits";
+import { hasAdminRole, isPlatformOwnerEmail, resolveSessionEmail } from "@/lib/plan-limits";
 
 export interface AdminUser {
   id: string;
@@ -94,7 +94,8 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
       return { success: false, isAdmin: false, error: "Usuário não encontrado no banco" };
     }
 
-    if (!hasAdminRole(dbUser.role, authUser.email)) {
+    const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
+    if (!hasAdminRole(dbUser.role, sessionEmail)) {
       return { success: true, isAdmin: false };
     }
 

@@ -22,6 +22,7 @@ function DashboardContent() {
   const [stats, setStats] = useState<UserStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
   const [plan, setPlan] = useState<"FREE" | "STARTER" | "PRO" | null>(null);
+  const [isOwnerLifetimePro, setIsOwnerLifetimePro] = useState(false);
 
   // Toast ao retornar do checkout Stripe
   useEffect(() => {
@@ -31,8 +32,10 @@ function DashboardContent() {
     if (checkout === "success") {
       toast.success("Assinatura concluída! Seu plano será atualizado em instantes.");
       getCurrentPlan().then((planResult) => {
-        if (planResult.success && planResult.plan) setPlan(planResult.plan);
-        else setPlan("FREE");
+        if (planResult.success && planResult.plan) {
+          setPlan(planResult.plan);
+          setIsOwnerLifetimePro(!!planResult.isOwnerLifetimePro);
+        } else setPlan("FREE");
       });
       router.replace("/dashboard", { scroll: false });
     } else if (checkout === "cancelled") {
@@ -53,7 +56,10 @@ function DashboardContent() {
         if (adminResult.success && adminResult.isAdmin) setIsAdmin(true);
         if (statsResult.success && statsResult.stats) setStats(statsResult.stats);
         // Sempre definir plano: evita loading infinito se a action falhar
-        setPlan(planResult.success && planResult.plan ? planResult.plan : "FREE");
+        if (planResult.success && planResult.plan) {
+          setPlan(planResult.plan);
+          setIsOwnerLifetimePro(!!planResult.isOwnerLifetimePro);
+        } else setPlan("FREE");
       } catch (error) {
         console.error("Erro ao carregar dados:", error);
         setPlan("FREE");
@@ -117,7 +123,11 @@ function DashboardContent() {
                     )}
                   </div>
                   <span className="text-sm text-slate-600 dark:text-slate-400">
-                    {plan === "PRO" || plan === "STARTER" ? "Plano ativo" : "Ver planos e assinar"}
+                    {isOwnerLifetimePro
+                      ? "Plano PRO vitalício (dono)"
+                      : plan === "PRO" || plan === "STARTER"
+                        ? "Plano ativo"
+                        : "Ver planos e assinar"}
                   </span>
                 </div>
                 <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400 text-sm font-semibold group-hover:bg-blue-500/25 dark:group-hover:bg-blue-500/30 transition-colors">

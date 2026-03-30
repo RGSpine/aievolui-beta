@@ -2,7 +2,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { getPlanLimits, type PlanLimits } from "@/lib/plan-limits";
+import {
+  getPlanLimits,
+  isPlatformOwnerEmail,
+  resolveSessionEmail,
+  type PlanLimits,
+} from "@/lib/plan-limits";
 
 export type PlanType = "FREE" | "STARTER" | "PRO";
 
@@ -13,6 +18,8 @@ export interface GetCurrentPlanResult {
   currentPeriodEnd?: Date | null;
   /** PRO via parceria; sem assinatura Stripe */
   isInfluencer?: boolean;
+  /** Dono da plataforma (ADMIN_EMAIL): PRO sem Stripe, sem cobrança */
+  isOwnerLifetimePro?: boolean;
   error?: string;
 }
 
@@ -32,11 +39,29 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       where: {
         OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
       },
-      select: { plan: true, planInterval: true, currentPeriodEnd: true, isInfluencer: true },
+      select: {
+        plan: true,
+        planInterval: true,
+        currentPeriodEnd: true,
+        isInfluencer: true,
+        email: true,
+      },
     });
 
     if (!dbUser) {
       return { success: false, error: "Usuário não encontrado." };
+    }
+
+    const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
+    if (isPlatformOwnerEmail(sessionEmail)) {
+      return {
+        success: true,
+        plan: "PRO",
+        planInterval: null,
+        currentPeriodEnd: null,
+        isInfluencer: false,
+        isOwnerLifetimePro: true,
+      };
     }
 
     if (dbUser.isInfluencer) {
@@ -96,13 +121,16 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
     if (!dbUser) {
       return { success: false, error: "Usuário não encontrado." };
     }
-    const plan: PlanType = dbUser.isInfluencer
+    const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
+    const plan: PlanType = isPlatformOwnerEmail(sessionEmail)
       ? "PRO"
-      : dbUser.plan === "PRO"
+      : dbUser.isInfluencer
         ? "PRO"
-        : dbUser.plan === "STARTER"
-          ? "STARTER"
-          : "FREE";
+        : dbUser.plan === "PRO"
+          ? "PRO"
+          : dbUser.plan === "STARTER"
+            ? "STARTER"
+            : "FREE";
     const limits = getPlanLimits(dbUser.plan, dbUser.email, dbUser.isInfluencer);
     return { success: true, limits, plan };
   } catch (error) {
