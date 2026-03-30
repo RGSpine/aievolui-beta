@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { cleanupGhostPatients } from "@/app/actions/patient";
+import { hasAdminRole } from "@/lib/plan-limits";
 
 /**
  * Remove pacientes fantasma (0 evoluções) em todo o sistema.
@@ -26,7 +27,7 @@ export async function GET() {
       select: { role: true },
     });
 
-    if (!dbUser || dbUser.role !== "ADMIN") {
+    if (!dbUser || !hasAdminRole(dbUser.role, authUser.email)) {
       return NextResponse.json(
         { success: false, message: "Acesso negado. Apenas administradores." },
         { status: 403 }

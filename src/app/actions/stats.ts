@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { normalizeToUmbrella } from "@/lib/clinical-taxonomy";
+import { hasAdminRole } from "@/lib/plan-limits";
 
 // ============ TIPOS PARA CLINICAL STATS ============
 
@@ -477,7 +478,7 @@ export async function fixPatientOwnershipSmart(): Promise<FixResult> {
       select: { id: true, role: true },
     });
 
-    if (!adminUser || adminUser.role !== 'ADMIN') {
+    if (!adminUser || !hasAdminRole(adminUser.role, authUser.email)) {
       return { success: false, message: "Apenas administradores podem executar esta ação" };
     }
 

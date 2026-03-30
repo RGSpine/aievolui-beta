@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getGeminiModel } from "@/lib/gemini";
 import { extractTagFromMeta, normalizeToUmbrella } from "@/lib/clinical-taxonomy";
-import { canCreateEvolution, canAddPatient, isStarterOrAbove } from "@/lib/plan-limits";
+import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
 
 // Interface para paciente com última evolução
@@ -1146,7 +1146,7 @@ export async function cleanupGhostPatients(): Promise<{
       where: { email: authUser.email },
       select: { role: true },
     });
-    if (!dbUser || dbUser.role !== "ADMIN") {
+    if (!dbUser || !hasAdminRole(dbUser.role, authUser.email)) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 

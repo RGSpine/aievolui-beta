@@ -3,6 +3,7 @@
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, LOGIN_RATE_LIMIT, SIGNUP_RATE_LIMIT } from "@/lib/rate-limit";
+import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 
 export interface SignupActionResult {
   success: boolean;
@@ -278,6 +279,23 @@ export async function loginAction(email: string, password: string): Promise<Logi
         });
       } catch {
         // Não falha o login
+      }
+    }
+
+    // Dono da plataforma: sempre ADMIN no Prisma (painel /admin, APIs e consistência)
+    if (data.user.email && isPlatformOwnerEmail(data.user.email)) {
+      try {
+        await prisma.user.updateMany({
+          where: {
+            OR: [
+              { email: { equals: data.user.email, mode: "insensitive" } },
+              { id: data.user.id },
+            ],
+          },
+          data: { role: "ADMIN" },
+        });
+      } catch (e) {
+        console.warn("[login] Não foi possível garantir role ADMIN para o dono:", e);
       }
     }
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getClinicalStats } from "@/app/actions/stats";
+import { hasAdminRole } from "@/lib/plan-limits";
 
 /**
  * API para testar a normalização de tags
@@ -27,7 +28,7 @@ export async function GET() {
       return NextResponse.json({ success: false, message: "Usuário não encontrado" }, { status: 404 });
     }
 
-    if (currentUser.role !== "ADMIN") {
+    if (!hasAdminRole(currentUser.role, authUser.email)) {
       return NextResponse.json({ success: false, message: "Acesso negado. Apenas administradores." }, { status: 403 });
     }
 

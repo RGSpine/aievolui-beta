@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { fixPatientOwnershipSmart } from "@/app/actions/stats";
+import { hasAdminRole } from "@/lib/plan-limits";
 
 /**
  * API Route para corrigir a propriedade dos pacientes
@@ -23,7 +24,7 @@ export async function GET() {
       select: { id: true, role: true },
     });
 
-    if (!dbUser || dbUser.role !== "ADMIN") {
+    if (!dbUser || !hasAdminRole(dbUser.role, authUser.email)) {
       return NextResponse.json({ success: false, message: "Acesso negado. Apenas administradores." }, { status: 403 });
     }
 

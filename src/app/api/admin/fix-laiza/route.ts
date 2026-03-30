@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { hasAdminRole } from "@/lib/plan-limits";
 
 /**
  * Vincula a paciente Laiza ao usuário admin (robertoguanaes@gmail.com)
@@ -22,7 +23,7 @@ export async function GET() {
       select: { id: true, email: true, role: true },
     });
 
-    if (!currentUser || currentUser.role !== 'ADMIN') {
+    if (!currentUser || !hasAdminRole(currentUser.role, authUser.email)) {
       return NextResponse.json({ success: false, message: "Apenas admins" }, { status: 403 });
     }
 

@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { hasAdminRole } from "@/lib/plan-limits";
 
 /**
  * API Route para limpar evoluções duplicadas
@@ -27,7 +28,7 @@ export async function GET() {
       where: { email: authUser.email },
     });
 
-    if (!dbUser || dbUser.role !== "ADMIN") {
+    if (!dbUser || !hasAdminRole(dbUser.role, authUser.email)) {
       return NextResponse.json(
         { success: false, message: "Acesso negado. Apenas administradores." },
         { status: 403 }

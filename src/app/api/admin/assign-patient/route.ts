@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { hasAdminRole } from "@/lib/plan-limits";
 
 /**
  * API Route para atribuir um paciente a um usuário
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
       select: { id: true, role: true },
     });
 
-    if (!adminUser || adminUser.role !== 'ADMIN') {
+    if (!adminUser || !hasAdminRole(adminUser.role, authUser.email)) {
       return NextResponse.json({ success: false, message: "Apenas admins" }, { status: 403 });
     }
 

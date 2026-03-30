@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { Role } from "@prisma/client";
+import { hasAdminRole, isPlatformOwnerEmail } from "@/lib/plan-limits";
 
 export interface AdminUser {
   id: string;
@@ -93,11 +94,15 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
       return { success: false, isAdmin: false, error: "Usuário não encontrado no banco" };
     }
 
-    if (dbUser.role !== "ADMIN") {
+    if (!hasAdminRole(dbUser.role, authUser.email)) {
       return { success: true, isAdmin: false };
     }
 
-    return { success: true, isAdmin: true, user: dbUser };
+    return {
+      success: true,
+      isAdmin: true,
+      user: { ...dbUser, role: Role.ADMIN },
+    };
   } catch (error) {
     console.error("❌ [getCurrentAdmin] Erro ao verificar admin:", error);
     return { success: false, isAdmin: false, error: "Erro ao verificar permissões" };
@@ -203,6 +208,10 @@ export async function deleteUser(userId: string): Promise<DeleteUserResult> {
       return { success: false, error: "Usuário não encontrado." };
     }
 
+    if (isPlatformOwnerEmail(userToDelete.email)) {
+      return { success: false, error: "Não é possível remover o administrador principal da plataforma." };
+    }
+
     // Salvar dados para remarketing (admin)
     await prisma.remarketingContact.create({
       data: {
@@ -248,6 +257,14 @@ export async function updateUserRole(userId: string, newRole: Role): Promise<Del
       return { success: false, error: "Você não pode alterar seu próprio cargo." };
     }
 
+    const targetUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    if (targetUser && isPlatformOwnerEmail(targetUser.email)) {
+      return { success: false, error: "O cargo do administrador principal não pode ser alterado." };
+    }
+
     // Atualiza o role
     await prisma.user.update({
       where: { id: userId },
@@ -281,15 +298,19 @@ export async function toggleUserBlockStatus(
     // Verifica se o usuário existe
     const userToUpdate = await prisma.user.findUnique({
       where: { id: userId },
-      select: { role: true },
+      select: { role: true, email: true },
     });
 
     if (!userToUpdate) {
       return { success: false, error: "Usuário não encontrado." };
     }
 
+    if (isPlatformOwnerEmail(userToUpdate.email)) {
+      return { success: false, error: "Não é possível bloquear o administrador principal." };
+    }
+
     // Não permitir bloquear outros admins
-    if (userToUpdate.role === "ADMIN" && !currentStatus) {
+    if (!currentStatus && userToUpdate.role === "ADMIN") {
       return { success: false, error: "Não é possível bloquear outro administrador." };
     }
 

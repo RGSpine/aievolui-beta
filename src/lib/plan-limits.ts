@@ -6,8 +6,19 @@
 
 export type PlanType = "FREE" | "STARTER" | "PRO";
 
-/** E-mail do dono do SaaS: acesso total (limites ignorados). */
+/** E-mail do dono do SaaS: acesso total (limites ignorados) e painel /admin. */
 export const ADMIN_EMAIL = "robertoguanaes@gmail.com";
+
+/** Dono da plataforma (comparado sem case). */
+export function isPlatformOwnerEmail(email: string | null | undefined): boolean {
+  return typeof email === "string" && email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
+}
+
+/** Acesso ao painel admin e APIs administrativas: role ADMIN no banco OU e-mail do dono. */
+export function hasAdminRole(role: string | null | undefined, email: string | null | undefined): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  return role === "ADMIN";
+}
 
 export interface PlanLimits {
   maxEvolutions: number;
@@ -45,9 +56,6 @@ const ADMIN_LIMITS: PlanLimits = {
   canAnalyzeImages: true,
 };
 
-function isAdmin(email: string | null | undefined): boolean {
-  return typeof email === "string" && email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
-}
 
 /**
  * Plano armazenado + flag influenciador → tier usado em limites (PRO sem Stripe).
@@ -70,7 +78,7 @@ export function getPlanLimits(
   email?: string | null,
   isInfluencer?: boolean
 ): PlanLimits {
-  if (isAdmin(email)) return { ...ADMIN_LIMITS };
+  if (isPlatformOwnerEmail(email)) return { ...ADMIN_LIMITS };
   const plan = effectivePlanForFeatures(userPlan, !!isInfluencer);
   return { ...LIMITS[plan] };
 }
@@ -85,7 +93,7 @@ export function canCreateEvolution(
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isAdmin(email)) return true;
+  if (isPlatformOwnerEmail(email)) return true;
   const limits = getPlanLimits(userPlan, email, isInfluencer);
   return currentCount < limits.maxEvolutions;
 }
@@ -100,7 +108,7 @@ export function canAddPatient(
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isAdmin(email)) return true;
+  if (isPlatformOwnerEmail(email)) return true;
   const limits = getPlanLimits(userPlan, email, isInfluencer);
   return currentCount < limits.maxPatients;
 }
@@ -114,7 +122,7 @@ export function canAnalyzeImages(
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isAdmin(email)) return true;
+  if (isPlatformOwnerEmail(email)) return true;
   const limits = getPlanLimits(userPlan, email, isInfluencer);
   return limits.canAnalyzeImages;
 }
@@ -129,7 +137,7 @@ export function isStarterOrAbove(
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isAdmin(email)) return true;
+  if (isPlatformOwnerEmail(email)) return true;
   if (isInfluencer) return true;
   return userPlan === "STARTER" || userPlan === "PRO";
 }
@@ -142,7 +150,7 @@ export function canUsePatientExamFolder(
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isAdmin(email)) return true;
+  if (isPlatformOwnerEmail(email)) return true;
   if (isInfluencer) return true;
   return userPlan === "PRO";
 }

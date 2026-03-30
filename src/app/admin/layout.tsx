@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Role } from "@prisma/client";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { hasAdminRole } from "@/lib/plan-limits";
 
 export default async function AdminLayout({
   children,
@@ -32,7 +33,7 @@ export default async function AdminLayout({
     redirect("/login");
   }
 
-  if (dbUser.role !== Role.ADMIN) {
+  if (!hasAdminRole(dbUser.role, authUser.email)) {
     redirect("/dashboard");
   }
 
