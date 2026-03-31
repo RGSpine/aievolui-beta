@@ -3,10 +3,18 @@
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { getGeminiModel } from "@/lib/gemini";
-import { extractTagFromMeta, normalizeToUmbrella } from "@/lib/clinical-taxonomy";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
+
+// Lazy-loaded: pesados para cold-start serverless; carregados só quando necessários
+async function lazyGemini() {
+  const { getGeminiModel } = await import("@/lib/gemini");
+  return getGeminiModel;
+}
+async function lazyTaxonomy() {
+  const mod = await import("@/lib/clinical-taxonomy");
+  return { extractTagFromMeta: mod.extractTagFromMeta, normalizeToUmbrella: mod.normalizeToUmbrella };
+}
 
 // Interface para paciente com última evolução
 export interface PatientWithLastEvolution {
@@ -446,14 +454,15 @@ export async function saveEvolution(
     let tags: string[] = [];
     
     // Tentar extrair tags do clinicalMeta (se enviado pelo frontend)
+    const taxonomy = await lazyTaxonomy();
     if (data.clinicalMeta) {
-      tags = extractTagFromMeta(data.clinicalMeta);
+      tags = taxonomy.extractTagFromMeta(data.clinicalMeta);
       console.log(`[saveEvolution] Tags do clinicalMeta: ${tags.join(', ') || 'nenhuma'}`);
     }
     
     // Se não conseguiu tags do clinicalMeta, tentar extrair do diagnóstico
     if (tags.length === 0 && data.patientDiagnosis) {
-      const diagTag = normalizeToUmbrella(data.patientDiagnosis);
+      const diagTag = taxonomy.normalizeToUmbrella(data.patientDiagnosis);
       if (diagTag) {
         tags = [diagTag];
         console.log(`[saveEvolution] Tag do diagnóstico: ${diagTag}`);
@@ -784,6 +793,7 @@ METRICAS: {"eva": [valores], "peso": [valores], ...} ou METRICAS: null se não h
 Seja objetivo e profissional. Não invente dados que não estejam nas evoluções.`;
 
     // Chamar Gemini
+    const getGeminiModel = await lazyGemini();
     const model = getGeminiModel();
 
     const result = await model.generateContent(prompt);
