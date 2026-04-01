@@ -12,6 +12,10 @@ import {
   professionalActionsStoredSchema,
 } from "@/lib/evolution-artifacts";
 import type { PatientHandoutStored, ProfessionalActionsStored } from "@/lib/evolution-artifacts";
+import {
+  buildClinicalCaseHighlightsFromBullets,
+  parseClinicalCaseHighlightsStored,
+} from "@/lib/clinical-case-highlights";
 
 // Lazy-loaded: pesados para cold-start serverless; carregados só quando necessários
 async function lazyGemini() {
@@ -157,7 +161,9 @@ export async function getMyPatients(): Promise<GetPatientsResult> {
       patients: patientsWithEvolutions,
     };
   } catch (error) {
-    console.error("Erro ao listar pacientes:", error);
+    const detail =
+      error instanceof Error ? error.message : typeof error === "string" ? error : "unknown";
+    console.error("Erro ao listar pacientes:", detail, error);
     return {
       success: false,
       error: "Erro ao carregar pacientes.",
@@ -749,6 +755,8 @@ export interface UpdatePatientSummaryResult {
   success: boolean;
   summary?: string;
   metrics?: PatientMetrics;
+  /** Bullets dos tópicos do caso (quando gerados com sucesso nesta execução). */
+  caseHighlights?: string[];
   error?: string;
 }
 
@@ -821,11 +829,16 @@ TAREFA:
    - Diagnóstico principal
    - Progresso recente (melhora de dor, ganho de amplitude, mudança de humor, etc.)
 
-2. Se houver dados numéricos claros nas evoluções (como EVA/dor, peso, amplitude, percentuais), extraia em um JSON separado.
+2. Liste de 5 a 12 TÓPICOS DO CASO: fatores clínicos sucintos (uma frase curta por tópico, português profissional) — diagnóstico/eixo principal, comorbidades ou riscos citados, linha de tratamento, objetivos globais, limitações funcionais relevantes, marcos temporais só quando forem âncora do caso. NÃO inclua checklist de tarefas do profissional, NÃO use texto de orientação ao paciente (handout), NÃO repita o parágrafo do resumo como bullets.
 
-FORMATO DE RESPOSTA (exatamente assim):
+3. Se houver dados numéricos claros nas evoluções (como EVA/dor, peso, amplitude, percentuais), extraia em um JSON separado.
+
+FORMATO DE RESPOSTA (exatamente assim, três linhas/bloques nesta ordem):
 RESUMO: [seu resumo aqui]
+TOPICOS: ["tópico 1","tópico 2",...]
 METRICAS: {"eva": [valores], "peso": [valores], ...} ou METRICAS: null se não houver dados numéricos
+
+A linha TOPICOS deve ser um único array JSON válido em uma linha.
 
 Seja objetivo e profissional. Não invente dados que não estejam nas evoluções.`;
 
@@ -840,10 +853,36 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
     let summary = "";
     let metrics: PatientMetrics | undefined;
 
-    // Extrair RESUMO (usando [\s\S] em vez do flag 's' para compatibilidade)
-    const summaryMatch = response.match(/RESUMO:\s*([\s\S]+?)(?=METRICAS:|$)/);
+    // Extrair RESUMO (parar antes de TOPICOS ou METRICAS)
+    const summaryMatch = response.match(/RESUMO:\s*([\s\S]+?)(?=TOPICOS:|METRICAS:|$)/);
     if (summaryMatch) {
       summary = summaryMatch[1].trim();
+    }
+
+    let caseHighlights: string[] | undefined;
+    let nextClinicalCaseHighlights = patient.clinicalCaseHighlights;
+    const topicosIdx = response.indexOf("TOPICOS:");
+    if (topicosIdx >= 0) {
+      const afterTopicos = response.slice(topicosIdx + "TOPICOS:".length);
+      const metricasIdx = afterTopicos.indexOf("METRICAS:");
+      const jsonSlice = (
+        metricasIdx >= 0 ? afterTopicos.slice(0, metricasIdx) : afterTopicos
+      ).trim();
+      try {
+        const parsedTopicos = JSON.parse(jsonSlice) as unknown;
+        const asStrings = Array.isArray(parsedTopicos)
+          ? parsedTopicos.map((x) => String(x))
+          : [];
+        const built = buildClinicalCaseHighlightsFromBullets(asStrings);
+        if (built) {
+          nextClinicalCaseHighlights = built as unknown as typeof patient.clinicalCaseHighlights;
+          caseHighlights = built.bullets;
+        } else {
+          nextClinicalCaseHighlights = null;
+        }
+      } catch {
+        console.warn("[updatePatientSummary] Falha ao parsear TOPICOS — mantendo JSON anterior");
+      }
     }
 
     // Extrair METRICAS
@@ -865,6 +904,10 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
       where: { id: patientId },
       data: {
         clinicalSummary: summary || null,
+        clinicalCaseHighlights:
+          nextClinicalCaseHighlights == null
+            ? null
+            : JSON.parse(JSON.stringify(nextClinicalCaseHighlights)),
         metrics: metrics ? JSON.parse(JSON.stringify(metrics)) : null,
         lastVisit: lastEvolution.date,
       }
@@ -876,6 +919,7 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
       success: true,
       summary,
       metrics,
+      ...(caseHighlights ? { caseHighlights } : {}),
     };
   } catch (error) {
     console.error("❌ [updatePatientSummary] Erro:", error);
@@ -895,6 +939,8 @@ export interface PatientDetails {
   diagnosis: string | null;
   history: string | null;
   clinicalSummary: string | null;
+  /** Tópicos principais do caso (bullets), persistidos com o resumo. */
+  clinicalCaseHighlights: string[] | null;
   metrics: PatientMetrics | null;
   lastVisit: Date | null;
   createdAt: Date;
@@ -981,6 +1027,8 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
         diagnosis: patient.diagnosis,
         history: patient.history,
         clinicalSummary: patient.clinicalSummary,
+        clinicalCaseHighlights:
+          parseClinicalCaseHighlightsStored(patient.clinicalCaseHighlights)?.bullets ?? null,
         metrics: patient.metrics as PatientMetrics | null,
         lastVisit: lastVisitFromEvolutions,
         createdAt: patient.createdAt,

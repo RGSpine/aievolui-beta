@@ -18,6 +18,7 @@ import {
   Trash2,
   RefreshCw
 } from "lucide-react";
+import { PatientClinicalCaseHighlights } from "@/components/dashboard/PatientClinicalCaseHighlights";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -327,6 +328,17 @@ export default function PatientDetailsPage() {
           </Card>
         </div>
 
+        <PatientEvolutionArtifacts
+          patientName={patient.name}
+          professionalActions={patient.latestProfessionalActions}
+          patientHandout={patient.latestPatientHandout}
+          patientId={patient.id}
+          latestEvolutionId={patient.latestEvolutionIdForArtifacts}
+          onPersistedChange={reloadPatientDetails}
+        />
+
+        <PatientClinicalCaseHighlights bullets={patient.clinicalCaseHighlights} />
+
         {/* Resumo Clínico (Destaque) */}
         <Card className="bg-gradient-to-r from-teal-500/5 to-cyan-500/5 dark:from-teal-500/10 dark:to-cyan-500/10 border-teal-500/30 mb-8">
           <CardHeader className="pb-3">
@@ -359,15 +371,6 @@ export default function PatientDetailsPage() {
             </p>
           </CardContent>
         </Card>
-
-        <PatientEvolutionArtifacts
-          patientName={patient.name}
-          professionalActions={patient.latestProfessionalActions}
-          patientHandout={patient.latestPatientHandout}
-          patientId={patient.id}
-          latestEvolutionId={patient.latestEvolutionIdForArtifacts}
-          onPersistedChange={reloadPatientDetails}
-        />
 
         {/* Tabs: Histórico x Evolução Visual x Exames/Documentos */}
         <div className="flex flex-wrap items-center gap-2 mb-4">

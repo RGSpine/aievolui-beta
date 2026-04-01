@@ -1,4 +1,4 @@
 {
-  "buildCommand": "prisma generate && next build --webpack",
+  "buildCommand": "prisma migrate deploy && prisma generate && next build --webpack",
   "framework": "nextjs"
 }

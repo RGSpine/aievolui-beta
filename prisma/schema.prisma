@@ -99,6 +99,8 @@ model Patient {
   diagnosis       String?
   history         String?     @db.Text
   clinicalSummary String?     @db.Text  // Resumo clínico atualizado gerado pela IA
+  /** Tópicos sucintos do caso ({ v, bullets }) — gerados com o resumo (updatePatientSummary). */
+  clinicalCaseHighlights Json? @map("clinical_case_highlights")
   metrics         Json?                  // Métricas numéricas históricas (EVA, peso, amplitude, etc)
   lastVisit       DateTime?              // Data da última evolução (facilita ordenação)
   createdAt       DateTime    @default(now())
