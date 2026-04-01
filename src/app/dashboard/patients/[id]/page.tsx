@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { 
@@ -41,6 +41,7 @@ import {
 } from "recharts";
 import { useTheme } from "next-themes";
 import { VisualProgress } from "@/components/dashboard/VisualProgress";
+import { PatientEvolutionArtifacts } from "@/components/dashboard/PatientEvolutionArtifacts";
 import { PatientExamFolder } from "@/components/dashboard/PatientExamFolder";
 import { getPatientExamFolderAccess } from "@/app/actions/patient-exams";
 
@@ -74,6 +75,13 @@ export default function PatientDetailsPage() {
     tooltipBorder: isDark ? "#334155" : "#e2e8f0",
     tooltipText: isDark ? "#f1f5f9" : "#1e293b",
   };
+
+  const reloadPatientDetails = useCallback(async () => {
+    const result = await getPatientDetails(patientId);
+    if (result.success && result.patient) {
+      setPatient(result.patient);
+    }
+  }, [patientId]);
 
   // Carregar dados do paciente
   useEffect(() => {
@@ -351,6 +359,15 @@ export default function PatientDetailsPage() {
             </p>
           </CardContent>
         </Card>
+
+        <PatientEvolutionArtifacts
+          patientName={patient.name}
+          professionalActions={patient.latestProfessionalActions}
+          patientHandout={patient.latestPatientHandout}
+          patientId={patient.id}
+          latestEvolutionId={patient.latestEvolutionIdForArtifacts}
+          onPersistedChange={reloadPatientDetails}
+        />
 
         {/* Tabs: Histórico x Evolução Visual x Exames/Documentos */}
         <div className="flex flex-wrap items-center gap-2 mb-4">

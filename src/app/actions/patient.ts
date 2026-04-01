@@ -1,10 +1,17 @@
 "use server";
 
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
+import {
+  countProfessionalActionItems,
+  patientHandoutStoredSchema,
+  professionalActionsStoredSchema,
+} from "@/lib/evolution-artifacts";
+import type { PatientHandoutStored, ProfessionalActionsStored } from "@/lib/evolution-artifacts";
 
 // Lazy-loaded: pesados para cold-start serverless; carregados só quando necessários
 async function lazyGemini() {
@@ -26,6 +33,8 @@ export interface PatientWithLastEvolution {
   firstEvolutionDate: Date | null; // Data da primeira evolução (início do tratamento)
   lastEvolutionDate: Date | null;  // Data da última evolução
   evolutionCount: number;
+  /** Itens de ação do profissional na última evolução (para badge no card). */
+  pendingProfessionalActionsCount: number;
 }
 
 // Interface para evolução
@@ -108,10 +117,27 @@ export async function getMyPatients(): Promise<GetPatientsResult> {
       ],
     });
 
+    const patientIds = patients.map((p) => p.id);
+    const evolutionsForActions =
+      patientIds.length === 0
+        ? []
+        : await prisma.evolution.findMany({
+            where: { patientId: { in: patientIds } },
+            select: { patientId: true, date: true, professionalActions: true },
+            orderBy: { date: "desc" },
+          });
+    const latestProfessionalJsonByPatient = new Map<string, unknown>();
+    for (const ev of evolutionsForActions) {
+      if (!latestProfessionalJsonByPatient.has(ev.patientId)) {
+        latestProfessionalJsonByPatient.set(ev.patientId, ev.professionalActions);
+      }
+    }
+
     const patientsWithEvolutions: PatientWithLastEvolution[] = patients.map((p) => {
       const evolutionDates = p.evolutions.map(e => e.date);
       const firstDate = evolutionDates.length > 0 ? evolutionDates[0] : null;
       const lastDate = evolutionDates.length > 0 ? evolutionDates[evolutionDates.length - 1] : null;
+      const profJson = latestProfessionalJsonByPatient.get(p.id);
       
       return {
         id: p.id,
@@ -122,6 +148,7 @@ export async function getMyPatients(): Promise<GetPatientsResult> {
         firstEvolutionDate: firstDate,
         lastEvolutionDate: lastDate || p.lastVisit || null,
         evolutionCount: p._count.evolutions,
+        pendingProfessionalActionsCount: countProfessionalActionItems(profJson),
       };
     });
 
@@ -291,6 +318,10 @@ export interface SaveEvolutionInput {
   pdfUrl?: string;
   clinicalMeta?: Record<string, string | undefined>; // Metadados clínicos da IA
   linkedPatientId?: string; // ID do paciente existente para vincular (detecção de similares)
+  /** Checklist do profissional (JSON validado em evolution-artifacts). */
+  professionalActions?: import("@/lib/evolution-artifacts").ProfessionalActionsStored;
+  /** Handout para o paciente (JSON validado). */
+  patientHandout?: import("@/lib/evolution-artifacts").PatientHandoutStored;
 }
 
 export interface SaveEvolutionResult {
@@ -478,6 +509,12 @@ export async function saveEvolution(
         date: new Date(),
         tags: tags,
         clinicalMeta: data.clinicalMeta || undefined,
+        professionalActions: data.professionalActions
+          ? (JSON.parse(JSON.stringify(data.professionalActions)) as object)
+          : undefined,
+        patientHandout: data.patientHandout
+          ? (JSON.parse(JSON.stringify(data.patientHandout)) as object)
+          : undefined,
       },
     });
 
@@ -862,6 +899,13 @@ export interface PatientDetails {
   lastVisit: Date | null;
   createdAt: Date;
   evolutionCount: number;
+  /** Ações sugeridas na evolução mais recente (checklist do profissional). */
+  pendingProfessionalActionsCount: number;
+  latestProfessionalActions?: ProfessionalActionsStored | null;
+  /** Pontos-chave para o paciente (última evolução). */
+  latestPatientHandout?: PatientHandoutStored | null;
+  /** ID da evolução mais recente (para persistir estado dos action items). */
+  latestEvolutionIdForArtifacts: string | null;
   evolutions: {
     id: string;
     date: Date;
@@ -909,6 +953,20 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
       return { success: false, error: "Paciente não encontrado ou acesso negado" };
     }
 
+    const latestEvo = await prisma.evolution.findFirst({
+      where: { patientId },
+      orderBy: { date: "desc" },
+      select: { id: true, professionalActions: true, patientHandout: true },
+    });
+
+    const profParsed = professionalActionsStoredSchema.safeParse(latestEvo?.professionalActions);
+    const handParsed = patientHandoutStoredSchema.safeParse(latestEvo?.patientHandout);
+    const latestProfessionalActions = profParsed.success ? profParsed.data : null;
+    const latestPatientHandout = handParsed.success ? handParsed.data : null;
+    const pendingProfessionalActionsCount = latestProfessionalActions
+      ? latestProfessionalActions.items.filter((i) => i.completed !== true).length
+      : 0;
+
     // Calcular lastVisit a partir das evoluções reais (ordenadas por date desc)
     const lastVisitFromEvolutions = patient.evolutions.length > 0
       ? patient.evolutions[0].date
@@ -927,6 +985,10 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
         lastVisit: lastVisitFromEvolutions,
         createdAt: patient.createdAt,
         evolutionCount: patient._count.evolutions,
+        pendingProfessionalActionsCount,
+        latestProfessionalActions,
+        latestPatientHandout,
+        latestEvolutionIdForArtifacts: latestEvo?.id ?? null,
         evolutions: patient.evolutions,
       }
     };
@@ -935,6 +997,86 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
     return {
       success: false,
       error: error instanceof Error ? error.message : "Erro ao carregar paciente",
+    };
+  }
+}
+
+const toggleActionItemSchema = z.object({
+  patientId: z.string().min(1, "patientId obrigatório"),
+  itemIndex: z.number().int().min(0),
+});
+
+export async function toggleProfessionalActionItemCompleted(
+  patientId: string,
+  itemIndex: number
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const parsed = toggleActionItemSchema.safeParse({ patientId, itemIndex });
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues.map((i) => i.message).join("; "),
+      };
+    }
+
+    const dbUser = await getAuthenticatedUser();
+    if (!dbUser) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+
+    const evo = await prisma.evolution.findFirst({
+      where: {
+        patientId: parsed.data.patientId,
+        patient: { userId: dbUser.id },
+      },
+      orderBy: { date: "desc" },
+      select: { id: true, professionalActions: true },
+    });
+
+    if (!evo) {
+      return { success: false, error: "Evolução não encontrada ou acesso negado" };
+    }
+
+    const profParsed = professionalActionsStoredSchema.safeParse(evo.professionalActions);
+    if (!profParsed.success) {
+      return { success: false, error: "Dados de ações do profissional inválidos" };
+    }
+
+    const items = profParsed.data.items;
+    if (parsed.data.itemIndex >= items.length) {
+      return { success: false, error: "Índice de ação inválido" };
+    }
+
+    const nextItems = items.map((item, i) =>
+      i === parsed.data.itemIndex
+        ? { ...item, completed: !item.completed }
+        : item
+    );
+
+    const nextStored = professionalActionsStoredSchema.safeParse({
+      ...profParsed.data,
+      items: nextItems,
+    });
+    if (!nextStored.success) {
+      return { success: false, error: "Não foi possível validar os dados atualizados" };
+    }
+
+    const asJson = JSON.parse(JSON.stringify(nextStored.data)) as object;
+
+    await prisma.evolution.update({
+      where: { id: evo.id },
+      data: { professionalActions: asJson },
+    });
+
+    revalidatePath("/dashboard/patients");
+    revalidatePath(`/dashboard/patients/${patientId}`);
+
+    return { success: true };
+  } catch (error) {
+    console.error("toggleProfessionalActionItemCompleted:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao atualizar ação",
     };
   }
 }

@@ -292,8 +292,8 @@ export default function StatsPage() {
     setIsExporting(true);
     
     try {
-      // Dynamic import evita resolução de jspdf/fflate no SSR durante `next build` (Vercel)
-      const { default: jsPDF } = await import("jspdf");
+      // Subpath ES evita jspdf.node + fflate/Worker no bundle (Turbopack)
+      const { default: jsPDF } = await import("jspdf/dist/jspdf.es.min.js");
       const doc = new jsPDF();
       const pageWidth = doc.internal.pageSize.getWidth();
       let y = 20;

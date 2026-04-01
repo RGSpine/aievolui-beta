@@ -3,6 +3,11 @@
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getGeminiModel } from "@/lib/gemini";
+import {
+  parseAndSanitizeEvolutionArtifacts,
+  type PatientHandoutStored,
+  type ProfessionalActionsStored,
+} from "@/lib/evolution-artifacts";
 // extractTagFromMeta removido - tags agora são extraídas apenas em saveEvolution (patient.ts)
 
 export interface ClinicalMeta {
@@ -38,6 +43,10 @@ export interface ExtractedPatientData {
   technicalTranscription?: string; // Transcricao tecnica (evolucao)
   examsAnalysis?: string; // Analise de exames complementares
   clinicalMeta?: ClinicalMeta; // Metadados clinicos extraidos pela IA
+  /** Checklist / lembretes para o profissional (distinto do handout do paciente). */
+  professionalActions?: ProfessionalActionsStored;
+  /** Pontos-chave em linguagem acessível para o paciente. */
+  patientHandout?: PatientHandoutStored;
 }
 
 // Métricas clínicas estruturadas para a "Evolução Visual"
@@ -566,6 +575,19 @@ REGRAS CRÍTICAS DE MERGE:
 7. COMBINE os diagnósticos, condutas e observações de ambas as fontes
 
 ` : '';
+
+    /** Alinhado a .cursor/skills/evolution-professional-action-items/SKILL.md — manter sincronizado. */
+    const evolutionArtefactosPromptBlock = `
+ARTEFACTOS (obrigatorio incluir as chaves; use false e arrays vazios se nao houver base no material fornecido — nao invente):
+DEFINICAO DE professionalActions: pontos de acao do PROFISSIONAL obtidos por garimpo do audio interpretado, dos arquivos anexados e do texto da evolucao (conduta, technicalTranscription, transcricao_corrigida). Cada item e uma acao prescrita recomendada ou acordada no PRESENTE ou FUTURO proximo que o profissional deve lembrar agendar solicitar documentar ou acompanhar (ex marcar retorno encaminhar pedir exame registrar em prontuario ou planilha solicitar relato de acontecimentos quando houver seguimento pela equipe exercicio ou plano com frequencia quando a evolucao indicar monitorizacao pelo profissional).
+NAO INCLUIR em professionalActions: texto para o paciente ler (use patientHandout); relato apenas passado sem proximo passo; diagnostico isolado sem acao associada; itens sem evidencia no material.
+ORDEM DE GARIMPO: (1) falas e conduta no audio; (2) laudos ou anexos que impliquem proximo passo do profissional; (3) conduta e narrativa escrita da evolucao. Deduplicar mesma acao entre fontes.
+- hasProfessionalActions: true quando existir pelo menos UM item concreto com base no material; nao deixar tudo vazio por economia de resposta.
+- hasPatientEducation: true somente se houver orientacoes claras para o PACIENTE em linguagem simples.
+- professionalActions: array de ate 20 objetos { "label": "texto curto", "type": "schedule_exam|message|spreadsheet|referral|nutrition_plan|custom", "rationale": "opcional", "priority": "low|medium|high", "dueHint": "opcional" }. NUNCA duplicar o conteudo de patientHandoutBullets.
+- patientHandoutBullets: frases curtas para o PACIENTE (cuidados sinais de alerta adesao). Conteudo DIFERENTE de professionalActions.
+- patientHandoutSummary: paragrafo opcional em linguagem acessivel para o paciente.
+`;
     
     // Prompt diferente para quando temos apenas exames (sem áudio)
     const promptExamsOnly = `${mergeInstruction}Analise os arquivos de exame/laudo médico anexados e gere uma evolução clínica estruturada baseada nos dados encontrados.
@@ -606,9 +628,14 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "transcricao_corrigida": "texto da evolucao baseada nos exames",
   "technicalTranscription": "texto completo da evolucao baseada nos achados dos exames, em portugues formal e tecnico. SEM markdown. Apenas texto limpo e profissional",
   "examsAnalysis": "resumo detalhado dos achados clinicos dos exames: valores, referencias, conclusoes. SEM markdown, texto limpo e profissional",
-  "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER acima ... }
+  "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER acima ... },
+  "hasProfessionalActions": false,
+  "hasPatientEducation": false,
+  "professionalActions": [],
+  "patientHandoutBullets": [],
+  "patientHandoutSummary": ""
 }
-
+${evolutionArtefactosPromptBlock}
 REGRA DE TEXTO LIMPO:
 - NAO use Markdown (negrito **, titulos ##, listas com -, etc.)
 - Use texto limpo e profissional
@@ -668,9 +695,14 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "transcricao_corrigida": "texto da evolucao tecnica (para compatibilidade - use o mesmo texto de technicalTranscription)",
   "technicalTranscription": "texto completo da evolucao reescrito e corrigido em portugues formal e tecnico, SEM markdown, SEM negrito, SEM titulos com ##. Apenas texto limpo e profissional",
   "examsAnalysis": "${filesToProcess.length > 0 ? 'resumo conciso dos achados clinicos dos exames anexados, valores de referencia, conclusoes dos laudos e correlacao com o audio. SEM markdown, texto limpo e profissional. Se os arquivos nao forem legiveis, use string vazia' : 'string vazia se nao houver exames anexados'}",
-  "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER ... }
+  "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER ... },
+  "hasProfessionalActions": false,
+  "hasPatientEducation": false,
+  "professionalActions": [],
+  "patientHandoutBullets": [],
+  "patientHandoutSummary": ""
 }
-
+${evolutionArtefactosPromptBlock}
 REGRA DE TEXTO LIMPO:
 - NAO use Markdown (negrito **, titulos ##, listas com -, etc.)
 - Use texto limpo e profissional
@@ -745,7 +777,7 @@ Audio fornecido`;
       cleanedText = jsonMatch[0];
     }
 
-    const data = JSON.parse(cleanedText) as ExtractedPatientData;
+    const data = JSON.parse(cleanedText) as ExtractedPatientData & Record<string, unknown>;
     
     // Garantir compatibilidade: se technicalTranscription existir, use-o para transcricao_corrigida
     // Senão, use o formato antigo (transcricao_corrigida)
@@ -760,6 +792,8 @@ Audio fornecido`;
       data.examsAnalysis = '';
     }
 
+    const { professionalActions, patientHandout } = parseAndSanitizeEvolutionArtifacts(data);
+
     // NOTA: Pacientes NÃO são mais criados aqui. A criação/vinculação acontece apenas
     // no saveEvolution (patient.ts), quando o PDF é gerado. Isso evita "pacientes fantasma":
     // ao vincular uma evolução a um paciente existente (aviso de nome similar), não deve
@@ -771,7 +805,12 @@ Audio fornecido`;
       patientMessage = "Paciente não identificado no áudio.";
     }
 
-    return { ...data, patientMessage };
+    return {
+      ...data,
+      professionalActions,
+      patientHandout,
+      patientMessage,
+    };
   } catch (error) {
     console.error("Erro na IA ou Banco:", error);
     return {

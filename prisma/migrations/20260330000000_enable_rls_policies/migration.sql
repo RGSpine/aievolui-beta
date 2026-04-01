@@ -8,6 +8,8 @@
 --     (Supabase REST API / anon / authenticated keys).
 --   • Políticas usam JOIN com "User".auth_user_id para mapear
 --     o UUID do Supabase Auth (auth.uid()) ao CUID do Prisma.
+--   • DROP POLICY IF EXISTS antes de cada CREATE torna a migração
+--     segura em retry após falha parcial ou estado sujo na BD.
 -- ============================================================
 
 -- ------------------------------------------------------------
@@ -15,7 +17,7 @@
 -- ------------------------------------------------------------
 ALTER TABLE "Patient" ENABLE ROW LEVEL SECURITY;
 
--- Leitura: apenas o dono do paciente
+DROP POLICY IF EXISTS "patient_select_own" ON "Patient";
 CREATE POLICY "patient_select_own" ON "Patient"
   FOR SELECT
   USING (
@@ -26,7 +28,7 @@ CREATE POLICY "patient_select_own" ON "Patient"
     )
   );
 
--- Inserção: apenas o próprio usuário pode criar pacientes para si
+DROP POLICY IF EXISTS "patient_insert_own" ON "Patient";
 CREATE POLICY "patient_insert_own" ON "Patient"
   FOR INSERT
   WITH CHECK (
@@ -37,7 +39,7 @@ CREATE POLICY "patient_insert_own" ON "Patient"
     )
   );
 
--- Atualização: apenas o dono
+DROP POLICY IF EXISTS "patient_update_own" ON "Patient";
 CREATE POLICY "patient_update_own" ON "Patient"
   FOR UPDATE
   USING (
@@ -48,7 +50,7 @@ CREATE POLICY "patient_update_own" ON "Patient"
     )
   );
 
--- Deleção: apenas o dono
+DROP POLICY IF EXISTS "patient_delete_own" ON "Patient";
 CREATE POLICY "patient_delete_own" ON "Patient"
   FOR DELETE
   USING (
@@ -64,6 +66,7 @@ CREATE POLICY "patient_delete_own" ON "Patient"
 -- ------------------------------------------------------------
 ALTER TABLE "Evolution" ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "evolution_select_own" ON "Evolution";
 CREATE POLICY "evolution_select_own" ON "Evolution"
   FOR SELECT
   USING (
@@ -75,6 +78,7 @@ CREATE POLICY "evolution_select_own" ON "Evolution"
     )
   );
 
+DROP POLICY IF EXISTS "evolution_insert_own" ON "Evolution";
 CREATE POLICY "evolution_insert_own" ON "Evolution"
   FOR INSERT
   WITH CHECK (
@@ -86,6 +90,7 @@ CREATE POLICY "evolution_insert_own" ON "Evolution"
     )
   );
 
+DROP POLICY IF EXISTS "evolution_update_own" ON "Evolution";
 CREATE POLICY "evolution_update_own" ON "Evolution"
   FOR UPDATE
   USING (
@@ -97,6 +102,7 @@ CREATE POLICY "evolution_update_own" ON "Evolution"
     )
   );
 
+DROP POLICY IF EXISTS "evolution_delete_own" ON "Evolution";
 CREATE POLICY "evolution_delete_own" ON "Evolution"
   FOR DELETE
   USING (
@@ -113,6 +119,7 @@ CREATE POLICY "evolution_delete_own" ON "Evolution"
 -- ------------------------------------------------------------
 ALTER TABLE "PatientMetric" ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "patientmetric_select_own" ON "PatientMetric";
 CREATE POLICY "patientmetric_select_own" ON "PatientMetric"
   FOR SELECT
   USING (
@@ -124,6 +131,7 @@ CREATE POLICY "patientmetric_select_own" ON "PatientMetric"
     )
   );
 
+DROP POLICY IF EXISTS "patientmetric_insert_own" ON "PatientMetric";
 CREATE POLICY "patientmetric_insert_own" ON "PatientMetric"
   FOR INSERT
   WITH CHECK (
@@ -135,6 +143,7 @@ CREATE POLICY "patientmetric_insert_own" ON "PatientMetric"
     )
   );
 
+DROP POLICY IF EXISTS "patientmetric_update_own" ON "PatientMetric";
 CREATE POLICY "patientmetric_update_own" ON "PatientMetric"
   FOR UPDATE
   USING (
@@ -146,6 +155,7 @@ CREATE POLICY "patientmetric_update_own" ON "PatientMetric"
     )
   );
 
+DROP POLICY IF EXISTS "patientmetric_delete_own" ON "PatientMetric";
 CREATE POLICY "patientmetric_delete_own" ON "PatientMetric"
   FOR DELETE
   USING (
@@ -162,6 +172,7 @@ CREATE POLICY "patientmetric_delete_own" ON "PatientMetric"
 -- ------------------------------------------------------------
 ALTER TABLE "PatientExam" ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "patientexam_select_own" ON "PatientExam";
 CREATE POLICY "patientexam_select_own" ON "PatientExam"
   FOR SELECT
   USING (
@@ -173,6 +184,7 @@ CREATE POLICY "patientexam_select_own" ON "PatientExam"
     )
   );
 
+DROP POLICY IF EXISTS "patientexam_insert_own" ON "PatientExam";
 CREATE POLICY "patientexam_insert_own" ON "PatientExam"
   FOR INSERT
   WITH CHECK (
@@ -184,6 +196,7 @@ CREATE POLICY "patientexam_insert_own" ON "PatientExam"
     )
   );
 
+DROP POLICY IF EXISTS "patientexam_update_own" ON "PatientExam";
 CREATE POLICY "patientexam_update_own" ON "PatientExam"
   FOR UPDATE
   USING (
@@ -195,6 +208,7 @@ CREATE POLICY "patientexam_update_own" ON "PatientExam"
     )
   );
 
+DROP POLICY IF EXISTS "patientexam_delete_own" ON "PatientExam";
 CREATE POLICY "patientexam_delete_own" ON "PatientExam"
   FOR DELETE
   USING (
@@ -211,11 +225,12 @@ CREATE POLICY "patientexam_delete_own" ON "PatientExam"
 -- ------------------------------------------------------------
 ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
 
--- Cada usuário só vê/edita seu próprio perfil via PostgREST
+DROP POLICY IF EXISTS "user_select_own" ON "User";
 CREATE POLICY "user_select_own" ON "User"
   FOR SELECT
   USING (auth_user_id = auth.uid()::text);
 
+DROP POLICY IF EXISTS "user_update_own" ON "User";
 CREATE POLICY "user_update_own" ON "User"
   FOR UPDATE
   USING (auth_user_id = auth.uid()::text);

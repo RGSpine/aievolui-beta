@@ -17,6 +17,15 @@ import Lottie from "lottie-react";
 import recordingMicAnim from "@/assets/recording-mic.json";
 import Link from "next/link";
 import { UpgradeModal } from "@/components/UpgradeModal";
+import {
+  EvolutionArtifactsReviewEditor,
+  evolutionArtifactsForPersistence,
+} from "@/components/dashboard/EvolutionArtifactsReviewEditor";
+import {
+  EVOLUTION_ARTIFACTS_VERSION,
+  type PatientHandoutStored,
+  type ProfessionalActionsStored,
+} from "@/lib/evolution-artifacts";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
 
@@ -301,6 +310,24 @@ function NewEvolutionPage() {
   const [showSimilarWarning, setShowSimilarWarning] = useState(false);
   const [linkedToExistingPatient, setLinkedToExistingPatient] = useState(false);
   const linkedPatientIdRef = useRef<string | null>(null);
+
+  /** Extras da IA (clinicalMeta, artefactos) — repassados ao salvar evolução com o PDF. */
+  const evolutionExtrasRef = useRef<{
+    clinicalMeta?: Record<string, string | undefined>;
+    professionalActions?: ProfessionalActionsStored;
+    patientHandout?: PatientHandoutStored;
+  }>({});
+
+  /** Rascunho editável na tela de revisão — persiste só em JSON (professionalActions / patientHandout), não na transcrição. */
+  const [reviewProfessionalActions, setReviewProfessionalActions] =
+    useState<ProfessionalActionsStored>({
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      items: [],
+    });
+  const [reviewPatientHandout, setReviewPatientHandout] = useState<PatientHandoutStored>({
+    v: EVOLUTION_ARTIFACTS_VERSION,
+    bullets: [],
+  });
 
   // Modal de sucesso após gerar evolução ("Evolução feita! Agora você deseja:")
   const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
@@ -679,6 +706,18 @@ function NewEvolutionPage() {
       
       // Preencher análise de exames (separado)
       setExamsText(data.examsAnalysis || "");
+
+      evolutionExtrasRef.current = {
+        clinicalMeta: data.clinicalMeta as Record<string, string | undefined> | undefined,
+        professionalActions: data.professionalActions,
+        patientHandout: data.patientHandout,
+      };
+      setReviewProfessionalActions(
+        data.professionalActions ?? { v: EVOLUTION_ARTIFACTS_VERSION, items: [] }
+      );
+      setReviewPatientHandout(
+        data.patientHandout ?? { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] }
+      );
       
       setIsProcessing(false);
       setState("review");
@@ -757,6 +796,18 @@ function NewEvolutionPage() {
       
       // Preencher análise de exames (separado)
       setExamsText(data.examsAnalysis || "");
+
+      evolutionExtrasRef.current = {
+        clinicalMeta: data.clinicalMeta as Record<string, string | undefined> | undefined,
+        professionalActions: data.professionalActions,
+        patientHandout: data.patientHandout,
+      };
+      setReviewProfessionalActions(
+        data.professionalActions ?? { v: EVOLUTION_ARTIFACTS_VERSION, items: [] }
+      );
+      setReviewPatientHandout(
+        data.patientHandout ?? { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] }
+      );
       
       setIsProcessing(false);
       setState("review");
@@ -908,6 +959,25 @@ function NewEvolutionPage() {
           return prev + "\n\n--- Informações adicionais (áudio) ---\n\n" + newTranscription;
         });
       }
+
+      evolutionExtrasRef.current = {
+        ...evolutionExtrasRef.current,
+        clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
+        professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
+        patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
+      };
+      setReviewProfessionalActions(
+        evolutionExtrasRef.current.professionalActions ?? {
+          v: EVOLUTION_ARTIFACTS_VERSION,
+          items: [],
+        }
+      );
+      setReviewPatientHandout(
+        evolutionExtrasRef.current.patientHandout ?? {
+          v: EVOLUTION_ARTIFACTS_VERSION,
+          bullets: [],
+        }
+      );
       
       setAdditionalRawTranscription("");
       toast.success("Áudio processado!", {
@@ -992,6 +1062,25 @@ function NewEvolutionPage() {
           return prev + "\n\n--- Exames adicionais ---\n\n" + newExamsText;
         });
       }
+
+      evolutionExtrasRef.current = {
+        ...evolutionExtrasRef.current,
+        clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
+        professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
+        patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
+      };
+      setReviewProfessionalActions(
+        evolutionExtrasRef.current.professionalActions ?? {
+          v: EVOLUTION_ARTIFACTS_VERSION,
+          items: [],
+        }
+      );
+      setReviewPatientHandout(
+        evolutionExtrasRef.current.patientHandout ?? {
+          v: EVOLUTION_ARTIFACTS_VERSION,
+          bullets: [],
+        }
+      );
       
       setAdditionalExamFiles([]);
       toast.success("Exames processados!", {
@@ -1104,6 +1193,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         );
       }
 
+      const { professionalActions: profToSave, patientHandout: handoutToSave } =
+        evolutionArtifactsForPersistence(reviewProfessionalActions, reviewPatientHandout);
+      evolutionExtrasRef.current = {
+        ...evolutionExtrasRef.current,
+        professionalActions: profToSave,
+        patientHandout: handoutToSave,
+      };
+
       // Chamar Server Action para gerar PDF
       const result = await generatePDF({
         nome: patientData.nome,
@@ -1124,6 +1221,9 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         logo: logo,
         linkedPatientId: linkedPatientIdRef.current || undefined,
         examAttachments,
+        clinicalMeta: evolutionExtrasRef.current.clinicalMeta,
+        professionalActions: profToSave,
+        patientHandout: handoutToSave,
       });
 
       if (!result.success || !result.pdfBase64 || !result.fileName) {
@@ -1861,6 +1961,15 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 />
               </CardContent>
             </Card>
+          )}
+
+          {(state === "review" || step === "form") && (
+            <EvolutionArtifactsReviewEditor
+              professionalActions={reviewProfessionalActions}
+              patientHandout={reviewPatientHandout}
+              onProfessionalActionsChange={setReviewProfessionalActions}
+              onPatientHandoutChange={setReviewPatientHandout}
+            />
           )}
 
           {/* Área de Exames Complementares - Separada da transcrição técnica */}

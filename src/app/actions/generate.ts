@@ -37,6 +37,9 @@ interface PatientData {
   linkedPatientId?: string; // ID do paciente existente para vincular (detecção de similares)
   /** Anexos da Nova Evolução — persistidos na pasta PRO do paciente após salvar (best-effort). */
   examAttachments?: { base64: string; mimeType: string; fileName: string }[];
+  clinicalMeta?: Record<string, string | undefined>;
+  professionalActions?: import("@/lib/evolution-artifacts").ProfessionalActionsStored;
+  patientHandout?: import("@/lib/evolution-artifacts").PatientHandoutStored;
 }
 
 /**
@@ -62,8 +65,8 @@ export async function generatePDF(
       // Ignorar erros de autenticação - dados do profissional virão do formulário
     }
 
-    // Import dinâmico: evita Turbopack/Webpack puxar jspdf.node + fflate com Worker dinâmico no build
-    const { default: jsPDF } = await import("jspdf");
+    // Bundle ES (browser) — package "jspdf" no servidor resolve para jspdf.node.min.js → fflate Worker que o Turbopack não empacota
+    const { default: jsPDF } = await import("jspdf/dist/jspdf.es.min.js");
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
     const margin = 20;
@@ -376,6 +379,9 @@ export async function generatePDF(
           examsAnalysis: patientData.examsAnalysis || undefined,
           pdfUrl: pdfUrl,
           linkedPatientId: patientData.linkedPatientId,
+          clinicalMeta: patientData.clinicalMeta,
+          professionalActions: patientData.professionalActions,
+          patientHandout: patientData.patientHandout,
         });
         
         if (saveResult.success) {

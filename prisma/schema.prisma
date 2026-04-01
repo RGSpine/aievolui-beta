@@ -165,6 +165,10 @@ model Evolution {
   examFiles    String[]
   tags         String[] // Tags para filtros rapidos e nuvem de tags (ex: ["Joelho", "LCA", "Fisioterapia"])
   clinicalMeta Json?    // Metadados clinicos estruturados por profissao (ex: { anatomia, patologia, intervencao })
+  /** Ações sugeridas para o profissional (checklist / lembretes) — formato em src/lib/evolution-artifacts.ts */
+  professionalActions Json?
+  /** Pontos-chave e recomendações para o paciente (linguagem acessível) — distinto de professionalActions */
+  patientHandout      Json?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   patient      Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)

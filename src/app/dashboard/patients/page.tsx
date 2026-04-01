@@ -14,7 +14,8 @@ import {
   SortAsc,
   ChevronDown,
   Trash2,
-  Stethoscope
+  Stethoscope,
+  ListChecks,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -343,6 +344,21 @@ export default function PatientsPage() {
                       </div>
                     </div>
                   </CardContent>
+                </Link>
+
+                <Link
+                  href={`/dashboard/patients/${patient.id}#evolucao-artifacts`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-100 dark:bg-indigo-950/80 hover:bg-indigo-200 dark:hover:bg-indigo-900/80 text-indigo-800 dark:text-indigo-200 text-xs font-medium transition-colors border border-indigo-200/80 dark:border-indigo-800"
+                  title="Ações do profissional e orientações ao paciente"
+                >
+                  <ListChecks className="h-3.5 w-3.5 shrink-0" />
+                  Ações
+                  {patient.pendingProfessionalActionsCount > 0 ? (
+                    <Badge className="h-5 min-w-[1.25rem] px-1 text-[10px] bg-indigo-600 text-white border-0">
+                      {patient.pendingProfessionalActionsCount}
+                    </Badge>
+                  ) : null}
                 </Link>
                 
                 {/* Botão de deletar */}
