@@ -91,6 +91,20 @@ async function getAuthenticatedUser() {
   return dbUser;
 }
 
+/** Leitura isolada do JSON de tópicos — se a coluna não existir (migração pendente), falha silenciosa. */
+async function fetchPatientClinicalCaseHighlightsJson(
+  patientId: string
+): Promise<unknown> {
+  try {
+    const rows = await prisma.$queryRaw<{ clinical_case_highlights: unknown }[]>`
+      SELECT "clinical_case_highlights" FROM "Patient" WHERE "id" = ${patientId} LIMIT 1
+    `;
+    return rows[0]?.clinical_case_highlights;
+  } catch {
+    return undefined;
+  }
+}
+
 // Listar pacientes do usuário logado com primeira e última evolução
 export async function getMyPatients(): Promise<GetPatientsResult> {
   try {
@@ -103,22 +117,25 @@ export async function getMyPatients(): Promise<GetPatientsResult> {
       };
     }
 
-    // Buscar pacientes do usuário com contagem de evoluções
+    // Select explícito: evita SELECT * em Patient (coluna nova pode ainda não existir na BD após deploy).
     const patients = await prisma.patient.findMany({
       where: { userId: dbUser.id },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        age: true,
+        diagnosis: true,
+        clinicalSummary: true,
+        lastVisit: true,
         evolutions: {
-          orderBy: { date: 'asc' },
+          orderBy: { date: "asc" },
           select: { date: true },
         },
         _count: {
           select: { evolutions: true },
         },
       },
-      orderBy: [
-        { lastVisit: 'desc' },
-        { updatedAt: 'desc' }
-      ],
+      orderBy: [{ lastVisit: "desc" }, { updatedAt: "desc" }],
     });
 
     const patientIds = patients.map((p) => p.id);
@@ -769,20 +786,22 @@ export async function updatePatientSummary(patientId: string): Promise<UpdatePat
     // Buscar paciente com suas evoluções e dados do profissional
     const patient = await prisma.patient.findUnique({
       where: { id: patientId },
-      include: {
+      select: {
+        id: true,
+        name: true,
         user: {
-          select: { profession: true, name: true }
+          select: { profession: true, name: true },
         },
         evolutions: {
-          orderBy: { date: 'desc' },
+          orderBy: { date: "desc" },
           take: 10,
           select: {
             id: true,
             date: true,
             content: true,
-          }
-        }
-      }
+          },
+        },
+      },
     });
 
     if (!patient) {
@@ -793,6 +812,8 @@ export async function updatePatientSummary(patientId: string): Promise<UpdatePat
     if (patient.evolutions.length === 0) {
       return { success: true, summary: undefined };
     }
+
+    const prevHighlightsJson = await fetchPatientClinicalCaseHighlightsJson(patientId);
 
     // Preparar contexto das evoluções
     const evolutionsContext = patient.evolutions.map((e, index) => {
@@ -860,7 +881,7 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
     }
 
     let caseHighlights: string[] | undefined;
-    let nextClinicalCaseHighlights = patient.clinicalCaseHighlights;
+    let nextClinicalCaseHighlights = prevHighlightsJson;
     const topicosIdx = response.indexOf("TOPICOS:");
     if (topicosIdx >= 0) {
       const afterTopicos = response.slice(topicosIdx + "TOPICOS:".length);
@@ -875,7 +896,7 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
           : [];
         const built = buildClinicalCaseHighlightsFromBullets(asStrings);
         if (built) {
-          nextClinicalCaseHighlights = built as unknown as typeof patient.clinicalCaseHighlights;
+          nextClinicalCaseHighlights = JSON.parse(JSON.stringify(built));
           caseHighlights = built.bullets;
         } else {
           nextClinicalCaseHighlights = null;
@@ -979,25 +1000,36 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
         id: patientId,
         userId: dbUser.id, // Segurança: só pode ver seus próprios pacientes
       },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        age: true,
+        diagnosis: true,
+        history: true,
+        clinicalSummary: true,
+        metrics: true,
+        lastVisit: true,
+        createdAt: true,
         evolutions: {
-          orderBy: { date: 'desc' },
+          orderBy: { date: "desc" },
           select: {
             id: true,
             date: true,
             content: true,
             pdfUrl: true,
-          }
+          },
         },
         _count: {
-          select: { evolutions: true }
-        }
-      }
+          select: { evolutions: true },
+        },
+      },
     });
 
     if (!patient) {
       return { success: false, error: "Paciente não encontrado ou acesso negado" };
     }
+
+    const highlightsJson = await fetchPatientClinicalCaseHighlightsJson(patientId);
 
     const latestEvo = await prisma.evolution.findFirst({
       where: { patientId },
@@ -1028,7 +1060,7 @@ export async function getPatientDetails(patientId: string): Promise<GetPatientDe
         history: patient.history,
         clinicalSummary: patient.clinicalSummary,
         clinicalCaseHighlights:
-          parseClinicalCaseHighlightsStored(patient.clinicalCaseHighlights)?.bullets ?? null,
+          parseClinicalCaseHighlightsStored(highlightsJson)?.bullets ?? null,
         metrics: patient.metrics as PatientMetrics | null,
         lastVisit: lastVisitFromEvolutions,
         createdAt: patient.createdAt,
