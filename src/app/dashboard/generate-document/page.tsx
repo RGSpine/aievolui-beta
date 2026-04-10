@@ -1,0 +1,867 @@
+"use client";
+
+import { useState, useEffect, useRef, Suspense } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  FileText,
+  Loader2,
+  MessageCircle,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
+import { getMyPatients } from "@/app/actions/patient";
+import { getMyProfile } from "@/app/actions/profile";
+import { getMyPlanLimits } from "@/app/actions/billing";
+import {
+  generateClinicalDocument,
+  getDocumentGenerationQuota,
+  listUserDocumentTemplates,
+  uploadUserDocumentTemplate,
+  deleteUserDocumentTemplate,
+  type UserTemplateSummary,
+} from "@/app/actions/generated-documents";
+import { reviseClinicalDocumentText } from "@/app/actions/ai";
+import { EvolutionEnrichmentTools } from "@/components/dashboard/EvolutionEnrichmentTools";
+import {
+  CLINICAL_DOCUMENT_TYPE_KEYS,
+  CLINICAL_DOCUMENT_TYPE_LABELS,
+  type ClinicalDocumentTypeKey,
+} from "@/lib/clinical-document-types";
+import { FREE_AI_DOCUMENTS_PER_MONTH } from "@/lib/plan-limits";
+
+const PROFESSION_COUNCIL_MAP: Record<string, string> = {
+  "Cirurgião-Dentista": "CRO",
+  Enfermeiro: "COREN",
+  Fisioterapeuta: "CREFITO",
+  Fonoaudiólogo: "CREFONO",
+  Médico: "CRM",
+  Nutricionista: "CRN",
+  "Profissional de Educação Física": "CREF",
+  Psicólogo: "CRP",
+  "Terapeuta Ocupacional": "CREFITO",
+  Veterinário: "CRMV",
+};
+const PROFESSIONS = Object.keys(PROFESSION_COUNCIL_MAP);
+
+export default function GenerateDocumentPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+          <Loader2 className="h-10 w-10 animate-spin text-teal-500" />
+        </div>
+      }
+    >
+      <GenerateDocumentContent />
+    </Suspense>
+  );
+}
+
+function GenerateDocumentContent() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [patients, setPatients] = useState<{ id: string; name: string }[]>([]);
+  const [patientId, setPatientId] = useState("");
+  const [documentType, setDocumentType] =
+    useState<ClinicalDocumentTypeKey>("PEDIDO_EXAMES");
+  const [destinationEmail, setDestinationEmail] = useState("");
+  const [transcription, setTranscription] = useState("");
+  const [professionalData, setProfessionalData] = useState({
+    nome: "",
+    profissao: "",
+    conselho: "",
+    numeroConselho: "",
+    officeAddress: "",
+    phone: "",
+    email: "",
+  });
+  const [councilNumberLabel, setCouncilNumberLabel] = useState("Ex: 123456-F");
+  const [logo, setLogo] = useState<string | null>(null);
+  const [quota, setQuota] = useState<{
+    used: number;
+    limit: number | null;
+    unlimited: boolean;
+  } | null>(null);
+
+  const [templates, setTemplates] = useState<UserTemplateSummary[]>([]);
+  const [templateLabel, setTemplateLabel] = useState("");
+  const [templateUploading, setTemplateUploading] = useState(false);
+  const templateFileRef = useRef<HTMLInputElement>(null);
+
+  const [isAddingAudio, setIsAddingAudio] = useState(false);
+  const [isProcessingAdditional, setIsProcessingAdditional] = useState(false);
+  const [isRevisingWithAI, setIsRevisingWithAI] = useState(false);
+  const [additionalExamFiles, setAdditionalExamFiles] = useState<File[]>([]);
+  const [additionalRawTranscription, setAdditionalRawTranscription] =
+    useState("");
+  const additionalFinalTranscriptRef = useRef("");
+  const [additionalAudioRecorder, setAdditionalAudioRecorder] =
+    useState<MediaRecorder | null>(null);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const maxAudioSecondsRef = useRef(120);
+
+  const [generating, setGenerating] = useState(false);
+  const [done, setDone] = useState<{
+    publicUrl: string;
+    fileName: string;
+    emailSent: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    switch (professionalData.profissao) {
+      case "Cirurgião-Dentista":
+        setCouncilNumberLabel("CRO (ex: 12345/SP)");
+        break;
+      case "Profissional de Educação Física":
+        setCouncilNumberLabel("CREF (ex: 123456-G/SP)");
+        break;
+      case "Veterinário":
+        setCouncilNumberLabel("CRMV (ex: 12345/SP)");
+        break;
+      default:
+        setCouncilNumberLabel("Ex: 123456-F");
+    }
+  }, [professionalData.profissao]);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const [patRes, profRes, limRes, qRes, tRes] = await Promise.all([
+          getMyPatients(),
+          getMyProfile(),
+          getMyPlanLimits(),
+          getDocumentGenerationQuota(),
+          listUserDocumentTemplates(),
+        ]);
+        if (!mounted) return;
+        if (patRes.success && patRes.patients) {
+          setPatients(patRes.patients.map((p) => ({ id: p.id, name: p.name })));
+        }
+        if (profRes.success && profRes.profile) {
+          const p = profRes.profile;
+          setProfessionalData({
+            nome: p.name || "",
+            profissao: p.profession || "",
+            conselho: p.councilType || "",
+            numeroConselho: p.councilNumber || "",
+            officeAddress: p.officeAddress || "",
+            phone: p.phone || "",
+            email: p.email || "",
+          });
+          if (p.clinicLogoUrl) {
+            try {
+              const logoRes = await fetch(p.clinicLogoUrl);
+              if (logoRes.ok) {
+                const blob = await logoRes.blob();
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                  if (mounted) setLogo(reader.result as string);
+                };
+                reader.readAsDataURL(blob);
+              }
+            } catch {
+              /* logo indisponível */
+            }
+          }
+        }
+        if (limRes.success && limRes.limits) {
+          maxAudioSecondsRef.current = Math.max(
+            30,
+            limRes.limits.maxAudioMinutes * 60
+          );
+        }
+        if (qRes.success && qRes.usedThisMonth !== undefined) {
+          setQuota({
+            used: qRes.usedThisMonth,
+            limit: qRes.limitThisMonth ?? null,
+            unlimited: !!qRes.unlimited,
+          });
+        }
+        if (tRes.success && tRes.templates) {
+          setTemplates(tRes.templates);
+        }
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const refreshTemplates = async () => {
+    const tRes = await listUserDocumentTemplates();
+    if (tRes.success && tRes.templates) setTemplates(tRes.templates);
+  };
+
+  const handleProfessionChange = (profissao: string) => {
+    setProfessionalData({
+      ...professionalData,
+      profissao,
+      conselho: PROFESSION_COUNCIL_MAP[profissao] || "",
+    });
+  };
+
+  const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => setLogo(reader.result as string);
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const clearRecordingTimer = () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+  };
+
+  const processAdditionalAudio = async (audioBlob: Blob) => {
+    try {
+      const formData = new FormData();
+      formData.append("audio", audioBlob, "audio.wav");
+      formData.append("existingContent", transcription || "");
+      formData.append("mergeMode", "true");
+      const response = await fetch("/api/evolution", {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || "Erro ao processar áudio");
+      }
+      const data = await response.json();
+      const newT =
+        data.technicalTranscription || data.transcricao_corrigida || "";
+      if (newT) {
+        setTranscription((prev) =>
+          prev
+            ? `${prev}\n\n--- Informações adicionais (áudio) ---\n\n${newT}`
+            : newT
+        );
+      }
+      setAdditionalRawTranscription("");
+      toast.success("Áudio processado!");
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao processar áudio");
+    } finally {
+      setIsProcessingAdditional(false);
+    }
+  };
+
+  const startAdditionalRecording = async () => {
+    try {
+      setAdditionalRawTranscription("");
+      additionalFinalTranscriptRef.current = "";
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.onstop = () => {
+        const audioBlob = new Blob(chunks, { type: "audio/wav" });
+        void processAdditionalAudio(audioBlob);
+      };
+      recorder.start();
+      setAdditionalAudioRecorder(recorder);
+      let elapsed = 0;
+      recordingTimerRef.current = setInterval(() => {
+        elapsed += 1;
+        if (elapsed >= maxAudioSecondsRef.current) {
+          recorder.stop();
+          recorder.stream.getTracks().forEach((t) => t.stop());
+          clearRecordingTimer();
+          setIsAddingAudio(false);
+          setIsProcessingAdditional(true);
+          toast.warning("Limite de gravação atingido");
+        }
+      }, 1000);
+      setIsAddingAudio(true);
+    } catch {
+      toast.error("Não foi possível acessar o microfone");
+    }
+  };
+
+  const stopAdditionalRecording = () => {
+    clearRecordingTimer();
+    if (additionalAudioRecorder) {
+      additionalAudioRecorder.stop();
+      additionalAudioRecorder.stream.getTracks().forEach((t) => t.stop());
+    }
+    setIsAddingAudio(false);
+    setIsProcessingAdditional(true);
+  };
+
+  const handleAdditionalExamUpload = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = event.target.files;
+    if (!files?.length) return;
+    if (additionalExamFiles.length + files.length > 3) {
+      toast.error("Máximo 3 ficheiros");
+      event.target.value = "";
+      return;
+    }
+    setAdditionalExamFiles((prev) => [...prev, ...Array.from(files)]);
+    event.target.value = "";
+  };
+
+  const handleRemoveAdditionalExam = (index: number) => {
+    setAdditionalExamFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const processAdditionalExams = async () => {
+    if (additionalExamFiles.length === 0) {
+      toast.error("Nenhum ficheiro");
+      return;
+    }
+    setIsProcessingAdditional(true);
+    try {
+      const formData = new FormData();
+      additionalExamFiles.forEach((f) => formData.append("examFiles", f));
+      formData.append("existingContent", transcription || "");
+      formData.append("mergeMode", "true");
+      const response = await fetch("/api/evolution", { method: "POST", body: formData });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || "Erro");
+      }
+      const data = await response.json();
+      const extra =
+        data.examsAnalysis || data.technicalTranscription || "";
+      if (extra) {
+        setTranscription((prev) =>
+          prev
+            ? `${prev}\n\n--- Exames / anexos ---\n\n${extra}`
+            : extra
+        );
+      }
+      setAdditionalExamFiles([]);
+      toast.success("Ficheiros processados!");
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao processar ficheiros");
+    } finally {
+      setIsProcessingAdditional(false);
+    }
+  };
+
+  const reviseWithAI = async () => {
+    if (!transcription.trim()) {
+      toast.error("Escreva ou grave conteúdo antes de revisar");
+      return;
+    }
+    setIsRevisingWithAI(true);
+    try {
+      const r = await reviseClinicalDocumentText(transcription);
+      if ("error" in r) {
+        toast.error(r.error);
+        return;
+      }
+      setTranscription(r.body);
+      toast.success("Texto revisado");
+    } catch {
+      toast.error("Erro na revisão");
+    } finally {
+      setIsRevisingWithAI(false);
+    }
+  };
+
+  const handleUploadTemplate = async () => {
+    const input = templateFileRef.current;
+    const file = input?.files?.[0];
+    if (!file) {
+      toast.error("Escolha um ficheiro");
+      return;
+    }
+    setTemplateUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("documentType", documentType);
+      if (templateLabel.trim()) fd.append("label", templateLabel.trim());
+      fd.append("file", file);
+      const res = await uploadUserDocumentTemplate(fd);
+      if (!res.success) {
+        toast.error(res.error || "Falha no upload");
+        return;
+      }
+      toast.success("Modelo guardado");
+      setTemplateLabel("");
+      if (input) input.value = "";
+      await refreshTemplates();
+    } finally {
+      setTemplateUploading(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (id: string) => {
+    const res = await deleteUserDocumentTemplate(id);
+    if (!res.success) {
+      toast.error(res.error || "Erro ao remover");
+      return;
+    }
+    toast.success("Modelo removido");
+    await refreshTemplates();
+  };
+
+  const handleGenerate = async () => {
+    if (!patientId) {
+      toast.error("Selecione um paciente");
+      return;
+    }
+    if (!destinationEmail.trim()) {
+      toast.error("Indique o e-mail de destino");
+      return;
+    }
+    if (transcription.trim().length < 10) {
+      toast.error("Descreva o documento (mínimo 10 caracteres)");
+      return;
+    }
+    setGenerating(true);
+    try {
+      const result = await generateClinicalDocument({
+        patientId,
+        documentType,
+        destinationEmail: destinationEmail.trim(),
+        transcription,
+        professionalName: professionalData.nome,
+        profession: professionalData.profissao,
+        councilType: professionalData.conselho,
+        councilNumber: professionalData.numeroConselho,
+        officeAddress: professionalData.officeAddress,
+        phone: professionalData.phone,
+        professionalEmail: professionalData.email || undefined,
+        logo,
+      });
+      if (!result.success || !result.pdfBase64) {
+        toast.error(result.error || "Erro ao gerar");
+        if (result.quotaExceeded) {
+          toast.info(`Plano FREE: até ${FREE_AI_DOCUMENTS_PER_MONTH} documentos IA por mês (UTC).`);
+        }
+        return;
+      }
+      const link = document.createElement("a");
+      link.href = `data:application/pdf;base64,${result.pdfBase64}`;
+      link.download = result.fileName || "documento.pdf";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setDone({
+        publicUrl: result.publicUrl || "",
+        fileName: result.fileName || "documento.pdf",
+        emailSent: !!result.emailSent,
+      });
+      toast.success(
+        result.emailSent
+          ? "Documento gerado, enviado por e-mail e descarregado"
+          : "Documento gerado e descarregado"
+      );
+      const q = await getDocumentGenerationQuota();
+      if (q.success && q.usedThisMonth !== undefined) {
+        setQuota({
+          used: q.usedThisMonth,
+          limit: q.limitThisMonth ?? null,
+          unlimited: !!q.unlimited,
+        });
+      }
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao gerar documento");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const resetAnother = () => {
+    setDone(null);
+    setTranscription("");
+    setDestinationEmail("");
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <Loader2 className="h-10 w-10 animate-spin text-teal-500" />
+      </div>
+    );
+  }
+
+  if (patients.length === 0) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10 px-4">
+        <div className="max-w-lg mx-auto text-center space-y-4">
+          <p className="text-slate-600 dark:text-slate-400">
+            Cadastre pelo menos um paciente para gerar documentos.
+          </p>
+          <Button asChild>
+            <Link href="/dashboard/patients/new">Novo paciente</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4">
+      <div className="max-w-4xl mx-auto">
+        <button
+          type="button"
+          onClick={() => router.back()}
+          className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white mb-6"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Voltar
+        </button>
+
+        <h1 className="text-3xl font-bold mb-2 flex items-center gap-2">
+          <FileText className="h-8 w-8 text-teal-500" />
+          Gerar documento clínico
+        </h1>
+        <p className="text-slate-600 dark:text-slate-400 mb-6">
+          Pedidos de exames, recibos, laudos e outros — com IA, guardados na pasta
+          Exames/Documentos do paciente.
+        </p>
+
+        {quota && !quota.unlimited && quota.limit != null && (
+          <p className="text-sm text-amber-700 dark:text-amber-400 mb-4">
+            Plano FREE: {quota.used}/{quota.limit} documentos por IA este mês (UTC).
+          </p>
+        )}
+
+        {done ? (
+          <Card className="border-teal-500/30 bg-white dark:bg-slate-900">
+            <CardHeader>
+              <CardTitle>Documento pronto</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                {done.emailSent
+                  ? "O PDF foi enviado para o e-mail indicado e descarregado neste dispositivo."
+                  : "O PDF foi descarregado. Configure EMAIL_USER/EMAIL_PASS para envio real."}
+              </p>
+              {done.publicUrl && (
+                <Button
+                  type="button"
+                  className="w-full gap-2 bg-green-600 hover:bg-green-700 text-white"
+                  onClick={() =>
+                    window.open(
+                      `https://wa.me/?text=${encodeURIComponent(
+                        `Documento: ${done.fileName}\n${done.publicUrl}`
+                      )}`,
+                      "_blank"
+                    )
+                  }
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Enviar por WhatsApp
+                </Button>
+              )}
+              <Button
+                type="button"
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                onClick={resetAnother}
+              >
+                Gerar outro documento
+              </Button>
+              <Button type="button" className="w-full bg-blue-600 hover:bg-blue-700 text-white" asChild>
+                <Link href="/dashboard">Voltar para o dashboard</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+              <CardHeader>
+                <CardTitle>Paciente e tipo de documento</CardTitle>
+              </CardHeader>
+              <CardContent className="grid md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Paciente</Label>
+                  <select
+                    value={patientId}
+                    onChange={(e) => setPatientId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    <option value="">Selecione…</option>
+                    {patients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Tipo de documento</Label>
+                  <select
+                    value={documentType}
+                    onChange={(e) =>
+                      setDocumentType(e.target.value as ClinicalDocumentTypeKey)
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {CLINICAL_DOCUMENT_TYPE_KEYS.map((k) => (
+                      <option key={k} value={k}>
+                        {CLINICAL_DOCUMENT_TYPE_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-2 space-y-2">
+                  <Label>E-mail de destino (envio do PDF)</Label>
+                  <Input
+                    type="email"
+                    value={destinationEmail}
+                    onChange={(e) => setDestinationEmail(e.target.value)}
+                    placeholder="destinatario@email.com"
+                    className="bg-white dark:bg-slate-950"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            <EvolutionEnrichmentTools
+              subtitle="Ferramentas opcionais para enriquecer o documento"
+              isAddingAudio={isAddingAudio}
+              startAdditionalRecording={startAdditionalRecording}
+              stopAdditionalRecording={stopAdditionalRecording}
+              isProcessingAdditional={isProcessingAdditional}
+              isRevisingWithAI={isRevisingWithAI}
+              additionalExamFiles={additionalExamFiles}
+              handleAdditionalExamUpload={handleAdditionalExamUpload}
+              handleRemoveAdditionalExam={handleRemoveAdditionalExam}
+              processAdditionalExams={processAdditionalExams}
+              reviseWithAI={reviseWithAI}
+              additionalRawTranscription={additionalRawTranscription}
+            />
+
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+              <CardHeader>
+                <CardTitle>Transcrição / texto-base</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Textarea
+                  className="min-h-[200px] bg-white dark:bg-slate-950"
+                  value={transcription}
+                  onChange={(e) => setTranscription(e.target.value)}
+                  placeholder="Descreva o conteúdo desejado, dados clínicos relevantes, exames a pedir, etc."
+                />
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+              <CardHeader>
+                <CardTitle>Modelos de referência (opcional)</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Envie PDF ou imagem para a IA imitar estrutura e tom. Identifique o modelo
+                  abaixo. Os modelos filtram pelo tipo de documento selecionado acima.
+                </p>
+                <div className="grid md:grid-cols-2 gap-3">
+                  <Input
+                    placeholder="Identificação (ex.: modelo da clínica 2025)"
+                    value={templateLabel}
+                    onChange={(e) => setTemplateLabel(e.target.value)}
+                    className="bg-white dark:bg-slate-950"
+                  />
+                  <Input
+                    ref={templateFileRef}
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  onClick={() => void handleUploadTemplate()}
+                  disabled={templateUploading}
+                  className="gap-2 bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  {templateUploading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4" />
+                  )}
+                  Enviar modelo
+                </Button>
+                {templates.filter((t) => t.documentType === documentType).length >
+                  0 && (
+                  <ul className="space-y-2 text-sm border-t border-slate-200 dark:border-slate-700 pt-4">
+                    {templates
+                      .filter((t) => t.documentType === documentType)
+                      .map((t) => (
+                        <li
+                          key={t.id}
+                          className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/50 p-2 rounded"
+                        >
+                          <span className="truncate">
+                            {t.label || "Sem rótulo"} ·{" "}
+                            {new Date(t.createdAt).toLocaleDateString("pt-BR")}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleDeleteTemplate(t.id)}
+                            className="text-red-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+              <CardHeader>
+                <CardTitle>Dados profissionais</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Nome do profissional</Label>
+                    <Input
+                      value={professionalData.nome}
+                      onChange={(e) =>
+                        setProfessionalData({
+                          ...professionalData,
+                          nome: e.target.value,
+                        })
+                      }
+                      className="bg-white dark:bg-slate-950"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Profissão</Label>
+                    <select
+                      value={professionalData.profissao}
+                      onChange={(e) => handleProfessionChange(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    >
+                      <option value="">Selecione…</option>
+                      {PROFESSIONS.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Conselho</Label>
+                    <Input
+                      value={professionalData.conselho}
+                      readOnly
+                      className="bg-slate-100 dark:bg-slate-800"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Número do conselho</Label>
+                    <Input
+                      value={professionalData.numeroConselho}
+                      onChange={(e) =>
+                        setProfessionalData({
+                          ...professionalData,
+                          numeroConselho: e.target.value,
+                        })
+                      }
+                      placeholder={councilNumberLabel}
+                      className="bg-white dark:bg-slate-950"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label>Local de atendimento</Label>
+                  <Input
+                    value={professionalData.officeAddress}
+                    onChange={(e) =>
+                      setProfessionalData({
+                        ...professionalData,
+                        officeAddress: e.target.value,
+                      })
+                    }
+                    className="bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Telefone / WhatsApp</Label>
+                  <Input
+                    value={professionalData.phone}
+                    onChange={(e) =>
+                      setProfessionalData({
+                        ...professionalData,
+                        phone: e.target.value,
+                      })
+                    }
+                    className="bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>E-mail profissional (cabeçalho do PDF)</Label>
+                  <Input
+                    type="email"
+                    value={professionalData.email}
+                    onChange={(e) =>
+                      setProfessionalData({
+                        ...professionalData,
+                        email: e.target.value,
+                      })
+                    }
+                    className="bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Logo (opcional)</Label>
+                  {logo && (
+                    <img
+                      src={logo}
+                      alt=""
+                      className="h-16 w-16 object-contain rounded border mb-2"
+                    />
+                  )}
+                  <Input type="file" accept="image/*" onChange={handleLogoUpload} className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer" />
+                </div>
+              </CardContent>
+            </Card>
+
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                size="lg"
+                disabled={generating}
+                onClick={() => void handleGenerate()}
+                className="bg-green-600 hover:bg-green-700 gap-2"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    A gerar…
+                  </>
+                ) : (
+                  <>
+                    <FileText className="h-5 w-5" />
+                    Gerar documento
+                  </>
+                )}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

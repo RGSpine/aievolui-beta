@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, Users, Plus, Activity, LogOut, Loader2, Shield, User, Sparkles, MessageSquareText } from "lucide-react";
+import { FileText, Users, Plus, Activity, LogOut, Loader2, Shield, User, Sparkles, MessageSquareText, FileStack } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
@@ -189,6 +189,26 @@ function DashboardContent() {
               <Link href="/dashboard/patients">
                 <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
                   Ver Todos
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+
+          {/* Gerar documento clínico (IA) */}
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+                <FileStack className="w-5 h-5 text-blue-500" />
+                Gerar documento
+              </CardTitle>
+              <CardDescription className="text-slate-600 dark:text-slate-400">
+                Pedidos de exames, recibos, laudos e outros PDFs com IA — guardados na pasta do paciente
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Link href="/dashboard/generate-document">
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                  Criar documento
                 </Button>
               </Link>
             </CardContent>

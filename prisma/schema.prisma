@@ -15,6 +15,12 @@ enum Role {
   ADMIN
 }
 
+/** Origem do ficheiro na pasta Exames/Documentos do paciente */
+enum PatientExamSource {
+  MANUAL_UPLOAD
+  AI_GENERATED
+}
+
 model User {
   id            String   @id @default(cuid())
   authUserId    String?  @unique @map("auth_user_id") // UUID do Supabase Auth; usado por RLS/PostgREST quando habilitado
@@ -51,7 +57,11 @@ model User {
   updatedAt     DateTime  @updatedAt
   patients      Patient[]
   goals         UserGoal[]
-  
+  /** Rótulos curtos memorizados por CID-10 para o Perfil Clínico (1–2 palavras por código). */
+  cidProfileLabels UserCidProfileLabel[]
+  /** Modelos de documento enviados pelo utilizador (referência para geração com IA) */
+  documentTemplates UserDocumentTemplate[]
+
   accounts      Account[]
   sessions      Session[]
 }
@@ -140,21 +150,43 @@ model PatientMetric {
   @@index([patientExamId])
 }
 
-// Pasta de Exames (PRO): arquivos permanentes por paciente (imagens, PDFs, fichas)
+// Pasta Exames/Documentos: uploads manuais (PRO) e PDFs gerados por IA (FREE+)
 model PatientExam {
-  id          String   @id @default(uuid())
-  patientId   String
-  title       String?
-  fileUrl     String
-  fileType    String
-  aiSummary   String?  @db.Text
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String            @id @default(uuid())
+  patientId    String
+  title        String?
+  fileUrl      String
+  fileType     String
+  aiSummary    String?           @db.Text
+  source       PatientExamSource @default(MANUAL_UPLOAD)
+  /** Tipo lógico quando source = AI_GENERATED (ex.: PEDIDO_EXAMES) */
+  documentType String?           @map("document_type")
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
   patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
   metrics     PatientMetric[]
 
   @@index([patientId])
+  @@index([source])
+}
+
+/** Exemplos de documentos do utilizador por tipo (texto/prompt; ficheiro no Storage) */
+model UserDocumentTemplate {
+  id             String   @id @default(uuid())
+  userId         String   @map("user_id")
+  documentType   String   @map("document_type")
+  label          String?
+  fileUrl        String   @map("file_url")
+  fileType       String   @map("file_type")
+  extractedText  String?  @db.Text @map("extracted_text")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, documentType])
+  @@map("UserDocumentTemplate")
 }
 
 model Evolution {
@@ -194,6 +226,21 @@ model UserGoal {
 
   @@unique([userId, type]) // Uma meta por tipo por usuário
   @@index([userId])
+}
+
+/** Mapa utilizador × código CID-10 → rótulo estável exibido no Perfil Clínico. */
+model UserCidProfileLabel {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  cidCode   String   @map("cid_code")
+  label     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cidCode])
+  @@index([userId])
+  @@map("UserCidProfileLabel")
 }
 
 // Contatos de ex-usuários para remarketing (admin) — não vinculados a usuário ativo

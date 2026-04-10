@@ -168,3 +168,28 @@ export function canUsePatientExamFolder(
   if (isInfluencer) return true;
   return userPlan === "PRO";
 }
+
+/** Aba Exames/Documentos (listar e ver PDFs gerados): FREE, STARTER e PRO. */
+export function canAccessPatientDocumentsTab(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  if (isInfluencer) return true;
+  const p = effectivePlanForFeatures(userPlan, !!isInfluencer);
+  return p === "FREE" || p === "STARTER" || p === "PRO";
+}
+
+/** Limite mensal de documentos gerados por IA no plano FREE (mês civil UTC). */
+export const FREE_AI_DOCUMENTS_PER_MONTH = 5;
+
+export function isFreePlanForDocumentQuota(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  if (isPlatformOwnerEmail(email)) return false;
+  if (isInfluencer) return false;
+  return effectivePlanForFeatures(userPlan, !!isInfluencer) === "FREE";
+}

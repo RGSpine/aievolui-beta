@@ -103,6 +103,76 @@ export async function sendEvolutionEmail(
 }
 
 /**
+ * Envia documento clínico gerado (PDF) para um e-mail de destino explícito
+ * (não necessariamente o e-mail cadastrado do profissional).
+ */
+export async function sendGeneratedDocumentEmail(
+  to: string,
+  pdfBuffer: Buffer,
+  fileName: string,
+  subjectLine: string,
+  professionalName?: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const emailUser = process.env.EMAIL_USER;
+    const emailPass = process.env.EMAIL_PASS;
+
+    if (!emailUser || !emailPass) {
+      console.log(
+        "⚠️ [EMAIL DOC] Simulando envio (credenciais não configuradas). Destinatário:",
+        to
+      );
+      return { success: true };
+    }
+
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user: emailUser, pass: emailPass },
+    });
+
+    const greeting = professionalName ? `Olá` : "Olá";
+    const safeName =
+      fileName.replace(/[^\w\s\-à-úÀ-Ú.]/g, "_").slice(0, 180) || "documento.pdf";
+
+    await transporter.sendMail({
+      from: `"AI.Evolui" <${emailUser}>`,
+      to,
+      subject: subjectLine,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+          <h2 style="color: #0ea5e9;">AI.Evolui</h2>
+          <p style="font-size: 16px; line-height: 1.6; color: #334155;">
+            ${greeting},
+          </p>
+          <p style="font-size: 16px; line-height: 1.6; color: #334155;">
+            Segue em anexo o documento clínico solicitado.
+          </p>
+          <p style="margin-top: 24px; font-size: 14px; color: #64748b;">
+            Documento gerado pela plataforma AI.Evolui. Verifique o conteúdo antes de arquivar ou encaminhar.
+          </p>
+        </div>
+      `,
+      attachments: [
+        {
+          filename: safeName,
+          content: pdfBuffer,
+          contentType: "application/pdf",
+        },
+      ],
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("❌ [EMAIL DOC]", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error ? error.message : "Erro ao enviar documento por e-mail",
+    };
+  }
+}
+
+/**
  * Envia um email de confirmação de cadastro
  * @param to Email do destinatário
  * @param confirmationLink Link de confirmação do Supabase

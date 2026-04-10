@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import {
   FolderOpen,
   Loader2,
@@ -26,17 +25,23 @@ import {
 
 interface PatientExamFolderProps {
   patientId: string;
-  /** true = PRO ou Super Admin (via server action); false = mostrar apenas upsell */
-  accessAllowed: boolean;
+  /** Lista e eliminação: FREE+ (via server action) */
+  tabAllowed: boolean;
+  /** Upload manual “Enviar arquivo”: apenas PRO */
+  canUploadManual: boolean;
 }
 
 function isImageMime(mime: string) {
   return mime.startsWith("image/");
 }
 
-export function PatientExamFolder({ patientId, accessAllowed }: PatientExamFolderProps) {
+export function PatientExamFolder({
+  patientId,
+  tabAllowed,
+  canUploadManual,
+}: PatientExamFolderProps) {
   const [exams, setExams] = useState<PatientExamSummary[]>([]);
-  const [loading, setLoading] = useState(accessAllowed);
+  const [loading, setLoading] = useState(tabAllowed);
   const [uploading, setUploading] = useState(false);
   const [title, setTitle] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -44,7 +49,7 @@ export function PatientExamFolder({ patientId, accessAllowed }: PatientExamFolde
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
-    if (!accessAllowed) return;
+    if (!tabAllowed) return;
     setLoading(true);
     try {
       const result = await listPatientExams(patientId);
@@ -57,20 +62,20 @@ export function PatientExamFolder({ patientId, accessAllowed }: PatientExamFolde
     } finally {
       setLoading(false);
     }
-  }, [accessAllowed, patientId]);
+  }, [tabAllowed, patientId]);
 
   useEffect(() => {
-    if (accessAllowed) {
+    if (tabAllowed) {
       void refresh();
     }
-  }, [accessAllowed, refresh]);
+  }, [tabAllowed, refresh]);
 
   const handlePickFile = () => fileRef.current?.click();
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file || !accessAllowed) return;
+    if (!file || !tabAllowed || !canUploadManual) return;
 
     setUploading(true);
     try {
@@ -113,31 +118,19 @@ export function PatientExamFolder({ patientId, accessAllowed }: PatientExamFolde
     }
   };
 
-  if (!accessAllowed) {
+  if (!tabAllowed) {
     return (
-      <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 border-amber-500/30 mb-8">
+      <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
         <CardHeader className="pb-2">
           <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
             <FolderOpen className="h-5 w-5 text-amber-500" />
             Exames / Documentos
-            <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-400 border-amber-500/40">
-              PRO
-            </Badge>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            Guarde imagens e PDFs de exames neste paciente, com pasta permanente no Supabase Storage.
-            Disponível no plano{" "}
-            <span className="font-medium text-slate-800 dark:text-slate-200">PRO</span>.
+            Não foi possível carregar a pasta de documentos. Atualize a página ou volte a iniciar sessão.
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-500">
-            O envio e a exclusão são feitos apenas pelo servidor (service role); configure o bucket e
-            as políticas conforme o README do projeto.
-          </p>
-          <Link href="/dashboard/planos">
-            <Button className="bg-amber-600 hover:bg-amber-700 text-white">Ver planos e assinar PRO</Button>
-          </Link>
         </CardContent>
       </Card>
     );
@@ -148,47 +141,58 @@ export function PatientExamFolder({ patientId, accessAllowed }: PatientExamFolde
       <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
         <CardHeader className="pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
               <FolderOpen className="h-5 w-5 text-amber-500" />
               Exames / Documentos
-              <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs">
-                PRO
+              <Badge className="bg-teal-500/15 text-teal-800 dark:text-teal-300 border-teal-500/30 text-xs">
+                Todos os planos
               </Badge>
             </CardTitle>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                placeholder="Título opcional"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="max-w-[220px] bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700"
-                disabled={uploading}
-              />
-              <input
-                ref={fileRef}
-                type="file"
-                className="hidden"
-                accept=".pdf,image/jpeg,image/png,image/webp,image/gif,application/pdf"
-                onChange={handleFileChange}
-              />
-              <Button
-                type="button"
-                onClick={handlePickFile}
-                disabled={uploading}
-                className="bg-amber-600 hover:bg-amber-700 text-white gap-2"
-              >
-                {uploading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Upload className="h-4 w-4" />
-                )}
-                Enviar arquivo
-              </Button>
-            </div>
+            {canUploadManual ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  placeholder="Título opcional"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="max-w-[220px] bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700"
+                  disabled={uploading}
+                />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  className="hidden"
+                  accept=".pdf,image/jpeg,image/png,image/webp,image/gif,application/pdf"
+                  onChange={handleFileChange}
+                />
+                <Button
+                  type="button"
+                  onClick={handlePickFile}
+                  disabled={uploading}
+                  className="bg-amber-600 hover:bg-amber-700 text-white gap-2"
+                >
+                  {uploading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4" />
+                  )}
+                  Enviar arquivo
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
+                <Badge className="mr-2 bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30">
+                  PRO
+                </Badge>
+                Envio manual de ficheiros (PDF/imagem) está disponível no plano PRO. Documentos
+                gerados por IA aparecem aqui em todos os planos.
+              </p>
+            )}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            PDF ou imagem, até 8 MB. Arquivos ficam no bucket{" "}
+            PDF ou imagem, até 8 MB. Bucket{" "}
             <code className="text-[11px] bg-slate-100 dark:bg-slate-800 px-1 rounded">patient-exams</code>{" "}
-            (público para leitura via URL, conforme README).
+            (leitura pública por URL, conforme README). Plano FREE: até 5 documentos gerados por IA por
+            mês (UTC).
           </p>
         </CardHeader>
         <CardContent>
@@ -246,6 +250,11 @@ export function PatientExamFolder({ patientId, accessAllowed }: PatientExamFolde
                   </div>
                   <div className="p-2.5 min-w-0 flex-1 flex flex-col gap-1">
                     <p className="text-xs font-medium text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
+                      {exam.source === "AI_GENERATED" && (
+                        <Badge className="mr-1 text-[9px] px-1 py-0 bg-violet-500/20 text-violet-800 dark:text-violet-300 border-violet-500/30">
+                          IA
+                        </Badge>
+                      )}
                       {exam.title || (isImageMime(exam.fileType) ? "Imagem" : "Documento")}
                     </p>
                     <p className="text-[10px] text-slate-500 flex items-center gap-1">

@@ -8,7 +8,11 @@ import { Button } from "@/components/ui/button";
 import { UpgradeButton } from "@/components/stripe/UpgradeButton";
 import { ManageSubscriptionButton } from "@/components/stripe/ManageSubscriptionButton";
 import { getCurrentPlan, type GetCurrentPlanResult } from "@/app/actions/billing";
-import { getPlanLimits, type PlanLimits } from "@/lib/plan-limits";
+import {
+  getPlanLimits,
+  type PlanLimits,
+  FREE_AI_DOCUMENTS_PER_MONTH,
+} from "@/lib/plan-limits";
 import { ArrowLeft, Check, Loader2, Zap, Crown } from "lucide-react";
 
 function formatRenewalDate(date: Date | null | undefined): string {
@@ -35,6 +39,7 @@ function freePlanFeatures(limits: PlanLimits): string[] {
     "Organização manual de pacientes",
     "Estatísticas básicas (totais, períodos, médias)",
     "Exportação em PDF simples",
+    `Aba Exames/Documentos no paciente; até ${FREE_AI_DOCUMENTS_PER_MONTH} documentos gerados por IA/mês (UTC)`,
   ];
 }
 
@@ -48,6 +53,7 @@ function starterPlanFeatures(limits: PlanLimits): string[] {
     "Alerta de homônimos e pacientes parecidos",
     "Estatísticas avançadas, perfil de atuação e metas",
     "Evolução Visual (compartilhamento gráfico gamificado)",
+    "Documentos gerados por IA ilimitados (aba Exames/Documentos)",
   ];
 }
 
@@ -57,7 +63,7 @@ function proPlanFeatures(limits: PlanLimits): string[] {
     `${formatLimit(limits.maxEvolutions)} evoluções/mês`,
     `${formatLimit(limits.maxPatients)} pacientes`,
     "Tudo do plano Starter (inclui Evolução Visual, metas e alertas)",
-    "Pasta de Exames (imagens e PDFs permanentes por paciente)",
+    "Upload manual na Pasta de Exames (PDF/imagem por paciente), além dos documentos por IA",
   ];
   if (limits.canAnalyzeImages) {
     items.push("Leitura e interpretação de imagens de exames (IA)");

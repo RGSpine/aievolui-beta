@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { getGeminiModel } from "@/lib/gemini";
+import { getGeminiModel, getGeminiFastModel, generateContentSafe } from "@/lib/gemini";
 import {
   parseAndSanitizeEvolutionArtifacts,
   type PatientHandoutStored,
@@ -930,5 +930,30 @@ Gerar as métricas conforme o formato JSON especificado.`;
   } catch (error) {
     console.error("[extractVisualMetricsForPatient] Erro:", error);
     return [];
+  }
+}
+
+/** Revisão de texto para geração de documentos (sem extrair campos de evolução). */
+export async function reviseClinicalDocumentText(
+  content: string
+): Promise<{ body: string } | { error: string }> {
+  try {
+    const systemInstruction = `Voce e um assistente especializado em documentos clinicos formais em portugues brasileiro.
+Revise o texto: corrija gramatica e terminologia, mantenha todos os fatos, nao adicione dados clinicos novos.
+Responda APENAS com o texto revisado, sem markdown, sem JSON, sem comentarios.`;
+
+    const model = getGeminiFastModel({ systemInstruction });
+    const prompt = `Texto para revisar:\n\n${content}`;
+    const result = await generateContentSafe(model, prompt, 45_000, 1);
+    const body = result.response.text().trim();
+    if (!body) {
+      return { error: "Resposta vazia da IA" };
+    }
+    return { body };
+  } catch (error) {
+    console.error("[reviseClinicalDocumentText]", error);
+    return {
+      error: error instanceof Error ? error.message : "Erro ao revisar com IA",
+    };
   }
 }

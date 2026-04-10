@@ -64,3 +64,9 @@ export function checkRateLimit(
 export const LOGIN_RATE_LIMIT: RateLimitConfig = { maxRequests: 5, windowSeconds: 60 };
 export const SIGNUP_RATE_LIMIT: RateLimitConfig = { maxRequests: 3, windowSeconds: 3600 };
 export const AI_GENERATION_RATE_LIMIT: RateLimitConfig = { maxRequests: 10, windowSeconds: 60 };
+
+/** Geração de documentos clínicos (PDF por IA) — por utilizador. */
+export const DOCUMENT_GENERATION_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 8,
+  windowSeconds: 60,
+};

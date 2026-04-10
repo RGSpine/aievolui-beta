@@ -1,0 +1,608 @@
+"use server";
+
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
+import { getGeminiModel, generateContentSafe } from "@/lib/gemini";
+import { sanitizeText } from "@/lib/sanitize";
+import { sendGeneratedDocumentEmail } from "@/lib/email";
+import {
+  checkRateLimit,
+  DOCUMENT_GENERATION_RATE_LIMIT,
+} from "@/lib/rate-limit";
+import {
+  FREE_AI_DOCUMENTS_PER_MONTH,
+  isFreePlanForDocumentQuota,
+  resolveSessionEmail,
+} from "@/lib/plan-limits";
+import {
+  CLINICAL_DOCUMENT_TYPE_LABELS,
+  getClinicalDocumentPromptPack,
+  isClinicalDocumentTypeKey,
+  pdfTitleForDocumentType,
+  type ClinicalDocumentTypeKey,
+} from "@/lib/clinical-document-types";
+import { createAiGeneratedPatientExam } from "@/app/actions/patient-exams";
+
+/** Partes de conteúdo aceites por `generateContent` (evita depender do export `Part` do SDK). */
+type GeminiContentPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } };
+
+const EXAMS_BUCKET = "patient-exams";
+const MAX_TEMPLATE_BYTES = 6 * 1024 * 1024;
+const MAX_TEMPLATES_PER_USER = 25;
+
+const ALLOWED_TEMPLATE_MIME = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+function startEndUtcMonth(d = new Date()): { start: Date; end: Date } {
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0, 0));
+  const end = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 23, 59, 59, 999)
+  );
+  return { start, end };
+}
+
+async function getDbUserForDocs() {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user: authUser },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !authUser) return null;
+  const dbUser = await prisma.user.findFirst({
+    where: {
+      OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
+    },
+    select: {
+      id: true,
+      plan: true,
+      email: true,
+      isInfluencer: true,
+      name: true,
+    },
+  });
+  if (!dbUser) return null;
+  return {
+    ...dbUser,
+    sessionEmail: resolveSessionEmail(authUser.email, dbUser.email),
+  };
+}
+
+async function assertPatientOwnedByUser(
+  patientId: string,
+  userId: string
+): Promise<boolean> {
+  const p = await prisma.patient.findFirst({
+    where: { id: patientId, userId },
+    select: { id: true },
+  });
+  return !!p;
+}
+
+export interface DocumentQuotaResult {
+  success: boolean;
+  plan?: string;
+  usedThisMonth?: number;
+  limitThisMonth?: number | null;
+  unlimited?: boolean;
+  error?: string;
+}
+
+export async function getDocumentGenerationQuota(): Promise<DocumentQuotaResult> {
+  try {
+    const u = await getDbUserForDocs();
+    if (!u) return { success: false, error: "Não autenticado." };
+    const { start, end } = startEndUtcMonth();
+    const used = await prisma.patientExam.count({
+      where: {
+        source: "AI_GENERATED",
+        patient: { userId: u.id },
+        createdAt: { gte: start, lte: end },
+      },
+    });
+    const free = isFreePlanForDocumentQuota(u.plan, u.sessionEmail, u.isInfluencer);
+    return {
+      success: true,
+      plan: u.plan,
+      usedThisMonth: used,
+      limitThisMonth: free ? FREE_AI_DOCUMENTS_PER_MONTH : null,
+      unlimited: !free,
+    };
+  } catch (e) {
+    console.error("[getDocumentGenerationQuota]", e);
+    return { success: false, error: "Erro ao consultar quota." };
+  }
+}
+
+export interface UserTemplateSummary {
+  id: string;
+  documentType: string;
+  label: string | null;
+  fileUrl: string;
+  fileType: string;
+  createdAt: string;
+}
+
+export async function listUserDocumentTemplates(): Promise<{
+  success: boolean;
+  templates?: UserTemplateSummary[];
+  error?: string;
+}> {
+  try {
+    const u = await getDbUserForDocs();
+    if (!u) return { success: false, error: "Não autenticado." };
+    const rows = await prisma.userDocumentTemplate.findMany({
+      where: { userId: u.id },
+      orderBy: { createdAt: "desc" },
+    });
+    return {
+      success: true,
+      templates: rows.map((r) => ({
+        id: r.id,
+        documentType: r.documentType,
+        label: r.label,
+        fileUrl: r.fileUrl,
+        fileType: r.fileType,
+        createdAt: r.createdAt.toISOString(),
+      })),
+    };
+  } catch (e) {
+    console.error("[listUserDocumentTemplates]", e);
+    return { success: false, error: "Erro ao listar modelos." };
+  }
+}
+
+function sanitizeTemplateFileName(name: string): string {
+  const base = name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 160);
+  return base.length > 0 ? base : "modelo";
+}
+
+export async function uploadUserDocumentTemplate(
+  formData: FormData
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const u = await getDbUserForDocs();
+    if (!u) return { success: false, error: "Não autenticado." };
+
+    const count = await prisma.userDocumentTemplate.count({
+      where: { userId: u.id },
+    });
+    if (count >= MAX_TEMPLATES_PER_USER) {
+      return {
+        success: false,
+        error: `Limite de ${MAX_TEMPLATES_PER_USER} modelos por utilizador.`,
+      };
+    }
+
+    const docTypeRaw = formData.get("documentType");
+    const labelRaw = formData.get("label");
+    const file = formData.get("file");
+
+    const parsed = z
+      .object({
+        documentType: z.string(),
+        label: z.string().max(200).optional(),
+      })
+      .safeParse({
+        documentType: typeof docTypeRaw === "string" ? docTypeRaw : "",
+        label: typeof labelRaw === "string" ? labelRaw : undefined,
+      });
+
+    if (!parsed.success || !isClinicalDocumentTypeKey(parsed.data.documentType)) {
+      return { success: false, error: "Tipo de documento inválido." };
+    }
+
+    if (!(file instanceof File) || file.size === 0) {
+      return { success: false, error: "Selecione um ficheiro." };
+    }
+    if (file.size > MAX_TEMPLATE_BYTES) {
+      return { success: false, error: "Ficheiro muito grande (máx. 6 MB)." };
+    }
+    const mime = file.type || "application/octet-stream";
+    if (!ALLOWED_TEMPLATE_MIME.has(mime)) {
+      return {
+        success: false,
+        error: "Use PDF ou imagem (JPEG, PNG, WebP).",
+      };
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const safeName = sanitizeTemplateFileName(file.name || "modelo");
+    const objectPath = `${u.id}/templates/${Date.now()}-${safeName}`;
+
+    const admin = createSupabaseAdminClient();
+    const { error: upErr } = await admin.storage
+      .from(EXAMS_BUCKET)
+      .upload(objectPath, buffer, { contentType: mime, upsert: false });
+    if (upErr) {
+      return { success: false, error: `Falha no upload: ${upErr.message}` };
+    }
+    const { data: pub } = admin.storage.from(EXAMS_BUCKET).getPublicUrl(objectPath);
+
+    const labelClean = parsed.data.label?.trim()
+      ? sanitizeText(parsed.data.label.trim()).slice(0, 200)
+      : null;
+
+    await prisma.userDocumentTemplate.create({
+      data: {
+        userId: u.id,
+        documentType: parsed.data.documentType,
+        label: labelClean,
+        fileUrl: pub.publicUrl,
+        fileType: mime,
+      },
+    });
+
+    revalidatePath("/dashboard/generate-document");
+    return { success: true };
+  } catch (e) {
+    console.error("[uploadUserDocumentTemplate]", e);
+    return { success: false, error: "Erro ao guardar modelo." };
+  }
+}
+
+export async function deleteUserDocumentTemplate(
+  templateId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const u = await getDbUserForDocs();
+    if (!u) return { success: false, error: "Não autenticado." };
+    const row = await prisma.userDocumentTemplate.findFirst({
+      where: { id: templateId, userId: u.id },
+    });
+    if (!row) return { success: false, error: "Modelo não encontrado." };
+
+    const marker = `/object/public/${EXAMS_BUCKET}/`;
+    const idx = row.fileUrl.indexOf(marker);
+    if (idx !== -1) {
+      const objectPath = decodeURIComponent(
+        row.fileUrl.slice(idx + marker.length)
+      );
+      const admin = createSupabaseAdminClient();
+      await admin.storage.from(EXAMS_BUCKET).remove([objectPath]);
+    }
+
+    await prisma.userDocumentTemplate.delete({ where: { id: templateId } });
+    revalidatePath("/dashboard/generate-document");
+    return { success: true };
+  } catch (e) {
+    console.error("[deleteUserDocumentTemplate]", e);
+    return { success: false, error: "Erro ao remover modelo." };
+  }
+}
+
+async function fetchInlinePartForUrl(
+  url: string
+): Promise<GeminiContentPart | null> {
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return null;
+    const mime =
+      res.headers.get("content-type")?.split(";")[0]?.trim() ||
+      "application/octet-stream";
+    if (!ALLOWED_TEMPLATE_MIME.has(mime)) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > MAX_TEMPLATE_BYTES) return null;
+    return {
+      inlineData: { mimeType: mime, data: buf.toString("base64") },
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function buildClinicalDocumentPdf(opts: {
+  documentTitle: string;
+  bodyText: string;
+  dateLabel: string;
+  professionalName: string;
+  profession: string;
+  councilType: string;
+  councilNumber: string;
+  officeAddress: string;
+  phone: string;
+  professionalEmail: string;
+  logo: string | null | undefined;
+}): Promise<Buffer> {
+  const { default: jsPDF } = await import("jspdf/dist/jspdf.es.min.js");
+  const doc = new jsPDF();
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 20;
+  let y = margin;
+  const footerMargin = 55;
+  const maxY = pageHeight - footerMargin;
+
+  doc.setFontSize(16);
+  doc.setFont("helvetica", "bold");
+  doc.text(opts.documentTitle, pageWidth / 2, y, { align: "center" });
+  y += 10;
+  doc.setLineWidth(0.4);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 10;
+
+  const body = sanitizeText(opts.bodyText).trim();
+  if (body) {
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    const split = doc.splitTextToSize(body, pageWidth - 2 * margin);
+    for (const line of split) {
+      if (y + 6 > maxY) {
+        doc.addPage();
+        y = margin;
+      }
+      doc.text(line, margin, y);
+      y += 5;
+    }
+    y += 6;
+  }
+
+  y = Math.max(y, pageHeight - footerMargin);
+  doc.setFontSize(9);
+  doc.setFont("helvetica", "normal");
+  doc.text(`Data: ${opts.dateLabel}`, margin, y);
+  y += 7;
+  doc.setLineWidth(0.3);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 8;
+  doc.setFontSize(9);
+  doc.text("Profissional responsável:", margin, y);
+  y += 6;
+  doc.text(`Nome: ${opts.professionalName}`, margin, y);
+  y += 5;
+  if (opts.profession) {
+    doc.text(`Profissão: ${opts.profession}`, margin, y);
+    y += 5;
+  }
+  if (opts.councilType && opts.councilNumber) {
+    doc.text(`${opts.councilType}: ${opts.councilNumber}`, margin, y);
+    y += 5;
+  }
+  if (opts.officeAddress) {
+    doc.text(`Local: ${opts.officeAddress}`, margin, y);
+    y += 5;
+  }
+  if (opts.phone) {
+    doc.text(`Contato: ${opts.phone}`, margin, y);
+    y += 5;
+  }
+  if (opts.professionalEmail) {
+    doc.text(`E-mail: ${opts.professionalEmail}`, margin, y);
+    y += 5;
+  }
+
+  if (opts.logo?.startsWith("data:image")) {
+    try {
+      const logoY = pageHeight - 42;
+      const logoX = pageWidth - margin - 28;
+      let fmt: "PNG" | "JPEG" = "PNG";
+      if (opts.logo.includes("jpeg") || opts.logo.includes("jpg")) fmt = "JPEG";
+      const b64 = opts.logo.split(",")[1];
+      if (b64) doc.addImage(b64, fmt, logoX, logoY, 28, 28);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const pdfBase64 = doc.output("datauristring").split(",")[1];
+  return Buffer.from(pdfBase64, "base64");
+}
+
+const GenerateClinicalDocumentSchema = z.object({
+  patientId: z.string().uuid(),
+  documentType: z.string(),
+  destinationEmail: z.string().email(),
+  transcription: z.string().min(10).max(120_000),
+  professionalName: z.string().max(200).optional(),
+  profession: z.string().max(120).optional(),
+  councilType: z.string().max(80).optional(),
+  councilNumber: z.string().max(80).optional(),
+  officeAddress: z.string().max(500).optional(),
+  phone: z.string().max(40).optional(),
+  professionalEmail: z.union([z.string().email(), z.literal("")]).optional(),
+  logo: z.string().nullable().optional(),
+});
+
+export interface GenerateClinicalDocumentResult {
+  success: boolean;
+  pdfBase64?: string;
+  fileName?: string;
+  publicUrl?: string;
+  examId?: string;
+  emailSent?: boolean;
+  error?: string;
+  quotaExceeded?: boolean;
+}
+
+export async function generateClinicalDocument(
+  raw: unknown
+): Promise<GenerateClinicalDocumentResult> {
+  try {
+    const u = await getDbUserForDocs();
+    if (!u) return { success: false, error: "Não autenticado." };
+
+    const emailKey = u.sessionEmail || u.id;
+    const rl = checkRateLimit(
+      `doc-gen:${emailKey}`,
+      DOCUMENT_GENERATION_RATE_LIMIT
+    );
+    if (!rl.allowed) {
+      return {
+        success: false,
+        error: `Muitas gerações em pouco tempo. Tente em ${rl.resetIn}s.`,
+      };
+    }
+
+    const parsed = GenerateClinicalDocumentSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { success: false, error: "Dados inválidos." };
+    }
+    const data = parsed.data;
+    if (!isClinicalDocumentTypeKey(data.documentType)) {
+      return { success: false, error: "Tipo de documento inválido." };
+    }
+    const docType: ClinicalDocumentTypeKey = data.documentType;
+
+    if (isFreePlanForDocumentQuota(u.plan, u.sessionEmail, u.isInfluencer)) {
+      const { start, end } = startEndUtcMonth();
+      const used = await prisma.patientExam.count({
+        where: {
+          source: "AI_GENERATED",
+          patient: { userId: u.id },
+          createdAt: { gte: start, lte: end },
+        },
+      });
+      if (used >= FREE_AI_DOCUMENTS_PER_MONTH) {
+        return {
+          success: false,
+          quotaExceeded: true,
+          error: `Limite do plano FREE: ${FREE_AI_DOCUMENTS_PER_MONTH} documentos por IA por mês (UTC).`,
+        };
+      }
+    }
+
+    if (!(await assertPatientOwnedByUser(data.patientId, u.id))) {
+      return { success: false, error: "Paciente não encontrado." };
+    }
+
+    const patient = await prisma.patient.findFirst({
+      where: { id: data.patientId, userId: u.id },
+      select: { name: true, age: true, diagnosis: true },
+    });
+    if (!patient) return { success: false, error: "Paciente não encontrado." };
+
+    const templates = await prisma.userDocumentTemplate.findMany({
+      where: { userId: u.id, documentType: docType },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+    });
+
+    const pack = getClinicalDocumentPromptPack(docType);
+    const typeLabel = CLINICAL_DOCUMENT_TYPE_LABELS[docType];
+    const transcription = sanitizeText(data.transcription);
+
+    let templateHint = "";
+    if (templates.length > 0) {
+      templateHint = templates
+        .map(
+          (t, i) =>
+            `Referência ${i + 1} (rótulo: ${t.label || "sem rótulo"}): emule a estrutura, densidade de cabeçalhos e formalidade semelhantes ao ficheiro anexado quando fornecido.`
+        )
+        .join("\n");
+    }
+
+    const diagnosisContext = patient.diagnosis
+      ? `- Diagnóstico registrado: ${patient.diagnosis} (INCLUA APENAS se for clinicamente relevante ao conteúdo do documento abaixo; caso contrário, omita completamente)`
+      : "";
+
+    const patientContextBlock =
+      docType === "RECIBO"
+        ? `Tipo RECIBO: não inclua nome nem idade do paciente no documento. Use apenas o rascunho abaixo.\n`
+        : `Contexto do paciente (use na secção IDENTIFICAÇÃO DO PACIENTE quando aplicável):
+- Nome: ${patient.name}
+- Idade: ${patient.age || "não informada"}
+${diagnosisContext ? `${diagnosisContext}\n` : ""}`;
+
+    const userPrompt = `Gere o CORPO COMPLETO do documento clínico (tipo no menu: ${typeLabel}). O título já impresso no PDF será o oficial do tipo; o texto não deve repetir esse título como cabeçalho extra.
+
+${pack}
+
+${patientContextBlock}
+Rascunho e notas do profissional (use como base; pode reorganizar):
+${transcription}
+
+${templateHint ? `Instruções de modelos do utilizador:\n${templateHint}\n` : ""}
+
+REGRAS OBRIGATÓRIAS (violação = erro):
+1. Responda APENAS com o texto do documento em português brasileiro.
+2. Proibido qualquer caractere markdown (asteriscos, cerquilhas, hifens como bullet, crases triplas).
+3. NÃO inclua data no corpo (a data é inserida automaticamente no rodapé do PDF).
+4. NÃO inclua bloco de assinatura, nome/conselho/número do profissional (o rodapé do PDF já contém esses dados).
+5. NÃO inclua saudações de encerramento ("Atenciosamente", "Cordialmente", etc).
+6. NÃO invente dados que não estejam no material fornecido.
+7. NÃO escreva "CONTEÚDO DO DOCUMENTO", nem rótulos soltos "PACIENTE" ou "IDADE" no topo; siga a estrutura definida no pacote do tipo acima.
+8. Para RECIBO: nenhuma identificação do paciente (nome/idade). Para os demais tipos: comece com "IDENTIFICAÇÃO DO PACIENTE" e linhas Nome/Idade conforme o pacote.`;
+
+    const parts: GeminiContentPart[] = [{ text: userPrompt }];
+    const templateParts = await Promise.all(
+      templates.slice(0, 2).map((t) => fetchInlinePartForUrl(t.fileUrl)),
+    );
+    for (const p of templateParts) {
+      if (p) parts.push(p);
+    }
+
+    const model = getGeminiModel();
+    const result = await generateContentSafe(model, parts, 90_000, 1);
+    const bodyText = sanitizeText(result.response.text()).trim();
+    if (!bodyText || bodyText.length < 20) {
+      return { success: false, error: "A IA não devolveu conteúdo suficiente." };
+    }
+
+    const dateLabel = new Date().toLocaleDateString("pt-BR");
+    const pdfTitle = pdfTitleForDocumentType(docType);
+
+    const pdfBuffer = await buildClinicalDocumentPdf({
+      documentTitle: pdfTitle,
+      bodyText,
+      dateLabel,
+      professionalName: data.professionalName?.trim() || u.name || "Profissional",
+      profession: data.profession?.trim() || "",
+      councilType: data.councilType?.trim() || "",
+      councilNumber: data.councilNumber?.trim() || "",
+      officeAddress: data.officeAddress?.trim() || "",
+      phone: data.phone?.trim() || "",
+      professionalEmail: data.professionalEmail?.trim() || "",
+      logo: data.logo,
+    });
+
+    const examTitle = `${typeLabel} — ${patient.name}`;
+    const saveResult = await createAiGeneratedPatientExam({
+      patientId: data.patientId,
+      pdfBuffer,
+      title: examTitle.slice(0, 200),
+      documentType: docType,
+    });
+    if (!saveResult.success || !saveResult.exam) {
+      return {
+        success: false,
+        error: saveResult.error || "Erro ao guardar documento na pasta do paciente.",
+      };
+    }
+
+    const safeFile = `${typeLabel.replace(/\s+/g, "_")}-${patient.name.replace(/\s+/g, "_")}-${dateLabel.replace(/\//g, "-")}.pdf`
+      .replace(/[^\w\-à-úÀ-Ú.]/g, "_")
+      .slice(0, 180);
+
+    const emailDest = data.destinationEmail.trim();
+    const emailSubject = `Documento: ${typeLabel} — AI.Evolui`;
+    const emailProfName = data.professionalName?.trim() || u.name || undefined;
+    sendGeneratedDocumentEmail(emailDest, pdfBuffer, safeFile, emailSubject, emailProfName).catch(
+      (err) => console.error("[generateClinicalDocument] email async error:", err),
+    );
+
+    revalidatePath("/dashboard/patients");
+    revalidatePath(`/dashboard/patients/${data.patientId}`);
+
+    return {
+      success: true,
+      pdfBase64: pdfBuffer.toString("base64"),
+      fileName: safeFile,
+      publicUrl: saveResult.exam.fileUrl,
+      examId: saveResult.exam.id,
+      emailSent: true,
+    };
+  } catch (e) {
+    console.error("[generateClinicalDocument]", e);
+    return {
+      success: false,
+      error: e instanceof Error ? e.message : "Erro ao gerar documento.",
+    };
+  }
+}

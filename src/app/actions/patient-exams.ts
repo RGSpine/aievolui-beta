@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
-import { canUsePatientExamFolder } from "@/lib/plan-limits";
+import {
+  canAccessPatientDocumentsTab,
+  canUsePatientExamFolder,
+} from "@/lib/plan-limits";
 
 const EXAMS_BUCKET = "patient-exams";
 
@@ -24,6 +27,8 @@ export interface PatientExamSummary {
   fileUrl: string;
   fileType: string;
   aiSummary: string | null;
+  source: "MANUAL_UPLOAD" | "AI_GENERATED";
+  documentType: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -70,6 +75,49 @@ export async function getPatientExamFolderAccess(): Promise<PatientExamFolderAcc
     return {
       success: false,
       allowed: false,
+      error: error instanceof Error ? error.message : "Erro ao verificar acesso.",
+    };
+  }
+}
+
+export interface PatientDocumentsAccessResult {
+  success: boolean;
+  tabAllowed?: boolean;
+  manualUploadAllowed?: boolean;
+  error?: string;
+}
+
+/** Aba Exames/Documentos (lista) vs upload manual (PRO). */
+export async function getPatientDocumentsAccess(): Promise<PatientDocumentsAccessResult> {
+  try {
+    const dbUser = await getDbUserWithPlan();
+    if (!dbUser) {
+      return {
+        success: false,
+        error: "Usuário não autenticado.",
+        tabAllowed: false,
+        manualUploadAllowed: false,
+      };
+    }
+    return {
+      success: true,
+      tabAllowed: canAccessPatientDocumentsTab(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer
+      ),
+      manualUploadAllowed: canUsePatientExamFolder(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer
+      ),
+    };
+  } catch (error) {
+    console.error("[getPatientDocumentsAccess]", error);
+    return {
+      success: false,
+      tabAllowed: false,
+      manualUploadAllowed: false,
       error: error instanceof Error ? error.message : "Erro ao verificar acesso.",
     };
   }
@@ -167,6 +215,7 @@ export async function persistEvolutionExamAttachmentsSilently(
             title,
             fileUrl: publicUrlData.publicUrl,
             fileType: mimeType,
+            source: "MANUAL_UPLOAD",
           },
         });
       } catch {
@@ -198,7 +247,7 @@ function storageObjectPathFromPublicUrl(publicUrl: string): string | null {
 }
 
 /**
- * Lista exames da pasta do paciente (apenas plano PRO ou Super Admin).
+ * Lista exames/documentos da pasta do paciente (FREE+ para ver; upload manual continua PRO).
  */
 export async function listPatientExams(patientId: string): Promise<ListPatientExamsResult> {
   try {
@@ -207,10 +256,16 @@ export async function listPatientExams(patientId: string): Promise<ListPatientEx
       return { success: false, error: "Usuário não autenticado." };
     }
 
-    if (!canUsePatientExamFolder(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+    if (
+      !canAccessPatientDocumentsTab(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer
+      )
+    ) {
       return {
         success: false,
-        error: "Pasta de Exames está disponível no plano PRO.",
+        error: "Acesso à pasta de documentos não disponível.",
       };
     }
 
@@ -319,6 +374,7 @@ export async function uploadPatientExam(formData: FormData): Promise<UploadPatie
         title,
         fileUrl: publicUrlData.publicUrl,
         fileType: mimeType,
+        source: "MANUAL_UPLOAD",
       },
     });
 
@@ -345,10 +401,16 @@ export async function deletePatientExam(examId: string): Promise<DeletePatientEx
       return { success: false, error: "Usuário não autenticado." };
     }
 
-    if (!canUsePatientExamFolder(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+    if (
+      !canAccessPatientDocumentsTab(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer
+      )
+    ) {
       return {
         success: false,
-        error: "Pasta de Exames está disponível no plano PRO.",
+        error: "Acesso à pasta de documentos não disponível.",
       };
     }
 
@@ -385,6 +447,85 @@ export async function deletePatientExam(examId: string): Promise<DeletePatientEx
     return {
       success: false,
       error: error instanceof Error ? error.message : "Erro ao remover exame.",
+    };
+  }
+}
+
+/**
+ * Grava PDF gerado por IA na pasta do paciente (Storage + PatientExam).
+ * Chamado apenas a partir de server actions autenticadas (ex.: generateClinicalDocument).
+ */
+export async function createAiGeneratedPatientExam(params: {
+  patientId: string;
+  pdfBuffer: Buffer;
+  title: string;
+  documentType: string;
+}): Promise<UploadPatientExamResult> {
+  try {
+    const dbUser = await getDbUserWithPlan();
+    if (!dbUser) {
+      return { success: false, error: "Usuário não autenticado." };
+    }
+    if (
+      !canAccessPatientDocumentsTab(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer
+      )
+    ) {
+      return { success: false, error: "Acesso à pasta de documentos negado." };
+    }
+    if (!(await assertPatientOwned(params.patientId, dbUser.id))) {
+      return { success: false, error: "Paciente não encontrado ou acesso negado." };
+    }
+
+    const buf = params.pdfBuffer;
+    if (buf.length === 0 || buf.length > MAX_FILE_BYTES) {
+      return { success: false, error: "PDF inválido ou muito grande (máx. 8 MB)." };
+    }
+
+    const safeTitle = params.title.replace(/[^\w\-]/g, "_").replace(/_+/g, "_").slice(0, 120);
+    const objectPath = `${dbUser.id}/${params.patientId}/ai-doc-${Date.now()}-${safeTitle || "documento"}.pdf`;
+
+    const supabaseAdmin = createSupabaseAdminClient();
+    const { error: uploadError } = await supabaseAdmin.storage
+      .from(EXAMS_BUCKET)
+      .upload(objectPath, buf, {
+        contentType: "application/pdf",
+        upsert: false,
+      });
+
+    if (uploadError) {
+      return {
+        success: false,
+        error: `Falha no upload: ${uploadError.message}`,
+      };
+    }
+
+    const { data: publicUrlData } = supabaseAdmin.storage
+      .from(EXAMS_BUCKET)
+      .getPublicUrl(objectPath);
+
+    const exam = await prisma.patientExam.create({
+      data: {
+        patientId: params.patientId,
+        title: params.title.slice(0, 200),
+        fileUrl: publicUrlData.publicUrl,
+        fileType: "application/pdf",
+        source: "AI_GENERATED",
+        documentType: params.documentType.slice(0, 80),
+      },
+    });
+
+    revalidatePath("/dashboard/patients");
+    revalidatePath(`/dashboard/patients/${params.patientId}`);
+
+    return { success: true, exam };
+  } catch (error) {
+    console.error("[createAiGeneratedPatientExam]", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao gravar documento.",
     };
   }
 }
