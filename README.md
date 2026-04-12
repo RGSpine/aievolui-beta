@@ -15,9 +15,12 @@ Variáveis de ambiente: use um `.env` local com `DATABASE_URL`, chaves Supabase,
 
 ---
 
-## Supabase Storage: Pasta de Exames (`patient-exams`)
+## Supabase Storage: Pasta de Exames / Documentos (`patient-exams`)
 
-A **Pasta de Exames** (plano PRO) grava arquivos no bucket **`patient-exams`** e persiste metadados na tabela Prisma `PatientExam`. **Upload e exclusão** são feitos **somente no servidor** com `SUPABASE_SERVICE_ROLE_KEY` (cliente Supabase admin), que **ignora RLS** no Storage.
+O bucket **`patient-exams`** guarda ficheiros por paciente; os metadados ficam na tabela Prisma `PatientExam` (`source`: upload manual ou `AI_GENERATED`). **Upload e exclusão** são feitos **somente no servidor** com `SUPABASE_SERVICE_ROLE_KEY` (cliente Supabase admin), que **ignora RLS** no Storage.
+
+- **Todos os planos (FREE, STARTER, PRO):** ver a aba **Exames / Documentos** no paciente, descarregar e apagar entradas; documentos gerados por IA (fluxo **Gerar documento** no dashboard) são gravados aqui. Plano **FREE:** até **5** documentos gerados por IA por mês (mês civil UTC).
+- **Apenas PRO:** envio manual **Enviar arquivo** (PDF/imagem até 8 MB) na mesma aba; anexos de evolução para a pasta continuam condicionados ao PRO.
 
 A UI e o README assumem **URLs públicas** (`getPublicUrl`) para abrir/baixar arquivos nas abas do navegador. Isso exige política de **SELECT** compatível com leitura pública dos objetos desse bucket (ou bucket marcado como público no painel, conforme a versão do Supabase).
 
