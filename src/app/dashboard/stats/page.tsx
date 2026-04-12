@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { 
@@ -51,13 +51,13 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  ResponsiveContainer,
-  BarChart,
-  Bar,
 } from "recharts";
 import { useTheme } from "next-themes";
 
 type ChartView = 'daily' | 'weekly' | 'monthly';
+
+const ATENDIMENTOS_CHART_HEIGHT = 320;
+const ATENDIMENTOS_CHART_MIN_W = 280;
 
 export default function StatsPage() {
   const router = useRouter();
@@ -85,6 +85,30 @@ export default function StatsPage() {
   const isStarterPlus = userPlan === "STARTER" || userPlan === "PRO";
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
+
+  const attendanceChartWrapRef = useRef<HTMLDivElement>(null);
+  const [attendanceChartW, setAttendanceChartW] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!stats) {
+      setAttendanceChartW(0);
+      return;
+    }
+    const el = attendanceChartWrapRef.current;
+    if (!el) return;
+    const apply = (w: number) => {
+      setAttendanceChartW(
+        Math.max(ATENDIMENTOS_CHART_MIN_W, Math.floor(w))
+      );
+    };
+    apply(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver((entries) => {
+      const cr = entries[0]?.contentRect;
+      apply(cr?.width ?? 0);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [stats, chartView]);
 
   // Cores adaptáveis para gráficos (recharts usa valores inline, não suporta classes CSS)
   const chartColors = {
@@ -845,9 +869,16 @@ export default function StatsPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <div className="h-80">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={getChartData()}>
+            <div
+              ref={attendanceChartWrapRef}
+              className="h-80 w-full min-w-0 shrink-0"
+            >
+              {attendanceChartW > 0 ? (
+                <AreaChart
+                  width={attendanceChartW}
+                  height={ATENDIMENTOS_CHART_HEIGHT}
+                  data={getChartData()}
+                >
                   <defs>
                     <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
@@ -885,7 +916,12 @@ export default function StatsPage() {
                     name="Atendimentos"
                   />
                 </AreaChart>
-              </ResponsiveContainer>
+              ) : (
+                <div
+                  className="h-full w-full animate-pulse rounded-md bg-slate-200/60 dark:bg-slate-700/40"
+                  aria-hidden
+                />
+              )}
             </div>
           </CardContent>
         </Card>

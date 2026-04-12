@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useTheme } from "next-themes";
 import { toJpeg, toPng } from "html-to-image";
 import {
@@ -9,7 +16,6 @@ import {
   PolarGrid,
   PolarAngleAxis,
   PolarRadiusAxis,
-  ResponsiveContainer,
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -460,6 +466,29 @@ export function VisualProgress({
     return Math.ceil(maxVal * 1.15 * 1000) / 1000;
   }, [radarData]);
 
+  const radarWrapRef = useRef<HTMLDivElement>(null);
+  const [radarChartW, setRadarChartW] = useState(0);
+
+  useLayoutEffect(() => {
+    if (radarData.length === 0) {
+      setRadarChartW(0);
+      return;
+    }
+    const el = radarWrapRef.current;
+    if (!el) return;
+    const apply = (w: number) => {
+      const safe = Math.max(280, Math.floor(w));
+      setRadarChartW(safe);
+    };
+    apply(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver((entries) => {
+      const cr = entries[0]?.contentRect;
+      apply(cr?.width ?? 0);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [radarData.length, patientId]);
+
   const hasData = metrics.length > 0;
 
   return (
@@ -797,7 +826,10 @@ export function VisualProgress({
               </div>
 
               {/* Gráfico radar: fotografia atual */}
-              <div className="h-72 w-full min-h-[288px] min-w-0">
+              <div
+                ref={radarWrapRef}
+                className="h-72 w-full min-h-[288px] min-w-0"
+              >
                 <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
                   Fotografia atual (última data registrada)
                 </p>
@@ -805,28 +837,35 @@ export function VisualProgress({
                   <p className="text-sm text-slate-600 dark:text-slate-400">
                     Gere ao menos uma métrica para visualizar o radar.
                   </p>
+                ) : radarChartW > 0 ? (
+                  <RadarChart
+                    width={radarChartW}
+                    height={288}
+                    data={radarData}
+                  >
+                    <PolarGrid stroke="#1e293b55" />
+                    <PolarAngleAxis
+                      dataKey="subject"
+                      tick={{ fill: "#cbd5f5", fontSize: 11 }}
+                    />
+                    <PolarRadiusAxis
+                      angle={30}
+                      domain={[0, radarRadiusMax]}
+                      tick={{ fill: "#94a3b8", fontSize: 10 }}
+                    />
+                    <Radar
+                      name={patientName}
+                      dataKey="value"
+                      stroke="#6366f1"
+                      fill="#6366f1"
+                      fillOpacity={0.4}
+                    />
+                  </RadarChart>
                 ) : (
-                  <ResponsiveContainer width="100%" height={288}>
-                    <RadarChart data={radarData}>
-                      <PolarGrid stroke="#1e293b55" />
-                      <PolarAngleAxis
-                        dataKey="subject"
-                        tick={{ fill: "#cbd5f5", fontSize: 11 }}
-                      />
-                      <PolarRadiusAxis
-                        angle={30}
-                        domain={[0, radarRadiusMax]}
-                        tick={{ fill: "#94a3b8", fontSize: 10 }}
-                      />
-                      <Radar
-                        name={patientName}
-                        dataKey="value"
-                        stroke="#6366f1"
-                        fill="#6366f1"
-                        fillOpacity={0.4}
-                      />
-                    </RadarChart>
-                  </ResponsiveContainer>
+                  <div
+                    className="h-[288px] w-full animate-pulse rounded-md bg-slate-200/50 dark:bg-slate-700/40"
+                    aria-hidden
+                  />
                 )}
               </div>
             </div>
