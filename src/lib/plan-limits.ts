@@ -142,6 +142,18 @@ export function canAnalyzeImages(
 }
 
 /**
+ * Visão (imagem/PDF) no fluxo com `mergeMode` (ex.: enriquecer rascunho na geração de documentos).
+ * STARTER ou PRO; FREE não. Alinha com anexos na página «Gerar documento» sem abrir IA Clínica completa na evolução.
+ */
+export function canUseVisionInDocumentMerge(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  return isStarterOrAbove(userPlan, email, isInfluencer);
+}
+
+/**
  * Verifica se o plano é STARTER ou superior (STARTER, PRO).
  * Features como detecção de homônimos, metas e compartilhamento gamificado
  * requerem pelo menos STARTER. Super Admin sempre tem acesso.

@@ -4,8 +4,9 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
+import type { Part } from "@google/generative-ai";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
-import { getGeminiModel, generateContentSafe } from "@/lib/gemini";
+import { getGeminiFastModel, getGeminiModel, generateContentSafe } from "@/lib/gemini";
 import { sanitizeText } from "@/lib/sanitize";
 import { sendGeneratedDocumentEmail } from "@/lib/email";
 import {
@@ -396,20 +397,31 @@ async function buildClinicalDocumentPdf(opts: {
   return Buffer.from(pdfBase64, "base64");
 }
 
-const GenerateClinicalDocumentSchema = z.object({
-  patientId: z.string().uuid(),
-  documentType: z.string(),
-  destinationEmail: z.string().email(),
-  transcription: z.string().min(10).max(120_000),
-  professionalName: z.string().max(200).optional(),
-  profession: z.string().max(120).optional(),
-  councilType: z.string().max(80).optional(),
-  councilNumber: z.string().max(80).optional(),
-  officeAddress: z.string().max(500).optional(),
-  phone: z.string().max(40).optional(),
-  professionalEmail: z.union([z.string().email(), z.literal("")]).optional(),
-  logo: z.string().nullable().optional(),
-});
+const GenerateClinicalDocumentSchema = z
+  .object({
+    patientId: z.string().uuid(),
+    documentType: z.string(),
+    destinationEmail: z.string().max(320).default(""),
+    transcription: z.string().min(10).max(120_000),
+    professionalName: z.string().max(200).optional(),
+    profession: z.string().max(120).optional(),
+    councilType: z.string().max(80).optional(),
+    councilNumber: z.string().max(80).optional(),
+    officeAddress: z.string().max(500).optional(),
+    phone: z.string().max(40).optional(),
+    professionalEmail: z.union([z.string().email(), z.literal("")]).optional(),
+    logo: z.string().nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const em = data.destinationEmail.trim();
+    if (em.length > 0 && !z.string().email().safeParse(em).success) {
+      ctx.addIssue({
+        code: "custom",
+        message: "E-mail inválido.",
+        path: ["destinationEmail"],
+      });
+    }
+  });
 
 export interface GenerateClinicalDocumentResult {
   success: boolean;
@@ -443,7 +455,11 @@ export async function generateClinicalDocument(
 
     const parsed = GenerateClinicalDocumentSchema.safeParse(raw);
     if (!parsed.success) {
-      return { success: false, error: "Dados inválidos." };
+      const emailIssue = parsed.error.issues.find((i) => i.path.includes("destinationEmail"));
+      return {
+        success: false,
+        error: emailIssue?.message || "Dados inválidos.",
+      };
     }
     const data = parsed.data;
     if (!isClinicalDocumentTypeKey(data.documentType)) {
@@ -584,9 +600,13 @@ REGRAS OBRIGATÓRIAS (violação = erro):
     const emailDest = data.destinationEmail.trim();
     const emailSubject = `Documento: ${typeLabel} — AI.Evolui`;
     const emailProfName = data.professionalName?.trim() || u.name || undefined;
-    sendGeneratedDocumentEmail(emailDest, pdfBuffer, safeFile, emailSubject, emailProfName).catch(
-      (err) => console.error("[generateClinicalDocument] email async error:", err),
-    );
+    let emailSent = false;
+    if (emailDest) {
+      emailSent = true;
+      sendGeneratedDocumentEmail(emailDest, pdfBuffer, safeFile, emailSubject, emailProfName).catch(
+        (err) => console.error("[generateClinicalDocument] email async error:", err),
+      );
+    }
 
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${data.patientId}`);
@@ -597,7 +617,7 @@ REGRAS OBRIGATÓRIAS (violação = erro):
       fileName: safeFile,
       publicUrl: saveResult.exam.fileUrl,
       examId: saveResult.exam.id,
-      emailSent: true,
+      emailSent,
     };
   } catch (e) {
     console.error("[generateClinicalDocument]", e);
@@ -605,5 +625,96 @@ REGRAS OBRIGATÓRIAS (violação = erro):
       success: false,
       error: formatAiProviderErrorForUser(e),
     };
+  }
+}
+
+const ReviseClinicalDocumentDraftSchema = z.object({
+  content: z.string().min(1).max(200_000),
+  documentType: z.string(),
+});
+
+/**
+ * Revisão do rascunho com IA: inclui até 2 modelos de referência do utilizador (mesmo tipo de documento).
+ * Com anexos visuais usa Gemini Pro multimodal; só texto usa Flash.
+ */
+export async function reviseClinicalDocumentDraft(
+  raw: unknown
+): Promise<{ body: string } | { error: string }> {
+  try {
+    const u = await getDbUserForDocs();
+    if (!u) return { error: "Não autenticado." };
+
+    const key = u.sessionEmail || u.id;
+    const rl = checkRateLimit(`doc-revise:${key}`, DOCUMENT_GENERATION_RATE_LIMIT);
+    if (!rl.allowed) {
+      return {
+        error: `Muitas revisões em pouco tempo. Tente em ${rl.resetIn}s.`,
+      };
+    }
+
+    const parsed = ReviseClinicalDocumentDraftSchema.safeParse(raw);
+    if (!parsed.success) {
+      return { error: "Dados inválidos." };
+    }
+    const { content, documentType } = parsed.data;
+    if (!isClinicalDocumentTypeKey(documentType)) {
+      return { error: "Tipo de documento inválido." };
+    }
+
+    const typeLabel = CLINICAL_DOCUMENT_TYPE_LABELS[documentType];
+
+    const templates = await prisma.userDocumentTemplate.findMany({
+      where: { userId: u.id, documentType },
+      orderBy: { createdAt: "desc" },
+      take: 2,
+    });
+
+    const templateHint =
+      templates.length > 0
+        ? `Seguem ${templates.length} ficheiro(s) de MODELO DE REFERENCIA (PDF ou imagem) para alinhar estrutura, tom e formalidade. Use-os como guia estilistica; NAO copie dados identificadores de terceiros dos modelos. O rascunho abaixo e a unica fonte de dados deste doente.`
+        : "";
+
+    const userBlock = `Documento (tipo no menu): ${typeLabel}.
+${templateHint}
+
+Regras:
+1. Corrija gramatica e terminologia medica em portugues brasileiro.
+2. Mantenha todos os factos do rascunho; nao adicione dados clinicos novos.
+3. Responda APENAS com o texto revisado, sem markdown, sem JSON, sem comentarios.
+
+RASCUNHO:
+${content}`;
+
+    const parts: GeminiContentPart[] = [{ text: userBlock }];
+    for (const t of templates) {
+      const p = await fetchInlinePartForUrl(t.fileUrl);
+      if (p) parts.push(p);
+    }
+
+    const hasVisualRef = parts.length > 1;
+    const systemInstruction = hasVisualRef
+      ? `Voce revisa documentos clinicos. Ha modelos de referencia em anexo alem do texto. Siga o primeiro bloco de instrucoes. Resposta: somente o texto revisado em portugues brasileiro, sem markdown.`
+      : `Voce e um assistente especializado em documentos clinicos formais em portugues brasileiro.
+Revise o texto: corrija gramatica e terminologia, mantenha todos os fatos, nao adicione dados clinicos novos.
+Responda APENAS com o texto revisado, sem markdown, sem JSON, sem comentarios.`;
+
+    const model = hasVisualRef
+      ? getGeminiModel({ systemInstruction })
+      : getGeminiFastModel({ systemInstruction });
+
+    const result = await generateContentSafe(
+      model,
+      parts as Part[],
+      hasVisualRef ? 90_000 : 45_000,
+      1
+    );
+    const body = sanitizeText(result.response.text()).trim();
+    if (!body) {
+      return { error: formatAiProviderErrorForUser("Resposta vazia da IA") };
+    }
+    return { body };
+  } catch (e) {
+    console.error("[reviseClinicalDocumentDraft]", e);
+    return { error: formatAiProviderErrorForUser(e) };
   }
 }

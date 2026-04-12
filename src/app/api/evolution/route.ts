@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
-import { canAnalyzeImages } from "@/lib/plan-limits";
+import { canAnalyzeImages, canUseVisionInDocumentMerge } from "@/lib/plan-limits";
 
 const ALLOWED_AUDIO_MIME = new Set(["audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-m4a"]);
 const ALLOWED_EXAM_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
@@ -115,22 +115,33 @@ export async function POST(request: NextRequest) {
     }
     console.log(`📥 [DEBUG] Recebidos ${examFilesData.length} arquivo(s) de exame via FormData`);
 
-    // Verificar se o plano permite análise de imagens (IA Clínica = PRO only)
+    // PRO: análise multimodal na evolução; mergeMode + STARTER+: anexos na geração de documentos (capturas de pagamento, etc.)
     let planAllowsImageAnalysis = true;
     if (examFilesData.length > 0) {
       const dbUser = await prisma.user.findFirst({
         where: { OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }] },
         select: { plan: true, email: true, isInfluencer: true },
       });
-      if (dbUser && !canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-        planAllowsImageAnalysis = false;
-        if (!audioBase64) {
-          return NextResponse.json(
-            { error: "A análise de exames por IA é exclusiva do plano PRO. Faça upgrade para usar esta funcionalidade." },
-            { status: 403 }
-          );
+      if (dbUser) {
+        const proVision = canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer);
+        const mergeVision =
+          mergeMode &&
+          canUseVisionInDocumentMerge(dbUser.plan, dbUser.email, dbUser.isInfluencer);
+        const allowedVision = proVision || mergeVision;
+        if (!allowedVision) {
+          planAllowsImageAnalysis = false;
+          if (!audioBase64) {
+            return NextResponse.json(
+              {
+                error: mergeMode
+                  ? "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano STARTER ou superior."
+                  : "A análise de exames por IA é exclusiva do plano PRO. Faça upgrade para usar esta funcionalidade.",
+              },
+              { status: 403 }
+            );
+          }
+          console.log(`⚠️ [DEBUG] Plano não permite visão neste fluxo — exames ignorados, processando apenas áudio`);
         }
-        console.log(`⚠️ [DEBUG] Plano não permite IA Clínica — exames ignorados, processando apenas áudio`);
       }
     }
     

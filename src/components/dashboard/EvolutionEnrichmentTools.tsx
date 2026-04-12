@@ -70,7 +70,7 @@ export function EvolutionEnrichmentTools({
               <input
                 type="file"
                 id={fileInputId}
-                accept=".pdf,.jpg,.jpeg,.png"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
                 multiple
                 onChange={handleAdditionalExamUpload}
                 disabled={
@@ -90,7 +90,7 @@ export function EvolutionEnrichmentTools({
                 size="sm"
               >
                 <Upload className="h-4 w-4" />
-                Anexar exames
+                Anexar arquivos
                 {additionalExamFiles.length > 0 && (
                   <span className="bg-purple-800 px-1.5 py-0.5 rounded text-xs">
                     {additionalExamFiles.length}

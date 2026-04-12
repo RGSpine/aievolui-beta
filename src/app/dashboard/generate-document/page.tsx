@@ -26,9 +26,9 @@ import {
   listUserDocumentTemplates,
   uploadUserDocumentTemplate,
   deleteUserDocumentTemplate,
+  reviseClinicalDocumentDraft,
   type UserTemplateSummary,
 } from "@/app/actions/generated-documents";
-import { reviseClinicalDocumentText } from "@/app/actions/ai";
 import { EvolutionEnrichmentTools } from "@/components/dashboard/EvolutionEnrichmentTools";
 import {
   CLINICAL_DOCUMENT_TYPE_KEYS,
@@ -374,7 +374,10 @@ function GenerateDocumentContent() {
     }
     setIsRevisingWithAI(true);
     try {
-      const r = await reviseClinicalDocumentText(transcription);
+      const r = await reviseClinicalDocumentDraft({
+        content: transcription,
+        documentType,
+      });
       if ("error" in r) {
         toast.error(formatAiProviderErrorForUser(r.error));
         return;
@@ -429,10 +432,6 @@ function GenerateDocumentContent() {
   const handleGenerate = async () => {
     if (!patientId) {
       toast.error("Selecione um paciente");
-      return;
-    }
-    if (!destinationEmail.trim()) {
-      toast.error("Indique o e-mail de destino");
       return;
     }
     if (transcription.trim().length < 10) {
@@ -559,7 +558,7 @@ function GenerateDocumentContent() {
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 {done.emailSent
                   ? "O PDF foi enviado para o e-mail indicado e descarregado neste dispositivo."
-                  : "O PDF foi descarregado. Configure EMAIL_USER/EMAIL_PASS para envio real."}
+                  : "O PDF foi descarregado neste dispositivo. Não foi pedido envio por e-mail ou o servidor de e-mail não está configurado."}
               </p>
               {done.publicUrl && (
                 <Button
@@ -629,20 +628,23 @@ function GenerateDocumentContent() {
                   </select>
                 </div>
                 <div className="md:col-span-2 space-y-2">
-                  <Label>E-mail de destino (envio do PDF)</Label>
+                  <Label>E-mail de destino (opcional)</Label>
                   <Input
                     type="email"
                     value={destinationEmail}
                     onChange={(e) => setDestinationEmail(e.target.value)}
-                    placeholder="destinatario@email.com"
+                    placeholder="Deixe vazio para só descarregar o PDF neste dispositivo"
                     className="bg-white dark:bg-slate-950"
                   />
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Se preencher, tentamos enviar o PDF por e-mail (requer EMAIL_USER/EMAIL_PASS no servidor).
+                  </p>
                 </div>
               </CardContent>
             </Card>
 
             <EvolutionEnrichmentTools
-              subtitle="Ferramentas opcionais para enriquecer o documento"
+              subtitle="Áudio, arquivos (ex.: captura de pagamento) e revisão com IA — a revisão usa os modelos de referência do tipo de documento selecionado, se existirem."
               isAddingAudio={isAddingAudio}
               startAdditionalRecording={startAdditionalRecording}
               stopAdditionalRecording={stopAdditionalRecording}

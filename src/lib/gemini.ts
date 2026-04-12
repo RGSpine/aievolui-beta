@@ -19,7 +19,7 @@
  *   - Geração de documentos com templates (generated-documents.ts)
  *
  * FLASH (getGeminiFastModel):
- *   - Revisão de texto para documentos clínicos (ai.ts → reviseClinicalDocumentText)
+ *   - Revisão só texto na geração de documentos (generated-documents.ts → reviseClinicalDocumentDraft, sem modelos anexos)
  */
 
 import {

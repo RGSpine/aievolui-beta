@@ -5,11 +5,11 @@ import {
   FolderOpen,
   Loader2,
   Upload,
-  ExternalLink,
   Trash2,
   FileText,
   ImageIcon,
   Sparkles,
+  Download,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,49 @@ interface PatientExamFolderProps {
 
 function isImageMime(mime: string) {
   return mime.startsWith("image/");
+}
+
+function suggestedFileName(exam: PatientExamSummary): string {
+  const base = (exam.title || (isImageMime(exam.fileType) ? "imagem" : "documento"))
+    .replace(/[/\\?%*:|"<>]/g, "-")
+    .trim()
+    .slice(0, 120);
+  const ft = exam.fileType.toLowerCase();
+  const ext = ft.includes("pdf")
+    ? ".pdf"
+    : ft.includes("png")
+      ? ".png"
+      : ft.includes("webp")
+        ? ".webp"
+        : ft.includes("gif")
+          ? ".gif"
+          : ".jpg";
+  const stem = base || "documento";
+  return stem.toLowerCase().endsWith(ext) ? stem : `${stem}${ext}`;
+}
+
+async function downloadAndOpenExam(exam: PatientExamSummary): Promise<void> {
+  const fileName = suggestedFileName(exam);
+  try {
+    const res = await fetch(exam.fileUrl, { mode: "cors" });
+    if (!res.ok) throw new Error("fetch failed");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  } catch {
+    window.open(exam.fileUrl, "_blank", "noopener,noreferrer");
+    toast.info(
+      "Abriu numa nova separador. Em telemóvel, use o menu do browser para guardar o ficheiro."
+    );
+  }
 }
 
 export function PatientExamFolder({
@@ -211,9 +254,9 @@ export function PatientExamFolder({
               {exams.map((exam) => (
                 <div
                   key={exam.id}
-                  className="group relative flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/40 overflow-hidden shadow-sm hover:shadow-md transition-shadow"
+                  className="flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/40 overflow-hidden shadow-sm hover:shadow-md transition-shadow"
                 >
-                  <div className="relative aspect-square bg-slate-200 dark:bg-slate-900">
+                  <div className="relative aspect-square bg-slate-200 dark:bg-slate-900 shrink-0">
                     {isImageMime(exam.fileType) ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -229,25 +272,6 @@ export function PatientExamFolder({
                         </span>
                       </div>
                     )}
-                    <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <a
-                        href={exam.fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 rounded-lg bg-slate-900/75 text-white hover:bg-slate-900"
-                        title="Abrir"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteId(exam.id)}
-                        className="p-1.5 rounded-lg bg-slate-900/75 text-white hover:bg-red-600"
-                        title="Remover"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
                   </div>
                   <div className="p-2.5 min-w-0 flex-1 flex flex-col gap-1">
                     <p className="text-xs font-medium text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
@@ -281,6 +305,28 @@ export function PatientExamFolder({
                         </p>
                       </div>
                     ) : null}
+                    <div className="mt-auto pt-2 flex gap-1.5">
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        className="flex-1 h-9 text-xs gap-1 bg-teal-600 hover:bg-teal-700 text-white min-w-0 px-2"
+                        onClick={() => void downloadAndOpenExam(exam)}
+                      >
+                        <Download className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">Baixar e abrir</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="h-9 w-9 shrink-0 border-slate-300 dark:border-slate-600"
+                        onClick={() => setDeleteId(exam.id)}
+                        title="Remover"
+                      >
+                        <Trash2 className="h-4 w-4 text-red-600" />
+                      </Button>
+                    </div>
                   </div>
                 </div>
               ))}

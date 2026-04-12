@@ -26,7 +26,7 @@ UI (page.tsx) -> Server Action (generateClinicalDocument)
   -> buildClinicalDocumentPdf (jsPDF)
   -> upload Supabase Storage
   -> createAiGeneratedPatientExam (Prisma)
-  -> sendGeneratedDocumentEmail (fire-and-forget)
+  -> sendGeneratedDocumentEmail (fire-and-forget, so se destinationEmail preenchido)
   -> retorno ao cliente (download + botoes)
 ```
 
@@ -34,17 +34,19 @@ UI (page.tsx) -> Server Action (generateClinicalDocument)
 
 Definicoes centralizadas em `src/lib/gemini.ts` (`GEMINI_MODEL`, `GEMINI_FAST_MODEL`, env opcionais).
 
-**Politica (2 Flash + 3 Pro):** duas frentes **Flash** (`gemini-2.5-flash`, `getGeminiFastModel`) e tres **Pro** (`gemini-3.1-pro-preview`, `getGeminiModel`). No codigo actual, **uma** chamada usa explicitamente `getGeminiFastModel` (revisao do rascunho); a segunda frente Flash e o **mesmo** stack (`GEMINI_FAST_MODEL` / `getGeminiFastModel`) para qualquer nova tarefa leve que venha a integrar o fluxo. **Nunca** usar `gemini-2.0-flash` como default — deixou de estar disponivel para contas novas na API.
-
-Cinco capacidades no fluxo do utilizador (produto); **quatro** correspondem a chamadas `generateContent` (1 Flash + 3 Pro); os **modelos de referencia** entram no mesmo pedido Pro que a geracao do PDF:
+**Politica (2 Flash + 3 Pro):** Flash para revisao **so texto**; Pro para multimodal. **Revisar com IA** chama `reviseClinicalDocumentDraft`: com modelos de referencia (ate 2) usa **Pro** + inlineData; sem modelos usa **Flash**. **Nunca** usar `gemini-2.0-flash` como default.
 
 | # | Capacidade (UI) | Modelo | Onde |
 |---|---|---|---|
-| 1 | Revisar com IA | **gemini-2.5-flash** | `reviseClinicalDocumentText` (ai.ts) |
-| 2 | Segunda frente Flash (arquitectura) | **gemini-2.5-flash** | `GEMINI_FAST_MODEL` + `getGeminiFastModel` — hoje so a linha 1 usa este getter no repo |
+| 1 | Revisar com IA (com modelos de referencia) | **gemini-3.1-pro-preview** | `reviseClinicalDocumentDraft` (generated-documents.ts) |
+| 2 | Revisar com IA (sem modelos) | **gemini-2.5-flash** | Idem |
 | 3 | Acrescentar com **audio** (merge) | **gemini-3.1-pro-preview** | POST `/api/evolution` → `generateEvolution` (ai.ts) |
-| 4 | **Anexar exames** (merge) | **gemini-3.1-pro-preview** | Mesmo handler; multimodal + JSON |
-| 5 | **Gerar documento** (corpo + ate 2 templates em linha) | **gemini-3.1-pro-preview** | `generateClinicalDocument` (generated-documents.ts) |
+| 4 | **Anexar arquivos** (merge: capturas de pagamento, PDF, imagens) | **gemini-3.1-pro-preview** | Idem; `mergeMode` + visao: **STARTER ou PRO** (`canUseVisionInDocumentMerge` em plan-limits); evolucao sem merge continua **PRO** para exames sozinhos |
+| 5 | **Gerar documento** (corpo + ate 2 templates) | **gemini-3.1-pro-preview** | `generateClinicalDocument` |
+
+**E-mail de destino** na geracao e **opcional** (so descarga local se vazio).
+
+**Pasta Exames/Documentos (paciente):** cartoes com botao **Baixar e abrir** (fetch + blob + nova guia + download) para melhor UX em mobile.
 
 ## Regras de formato do conteudo gerado
 
@@ -139,9 +141,9 @@ O utilizador pode fazer upload de PDFs/imagens como referencia de estilo:
 ## Ficheiros sincronizados
 
 1. src/lib/clinical-document-types.ts -- prompts por tipo + regras comuns
-2. src/app/actions/generated-documents.ts -- pipeline de geracao + PDF + userPrompt
-3. src/app/actions/ai.ts -- reviseClinicalDocumentText (revisao com flash)
-4. src/app/dashboard/generate-document/page.tsx -- UI do formulario e pos-geracao
+2. src/app/actions/generated-documents.ts -- geracao PDF, `reviseClinicalDocumentDraft`, templates
+3. src/app/actions/ai.ts -- `generateEvolution` (merge + prompts documento/pagamento)
+4. src/app/dashboard/generate-document/page.tsx -- UI; `EvolutionEnrichmentTools` ("Anexar arquivos")
 5. src/lib/plan-limits.ts -- quotas e permissoes por plano
 6. src/app/actions/patient-exams.ts -- createAiGeneratedPatientExam + listagem
 7. src/lib/gemini.ts -- configuracao dos modelos e generateContentSafe

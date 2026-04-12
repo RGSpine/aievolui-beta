@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import type { Part } from "@google/generative-ai";
-import { getGeminiModel, getGeminiFastModel, generateContentSafe } from "@/lib/gemini";
+import { getGeminiModel, generateContentSafe } from "@/lib/gemini";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import {
   parseAndSanitizeEvolutionArtifacts,
@@ -557,7 +557,16 @@ ${clinicalTaggingInstruction}`;
     
     // Verificar se estamos no modo merge (adicionando a conteudo existente)
     const isMergeMode = !!existingContent;
-    
+
+    const documentMergeFilesHint =
+      isMergeMode && filesToProcess.length > 0
+        ? `
+ANEXOS NO CONTEXTO DE DOCUMENTO CLINICO (RECIBO, PEDIDOS, ATESTADOS, ETC.):
+Os ficheiros podem ser capturas de ecra de pagamento (Pix, MB Way, apps bancarias), comprovativos ou recibos. Extraia valor, moeda, data, referencia ou ID da transacao e interlocutores quando legiveis e incorpore no CONTEUDO EXISTENTE como factos em portugues formal, sem apagar informacao correta ja presente.
+Se forem exames ou laudos, resuma achados uteis para o documento em elaboracao.
+`
+        : "";
+
     // Instrucao de merge para adicionar ao prompt
     const mergeInstruction = existingContent ? `
 ⚠️ MODO MERGE INTELIGENTE ATIVADO:
@@ -575,7 +584,7 @@ REGRAS CRÍTICAS DE MERGE:
 5. ORGANIZE de forma coerente - integre as informações de forma fluida
 6. Se o nome do paciente já estiver no conteúdo existente, MANTENHA esse nome
 7. COMBINE os diagnósticos, condutas e observações de ambas as fontes
-
+${documentMergeFilesHint}
 ` : '';
 
     /** Alinhado a .cursor/skills/evolution-professional-action-items/SKILL.md — manter sincronizado. */
@@ -932,27 +941,3 @@ Gerar as métricas conforme o formato JSON especificado.`;
   }
 }
 
-/** Revisão de texto para geração de documentos (sem extrair campos de evolução). */
-export async function reviseClinicalDocumentText(
-  content: string
-): Promise<{ body: string } | { error: string }> {
-  try {
-    const systemInstruction = `Voce e um assistente especializado em documentos clinicos formais em portugues brasileiro.
-Revise o texto: corrija gramatica e terminologia, mantenha todos os fatos, nao adicione dados clinicos novos.
-Responda APENAS com o texto revisado, sem markdown, sem JSON, sem comentarios.`;
-
-    const model = getGeminiFastModel({ systemInstruction });
-    const prompt = `Texto para revisar:\n\n${content}`;
-    const result = await generateContentSafe(model, prompt, 45_000, 1);
-    const body = result.response.text().trim();
-    if (!body) {
-      return { error: formatAiProviderErrorForUser("Resposta vazia da IA") };
-    }
-    return { body };
-  } catch (error) {
-    console.error("[reviseClinicalDocumentText]", error);
-    return {
-      error: formatAiProviderErrorForUser(error),
-    };
-  }
-}
