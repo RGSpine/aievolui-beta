@@ -14,14 +14,14 @@ description: >-
 
 ## Objetivo
 
-Permitir que o profissional de saude gere documentos clinicos formatados (PDF) a partir de rascunho textual, audio e/ou anexos, usando IA generativa para estruturar o conteudo.
+Permitir que o profissional de saude gere documentos clinicos formatados (PDF) a partir de rascunho textual, audio e/ou anexos, usando IA generativa com **fidelidade ao rascunho** na etapa final.
 
 ## Pipeline completo
 
 ```
 UI (page.tsx) -> Server Action (generateClinicalDocument)
-  -> monta prompt (clinical-document-types.ts + userPrompt)
-  -> Gemini 3.1-pro (generateContentSafe c/ timeout + retry)
+  -> monta prompt (clinical-document-types.ts + userPrompt; rascunho soberano)
+  -> Gemini 3.1-pro (generateContentSafe c/ timeout + retry) — saida ~literal do corpo
   -> sanitizeText (DOMPurify)
   -> buildClinicalDocumentPdf (jsPDF)
   -> upload Supabase Storage
@@ -48,10 +48,22 @@ Definicoes centralizadas em `src/lib/gemini.ts` (`GEMINI_MODEL`, `GEMINI_FAST_MO
 
 **Pasta Exames/Documentos (paciente):** cartoes com botao **Baixar e abrir** (fetch + blob + nova guia + download) para melhor UX em mobile.
 
+## Texto-base soberano (geracao final)
+
+No momento de `generateClinicalDocument`, o conteudo do campo **Transcricao / texto-base** (`transcription` sanitizado) e **soberano** para o **corpo** do PDF:
+
+- O sistema imprime **titulo do tipo** (ex.: RECIBO) e **rodape** (data, profissional, logo) via `buildClinicalDocumentPdf` — a IA **nao** deve duplicar nem alterar esses elementos no texto gerado.
+- A IA deve **reproduzir o rascunho** com fidelidade: mesma ordem de ideias, nomes completos, documentos, valores, datas e formulação, permitindo **apenas** correcoes ortograficas/gramaticais minimas.
+- E **proibido** reescrever por estilo (sinonimos, mudança de voz ativa/passiva, inverter quem "declara" vs "recebe", padronizar maiusculas arbitrariamente).
+- **Modelos de referencia** (PDF/imagem): guia quando o rascunho e **incompleto**; se o rascunho ja for texto corrido completo (apos revisao com IA), **nao** substituir o teor pela estrutura do modelo.
+
+Implementacao: `getClinicalDocumentPromptPack` (`commonBase` + tipo) e `userPrompt` em `generated-documents.ts` (bloco "RASCUNHO SOBERANO").
+
 ## Regras de formato do conteudo gerado
 
 A IA recebe estas regras nos prompts (common em clinical-document-types.ts + userPrompt em generated-documents.ts):
 
+0. **Texto-base soberano** — ver secção acima (prioridade sobre "estruturar" ou "emular modelo" quando o rascunho está completo).
 1. **Sem markdown** -- proibido asteriscos, cerquilhas, hifens como bullet, crases triplas.
 2. **Sem data no corpo** -- a data e inserida automaticamente no rodape do PDF pelo sistema.
 3. **Sem bloco de assinatura** -- nome, conselho e numero do profissional ja constam no rodape do PDF.
@@ -59,8 +71,8 @@ A IA recebe estas regras nos prompts (common em clinical-document-types.ts + use
 5. **Sem dados inventados** -- a IA nao deve criar informacoes clinicas que nao estejam no material fornecido.
 6. **Diagnostico condicional** -- o diagnostico da ficha do paciente so e mencionado se for clinicamente relevante ao conteudo do documento. Se irrelevante, omite-se.
 7. **Titulo do PDF alinhado ao dropdown** -- `pdfTitleForDocumentType` deve refletir o mesmo nome do tipo no menu (ex.: Pedido de Exame -> `PEDIDO DE EXAME`).
-8. **Identificacao no corpo (IA), exceto Recibo** -- `buildClinicalDocumentPdf` nao adiciona blocos fixos PACIENTE, IDADE nem "CONTEUDO DO DOCUMENTO". A IA inicia com **IDENTIFICACAO DO PACIENTE** (Nome / Idade) em todos os tipos **exceto RECIBO**; em RECIBO nao ha nome/idade do utente e o prompt nao inclui contexto de paciente.
-9. **Corpo apos o titulo** -- apenas o texto gerado pela IA, sem cabecalhos extras do sistema.
+8. **Identificacao no corpo (IA), exceto Recibo** -- `buildClinicalDocumentPdf` nao adiciona blocos fixos PACIENTE, IDADE nem "CONTEUDO DO DOCUMENTO". Nos tipos com paciente, se o rascunho soberano já trouxer IDENTIFICACAO, mantê-la; senão seguir o pacote. Em **RECIBO**, o corpo segue o rascunho (pagador, valores, etc.); não forçar bloco "paciente" da ficha.
+9. **Corpo apos o titulo** -- texto alinhado ao rascunho soberano, sem cabeçalhos extras do sistema.
 
 ## Layout do PDF (jsPDF)
 

@@ -40,7 +40,8 @@ export function getClinicalDocumentPromptPack(type: ClinicalDocumentTypeKey): st
 Regras gerais:
 - Português brasileiro, tom formal de prontuário/documento profissional.
 - Não invente dados clínicos que não estejam no material fornecido.
-- Sem markdown (proibido *, **, #, - como bullet). Texto corrido e seções claras com títulos em MAIÚSCULAS numa linha própria.
+- TEXTO-BASE SOBERANO: o bloco "Rascunho" enviado pelo profissional (após revisão na app) é a fonte de verdade do CORPO do documento. Preserve redação, ordem das frases, nomes completos, CPF/CNPJ, valores e datas tal como no rascunho. Permita apenas correções mínimas (ortografia, concordância, vírgulas) — não reescreva com sinónimos, não inverta a voz ("recebi" vs "declaro que recebi" só se o rascunho já o disser assim), não substitua MAIÚSCULAS/minúsculas por capricho. Modelos visuais em anexo: guia de estilo quando o rascunho for incompleto; se o rascunho já for um texto corrido completo, não o troque pela estrutura do modelo.
+- Sem markdown (proibido *, **, #, - como bullet). Se o rascunho usar parágrafo único, mantenha parágrafo único; só use títulos em MAIÚSCULAS numa linha própria se o rascunho ou o tipo de documento claramente o exigirem.
 - NÃO inclua data no corpo do documento (a data é inserida automaticamente no rodapé pelo sistema).
 - NÃO inclua bloco de assinatura, nome do profissional, conselho ou número de registro (o rodapé com dados do profissional é gerado automaticamente pelo sistema).
 - NÃO inclua saudações de encerramento como "Atenciosamente", "Cordialmente", "Sem mais" etc.
@@ -63,7 +64,7 @@ Estruture como solicitação formal: após IDENTIFICAÇÃO DO PACIENTE, justific
     RECIBO: `
 ${commonBase}
 Tipo: RECIBO
-Em RECIBO, NÃO inclua secção "IDENTIFICAÇÃO DO PACIENTE", nem nome ou idade do utente no documento (mesmo que constem no contexto). Estruture apenas: descrição do serviço/procedimento, valores se houver (por extenso quando aplicável), referência ao pagador só se o profissional tiver escrito isso explicitamente no rascunho. Não inclua data nem dados do emitente (inseridos automaticamente pelo sistema).
+Em RECIBO, NÃO inclua secção "IDENTIFICAÇÃO DO PACIENTE", nem nome ou idade do utente no documento (mesmo que constem no contexto). O corpo deve reproduzir fielmente o rascunho (quem recebeu, CREFITO/CRM, valores, pagador, CPF, forma de pagamento, serviço) — não reordene nem reescreva em tom diferente. Não inclua data nem dados do emitente no corpo (inseridos automaticamente pelo sistema no rodapé).
 `,
     LAUDO: `
 ${withPatientId}

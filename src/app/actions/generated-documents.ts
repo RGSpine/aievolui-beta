@@ -510,7 +510,7 @@ export async function generateClinicalDocument(
       templateHint = templates
         .map(
           (t, i) =>
-            `Referência ${i + 1} (rótulo: ${t.label || "sem rótulo"}): emule a estrutura, densidade de cabeçalhos e formalidade semelhantes ao ficheiro anexado quando fornecido.`
+            `Referência ${i + 1} (rótulo: ${t.label || "sem rótulo"}): use o ficheiro como guia de apresentação apenas quando o rascunho abaixo for incompleto. Se o rascunho já for um texto corrido completo e revisado, NÃO substitua o seu teor nem a ordem das informações pela estrutura do modelo — limite-se a pequenos ajustes de forma.`
         )
         .join("\n");
     }
@@ -527,25 +527,29 @@ export async function generateClinicalDocument(
 - Idade: ${patient.age || "não informada"}
 ${diagnosisContext ? `${diagnosisContext}\n` : ""}`;
 
-    const userPrompt = `Gere o CORPO COMPLETO do documento clínico (tipo no menu: ${typeLabel}). O título já impresso no PDF será o oficial do tipo; o texto não deve repetir esse título como cabeçalho extra.
+    const userPrompt = `Corpo do documento clínico (tipo no menu: ${typeLabel}). O título oficial (${typeLabel}) e o rodapé com dados do profissional são impressos pelo sistema — NÃO os duplique nem altere no texto abaixo.
+
+SOBERANIA DO TEXTO-BASE (obrigatório):
+O seguinte bloco é o rascunho definitivo escrito/revisado pelo profissional na aplicação. Ele é SOBERANO: a sua saída deve ser esse texto, no mesmo fio narrativo, preservando nomes, documentos, valores, datas e formulações salvo correções ortográficas ou gramaticais mínimas. É PROIBIDO reescrever por estilo, resumir, trocar ordem de frases ou alterar a voz do discurso (ex.: não transformar "eu, Fulano, declaro que recebi..." em "Declaro que recebi de Fulano..."). Se o rascunho já está correto, copie-o quase literalmente.
 
 ${pack}
 
 ${patientContextBlock}
-Rascunho e notas do profissional (use como base; pode reorganizar):
+--- RASCUNHO SOBERANO (reproduzir no PDF como corpo, sem o título do tipo) ---
 ${transcription}
+--- FIM DO RASCUNHO ---
 
-${templateHint ? `Instruções de modelos do utilizador:\n${templateHint}\n` : ""}
+${templateHint ? `Modelos de referência (subordinados ao rascunho):\n${templateHint}\n` : ""}
 
 REGRAS OBRIGATÓRIAS (violação = erro):
-1. Responda APENAS com o texto do documento em português brasileiro.
-2. Proibido qualquer caractere markdown (asteriscos, cerquilhas, hifens como bullet, crases triplas).
+1. Responda APENAS com o texto do corpo em português brasileiro (o que irá entre o título central do PDF e o rodapé automático).
+2. Proibido markdown (asteriscos, cerquilhas, hifens como bullet, crases triplas).
 3. NÃO inclua data no corpo (a data é inserida automaticamente no rodapé do PDF).
 4. NÃO inclua bloco de assinatura, nome/conselho/número do profissional (o rodapé do PDF já contém esses dados).
 5. NÃO inclua saudações de encerramento ("Atenciosamente", "Cordialmente", etc).
-6. NÃO invente dados que não estejam no material fornecido.
-7. NÃO escreva "CONTEÚDO DO DOCUMENTO", nem rótulos soltos "PACIENTE" ou "IDADE" no topo; siga a estrutura definida no pacote do tipo acima.
-8. Para RECIBO: nenhuma identificação do paciente (nome/idade). Para os demais tipos: comece com "IDENTIFICAÇÃO DO PACIENTE" e linhas Nome/Idade conforme o pacote.`;
+6. NÃO invente dados que não estejam no rascunho.
+7. NÃO escreva "CONTEÚDO DO DOCUMENTO", nem rótulos soltos "PACIENTE" ou "IDADE" no topo (exceto quando o pacote do tipo exigir IDENTIFICAÇÃO DO PACIENTE e o rascunho ainda não a tiver).
+8. Para RECIBO: nenhuma identificação do utente como "paciente" por idade; siga o rascunho. Para os demais tipos: se o rascunho não trouxer IDENTIFICAÇÃO DO PACIENTE, comece conforme o pacote; se o rascunho já a trouxer, mantenha-a como está.`;
 
     const parts: GeminiContentPart[] = [{ text: userPrompt }];
     const templateParts = await Promise.all(

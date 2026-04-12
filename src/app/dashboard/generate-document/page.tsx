@@ -637,7 +637,7 @@ function GenerateDocumentContent() {
                     className="bg-white dark:bg-slate-950"
                   />
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Se preencher, tentamos enviar o PDF por e-mail (requer EMAIL_USER/EMAIL_PASS no servidor).
+                    O documento será enviado para o endereço de e-mail preenchido.
                   </p>
                 </div>
               </CardContent>
