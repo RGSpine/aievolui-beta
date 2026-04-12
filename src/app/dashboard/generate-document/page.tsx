@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   FileText,
@@ -67,6 +67,8 @@ export default function GenerateDocumentPage() {
 
 function GenerateDocumentContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const patientIdFromUrl = searchParams.get("patientId");
   const [loading, setLoading] = useState(true);
   const [patients, setPatients] = useState<{ id: string; name: string }[]>([]);
   const [patientId, setPatientId] = useState("");
@@ -197,6 +199,13 @@ function GenerateDocumentContent() {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!patientIdFromUrl || patients.length === 0) return;
+    if (patients.some((p) => p.id === patientIdFromUrl)) {
+      setPatientId(patientIdFromUrl);
+    }
+  }, [patientIdFromUrl, patients]);
 
   const refreshTemplates = async () => {
     const tRes = await listUserDocumentTemplates();

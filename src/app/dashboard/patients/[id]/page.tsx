@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { 
@@ -38,13 +38,12 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  ResponsiveContainer,
 } from "recharts";
 import { useTheme } from "next-themes";
 import { VisualProgress } from "@/components/dashboard/VisualProgress";
 import { PatientEvolutionArtifacts } from "@/components/dashboard/PatientEvolutionArtifacts";
 import { PatientExamFolder } from "@/components/dashboard/PatientExamFolder";
-import { getPatientExamFolderAccess } from "@/app/actions/patient-exams";
+import { getPatientDocumentsAccess } from "@/app/actions/patient-exams";
 
 export default function PatientDetailsPage() {
   const params = useParams();
@@ -60,7 +59,8 @@ export default function PatientDetailsPage() {
   });
   const [isDeleting, setIsDeleting] = useState(false);
   const [userPlan, setUserPlan] = useState<string>("FREE");
-  const [examFolderAllowed, setExamFolderAllowed] = useState(false);
+  const [examTabAllowed, setExamTabAllowed] = useState(false);
+  const [examUploadAllowed, setExamUploadAllowed] = useState(false);
   const isStarterPlus = userPlan === "STARTER" || userPlan === "PRO";
   const [activeTab, setActiveTab] = useState<"history" | "visual" | "exams">(
     "history"
@@ -91,16 +91,17 @@ export default function PatientDetailsPage() {
         const [result, planResult, examAccessResult] = await Promise.all([
           getPatientDetails(patientId),
           getCurrentPlan(),
-          getPatientExamFolderAccess(),
+          getPatientDocumentsAccess(),
         ]);
 
         if (planResult.success && planResult.plan) {
           setUserPlan(planResult.plan);
         }
 
-        setExamFolderAllowed(
-          !!(examAccessResult.success && examAccessResult.allowed)
-        );
+        if (examAccessResult.success) {
+          setExamTabAllowed(!!examAccessResult.tabAllowed);
+          setExamUploadAllowed(!!examAccessResult.manualUploadAllowed);
+        }
 
         if (!result.success || !result.patient) {
           toast.error(result.error || "Erro ao carregar paciente");
@@ -209,6 +210,29 @@ export default function PatientDetailsPage() {
   };
 
   const metricsChartData = getMetricsChartData();
+  const evaWrapRef = useRef<HTMLDivElement>(null);
+  const [evaChartW, setEvaChartW] = useState(0);
+  const evaDataLen = metricsChartData?.length ?? 0;
+
+  useLayoutEffect(() => {
+    if (!metricsChartData || evaDataLen <= 1) {
+      setEvaChartW(0);
+      return;
+    }
+    const el = evaWrapRef.current;
+    if (!el) return;
+    const apply = (w: number) => {
+      const safe = Math.max(280, Math.floor(w));
+      setEvaChartW(safe);
+    };
+    apply(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver((entries) => {
+      const cr = entries[0]?.contentRect;
+      apply(cr?.width ?? 0);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [evaDataLen, patient?.id]);
 
   if (isLoading) {
     return (
@@ -267,12 +291,20 @@ export default function PatientDetailsPage() {
             </div>
           </div>
           
-          <Link href={`/dashboard/new-evolution?patient=${encodeURIComponent(patient.name)}${patient.age ? `&age=${encodeURIComponent(patient.age)}` : ''}${patient.diagnosis ? `&diagnosis=${encodeURIComponent(patient.diagnosis)}` : ''}`}>
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white gap-2">
-              <Plus className="h-4 w-4" />
-              Nova Evolução
-            </Button>
-          </Link>
+          <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+            <Link href={`/dashboard/new-evolution?patient=${encodeURIComponent(patient.name)}${patient.age ? `&age=${encodeURIComponent(patient.age)}` : ''}${patient.diagnosis ? `&diagnosis=${encodeURIComponent(patient.diagnosis)}` : ''}`}>
+              <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white gap-2">
+                <Plus className="h-4 w-4" />
+                Nova Evolução
+              </Button>
+            </Link>
+            <Link href={`/dashboard/generate-document?patientId=${encodeURIComponent(patient.id)}`}>
+              <Button className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white gap-2">
+                <FileText className="h-4 w-4" />
+                Gerar documento
+              </Button>
+            </Link>
+          </div>
         </div>
 
         {/* Cards de Estatísticas */}
@@ -410,14 +442,19 @@ export default function PatientDetailsPage() {
         </div>
 
         {activeTab === "exams" ? (
-          <PatientExamFolder patientId={patient.id} accessAllowed={examFolderAllowed} />
+          <PatientExamFolder
+            patientId={patient.id}
+            tabAllowed={examTabAllowed}
+            canUploadManual={examUploadAllowed}
+            isFreePlan={userPlan === "FREE"}
+          />
         ) : activeTab === "visual" ? (
           <VisualProgress
             patientId={patient.id}
             patientName={patient.name}
             canShare={isStarterPlus}
             canGenerateFromText={isStarterPlus}
-            canAnalyzeExamFile={examFolderAllowed}
+            canAnalyzeExamFile={examUploadAllowed}
           />
         ) : (
           <>
@@ -431,16 +468,26 @@ export default function PatientDetailsPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={metricsChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                        <XAxis 
-                          dataKey="sessao" 
+                  <div
+                    ref={evaWrapRef}
+                    className="h-64 w-full min-w-0 shrink-0"
+                  >
+                    {evaChartW > 0 ? (
+                      <LineChart
+                        width={evaChartW}
+                        height={256}
+                        data={metricsChartData}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke={chartColors.grid}
+                        />
+                        <XAxis
+                          dataKey="sessao"
                           stroke={chartColors.axisStroke}
                           tick={{ fill: chartColors.tickFill, fontSize: 12 }}
                         />
-                        <YAxis 
+                        <YAxis
                           domain={[0, 10]}
                           stroke={chartColors.axisStroke}
                           tick={{ fill: chartColors.tickFill, fontSize: 12 }}
@@ -449,20 +496,25 @@ export default function PatientDetailsPage() {
                           contentStyle={{
                             backgroundColor: chartColors.tooltipBg,
                             border: `1px solid ${chartColors.tooltipBorder}`,
-                            borderRadius: '8px',
+                            borderRadius: "8px",
                             color: chartColors.tooltipText,
                           }}
                         />
-                        <Line 
-                          type="monotone" 
-                          dataKey="valor" 
-                          stroke="#14b8a6" 
+                        <Line
+                          type="monotone"
+                          dataKey="valor"
+                          stroke="#14b8a6"
                           strokeWidth={2}
-                          dot={{ fill: '#14b8a6', strokeWidth: 2 }}
+                          dot={{ fill: "#14b8a6", strokeWidth: 2 }}
                           name="EVA"
                         />
                       </LineChart>
-                    </ResponsiveContainer>
+                    ) : (
+                      <div
+                        className="h-full w-full animate-pulse rounded-md bg-slate-200/60 dark:bg-slate-700/40"
+                        aria-hidden
+                      />
+                    )}
                   </div>
                 </CardContent>
               </Card>

@@ -29,6 +29,8 @@ interface PatientExamFolderProps {
   tabAllowed: boolean;
   /** Upload manual “Enviar arquivo”: apenas PRO */
   canUploadManual: boolean;
+  /** Exibe aviso de quota de documentos por IA (apenas plano FREE) */
+  isFreePlan?: boolean;
 }
 
 function isImageMime(mime: string) {
@@ -39,6 +41,7 @@ export function PatientExamFolder({
   patientId,
   tabAllowed,
   canUploadManual,
+  isFreePlan = false,
 }: PatientExamFolderProps) {
   const [exams, setExams] = useState<PatientExamSummary[]>([]);
   const [loading, setLoading] = useState(tabAllowed);
@@ -189,10 +192,8 @@ export function PatientExamFolder({
             )}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            PDF ou imagem, até 8 MB. Bucket{" "}
-            <code className="text-[11px] bg-slate-100 dark:bg-slate-800 px-1 rounded">patient-exams</code>{" "}
-            (leitura pública por URL, conforme README). Plano FREE: até 5 documentos gerados por IA por
-            mês (UTC).
+            PDF ou imagem, até 8 MB.
+            {isFreePlan ? " Plano FREE: até 5 documentos gerados por IA." : null}
           </p>
         </CardHeader>
         <CardContent>
