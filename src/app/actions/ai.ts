@@ -2,7 +2,9 @@
 
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import type { Part } from "@google/generative-ai";
 import { getGeminiModel, getGeminiFastModel, generateContentSafe } from "@/lib/gemini";
+import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import {
   parseAndSanitizeEvolutionArtifacts,
   type PatientHandoutStored,
@@ -253,7 +255,7 @@ Responda APENAS com um objeto JSON valido:
   "clinicalMeta": { ... metadados clinicos ... }
 }`;
 
-    const result = await model.generateContent(prompt);
+    const result = await generateContentSafe(model, prompt, 90_000, 1);
     const responseText = result.response.text();
     
     let cleanedText = responseText
@@ -283,7 +285,7 @@ Responda APENAS com um objeto JSON valido:
   } catch (error) {
     console.error("Erro na revisao com IA:", error);
     return {
-      error: error instanceof Error ? error.message : "Erro ao revisar com IA"
+      error: formatAiProviderErrorForUser(error),
     };
   }
 }
@@ -762,7 +764,7 @@ Audio fornecido`;
     }
     
     // Enviar array de parts para processamento multimodal
-    const result = await model.generateContent(parts);
+    const result = await generateContentSafe(model, parts as Part[], 120_000, 1);
 
     const responseText = result.response.text();
     let cleanedText = responseText
@@ -814,10 +816,7 @@ Audio fornecido`;
   } catch (error) {
     console.error("Erro na IA ou Banco:", error);
     return {
-      error:
-        error instanceof Error
-          ? error.message
-          : "Erro desconhecido ao processar com IA",
+      error: formatAiProviderErrorForUser(error),
     };
   }
 }
@@ -892,7 +891,7 @@ ${evolutionsSummary}
 
 Gerar as métricas conforme o formato JSON especificado.`;
 
-    const result = await model.generateContent(prompt);
+    const result = await generateContentSafe(model, prompt, 60_000, 1);
     let text = result.response.text().trim();
 
     text = text
@@ -947,13 +946,13 @@ Responda APENAS com o texto revisado, sem markdown, sem JSON, sem comentarios.`;
     const result = await generateContentSafe(model, prompt, 45_000, 1);
     const body = result.response.text().trim();
     if (!body) {
-      return { error: "Resposta vazia da IA" };
+      return { error: formatAiProviderErrorForUser("Resposta vazia da IA") };
     }
     return { body };
   } catch (error) {
     console.error("[reviseClinicalDocumentText]", error);
     return {
-      error: error instanceof Error ? error.message : "Erro ao revisar com IA",
+      error: formatAiProviderErrorForUser(error),
     };
   }
 }

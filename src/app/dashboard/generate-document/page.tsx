@@ -35,6 +35,7 @@ import {
   CLINICAL_DOCUMENT_TYPE_LABELS,
   type ClinicalDocumentTypeKey,
 } from "@/lib/clinical-document-types";
+import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { FREE_AI_DOCUMENTS_PER_MONTH } from "@/lib/plan-limits";
 
 const PROFESSION_COUNCIL_MAP: Record<string, string> = {
@@ -264,7 +265,7 @@ function GenerateDocumentContent() {
       toast.success("Áudio processado!");
     } catch (e) {
       console.error(e);
-      toast.error("Erro ao processar áudio");
+      toast.error(formatAiProviderErrorForUser(e));
     } finally {
       setIsProcessingAdditional(false);
     }
@@ -360,7 +361,7 @@ function GenerateDocumentContent() {
       toast.success("Ficheiros processados!");
     } catch (e) {
       console.error(e);
-      toast.error("Erro ao processar ficheiros");
+      toast.error(formatAiProviderErrorForUser(e));
     } finally {
       setIsProcessingAdditional(false);
     }
@@ -375,13 +376,14 @@ function GenerateDocumentContent() {
     try {
       const r = await reviseClinicalDocumentText(transcription);
       if ("error" in r) {
-        toast.error(r.error);
+        toast.error(formatAiProviderErrorForUser(r.error));
         return;
       }
       setTranscription(r.body);
       toast.success("Texto revisado");
-    } catch {
-      toast.error("Erro na revisão");
+    } catch (e) {
+      console.error(e);
+      toast.error(formatAiProviderErrorForUser(e));
     } finally {
       setIsRevisingWithAI(false);
     }
@@ -454,7 +456,7 @@ function GenerateDocumentContent() {
         logo,
       });
       if (!result.success || !result.pdfBase64) {
-        toast.error(result.error || "Erro ao gerar");
+        toast.error(formatAiProviderErrorForUser(result.error || "Erro ao gerar"));
         if (result.quotaExceeded) {
           toast.info(`Plano FREE: até ${FREE_AI_DOCUMENTS_PER_MONTH} documentos IA por mês (UTC).`);
         }
@@ -486,7 +488,7 @@ function GenerateDocumentContent() {
       }
     } catch (e) {
       console.error(e);
-      toast.error("Erro ao gerar documento");
+      toast.error(formatAiProviderErrorForUser(e));
     } finally {
       setGenerating(false);
     }

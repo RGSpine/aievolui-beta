@@ -4,6 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
+import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { getGeminiModel, generateContentSafe } from "@/lib/gemini";
 import { sanitizeText } from "@/lib/sanitize";
 import { sendGeneratedDocumentEmail } from "@/lib/email";
@@ -602,7 +603,7 @@ REGRAS OBRIGATÓRIAS (violação = erro):
     console.error("[generateClinicalDocument]", e);
     return {
       success: false,
-      error: e instanceof Error ? e.message : "Erro ao gerar documento.",
+      error: formatAiProviderErrorForUser(e),
     };
   }
 }

@@ -24,11 +24,36 @@
 
 import {
   GoogleGenerativeAI,
+  GoogleGenerativeAIFetchError,
   type GenerativeModel,
   type ModelParams,
   type GenerateContentResult,
   type Part,
 } from "@google/generative-ai";
+
+/** Tentativas máximas quando a API devolve 429/503 (sobrecarga / indisponibilidade). */
+const OVERLOAD_MAX_ATTEMPTS = 5;
+
+function isRetryableOverloadError(err: unknown): boolean {
+  if (err instanceof GoogleGenerativeAIFetchError) {
+    const s = err.status;
+    if (s === 429 || s === 503) return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  return /429|503|Service Unavailable|Too Many Requests|high demand|RESOURCE_EXHAUSTED|resource exhausted/i.test(
+    msg,
+  );
+}
+
+function overloadBackoffMs(zeroBasedAttempt: number): number {
+  const cap = 20_000;
+  const base = 1500;
+  return Math.min(cap, base * 2 ** zeroBasedAttempt);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
 
 /** Modelo padrão (Pro) do sistema. */
 export const GEMINI_MODEL: string =
@@ -65,41 +90,75 @@ export function getGeminiFastModel(params?: Omit<ModelParams, "model">): Generat
   return genAI.getGenerativeModel({ model: GEMINI_FAST_MODEL, ...params });
 }
 
+async function generateContentOnce(
+  model: GenerativeModel,
+  content: string | Part[],
+  timeoutMs: number,
+): Promise<GenerateContentResult> {
+  const payload = {
+    contents: [
+      {
+        role: "user" as const,
+        parts: typeof content === "string" ? [{ text: content }] : content,
+      },
+    ],
+  };
+  const pending = model.generateContent(payload);
+  if (timeoutMs <= 0) return pending;
+  const timeoutReject = new Promise<GenerateContentResult>((_, reject) => {
+    setTimeout(() => reject(new Error(`Timeout após ${timeoutMs}ms`)), timeoutMs);
+  });
+  return Promise.race([pending, timeoutReject]);
+}
+
 /**
- * Wrapper de segurança para model.generateContent com timeout e retry.
+ * Até OVERLOAD_MAX_ATTEMPTS tentativas com backoff exponencial só para 429/503 (e mensagens equivalentes).
+ */
+async function generateContentWithOverloadRetries(
+  model: GenerativeModel,
+  content: string | Part[],
+  timeoutMs: number,
+): Promise<GenerateContentResult> {
+  let lastError: unknown;
+  for (let i = 0; i < OVERLOAD_MAX_ATTEMPTS; i++) {
+    try {
+      return await generateContentOnce(model, content, timeoutMs);
+    } catch (err) {
+      lastError = err;
+      const canRetryOverload = isRetryableOverloadError(err) && i < OVERLOAD_MAX_ATTEMPTS - 1;
+      if (canRetryOverload) {
+        await sleep(overloadBackoffMs(i));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Wrapper para model.generateContent: retries agressivos com backoff para 429/503;
+ * para outros erros, até `genericRetries` tentativas adicionais com espera curta (comportamento anterior).
  */
 export async function generateContentSafe(
   model: GenerativeModel,
   content: string | Part[],
   timeoutMs = 60_000,
-  retries = 1,
+  genericRetries = 1,
 ): Promise<GenerateContentResult> {
   let lastError: unknown;
-
-  for (let attempt = 0; attempt <= retries; attempt++) {
+  for (let g = 0; g <= genericRetries; g++) {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-      const result = await model.generateContent({
-        contents: [
-          {
-            role: "user",
-            parts: typeof content === "string" ? [{ text: content }] : content,
-          },
-        ],
-      });
-
-      clearTimeout(timer);
-      return result;
+      return await generateContentWithOverloadRetries(model, content, timeoutMs);
     } catch (err) {
       lastError = err;
-      if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      if (g < genericRetries && !isRetryableOverloadError(err)) {
+        await sleep(1000 * (g + 1));
+        continue;
       }
+      throw err;
     }
   }
-
   throw lastError;
 }
 
