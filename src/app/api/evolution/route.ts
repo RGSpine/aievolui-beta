@@ -7,10 +7,14 @@ import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { canAnalyzeImages, canUseVisionInDocumentMerge } from "@/lib/plan-limits";
 
+/** Gemini multimodal + base64 pode ultrapassar o default (10s no Hobby Vercel). Ajuste no painel se necessário. */
+export const maxDuration = 120;
+
 const ALLOWED_AUDIO_MIME = new Set(["audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-m4a"]);
 const ALLOWED_EXAM_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;  // 25 MB
-const MAX_EXAM_BYTES = 8 * 1024 * 1024;    // 8 MB
+/** Corpo total do POST (FormData) costuma ter teto ~4,5 MB no serverless Vercel; base64 aumenta ~33%. */
+const MAX_EXAM_BYTES = 4 * 1024 * 1024;    // 4 MB por ficheiro
 const MAX_EXAM_FILES = 5;
 
 const EvolutionFormSchema = z.object({

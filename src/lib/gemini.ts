@@ -8,6 +8,7 @@
  *   GEMINI_MODEL=<outro-modelo>
  *   GEMINI_FAST_MODEL=<outro-modelo-flash>
  *   GEMINI_MULTIMODAL_FALLBACKS=modeloA,modeloB  (evolução/anexos: tenta em cadeia se o principal falhar)
+ *   GEMINI_DOCUMENT_MERGE_MODEL=gemini-2.5-flash  (prioridade ao processar só anexos no rascunho do documento)
  *   GEMINI_EVOLUTION_JSON_MIME=1  (força application/json na resposta da evolução — opcional)
  *
  * Este arquivo é o ÚNICO lugar onde os modelos são definidos.
@@ -115,6 +116,24 @@ export function getMultimodalModelCandidateIds(): string[] {
   return out;
 }
 
+/**
+ * Ordem para «Gerar documento → Processar anexos»: Flash primeiro (latência baixa;
+ * em Vercel Hobby o limite de duração é curto e o Pro preview pode não responder a tempo).
+ * Sobrescrever: GEMINI_DOCUMENT_MERGE_MODEL=gemini-2.5-flash
+ */
+export function getDocumentMergeVisionModelIds(): string[] {
+  const custom = process.env.GEMINI_DOCUMENT_MERGE_MODEL?.trim();
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of [custom, GEMINI_FAST_MODEL, ...getMultimodalModelCandidateIds()]) {
+    if (id && id.length > 0 && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 function isLikelyWrongModelOrEndpointError(err: unknown): boolean {
   if (err instanceof GoogleGenerativeAIFetchError) {
     if (err.status === 404) return true;
@@ -140,6 +159,11 @@ function isLikelyWrongModelOrEndpointError(err: unknown): boolean {
   );
 }
 
+function isTimeoutLikeError(err: unknown): boolean {
+  const m = String(err instanceof Error ? err.message : err);
+  return /timeout após|timeout after|timed out|deadline exceeded|ETIMEDOUT/i.test(m);
+}
+
 /**
  * Tenta `generateContentSafe` com vários IDs de modelo até um funcionar.
  * Retorna o resultado e o modelo usado (útil para logs).
@@ -148,9 +172,13 @@ export async function generateContentSafeWithModelFallback(
   sharedParams: Omit<ModelParams, "model">,
   content: string | Part[],
   timeoutMs: number,
+  candidateModelIds?: string[],
 ): Promise<{ result: GenerateContentResult; modelUsed: string }> {
   const genAI = new GoogleGenerativeAI(requireApiKey());
-  const ids = getMultimodalModelCandidateIds();
+  const ids =
+    candidateModelIds && candidateModelIds.length > 0
+      ? candidateModelIds
+      : getMultimodalModelCandidateIds();
   let lastError: unknown;
   for (let i = 0; i < ids.length; i++) {
     const modelId = ids[i]!;
@@ -165,7 +193,9 @@ export async function generateContentSafeWithModelFallback(
       return { result, modelUsed: modelId };
     } catch (err) {
       lastError = err;
-      const tryNext = isLikelyWrongModelOrEndpointError(err) && i < ids.length - 1;
+      const tryNext =
+        i < ids.length - 1 &&
+        (isLikelyWrongModelOrEndpointError(err) || isTimeoutLikeError(err));
       if (tryNext) {
         console.warn(
           `[Gemini] Modelo "${modelId}" falhou no multimodal; a tentar próximo:`,

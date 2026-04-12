@@ -7,6 +7,7 @@ import {
   getGeminiModel,
   generateContentSafe,
   generateContentSafeWithModelFallback,
+  getDocumentMergeVisionModelIds,
 } from "@/lib/gemini";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import {
@@ -351,14 +352,22 @@ export async function generateEvolution(
       console.warn("[Clinical Tagger] Nao foi possivel buscar dados do usuario:", e);
     }
 
-    // LOG DE DIAGNÓSTICO: Verificar dados recebidos
-    console.log("🔍 [DEBUG] INICIANDO GERAÇÃO. Dados recebidos em examFiles:", JSON.stringify(examFiles, null, 2));
-    console.log("🔍 [DEBUG] Tipo de examFiles:", typeof examFiles);
-    console.log("🔍 [DEBUG] examFiles é array?", Array.isArray(examFiles));
-    if (examFiles && Array.isArray(examFiles)) {
-      console.log("🔍 [DEBUG] Tamanho do array examFiles:", examFiles.length);
+    // NUNCA fazer JSON.stringify em objetos com base64 — duplica MB na RAM e pode derrubar o serverless (413/OOM/timeout).
+    if (!examFiles || !Array.isArray(examFiles)) {
+      console.log("[generateEvolution] examFiles: ausente ou não é array");
+    } else {
+      console.log(`[generateEvolution] examFiles: ${examFiles.length} item(ns)`);
       examFiles.forEach((item, idx) => {
-        console.log(`🔍 [DEBUG] examFiles[${idx}]:`, typeof item, Array.isArray(item) ? "(array)" : "", item instanceof Object ? JSON.stringify(item).substring(0, 100) : String(item).substring(0, 100));
+        if (item && typeof item === "object" && item !== null && "base64" in item) {
+          const o = item as { base64?: string; mimeType?: string; fileName?: string };
+          console.log(
+            `[generateEvolution]   [${idx}] file=${o.fileName ?? "?"} mime=${o.mimeType ?? "?"} base64Chars=${o.base64?.length ?? 0}`,
+          );
+        } else if (typeof item === "string") {
+          console.log(`[generateEvolution]   [${idx}] string length=${item.length}`);
+        } else {
+          console.log(`[generateEvolution]   [${idx}] tipo=${typeof item}`);
+        }
       });
     }
 
@@ -836,6 +845,11 @@ Audio fornecido`;
     const multimodalTimeoutMs = 180_000;
     const useJsonMime = process.env.GEMINI_EVOLUTION_JSON_MIME === "1";
 
+    const visionModelOrder =
+      isExamsOnly && isMergeMode && filesToProcess.length > 0
+        ? getDocumentMergeVisionModelIds()
+        : undefined;
+
     const { result, modelUsed } = await generateContentSafeWithModelFallback(
       {
         systemInstruction,
@@ -846,6 +860,7 @@ Audio fornecido`;
       },
       parts as Part[],
       multimodalTimeoutMs,
+      visionModelOrder,
     );
     console.log(`[generateEvolution] Multimodal OK com modelo: ${modelUsed}`);
 
