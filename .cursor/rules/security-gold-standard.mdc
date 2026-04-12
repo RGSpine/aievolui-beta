@@ -1,0 +1,67 @@
+---
+description: Padrão Ouro de Segurança — SaaS de Saúde (LGPD). Aplica Zero Trust e Mínimo Privilégio em toda alteração de código.
+alwaysApply: true
+---
+
+# Security Skill — AI.Evolui (Gold Standard)
+
+Este projeto lida com dados clínicos sensíveis sob a LGPD. Aplique **todos** os princípios abaixo em qualquer alteração de código.
+
+## 1. Mínimo Privilégio (Supabase)
+
+- `createSupabaseServerClient()` → usa `SUPABASE_ANON_KEY` — para auth/sessão
+- `createSupabaseAdminClient()` → usa `SUPABASE_SERVICE_ROLE_KEY` — **exclusivo** para Server Actions/API routes privilegiadas
+- `SUPABASE_SERVICE_ROLE_KEY` **NUNCA** deve ter prefixo `NEXT_PUBLIC_`
+- Queries de dados clínicos sempre via **Prisma + Server Action** autenticada, nunca via REST API do Supabase no cliente
+
+## 2. Validação de Entrada (Zod)
+
+Toda rota de API que recebe `body` ou `FormData` deve validar com Zod antes de qualquer lógica:
+
+```ts
+// ✅ CORRETO
+const parsed = MySchema.safeParse(await request.json());
+if (!parsed.success) return NextResponse.json({ error: ... }, { status: 400 });
+
+// ❌ ERRADO — nunca use dados crus da request diretamente
+const body = await request.json();
+prisma.model.create({ data: body });
+```
+
+## 3. Sanitização de Saída (DOMPurify)
+
+Conteúdo textual inserido por usuário ou gerado pela IA que vai para o banco deve ser sanitizado:
+
+```ts
+import { sanitizeText } from "@/lib/sanitize";
+// Usar antes de qualquer prisma.create/update com campos de texto longo
+content: sanitizeText(rawContent)
+```
+
+## 4. Secrets no `.env`
+
+- Variáveis usadas **apenas no servidor** → sem prefixo `NEXT_PUBLIC_`
+- Antes de criar/usar uma env var, verificar se ela precisa de visibilidade no browser
+- `.env` está no `.gitignore` ✅ — nunca commitar secrets
+
+## 5. Proteção de Rotas (middleware.ts)
+
+- `middleware.ts` re-exporta a lógica do `proxy.ts`
+- Rotas `/dashboard/*` e `/admin/*` exigem sessão autenticada
+- Para novas áreas protegidas, adicionar em `PROTECTED_ROUTES` no `proxy.ts`
+
+## 6. Headers de Segurança (next.config.ts)
+
+CSP, HSTS, X-Frame-Options, `object-src 'none'` e `upgrade-insecure-requests` já estão configurados. Ao adicionar novos domínios externos (CDNs, APIs), incluir no `connect-src` ou `script-src` da CSP — nunca usar `*` como wildcard.
+
+## 7. Rate Limiting
+
+Rotas de IA e pagamento devem usar `checkRateLimit()` de `@/lib/rate-limit`:
+
+```ts
+import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+const rl = checkRateLimit(`feature:${authUser.email}`, AI_GENERATION_RATE_LIMIT);
+if (!rl.allowed) return NextResponse.json({ error: `Tente em ${rl.resetIn}s.` }, { status: 429 });
+```
+
+Configs disponíveis: `LOGIN_RATE_LIMIT`, `SIGNUP_RATE_LIMIT`, `AI_GENERATION_RATE_LIMIT`.
