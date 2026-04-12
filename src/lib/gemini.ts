@@ -7,6 +7,8 @@
  * Para sobrescrever sem alterar código, defina no .env:
  *   GEMINI_MODEL=<outro-modelo>
  *   GEMINI_FAST_MODEL=<outro-modelo-flash>
+ *   GEMINI_MULTIMODAL_FALLBACKS=modeloA,modeloB  (evolução/anexos: tenta em cadeia se o principal falhar)
+ *   GEMINI_EVOLUTION_JSON_MIME=1  (força application/json na resposta da evolução — opcional)
  *
  * Este arquivo é o ÚNICO lugar onde os modelos são definidos.
  * Todos os outros módulos devem importar daqui.
@@ -88,6 +90,93 @@ export function getGeminiModel(params?: Omit<ModelParams, "model">): GenerativeM
 export function getGeminiFastModel(params?: Omit<ModelParams, "model">): GenerativeModel {
   const genAI = new GoogleGenerativeAI(requireApiKey());
   return genAI.getGenerativeModel({ model: GEMINI_FAST_MODEL, ...params });
+}
+
+/**
+ * Ordem de modelos para pedidos multimodais (imagem/PDF/áudio).
+ * Útil quando GEMINI_MODEL é um preview indisponível para a chave ou região.
+ * Sobrescrever: GEMINI_MULTIMODAL_FALLBACKS=gemini-2.5-pro,gemini-2.5-flash
+ */
+export function getMultimodalModelCandidateIds(): string[] {
+  const fromEnv =
+    process.env.GEMINI_MULTIMODAL_FALLBACKS?.split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0) ?? [];
+  const builtIn = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"];
+  const ordered = [GEMINI_MODEL, ...fromEnv, ...builtIn];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ordered) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function isLikelyWrongModelOrEndpointError(err: unknown): boolean {
+  if (err instanceof GoogleGenerativeAIFetchError) {
+    if (err.status === 404) return true;
+    if (err.status === 400) {
+      const m = (err.message || "").toLowerCase();
+      if (
+        m.includes("model") &&
+        (m.includes("not found") ||
+          m.includes("invalid") ||
+          m.includes("not supported") ||
+          m.includes("does not exist") ||
+          m.includes("was not found"))
+      ) {
+        return true;
+      }
+    }
+  }
+  const m = String(err instanceof Error ? err.message : err).toLowerCase();
+  return (
+    /model.*not found|not a valid model|invalid model|unknown model|does not exist|was not found|no matching route/i.test(
+      m,
+    ) && /model|gemini|generatecontent/i.test(m)
+  );
+}
+
+/**
+ * Tenta `generateContentSafe` com vários IDs de modelo até um funcionar.
+ * Retorna o resultado e o modelo usado (útil para logs).
+ */
+export async function generateContentSafeWithModelFallback(
+  sharedParams: Omit<ModelParams, "model">,
+  content: string | Part[],
+  timeoutMs: number,
+): Promise<{ result: GenerateContentResult; modelUsed: string }> {
+  const genAI = new GoogleGenerativeAI(requireApiKey());
+  const ids = getMultimodalModelCandidateIds();
+  let lastError: unknown;
+  for (let i = 0; i < ids.length; i++) {
+    const modelId = ids[i]!;
+    try {
+      const model = genAI.getGenerativeModel({ model: modelId, ...sharedParams });
+      const result = await generateContentSafe(model, content, timeoutMs, 1);
+      if (i > 0) {
+        console.warn(
+          `[Gemini] Multimodal: modelo anterior indisponível; sucesso com "${modelId}".`,
+        );
+      }
+      return { result, modelUsed: modelId };
+    } catch (err) {
+      lastError = err;
+      const tryNext = isLikelyWrongModelOrEndpointError(err) && i < ids.length - 1;
+      if (tryNext) {
+        console.warn(
+          `[Gemini] Modelo "${modelId}" falhou no multimodal; a tentar próximo:`,
+          err instanceof Error ? err.message : err,
+        );
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
 }
 
 async function generateContentOnce(

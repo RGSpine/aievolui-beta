@@ -3,7 +3,11 @@
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import type { Part } from "@google/generative-ai";
-import { getGeminiModel, generateContentSafe } from "@/lib/gemini";
+import {
+  getGeminiModel,
+  generateContentSafe,
+  generateContentSafeWithModelFallback,
+} from "@/lib/gemini";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import {
   parseAndSanitizeEvolutionArtifacts,
@@ -49,6 +53,37 @@ export interface ExtractedPatientData {
   professionalActions?: ProfessionalActionsStored;
   /** Pontos-chave em linguagem acessível para o paciente. */
   patientHandout?: PatientHandoutStored;
+}
+
+/** Extrai o primeiro objeto JSON balanceado (evita regex gananciosa com chaves dentro de strings). */
+function extractFirstJsonObject(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i]!;
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (c === "\\" && inString) {
+      escape = true;
+      continue;
+    }
+    if (c === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+    if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
 }
 
 // Métricas clínicas estruturadas para a "Evolução Visual"
@@ -550,8 +585,6 @@ Se nao houver arquivos legiveis, deixe 'examsAnalysis' como string vazia.
 
 ${clinicalTaggingInstruction}`;
 
-    const model = getGeminiModel({ systemInstruction });
-
     // Verificar se estamos processando apenas exames (sem áudio)
     const isExamsOnly = !audioBase64 && filesToProcess.length > 0;
     
@@ -654,6 +687,28 @@ REGRA DE TEXTO LIMPO:
 - Nao invente informacoes que nao estao nos exames
 - OBRIGATORIO: Preencha o campo "clinicalMeta" conforme instrucao do CLINICAL TAGGER`;
 
+    /** Modo documento: só anexos + merge — prompt curto e JSON mínimo (menos falhas e timeout). */
+    const promptDocumentFileMergeOnly = `${mergeInstruction}
+Leia o(s) anexo(s) (imagem ou PDF). Extraia texto e dados visíveis (valores, datas, nomes, achados de exames, comprovativos de pagamento, etc.).
+
+Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" quando não houver dado.
+{
+  "nome": "",
+  "idade": "",
+  "queixa": "",
+  "diagnostico": "",
+  "conduta": "",
+  "transcricao_corrigida": "Texto único em português formal que funde o CONTEÚDO EXISTENTE com o que extraiu dos anexos. Preserve o que já estava correto. Sem markdown.",
+  "technicalTranscription": "Igual a transcricao_corrigida neste modo.",
+  "examsAnalysis": "Resumo objetivo do que foi lido nos anexos.",
+  "clinicalMeta": {},
+  "hasProfessionalActions": false,
+  "hasPatientEducation": false,
+  "professionalActions": [],
+  "patientHandoutBullets": [],
+  "patientHandoutSummary": ""
+}`;
+
     const promptWithAudio = `${mergeInstruction}Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
 
 ${filesToProcess.length > 0 ? `⚠️ ATENÇÃO CRÍTICA: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram anexados` : `Um arquivo de exame/laudo (${filesToProcess[0].mimeType}) foi anexado`} junto com o áudio. Você DEVE analisar ${filesToProcess.length > 1 ? 'todos estes arquivos completamente' : 'este arquivo completamente'} e incluir seus achados na resposta final.` : ''}
@@ -726,7 +781,12 @@ Texto a analisar:
 Audio fornecido`;
 
     // Escolher o prompt correto
-    const prompt = isExamsOnly ? promptExamsOnly : promptWithAudio;
+    const prompt =
+      isExamsOnly && isMergeMode && filesToProcess.length > 0
+        ? promptDocumentFileMergeOnly
+        : isExamsOnly
+          ? promptExamsOnly
+          : promptWithAudio;
 
     // Montagem do Payload (Parts): array de parts para multimodalidade
     // Estrutura: 1. Prompt de texto, 2. Arquivos convertidos, 3. Áudio (se houver)
@@ -745,15 +805,16 @@ Audio fornecido`;
       console.log(`📤 [DEBUG] Enviando ${filesToProcess.length} arquivo(s) para o Gemini (${imageCount} imagem(ns), ${pdfCount} PDF(s))`);
       
       for (const file of filesToProcess) {
-        // Base64 já está limpo (processado anteriormente)
+        const rawMime = (file.mimeType || "image/jpeg").toLowerCase().split(";")[0].trim();
+        const mimeForApi = rawMime === "image/jpg" ? "image/jpeg" : rawMime || "image/jpeg";
         const filePart = {
           inlineData: {
             data: file.base64,
-            mimeType: file.mimeType
-          }
+            mimeType: mimeForApi,
+          },
         };
         parts.push(filePart);
-        console.log(`  ✓ Adicionado ao payload: ${file.mimeType} (${file.base64.length} chars)`);
+        console.log(`  ✓ Adicionado ao payload: ${mimeForApi} (${file.base64.length} chars)`);
       }
     } else {
       console.log("📤 [DEBUG] Nenhum arquivo para enviar ao Gemini");
@@ -771,24 +832,55 @@ Audio fornecido`;
     } else {
       console.log(`📤 [DEBUG] Payload final (SOMENTE EXAMES): ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s), SEM áudio)`);
     }
-    
-    // Enviar array de parts para processamento multimodal
-    const result = await generateContentSafe(model, parts as Part[], 120_000, 1);
+
+    const multimodalTimeoutMs = 180_000;
+    const useJsonMime = process.env.GEMINI_EVOLUTION_JSON_MIME === "1";
+
+    const { result, modelUsed } = await generateContentSafeWithModelFallback(
+      {
+        systemInstruction,
+        generationConfig: {
+          maxOutputTokens: 8192,
+          ...(useJsonMime ? { responseMimeType: "application/json" as const } : {}),
+        },
+      },
+      parts as Part[],
+      multimodalTimeoutMs,
+    );
+    console.log(`[generateEvolution] Multimodal OK com modelo: ${modelUsed}`);
 
     const responseText = result.response.text();
     let cleanedText = responseText
       .replace(/```json\n?/g, "")
       .replace(/```\n?/g, "")
-      .replace(/^\s*```\s*\n?/gm, "") // Remove blocos de código markdown
+      .replace(/^\s*```\s*\n?/gm, "")
       .trim();
 
-    // Extrair JSON do texto (pode estar envolvido em markdown ou texto adicional)
-    const jsonMatch = cleanedText.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      cleanedText = jsonMatch[0];
+    const jsonSlice =
+      extractFirstJsonObject(cleanedText) ?? cleanedText.match(/\{[\s\S]*\}/)?.[0] ?? null;
+    if (!jsonSlice) {
+      console.error(
+        "[generateEvolution] Resposta sem objeto JSON:",
+        cleanedText.slice(0, 600),
+      );
+      throw new Error(
+        "A IA não devolveu um formato reconhecível. Tente novamente ou use outro ficheiro.",
+      );
     }
 
-    const data = JSON.parse(cleanedText) as ExtractedPatientData & Record<string, unknown>;
+    let data: ExtractedPatientData & Record<string, unknown>;
+    try {
+      data = JSON.parse(jsonSlice) as ExtractedPatientData & Record<string, unknown>;
+    } catch (parseErr) {
+      console.error(
+        "[generateEvolution] JSON.parse falhou:",
+        parseErr,
+        jsonSlice.slice(0, 800),
+      );
+      throw new Error(
+        "A IA devolveu uma resposta inválida. Tente de novo ou use um PDF/imagem mais pequeno.",
+      );
+    }
     
     // Garantir compatibilidade: se technicalTranscription existir, use-o para transcricao_corrigida
     // Senão, use o formato antigo (transcricao_corrigida)

@@ -109,8 +109,10 @@ export async function POST(request: NextRequest) {
       if (f.size > MAX_EXAM_BYTES) {
         return NextResponse.json({ error: `Arquivo "${f.name}" excede o limite de 8 MB.` }, { status: 400 });
       }
-      if (f.type && !ALLOWED_EXAM_MIME.has(f.type)) {
-        return NextResponse.json({ error: `Tipo de arquivo não permitido: ${f.type}` }, { status: 400 });
+      const rawMime = (f.type || "").split(";")[0].trim().toLowerCase();
+      const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+      if (normalizedMime && !ALLOWED_EXAM_MIME.has(normalizedMime)) {
+        return NextResponse.json({ error: `Tipo de arquivo não permitido: ${f.type || "desconhecido"}` }, { status: 400 });
       }
     }
     console.log(`📥 [DEBUG] Recebidos ${examFilesData.length} arquivo(s) de exame via FormData`);
@@ -162,7 +164,10 @@ export async function POST(request: NextRequest) {
         const buffer = Buffer.from(arrayBuffer);
         const base64 = buffer.toString('base64');
         
-        let mimeType = file.type || 'application/octet-stream';
+        let mimeType = (file.type || "").split(";")[0].trim();
+        if (mimeType.toLowerCase() === "image/jpg") {
+          mimeType = "image/jpeg";
+        }
         if (!mimeType || mimeType === 'application/octet-stream') {
           // Detectar mimeType pela extensão
           const fileName = file.name.toLowerCase();

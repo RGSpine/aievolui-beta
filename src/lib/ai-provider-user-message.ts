@@ -49,7 +49,11 @@ function isAppBusinessRuleMessage(msg: string): boolean {
     (m.includes("rate limit") && m.includes("tente")) ||
     m.includes("não devolveu conteúdo") ||
     m.includes("nao devolveu conteudo") ||
-    m.includes("resposta vazia")
+    m.includes("resposta vazia") ||
+    m.includes("formato reconhecível") ||
+    m.includes("formato reconhecivel") ||
+    m.includes("resposta inválida") ||
+    m.includes("resposta invalida")
   );
 }
 
