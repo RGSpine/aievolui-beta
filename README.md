@@ -13,6 +13,14 @@ Abra [http://localhost:3000](http://localhost:3000).
 
 Variáveis de ambiente: use um `.env` local com `DATABASE_URL`, chaves Supabase, etc. (não commitar segredos).
 
+### Erros comuns no `npm run dev`
+
+1. **`ChunkLoaderError` / falha ao carregar chunk `tailwind-merge` (Turbopack)**  
+   O script `dev` usa **`next dev --webpack`** para alinhar com o build de produção (`next build --webpack`) e evitar bugs de carregamento de chunks no Turbopack. Se ainda vir erro antigo, pare o servidor, apague a pasta `.next` e rode `npm run dev` de novo.
+
+2. **`Cannot redefine property: ethereum` no `/login`**  
+   Isso vem de **extensões do Chrome** (carteiras Web3 como MetaMask/Rabby) que injetam `window.ethereum` antes do Next.js. Não é bug do app. **Solução:** use uma janela anônima sem extensões, desative temporariamente a carteira em `localhost`, ou outro perfil/navegador só para desenvolvimento.
+
 ---
 
 ## Supabase Storage: Pasta de Exames / Documentos (`patient-exams`)
