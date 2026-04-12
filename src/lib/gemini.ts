@@ -2,7 +2,7 @@
  * Configuração central do Google Gemini para todo o sistema EvoluAI.
  *
  * MODELO PADRÃO (Pro): gemini-3.1-pro-preview
- * MODELO RÁPIDO (Flash): gemini-2.0-flash
+ * MODELO RÁPIDO (Flash): gemini-2.5-flash
  *
  * Para sobrescrever sem alterar código, defina no .env:
  *   GEMINI_MODEL=<outro-modelo>
@@ -19,8 +19,7 @@
  *   - Geração de documentos com templates (generated-documents.ts)
  *
  * FLASH (getGeminiFastModel):
- *   - Revisão de texto (ai.ts → reviseClinicalDocumentText)
- *   - Resumo clínico (patient.ts)
+ *   - Revisão de texto para documentos clínicos (ai.ts → reviseClinicalDocumentText)
  */
 
 import {
@@ -37,7 +36,7 @@ export const GEMINI_MODEL: string =
 
 /** Modelo rápido (Flash) para tarefas leves — revisão de texto, resumos. */
 export const GEMINI_FAST_MODEL: string =
-  process.env.GEMINI_FAST_MODEL?.trim() || "gemini-2.0-flash";
+  process.env.GEMINI_FAST_MODEL?.trim() || "gemini-2.5-flash";
 
 function requireApiKey(): string {
   const apiKey = process.env.GEMINI_API_KEY;

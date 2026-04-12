@@ -32,12 +32,19 @@ UI (page.tsx) -> Server Action (generateClinicalDocument)
 
 ## Modelo LLM
 
-| Funcao | Modelo | Ficheiro |
-|---|---|---|
-| **Geracao** do documento | gemini-3.1-pro-preview (getGeminiModel) | generated-documents.ts |
-| **Revisao** de texto (reviseClinicalDocumentText) | gemini-2.5-flash (getGeminiFastModel) | ai.ts |
+Definicoes centralizadas em `src/lib/gemini.ts` (`GEMINI_MODEL`, `GEMINI_FAST_MODEL`, env opcionais).
 
-A geracao usa o modelo mais capaz para qualidade; a revisao usa flash por ser tarefa mais leve.
+**Politica (2 Flash + 3 Pro):** duas frentes **Flash** (`gemini-2.5-flash`, `getGeminiFastModel`) e tres **Pro** (`gemini-3.1-pro-preview`, `getGeminiModel`). No codigo actual, **uma** chamada usa explicitamente `getGeminiFastModel` (revisao do rascunho); a segunda frente Flash e o **mesmo** stack (`GEMINI_FAST_MODEL` / `getGeminiFastModel`) para qualquer nova tarefa leve que venha a integrar o fluxo. **Nunca** usar `gemini-2.0-flash` como default — deixou de estar disponivel para contas novas na API.
+
+Cinco capacidades no fluxo do utilizador (produto); **quatro** correspondem a chamadas `generateContent` (1 Flash + 3 Pro); os **modelos de referencia** entram no mesmo pedido Pro que a geracao do PDF:
+
+| # | Capacidade (UI) | Modelo | Onde |
+|---|---|---|---|
+| 1 | Revisar com IA | **gemini-2.5-flash** | `reviseClinicalDocumentText` (ai.ts) |
+| 2 | Segunda frente Flash (arquitectura) | **gemini-2.5-flash** | `GEMINI_FAST_MODEL` + `getGeminiFastModel` — hoje so a linha 1 usa este getter no repo |
+| 3 | Acrescentar com **audio** (merge) | **gemini-3.1-pro-preview** | POST `/api/evolution` → `generateEvolution` (ai.ts) |
+| 4 | **Anexar exames** (merge) | **gemini-3.1-pro-preview** | Mesmo handler; multimodal + JSON |
+| 5 | **Gerar documento** (corpo + ate 2 templates em linha) | **gemini-3.1-pro-preview** | `generateClinicalDocument` (generated-documents.ts) |
 
 ## Regras de formato do conteudo gerado
 
