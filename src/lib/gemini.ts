@@ -22,7 +22,7 @@
  *   - Geração de documentos com templates (generated-documents.ts)
  *
  * FLASH (getGeminiFastModel):
- *   - Revisão só texto na geração de documentos (generated-documents.ts → reviseClinicalDocumentDraft, sem modelos anexos)
+ *   - Revisão na geração de documentos (generated-documents.ts → reviseClinicalDocumentDraft: Flash ou Pro conforme templates / evoluções)
  */
 
 import {

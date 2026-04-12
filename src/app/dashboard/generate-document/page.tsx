@@ -317,23 +317,20 @@ function GenerateDocumentContent() {
   const handleAdditionalExamUpload = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const list = event.target.files;
-    if (!list?.length) return;
-    /** Copiar imediatamente: após `input.value = ""` o FileList pode esvaziar antes do setState correr. */
-    const picked = Array.from(list);
-    if (picked.length === 0) return;
-    if (additionalExamFiles.length + picked.length > 3) {
+    const files = event.target.files;
+    if (!files?.length) return;
+    if (additionalExamFiles.length + files.length > 3) {
       toast.error("Máximo 3 ficheiros");
       event.target.value = "";
       return;
     }
-    setAdditionalExamFiles((prev) => [...prev, ...picked]);
+    setAdditionalExamFiles((prev) => [...prev, ...Array.from(files)]);
     setAttachFileInputKey((k) => k + 1);
     event.target.value = "";
     toast.success(
-      picked.length === 1
+      files.length === 1
         ? "Ficheiro adicionado à lista"
-        : `${picked.length} ficheiros adicionados`,
+        : `${files.length} ficheiros adicionados`,
       { description: "Toque em «Processar» para a IA incorporar ao texto-base." }
     );
   };
@@ -396,18 +393,27 @@ function GenerateDocumentContent() {
       toast.error("Escreva ou grave conteúdo antes de revisar");
       return;
     }
+    const mergedAudioOrFiles =
+      transcription.includes("--- Exames / anexos ---") ||
+      transcription.includes("--- Informações adicionais (áudio) ---");
     setIsRevisingWithAI(true);
     try {
       const r = await reviseClinicalDocumentDraft({
         content: transcription,
         documentType,
+        patientId: patientId || undefined,
+        hasMergedAudioOrFileSections: mergedAudioOrFiles,
       });
       if ("error" in r) {
         toast.error(formatAiProviderErrorForUser(r.error));
         return;
       }
       setTranscription(r.body);
-      toast.success("Texto revisado");
+      if (r.usedEvolutionContext) {
+        toast.success("Rascunho expandido com base nas evoluções e na ficha do paciente.");
+      } else {
+        toast.success("Texto revisado");
+      }
     } catch (e) {
       console.error(e);
       toast.error(formatAiProviderErrorForUser(e));

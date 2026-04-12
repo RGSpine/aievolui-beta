@@ -34,6 +34,49 @@ export function isClinicalDocumentTypeKey(
   return (CLINICAL_DOCUMENT_TYPE_KEYS as readonly string[]).includes(v);
 }
 
+/**
+ * Tipos em que «Revisar com IA» pode enriquecer rascunho curto com evoluções do paciente.
+ * RECIBO excluído (contexto financeiro, não clínico).
+ */
+export const CLINICAL_DOCUMENT_TYPES_EVOLUTION_ASSIST: readonly ClinicalDocumentTypeKey[] = [
+  "PEDIDO_EXAMES",
+  "LAUDO",
+  "RELATORIO",
+  "ENCAMINHAMENTO",
+  "OUTRO",
+  "ATESTADO",
+  "DECLARACAO_COMPARECIMENTO",
+  "PLANO_ALIMENTAR",
+];
+
+export function isEvolutionAssistDocumentType(type: ClinicalDocumentTypeKey): boolean {
+  return (CLINICAL_DOCUMENT_TYPES_EVOLUTION_ASSIST as readonly string[]).includes(type);
+}
+
+/** Orientação curta para expandir rascunho a partir de evoluções (revisão com IA). */
+export function getEvolutionAssistStructureHint(type: ClinicalDocumentTypeKey): string {
+  switch (type) {
+    case "PEDIDO_EXAMES":
+      return "Pedido formal: justificativa clínica com base nas evoluções quando existir; lista numerada dos exames alinhada à frase do utilizador.";
+    case "LAUDO":
+      return "Laudo/parecer: quadro clínico e achados coerentes com o pedido e com o que consta nas evoluções.";
+    case "RELATORIO":
+      return "Relatório: história resumida, avaliação e recomendações coerentes com o pedido e com as evoluções.";
+    case "ENCAMINHAMENTO":
+      return "Encaminhamento: motivo, dados relevantes do caso e destino, com base nas evoluções quando aplicável.";
+    case "ATESTADO":
+      return "Atestado: declaração objetiva fundamentada no que as evoluções suportam; sem inventar períodos ou CIDs não mencionados.";
+    case "DECLARACAO_COMPARECIMENTO":
+      return "Declaração de comparecimento: dados factuais suportados pelas evoluções quando existirem.";
+    case "PLANO_ALIMENTAR":
+      return "Plano alimentar: objectivos e orientações alinhadas ao contexto clínico das evoluções quando relevante.";
+    case "OUTRO":
+      return "Documento clínico: estrutura clara e formal coerente com o pedido e com as evoluções.";
+    default:
+      return "Documento formal em português brasileiro, coerente com o tipo e com o material fornecido.";
+  }
+}
+
 /** Instruções de estrutura e tom (referência a documentos formais brasileiros; não substitui parecer legal). */
 export function getClinicalDocumentPromptPack(type: ClinicalDocumentTypeKey): string {
   const commonBase = `

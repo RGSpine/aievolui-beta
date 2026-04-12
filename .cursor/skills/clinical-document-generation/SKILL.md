@@ -34,21 +34,38 @@ UI (page.tsx) -> Server Action (generateClinicalDocument)
 
 Definicoes centralizadas em `src/lib/gemini.ts` (`GEMINI_MODEL`, `GEMINI_FAST_MODEL`, env opcionais).
 
-**Politica (2 Flash + 3 Pro):** Flash para revisao **so texto**; Pro para multimodal. **Revisar com IA** chama `reviseClinicalDocumentDraft`: com modelos de referencia (ate 2) usa **Pro** + inlineData; sem modelos usa **Flash**. **Nunca** usar `gemini-2.0-flash` como default.
+**Politica (Flash + Pro):** **Revisar com IA** chama `reviseClinicalDocumentDraft` (generated-documents.ts):
+- **Pro** + inlineData: ha modelos de referencia (ate 2) para o tipo de documento.
+- **Pro** so texto: rascunho **curto** (ate ~560 caracteres), **paciente** selecionado, tipo em `CLINICAL_DOCUMENT_TYPES_EVOLUTION_ASSIST`, **sem** modelos de referencia e **sem** blocos de merge (`--- Exames / anexos ---` / `--- Informações adicionais (áudio) ---`). A IA recebe ficha (nome, idade, diagnostico) e ate 12 evolucoes recentes; deve relacionar frase do utilizador (ex. pedido de exame por regiao) com queixa/diagnostico/evolucoes e **expandir** o texto-base sem inventar dados.
+- **Flash**: revisao ortografica/gramatical quando o rascunho e longo, ou quando ha merge de audio/anexos, ou tipo RECIBO / sem paciente para assistencia, etc.
+
+**Nunca** usar `gemini-2.0-flash` como default global.
 
 | # | Capacidade (UI) | Modelo | Onde |
 |---|---|---|---|
-| 1 | Revisar com IA (com modelos de referencia) | **gemini-3.1-pro-preview** | `reviseClinicalDocumentDraft` (generated-documents.ts) |
-| 2 | Revisar com IA (sem modelos) | **gemini-2.5-flash** | Idem |
-| 3 | Acrescentar com **audio** (merge) | **gemini-3.1-pro-preview** | POST `/api/evolution` → `generateEvolution` (ai.ts) |
-| 4 | **Anexar arquivos** (merge: capturas de pagamento, PDF, imagens) | **gemini-3.1-pro-preview** | Idem; `mergeMode` + visao: **STARTER ou PRO** (`canUseVisionInDocumentMerge` em plan-limits); evolucao sem merge continua **PRO** para exames sozinhos |
-| 5 | **Gerar documento** (corpo + ate 2 templates) | **gemini-3.1-pro-preview** | `generateClinicalDocument` |
+| 1 | Revisar com IA (com modelos de referencia) | **Pro** (`GEMINI_MODEL`) | `reviseClinicalDocumentDraft` |
+| 2 | Revisar com IA (rascunho curto + evolucoes do paciente) | **Pro** (`GEMINI_MODEL`) | Idem; `getEvolutionAssistStructureHint` em clinical-document-types.ts |
+| 3 | Revisar com IA (revisao leve, rascunho longo) | **Flash** (`GEMINI_FAST_MODEL`) | Idem |
+| 4 | Acrescentar com **audio** (merge) | **Pro** (`GEMINI_MODEL`) | POST `/api/evolution` → `generateEvolution` (ai.ts) |
+| 5 | **Anexar arquivos** (merge: capturas de pagamento, PDF, imagens) | **Pro** (`GEMINI_MODEL`) | Idem; `mergeMode` + visao: **STARTER ou PRO** (`canUseVisionInDocumentMerge` em plan-limits) |
+| 6 | **Gerar documento** (corpo + ate 2 templates) | **Pro** (`GEMINI_MODEL`) | `generateClinicalDocument` |
 
 **E-mail de destino** na geracao e **opcional** (so descarga local se vazio).
 
 **Pasta Exames/Documentos (paciente):** cartoes com botao **Baixar e abrir** (fetch + blob + nova guia + download) para melhor UX em mobile.
 
 **Anexar arquivos (mobile):** em `EvolutionEnrichmentTools`, o seletor usa `<label htmlFor>` + `<input type="file" class="sr-only">` (evitar input invisivel sobreposto com `pointer-events-none`, que falha em Safari/iOS). `fileInputResetKey` incrementado apos cada escolha válida remonta o input. `accept` inclui MIME e extensões.
+
+## Revisar com IA — enriquecimento por evolucoes (prioridade)
+
+Ordem de decisao em `reviseClinicalDocumentDraft`:
+
+1. Se existem **modelos de referencia** (templates) para o tipo → multimodal Pro com PDF/imagem; **nao** corre assistencia por evolucoes no mesmo pedido.
+2. Se o texto ja contem secções de **audio ou anexos** processados (marcadores `---` acima) → **nao** obrigatorio garimpar evolucoes; Flash revisa texto.
+3. Se rascunho **curto**, `patientId` valido, tipo em `CLINICAL_DOCUMENT_TYPES_EVOLUTION_ASSIST` (todos exceto **RECIBO**) → Pro le evolucoes + ficha e **expande** o rascunho alinhado ao tipo (pedido de exame, laudo, relatorio, etc.).
+4. Caso contrario → Flash (gramatica, sem dados novos).
+
+Constantes: `REVISE_SHORT_DRAFT_MAX_CHARS`, `EVOLUTION_ASSIST_*` em generated-documents.ts. UI envia `patientId` e `hasMergedAudioOrFileSections` (ou o servidor detecta marcadores no texto).
 
 ## Texto-base soberano (geracao final)
 
@@ -73,9 +90,8 @@ A IA recebe estas regras nos prompts (common em clinical-document-types.ts + use
 5. **Sem dados inventados** -- a IA nao deve criar informacoes clinicas que nao estejam no material fornecido.
 6. **Diagnostico condicional** -- o diagnostico da ficha do paciente so e mencionado se for clinicamente relevante ao conteudo do documento. Se irrelevante, omite-se.
 7. **Titulo do PDF alinhado ao dropdown** -- `pdfTitleForDocumentType` deve refletir o mesmo nome do tipo no menu (ex.: Pedido de Exame -> `PEDIDO DE EXAME`).
-8. **Identificacao no corpo (servidor), exceto Recibo** -- apos a resposta da IA, `generateClinicalDocument` prefixa `IDENTIFICACAO DO PACIENTE` com nome e idade da ficha (`withCanonicalPatientIdentification`), removendo um bloco igual gerado pelo modelo para evitar duplicar. A IA e instruida a **nao** incluir esse bloco no output. **RECIBO** nao recebe prefixo nem dados de paciente da ficha no corpo.
-9. **Anexos na UI** -- ao escolher ficheiros, copiar `Array.from(input.files)` **antes** de `input.value = ""`; se `Array.from` correr dentro do callback de `setState`, o FileList pode ja estar vazio (toast "0 ficheiros", lista vazia, sem Processar).
-10. **Corpo apos o titulo** -- texto alinhado ao rascunho soberano; titulo do tipo + bloco de identificacao (quando aplicavel) + corpo + rodape automatico.
+8. **Identificacao no corpo (IA), exceto Recibo** -- `buildClinicalDocumentPdf` nao adiciona blocos fixos PACIENTE, IDADE nem "CONTEUDO DO DOCUMENTO". Nos tipos com paciente, se o rascunho soberano já trouxer IDENTIFICACAO, mantê-la; senão seguir o pacote. Em **RECIBO**, o corpo segue o rascunho (pagador, valores, etc.); não forçar bloco "paciente" da ficha.
+9. **Corpo apos o titulo** -- texto alinhado ao rascunho soberano, sem cabeçalhos extras do sistema.
 
 ## Layout do PDF (jsPDF)
 
@@ -84,7 +100,7 @@ A IA recebe estas regras nos prompts (common em clinical-document-types.ts + use
 |      PEDIDO DE EXAME                 |  <- centralizado, bold 16pt (igual ao label do menu)
 |--------------------------------------|
 |                                      |
-| IDENTIFICACAO DO PACIENTE            |  <- prefixado no servidor (omitido em RECIBO)
+| IDENTIFICACAO DO PACIENTE            |  <- gerado pela IA (omitido em RECIBO)
 | Nome: ...                            |
 | Idade: ...                           |
 | (demais secoes do documento)         |  <- normal 10pt

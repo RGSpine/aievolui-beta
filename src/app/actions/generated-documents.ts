@@ -21,7 +21,9 @@ import {
 import {
   CLINICAL_DOCUMENT_TYPE_LABELS,
   getClinicalDocumentPromptPack,
+  getEvolutionAssistStructureHint,
   isClinicalDocumentTypeKey,
+  isEvolutionAssistDocumentType,
   pdfTitleForDocumentType,
   type ClinicalDocumentTypeKey,
 } from "@/lib/clinical-document-types";
@@ -35,6 +37,12 @@ type GeminiContentPart =
 const EXAMS_BUCKET = "patient-exams";
 const MAX_TEMPLATE_BYTES = 6 * 1024 * 1024;
 const MAX_TEMPLATES_PER_USER = 25;
+
+/** Rascunho «curto»: acima disto, «Revisar com IA» mantém só revisão ortográfica (sem garimpar evoluções). */
+const REVISE_SHORT_DRAFT_MAX_CHARS = 560;
+const EVOLUTION_ASSIST_MAX_ROWS = 12;
+const EVOLUTION_ASSIST_MAX_CHARS_PER_ROW = 3200;
+const EVOLUTION_ASSIST_TOTAL_BUDGET = 26000;
 
 const ALLOWED_TEMPLATE_MIME = new Set([
   "application/pdf",
@@ -658,18 +666,30 @@ REGRAS OBRIGATÓRIAS (violação = erro):
   }
 }
 
+function contentHasMergeEnrichmentSections(text: string): boolean {
+  return (
+    /---\s*Exames\s*\/\s*anexos\s*---/i.test(text) ||
+    /---\s*Informa[cç][oô]es adicionais\s*\(\s*[áa]udio\s*\)\s*---/i.test(text)
+  );
+}
+
 const ReviseClinicalDocumentDraftSchema = z.object({
   content: z.string().min(1).max(200_000),
   documentType: z.string(),
+  patientId: z.string().uuid().optional(),
+  /** Sinalização do cliente: texto já inclui secções de áudio/anexos processados. */
+  hasMergedAudioOrFileSections: z.boolean().optional(),
 });
 
 /**
- * Revisão do rascunho com IA: inclui até 2 modelos de referência do utilizador (mesmo tipo de documento).
- * Com anexos visuais usa Gemini Pro multimodal; só texto usa Flash.
+ * Revisão do rascunho com IA: modelos de referência → Pro multimodal; rascunho curto + paciente + tipo elegível → Pro com evoluções;
+ * caso contrário Flash (só texto) ou gramática mínima.
  */
 export async function reviseClinicalDocumentDraft(
   raw: unknown
-): Promise<{ body: string } | { error: string }> {
+): Promise<
+  { body: string; usedEvolutionContext?: boolean } | { error: string }
+> {
   try {
     const u = await getDbUserForDocs();
     if (!u) return { error: "Não autenticado." };
@@ -686,7 +706,7 @@ export async function reviseClinicalDocumentDraft(
     if (!parsed.success) {
       return { error: "Dados inválidos." };
     }
-    const { content, documentType } = parsed.data;
+    const { content, documentType, patientId, hasMergedAudioOrFileSections } = parsed.data;
     if (!isClinicalDocumentTypeKey(documentType)) {
       return { error: "Tipo de documento inválido." };
     }
@@ -703,6 +723,99 @@ export async function reviseClinicalDocumentDraft(
       templates.length > 0
         ? `Seguem ${templates.length} ficheiro(s) de MODELO DE REFERENCIA (PDF ou imagem) para alinhar estrutura, tom e formalidade. Use-os como guia estilistica; NAO copie dados identificadores de terceiros dos modelos. O rascunho abaixo e a unica fonte de dados deste doente.`
         : "";
+
+    const hasVisualRef = templates.length > 0;
+    const hasMergeEnrichment =
+      hasMergedAudioOrFileSections === true || contentHasMergeEnrichmentSections(content);
+    const shortDraft =
+      content.trim().length > 0 && content.trim().length <= REVISE_SHORT_DRAFT_MAX_CHARS;
+
+    const tryEvolutionAssist =
+      !hasVisualRef &&
+      !hasMergeEnrichment &&
+      shortDraft &&
+      Boolean(patientId) &&
+      isEvolutionAssistDocumentType(documentType);
+
+    if (tryEvolutionAssist && patientId) {
+      const owned = await assertPatientOwnedByUser(patientId, u.id);
+      if (owned) {
+        const patient = await prisma.patient.findFirst({
+          where: { id: patientId, userId: u.id },
+          select: { name: true, age: true, diagnosis: true },
+        });
+        if (patient) {
+          const evRows = await prisma.evolution.findMany({
+            where: { patientId, patient: { userId: u.id } },
+            orderBy: { date: "desc" },
+            take: EVOLUTION_ASSIST_MAX_ROWS,
+            select: { content: true, date: true, tags: true },
+          });
+
+          let budget = EVOLUTION_ASSIST_TOTAL_BUDGET;
+          const chunks: string[] = [];
+          for (const ev of evRows) {
+            const rawEvo = (ev.content || "").trim();
+            if (!rawEvo) continue;
+            const cleaned = sanitizeText(rawEvo).slice(0, EVOLUTION_ASSIST_MAX_CHARS_PER_ROW);
+            if (!cleaned) continue;
+            const dateStr = ev.date.toLocaleDateString("pt-BR");
+            const tagStr =
+              ev.tags && ev.tags.length > 0
+                ? ` Tags: ${ev.tags.slice(0, 8).join(", ")}.`
+                : "";
+            const header = `--- Evolução ${dateStr}.${tagStr} ---\n`;
+            const room = budget - header.length;
+            if (room < 80) break;
+            const bodySlice = cleaned.length <= room ? cleaned : cleaned.slice(0, room);
+            chunks.push(header + bodySlice);
+            budget -= header.length + bodySlice.length;
+            if (budget < 80) break;
+          }
+          const evolutionContextBlock =
+            chunks.join("\n\n") ||
+            "(Sem texto registado nas evoluções — use só a frase do utilizador e a ficha.)";
+
+          const diag = patient.diagnosis?.trim();
+          const agePart = patient.age?.trim() || "não informada";
+          const structureHint = getEvolutionAssistStructureHint(documentType);
+
+          const userBlockEvo = `Tipo de documento (menu): ${typeLabel}.
+Objectivo: o utilizador escreveu um rascunho MUITO CURTO. Expanda para um texto-base útil para gerar o PDF deste tipo, usando APENAS factos presentes na ficha, nas evoluções abaixo e na frase do utilizador.
+
+Ficha do doente:
+- Nome: ${patient.name}
+- Idade: ${agePart}
+${diag ? `- Diagnóstico registado na ficha: ${diag}` : ""}
+
+Evoluções recentes (da mais recente para a mais antiga). Relacione com a intenção do utilizador (região, queixa, exame pedido, etc.) apenas quando houver suporte no texto.
+${evolutionContextBlock}
+
+Orientação de estrutura: ${structureHint}
+
+Regras obrigatórias:
+1. Não invente dados clínicos, datas de episódios, valores de exames ou diagnósticos que não constem nas evoluções, na ficha ou na frase.
+2. Português brasileiro formal; SEM markdown; sem data no corpo; sem assinatura; sem saudações finais.
+3. Sintetize com profissionalismo; não copie notas brutas sem organização.
+4. Se não houver ligação clara nas evoluções, mantenha o pedido explícito da frase e acrescente só o que a ficha permitir (ex.: contexto diagnóstico) sem forçar laudo completo.
+5. Responda APENAS com o texto expandido do rascunho (corpo do futuro documento), sem JSON e sem comentários.
+
+FRASE / RASCUNHO DO UTILIZADOR:
+${content}`;
+
+          const systemInstructionEvo =
+            "Voce e um assistente clinico que prepara rascunhos de documentos formais a partir de evolucoes do prontuario. Nao invente informacao. Resposta: somente o texto em portugues brasileiro.";
+
+          const evoModel = getGeminiModel({ systemInstruction: systemInstructionEvo });
+          const evoResult = await generateContentSafe(evoModel, userBlockEvo, 90_000, 1);
+          const evoBody = sanitizeText(evoResult.response.text()).trim();
+          if (!evoBody) {
+            return { error: formatAiProviderErrorForUser("Resposta vazia da IA") };
+          }
+          return { body: evoBody, usedEvolutionContext: true };
+        }
+      }
+    }
 
     const userBlock = `Documento (tipo no menu): ${typeLabel}.
 ${templateHint}
@@ -721,21 +834,21 @@ ${content}`;
       if (p) parts.push(p);
     }
 
-    const hasVisualRef = parts.length > 1;
-    const systemInstruction = hasVisualRef
+    const hasVisualRefParts = parts.length > 1;
+    const systemInstruction = hasVisualRefParts
       ? `Voce revisa documentos clinicos. Ha modelos de referencia em anexo alem do texto. Siga o primeiro bloco de instrucoes. Resposta: somente o texto revisado em portugues brasileiro, sem markdown.`
       : `Voce e um assistente especializado em documentos clinicos formais em portugues brasileiro.
 Revise o texto: corrija gramatica e terminologia, mantenha todos os fatos, nao adicione dados clinicos novos.
 Responda APENAS com o texto revisado, sem markdown, sem JSON, sem comentarios.`;
 
-    const model = hasVisualRef
+    const model = hasVisualRefParts
       ? getGeminiModel({ systemInstruction })
       : getGeminiFastModel({ systemInstruction });
 
     const result = await generateContentSafe(
       model,
       parts as Part[],
-      hasVisualRef ? 90_000 : 45_000,
+      hasVisualRefParts ? 90_000 : 45_000,
       1
     );
     const body = sanitizeText(result.response.text()).trim();
