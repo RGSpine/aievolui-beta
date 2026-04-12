@@ -240,6 +240,7 @@ function NewEvolutionPage() {
   const [isProcessingAdditional, setIsProcessingAdditional] = useState(false);
   const [isRevisingWithAI, setIsRevisingWithAI] = useState(false);
   const [additionalExamFiles, setAdditionalExamFiles] = useState<File[]>([]);
+  const [attachFileInputKey, setAttachFileInputKey] = useState(0);
 
   // Verificar se há pacientes com nomes similares (apenas no fluxo de novos pacientes)
   const checkSimilarPatients = async (nome: string) => {
@@ -835,8 +836,9 @@ function NewEvolutionPage() {
     }
 
     const filesArray = Array.from(files);
-    setAdditionalExamFiles(prev => [...prev, ...filesArray]);
-    event.target.value = '';
+    setAdditionalExamFiles((prev) => [...prev, ...filesArray]);
+    setAttachFileInputKey((k) => k + 1);
+    event.target.value = "";
   };
 
   // Remover arquivo adicional
@@ -883,8 +885,17 @@ function NewEvolutionPage() {
         conduta: prev.conduta || data.conduta || ""
       }));
       
-      // Adicionar análise de exames
-      const newExamsText = data.examsAnalysis || data.technicalTranscription || "";
+      const mergeChunks: string[] = [];
+      const mergeSeen = new Set<string>();
+      for (const key of ["examsAnalysis", "technicalTranscription", "transcricao_corrigida"] as const) {
+        const raw = data[key];
+        const s = typeof raw === "string" ? raw.trim() : "";
+        if (s.length > 0 && !mergeSeen.has(s)) {
+          mergeSeen.add(s);
+          mergeChunks.push(s);
+        }
+      }
+      const newExamsText = mergeChunks.join("\n\n");
       if (newExamsText) {
         setExamsText(prev => {
           if (!prev) return newExamsText;
@@ -1495,6 +1506,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               processAdditionalExams={processAdditionalExams}
               reviseWithAI={reviseWithAI}
               additionalRawTranscription={additionalRawTranscription}
+              fileInputResetKey={attachFileInputKey}
             />
           )}
 
@@ -1643,6 +1655,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               processAdditionalExams={processAdditionalExams}
               reviseWithAI={reviseWithAI}
               additionalRawTranscription={additionalRawTranscription}
+              fileInputResetKey={attachFileInputKey}
             />
           )}
 

@@ -2,8 +2,9 @@
 
 import { useId } from "react";
 import { Mic, Square, Upload, Wand2, Loader2, FileText, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
 export interface EvolutionEnrichmentToolsProps {
   subtitle?: string;
@@ -18,6 +19,8 @@ export interface EvolutionEnrichmentToolsProps {
   processAdditionalExams: () => void;
   reviseWithAI: () => void;
   additionalRawTranscription: string;
+  /** Incrementar após cada seleção válida — remonta o input (mobile/iOS refire onChange). */
+  fileInputResetKey?: number;
 }
 
 export function EvolutionEnrichmentTools({
@@ -33,8 +36,19 @@ export function EvolutionEnrichmentTools({
   processAdditionalExams,
   reviseWithAI,
   additionalRawTranscription,
+  fileInputResetKey = 0,
 }: EvolutionEnrichmentToolsProps) {
   const fileInputId = useId();
+  const filePickerDisabled =
+    additionalExamFiles.length >= 3 ||
+    isProcessingAdditional ||
+    isRevisingWithAI;
+
+  const attachAccept =
+    "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
+
+  const purpleAttachClass =
+    "bg-purple-600 text-white hover:bg-purple-700 focus-visible:ring-purple-500/30 min-h-11 min-w-[11rem] touch-manipulation";
 
   return (
     <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 mb-6">
@@ -66,28 +80,12 @@ export function EvolutionEnrichmentTools({
               </Button>
             )}
 
-            <div className="relative">
-              <input
-                type="file"
-                id={fileInputId}
-                accept=".pdf,.jpg,.jpeg,.png,.webp"
-                multiple
-                onChange={handleAdditionalExamUpload}
-                disabled={
-                  additionalExamFiles.length >= 3 ||
-                  isProcessingAdditional ||
-                  isRevisingWithAI
-                }
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
-              />
+            {filePickerDisabled ? (
               <Button
-                disabled={
-                  additionalExamFiles.length >= 3 ||
-                  isProcessingAdditional ||
-                  isRevisingWithAI
-                }
-                className="bg-purple-600 hover:bg-purple-700 gap-2 pointer-events-none"
+                disabled
+                className={cn("gap-2", purpleAttachClass)}
                 size="sm"
+                type="button"
               >
                 <Upload className="h-4 w-4" />
                 Anexar arquivos
@@ -97,7 +95,35 @@ export function EvolutionEnrichmentTools({
                   </span>
                 )}
               </Button>
-            </div>
+            ) : (
+              <>
+                <input
+                  key={`doc-attach-${fileInputResetKey}`}
+                  type="file"
+                  id={fileInputId}
+                  accept={attachAccept}
+                  multiple
+                  onChange={handleAdditionalExamUpload}
+                  className="sr-only"
+                />
+                <label
+                  htmlFor={fileInputId}
+                  className={cn(
+                    buttonVariants({ size: "sm" }),
+                    purpleAttachClass,
+                    "cursor-pointer gap-2"
+                  )}
+                >
+                  <Upload className="h-4 w-4" />
+                  Anexar arquivos
+                  {additionalExamFiles.length > 0 && (
+                    <span className="bg-purple-800 px-1.5 py-0.5 rounded text-xs">
+                      {additionalExamFiles.length}
+                    </span>
+                  )}
+                </label>
+              </>
+            )}
 
             <Button
               onClick={reviseWithAI}
@@ -149,9 +175,12 @@ export function EvolutionEnrichmentTools({
               <p className="text-slate-500 dark:text-slate-400 text-xs text-center">
                 Arquivos para processar:
               </p>
+              <p className="text-slate-500 dark:text-slate-400 text-[11px] text-center px-1">
+                Toque em «Processar» para a IA ler os ficheiros e acrescentar ao texto-base de forma complementar.
+              </p>
               {additionalExamFiles.map((file, index) => (
                 <div
-                  key={index}
+                  key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
                   className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700"
                 >
                   <p className="text-sm text-slate-700 dark:text-slate-300 truncate flex-1 mr-4">

@@ -48,6 +48,8 @@ Definicoes centralizadas em `src/lib/gemini.ts` (`GEMINI_MODEL`, `GEMINI_FAST_MO
 
 **Pasta Exames/Documentos (paciente):** cartoes com botao **Baixar e abrir** (fetch + blob + nova guia + download) para melhor UX em mobile.
 
+**Anexar arquivos (mobile):** em `EvolutionEnrichmentTools`, o seletor usa `<label htmlFor>` + `<input type="file" class="sr-only">` (evitar input invisivel sobreposto com `pointer-events-none`, que falha em Safari/iOS). `fileInputResetKey` incrementado apos cada escolha válida remonta o input. `accept` inclui MIME e extensões.
+
 ## Texto-base soberano (geracao final)
 
 No momento de `generateClinicalDocument`, o conteudo do campo **Transcricao / texto-base** (`transcription` sanitizado) e **soberano** para o **corpo** do PDF:

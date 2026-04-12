@@ -103,6 +103,7 @@ function GenerateDocumentContent() {
   const [isProcessingAdditional, setIsProcessingAdditional] = useState(false);
   const [isRevisingWithAI, setIsRevisingWithAI] = useState(false);
   const [additionalExamFiles, setAdditionalExamFiles] = useState<File[]>([]);
+  const [attachFileInputKey, setAttachFileInputKey] = useState(0);
   const [additionalRawTranscription, setAdditionalRawTranscription] =
     useState("");
   const additionalFinalTranscriptRef = useRef("");
@@ -324,7 +325,14 @@ function GenerateDocumentContent() {
       return;
     }
     setAdditionalExamFiles((prev) => [...prev, ...Array.from(files)]);
+    setAttachFileInputKey((k) => k + 1);
     event.target.value = "";
+    toast.success(
+      files.length === 1
+        ? "Ficheiro adicionado à lista"
+        : `${files.length} ficheiros adicionados`,
+      { description: "Toque em «Processar» para a IA incorporar ao texto-base." }
+    );
   };
 
   const handleRemoveAdditionalExam = (index: number) => {
@@ -347,18 +355,31 @@ function GenerateDocumentContent() {
         const err = await response.json().catch(() => ({}));
         throw new Error(err.error || "Erro");
       }
-      const data = await response.json();
-      const extra =
-        data.examsAnalysis || data.technicalTranscription || "";
+      const data = (await response.json()) as Record<string, unknown>;
+      const chunks: string[] = [];
+      const seen = new Set<string>();
+      for (const key of ["technicalTranscription", "transcricao_corrigida", "examsAnalysis"] as const) {
+        const raw = data[key];
+        const s = typeof raw === "string" ? raw.trim() : "";
+        if (s.length > 0 && !seen.has(s)) {
+          seen.add(s);
+          chunks.push(s);
+        }
+      }
+      const extra = chunks.join("\n\n");
       if (extra) {
         setTranscription((prev) =>
           prev
             ? `${prev}\n\n--- Exames / anexos ---\n\n${extra}`
             : extra
         );
+        toast.success("Ficheiros processados e texto atualizado.");
+      } else {
+        toast.warning(
+          "A resposta da IA não trouxe texto para incorporar. Tente outro ficheiro ou formato."
+        );
       }
       setAdditionalExamFiles([]);
-      toast.success("Ficheiros processados!");
     } catch (e) {
       console.error(e);
       toast.error(formatAiProviderErrorForUser(e));
@@ -656,6 +677,7 @@ function GenerateDocumentContent() {
               processAdditionalExams={processAdditionalExams}
               reviseWithAI={reviseWithAI}
               additionalRawTranscription={additionalRawTranscription}
+              fileInputResetKey={attachFileInputKey}
             />
 
             <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
