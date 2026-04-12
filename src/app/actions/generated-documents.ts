@@ -43,6 +43,29 @@ const ALLOWED_TEMPLATE_MIME = new Set([
   "image/webp",
 ]);
 
+/** Remove bloco inicial duplicado se a IA o incluir na mesma forma canónica. */
+const LEADING_PATIENT_IDENTIFICATION =
+  /^IDENTIFICAÇÃO DO PACIENTE\s*\r?\n+\s*Nome:\s*[^\r\n]+\r?\n\s*Idade:\s*[^\r\n]+\s*(?:\r?\n)+/i;
+
+function stripLeadingPatientIdentificationBlock(text: string): string {
+  return text.replace(LEADING_PATIENT_IDENTIFICATION, "").trimStart();
+}
+
+function patientAgeLabel(age: string | null | undefined): string {
+  const t = age?.trim();
+  return t && t.length > 0 ? t : "não informada";
+}
+
+/** Prefixo fixo no PDF com dados da ficha (todos os tipos exceto RECIBO). */
+function withCanonicalPatientIdentification(
+  bodyText: string,
+  patient: { name: string; age: string | null }
+): string {
+  const cleaned = stripLeadingPatientIdentificationBlock(bodyText);
+  const header = `IDENTIFICAÇÃO DO PACIENTE\nNome: ${patient.name}\nIdade: ${patientAgeLabel(patient.age)}`;
+  return cleaned.length > 0 ? `${header}\n\n${cleaned}` : header;
+}
+
 function startEndUtcMonth(d = new Date()): { start: Date; end: Date } {
   const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0, 0));
   const end = new Date(
@@ -522,9 +545,9 @@ export async function generateClinicalDocument(
     const patientContextBlock =
       docType === "RECIBO"
         ? `Tipo RECIBO: não inclua nome nem idade do paciente no documento. Use apenas o rascunho abaixo.\n`
-        : `Contexto do paciente (use na secção IDENTIFICAÇÃO DO PACIENTE quando aplicável):
+        : `Contexto do paciente (nome e idade oficiais vão no cabeçalho fixo do PDF; não repita esse bloco na tua resposta):
 - Nome: ${patient.name}
-- Idade: ${patient.age || "não informada"}
+- Idade: ${patientAgeLabel(patient.age)}
 ${diagnosisContext ? `${diagnosisContext}\n` : ""}`;
 
     const userPrompt = `Corpo do documento clínico (tipo no menu: ${typeLabel}). O título oficial (${typeLabel}) e o rodapé com dados do profissional são impressos pelo sistema — NÃO os duplique nem altere no texto abaixo.
@@ -561,9 +584,12 @@ REGRAS OBRIGATÓRIAS (violação = erro):
 
     const model = getGeminiModel();
     const result = await generateContentSafe(model, parts, 90_000, 1);
-    const bodyText = sanitizeText(result.response.text()).trim();
+    let bodyText = sanitizeText(result.response.text()).trim();
     if (!bodyText || bodyText.length < 20) {
       return { success: false, error: "A IA não devolveu conteúdo suficiente." };
+    }
+    if (docType !== "RECIBO") {
+      bodyText = withCanonicalPatientIdentification(bodyText, patient);
     }
 
     const dateLabel = new Date().toLocaleDateString("pt-BR");

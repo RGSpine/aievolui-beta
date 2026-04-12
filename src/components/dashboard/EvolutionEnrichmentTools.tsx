@@ -80,50 +80,36 @@ export function EvolutionEnrichmentTools({
               </Button>
             )}
 
-            {filePickerDisabled ? (
-              <Button
-                disabled
-                className={cn("gap-2", purpleAttachClass)}
-                size="sm"
-                type="button"
-              >
-                <Upload className="h-4 w-4" />
-                Anexar arquivos
-                {additionalExamFiles.length > 0 && (
-                  <span className="bg-purple-800 px-1.5 py-0.5 rounded text-xs">
-                    {additionalExamFiles.length}
-                  </span>
-                )}
-              </Button>
-            ) : (
-              <>
-                <input
-                  key={`doc-attach-${fileInputResetKey}`}
-                  type="file"
-                  id={fileInputId}
-                  accept={attachAccept}
-                  multiple
-                  onChange={handleAdditionalExamUpload}
-                  className="sr-only"
-                />
-                <label
-                  htmlFor={fileInputId}
-                  className={cn(
-                    buttonVariants({ size: "sm" }),
-                    purpleAttachClass,
-                    "cursor-pointer gap-2"
-                  )}
-                >
-                  <Upload className="h-4 w-4" />
-                  Anexar arquivos
-                  {additionalExamFiles.length > 0 && (
-                    <span className="bg-purple-800 px-1.5 py-0.5 rounded text-xs">
-                      {additionalExamFiles.length}
-                    </span>
-                  )}
-                </label>
-              </>
-            )}
+            <input
+              key={`doc-attach-${fileInputResetKey}`}
+              type="file"
+              id={fileInputId}
+              accept={attachAccept}
+              multiple
+              disabled={filePickerDisabled}
+              onChange={handleAdditionalExamUpload}
+              className="sr-only"
+            />
+            <label
+              htmlFor={filePickerDisabled ? undefined : fileInputId}
+              aria-disabled={filePickerDisabled}
+              className={cn(
+                buttonVariants({ size: "sm" }),
+                purpleAttachClass,
+                "gap-2",
+                filePickerDisabled
+                  ? "pointer-events-none opacity-60 cursor-not-allowed"
+                  : "cursor-pointer"
+              )}
+            >
+              <Upload className="h-4 w-4" />
+              Anexar arquivos
+              {additionalExamFiles.length > 0 && (
+                <span className="bg-purple-800 px-1.5 py-0.5 rounded text-xs">
+                  {additionalExamFiles.length}
+                </span>
+              )}
+            </label>
 
             <Button
               onClick={reviseWithAI}

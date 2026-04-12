@@ -823,20 +823,19 @@ function NewEvolutionPage() {
 
   // Upload de arquivos adicionais na página de edição
   const handleAdditionalExamUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
+    const list = event.target.files;
+    if (!list?.length) return;
+    const picked = Array.from(list);
+    if (picked.length === 0) return;
 
     const currentCount = additionalExamFiles.length;
-    const newFilesCount = files.length;
-
-    if (currentCount + newFilesCount > 3) {
+    if (currentCount + picked.length > 3) {
       toast.error("Limite de 3 arquivos excedido");
-      event.target.value = '';
+      event.target.value = "";
       return;
     }
 
-    const filesArray = Array.from(files);
-    setAdditionalExamFiles((prev) => [...prev, ...filesArray]);
+    setAdditionalExamFiles((prev) => [...prev, ...picked]);
     setAttachFileInputKey((k) => k + 1);
     event.target.value = "";
   };

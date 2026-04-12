@@ -317,20 +317,23 @@ function GenerateDocumentContent() {
   const handleAdditionalExamUpload = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const files = event.target.files;
-    if (!files?.length) return;
-    if (additionalExamFiles.length + files.length > 3) {
+    const list = event.target.files;
+    if (!list?.length) return;
+    /** Copiar imediatamente: após `input.value = ""` o FileList pode esvaziar antes do setState correr. */
+    const picked = Array.from(list);
+    if (picked.length === 0) return;
+    if (additionalExamFiles.length + picked.length > 3) {
       toast.error("Máximo 3 ficheiros");
       event.target.value = "";
       return;
     }
-    setAdditionalExamFiles((prev) => [...prev, ...Array.from(files)]);
+    setAdditionalExamFiles((prev) => [...prev, ...picked]);
     setAttachFileInputKey((k) => k + 1);
     event.target.value = "";
     toast.success(
-      files.length === 1
+      picked.length === 1
         ? "Ficheiro adicionado à lista"
-        : `${files.length} ficheiros adicionados`,
+        : `${picked.length} ficheiros adicionados`,
       { description: "Toque em «Processar» para a IA incorporar ao texto-base." }
     );
   };

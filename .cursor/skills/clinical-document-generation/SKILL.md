@@ -73,8 +73,9 @@ A IA recebe estas regras nos prompts (common em clinical-document-types.ts + use
 5. **Sem dados inventados** -- a IA nao deve criar informacoes clinicas que nao estejam no material fornecido.
 6. **Diagnostico condicional** -- o diagnostico da ficha do paciente so e mencionado se for clinicamente relevante ao conteudo do documento. Se irrelevante, omite-se.
 7. **Titulo do PDF alinhado ao dropdown** -- `pdfTitleForDocumentType` deve refletir o mesmo nome do tipo no menu (ex.: Pedido de Exame -> `PEDIDO DE EXAME`).
-8. **Identificacao no corpo (IA), exceto Recibo** -- `buildClinicalDocumentPdf` nao adiciona blocos fixos PACIENTE, IDADE nem "CONTEUDO DO DOCUMENTO". Nos tipos com paciente, se o rascunho soberano já trouxer IDENTIFICACAO, mantê-la; senão seguir o pacote. Em **RECIBO**, o corpo segue o rascunho (pagador, valores, etc.); não forçar bloco "paciente" da ficha.
-9. **Corpo apos o titulo** -- texto alinhado ao rascunho soberano, sem cabeçalhos extras do sistema.
+8. **Identificacao no corpo (servidor), exceto Recibo** -- apos a resposta da IA, `generateClinicalDocument` prefixa `IDENTIFICACAO DO PACIENTE` com nome e idade da ficha (`withCanonicalPatientIdentification`), removendo um bloco igual gerado pelo modelo para evitar duplicar. A IA e instruida a **nao** incluir esse bloco no output. **RECIBO** nao recebe prefixo nem dados de paciente da ficha no corpo.
+9. **Anexos na UI** -- ao escolher ficheiros, copiar `Array.from(input.files)` **antes** de `input.value = ""`; se `Array.from` correr dentro do callback de `setState`, o FileList pode ja estar vazio (toast "0 ficheiros", lista vazia, sem Processar).
+10. **Corpo apos o titulo** -- texto alinhado ao rascunho soberano; titulo do tipo + bloco de identificacao (quando aplicavel) + corpo + rodape automatico.
 
 ## Layout do PDF (jsPDF)
 
@@ -83,7 +84,7 @@ A IA recebe estas regras nos prompts (common em clinical-document-types.ts + use
 |      PEDIDO DE EXAME                 |  <- centralizado, bold 16pt (igual ao label do menu)
 |--------------------------------------|
 |                                      |
-| IDENTIFICACAO DO PACIENTE            |  <- gerado pela IA (omitido em RECIBO)
+| IDENTIFICACAO DO PACIENTE            |  <- prefixado no servidor (omitido em RECIBO)
 | Nome: ...                            |
 | Idade: ...                           |
 | (demais secoes do documento)         |  <- normal 10pt
