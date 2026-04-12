@@ -38,6 +38,19 @@ import {
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { FREE_AI_DOCUMENTS_PER_MONTH } from "@/lib/plan-limits";
 
+type DocumentExamSlot = {
+  key: string;
+  file: File;
+  displayName: string;
+};
+
+function newDocumentExamSlotKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 const PROFESSION_COUNCIL_MAP: Record<string, string> = {
   "Cirurgião-Dentista": "CRO",
   Enfermeiro: "COREN",
@@ -102,8 +115,14 @@ function GenerateDocumentContent() {
   const [isAddingAudio, setIsAddingAudio] = useState(false);
   const [isProcessingAdditional, setIsProcessingAdditional] = useState(false);
   const [isRevisingWithAI, setIsRevisingWithAI] = useState(false);
-  const [additionalExamFiles, setAdditionalExamFiles] = useState<File[]>([]);
+  const [documentExamSlots, setDocumentExamSlots] = useState<DocumentExamSlot[]>(
+    []
+  );
+  /** STARTER+ pode usar visão no merge de rascunho (anexos); FREE não. */
+  const [mergeVisionAllowed, setMergeVisionAllowed] = useState(true);
   const [attachFileInputKey, setAttachFileInputKey] = useState(0);
+  const documentExamSlotsRef = useRef<DocumentExamSlot[]>([]);
+  documentExamSlotsRef.current = documentExamSlots;
   const [additionalRawTranscription, setAdditionalRawTranscription] =
     useState("");
   const additionalFinalTranscriptRef = useRef("");
@@ -183,6 +202,9 @@ function GenerateDocumentContent() {
             limRes.limits.maxAudioMinutes * 60
           );
         }
+        if (limRes.success && limRes.plan !== undefined) {
+          setMergeVisionAllowed(limRes.plan !== "FREE");
+        }
         if (qRes.success && qRes.usedThisMonth !== undefined) {
           setQuota({
             used: qRes.usedThisMonth,
@@ -247,6 +269,7 @@ function GenerateDocumentContent() {
       const response = await fetch("/api/evolution", {
         method: "POST",
         body: formData,
+        credentials: "same-origin",
       });
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
@@ -319,38 +342,80 @@ function GenerateDocumentContent() {
   ) => {
     const files = event.target.files;
     if (!files?.length) return;
-    if (additionalExamFiles.length + files.length > 3) {
-      toast.error("Máximo 3 ficheiros");
+    const picked = Array.from(files);
+    if (picked.length === 0) return;
+
+    if (!mergeVisionAllowed) {
+      toast.error(
+        "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano STARTER ou PRO."
+      );
       event.target.value = "";
       return;
     }
-    setAdditionalExamFiles((prev) => [...prev, ...Array.from(files)]);
+
+    const uploadOutcome = { rejectedTooMany: false };
+    setDocumentExamSlots((prev) => {
+      if (prev.length + picked.length > 3) {
+        uploadOutcome.rejectedTooMany = true;
+        return prev;
+      }
+      const base = prev.length;
+      return [
+        ...prev,
+        ...picked.map((file, i) => ({
+          key: newDocumentExamSlotKey(),
+          file,
+          displayName:
+            file.name?.trim() || `Anexo ${base + i + 1}`,
+        })),
+      ];
+    });
+
+    if (uploadOutcome.rejectedTooMany) {
+      toast.error("Máximo 3 ficheiros");
+    } else {
+      toast.success(
+        picked.length === 1
+          ? "Ficheiro adicionado à lista"
+          : `${picked.length} ficheiros adicionados`,
+        {
+          description:
+            "Confirme o anexo na lista abaixo e toque em «Processar» para a IA incorporar ao texto-base.",
+        }
+      );
+    }
+
     setAttachFileInputKey((k) => k + 1);
     event.target.value = "";
-    toast.success(
-      files.length === 1
-        ? "Ficheiro adicionado à lista"
-        : `${files.length} ficheiros adicionados`,
-      { description: "Toque em «Processar» para a IA incorporar ao texto-base." }
-    );
   };
 
   const handleRemoveAdditionalExam = (index: number) => {
-    setAdditionalExamFiles((prev) => prev.filter((_, i) => i !== index));
+    setDocumentExamSlots((prev) => prev.filter((_, i) => i !== index));
   };
 
   const processAdditionalExams = async () => {
-    if (additionalExamFiles.length === 0) {
+    const slotsSnapshot = documentExamSlotsRef.current;
+    if (slotsSnapshot.length === 0) {
       toast.error("Nenhum ficheiro");
+      return;
+    }
+    if (!mergeVisionAllowed) {
+      toast.error(
+        "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano STARTER ou PRO."
+      );
       return;
     }
     setIsProcessingAdditional(true);
     try {
       const formData = new FormData();
-      additionalExamFiles.forEach((f) => formData.append("examFiles", f));
+      slotsSnapshot.forEach((s) => formData.append("examFiles", s.file));
       formData.append("existingContent", transcription || "");
       formData.append("mergeMode", "true");
-      const response = await fetch("/api/evolution", { method: "POST", body: formData });
+      const response = await fetch("/api/evolution", {
+        method: "POST",
+        body: formData,
+        credentials: "same-origin",
+      });
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
         throw new Error(err.error || "Erro");
@@ -379,7 +444,7 @@ function GenerateDocumentContent() {
           "A resposta da IA não trouxe texto para incorporar. Tente outro ficheiro ou formato."
         );
       }
-      setAdditionalExamFiles([]);
+      setDocumentExamSlots([]);
     } catch (e) {
       console.error(e);
       toast.error(formatAiProviderErrorForUser(e));
@@ -680,7 +745,17 @@ function GenerateDocumentContent() {
               stopAdditionalRecording={stopAdditionalRecording}
               isProcessingAdditional={isProcessingAdditional}
               isRevisingWithAI={isRevisingWithAI}
-              additionalExamFiles={additionalExamFiles}
+              additionalExamFiles={documentExamSlots.map((s) => s.file)}
+              additionalExamStableKeys={documentExamSlots.map((s) => s.key)}
+              additionalExamDisplayNames={documentExamSlots.map(
+                (s) => s.displayName
+              )}
+              attachDisabled={!mergeVisionAllowed}
+              attachDisabledHint={
+                mergeVisionAllowed
+                  ? undefined
+                  : "Anexar ficheiros para a IA ler no rascunho requer plano STARTER ou PRO."
+              }
               handleAdditionalExamUpload={handleAdditionalExamUpload}
               handleRemoveAdditionalExam={handleRemoveAdditionalExam}
               processAdditionalExams={processAdditionalExams}

@@ -42,6 +42,7 @@ function isAppBusinessRuleMessage(msg: string): boolean {
     m.includes("necessário plano") ||
     m.includes("necessario plano") ||
     m.includes("starter ou superior") ||
+    m.includes("starter ou pro") ||
     m.includes("upgrade") ||
     m.includes("quota") ||
     m.includes("muitas requisições") ||

@@ -1,10 +1,9 @@
 "use client";
 
-import { useId } from "react";
+import { useRef } from "react";
 import { Mic, Square, Upload, Wand2, Loader2, FileText, X } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
 
 export interface EvolutionEnrichmentToolsProps {
   subtitle?: string;
@@ -21,6 +20,13 @@ export interface EvolutionEnrichmentToolsProps {
   additionalRawTranscription: string;
   /** Incrementar após cada seleção válida — remonta o input (mobile/iOS refire onChange). */
   fileInputResetKey?: number;
+  /** Índices alinhados a `additionalExamFiles`: chaves estáveis para lista (evita glitches em mobile). */
+  additionalExamStableKeys?: string[];
+  /** Nomes mostrados na lista (fallback quando `file.name` vem vazio no mobile). */
+  additionalExamDisplayNames?: string[];
+  /** Bloquear anexos (ex.: plano FREE na página «Gerar documento»). */
+  attachDisabled?: boolean;
+  attachDisabledHint?: string;
 }
 
 export function EvolutionEnrichmentTools({
@@ -37,9 +43,14 @@ export function EvolutionEnrichmentTools({
   reviseWithAI,
   additionalRawTranscription,
   fileInputResetKey = 0,
+  additionalExamStableKeys,
+  additionalExamDisplayNames,
+  attachDisabled = false,
+  attachDisabledHint,
 }: EvolutionEnrichmentToolsProps) {
-  const fileInputId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const filePickerDisabled =
+    attachDisabled ||
     additionalExamFiles.length >= 3 ||
     isProcessingAdditional ||
     isRevisingWithAI;
@@ -57,6 +68,11 @@ export function EvolutionEnrichmentTools({
           <p className="text-slate-600 dark:text-slate-400 text-sm text-center">
             {subtitle}
           </p>
+          {attachDisabled && attachDisabledHint ? (
+            <p className="text-amber-700 dark:text-amber-400 text-xs text-center px-2">
+              {attachDisabledHint}
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap gap-3 justify-center">
             {!isAddingAudio ? (
@@ -82,25 +98,22 @@ export function EvolutionEnrichmentTools({
 
             <input
               key={`doc-attach-${fileInputResetKey}`}
+              ref={fileInputRef}
               type="file"
-              id={fileInputId}
               accept={attachAccept}
               multiple
               disabled={filePickerDisabled}
               onChange={handleAdditionalExamUpload}
-              className="sr-only"
+              className="hidden"
+              aria-hidden
+              tabIndex={-1}
             />
-            <label
-              htmlFor={filePickerDisabled ? undefined : fileInputId}
-              aria-disabled={filePickerDisabled}
-              className={cn(
-                buttonVariants({ size: "sm" }),
-                purpleAttachClass,
-                "gap-2",
-                filePickerDisabled
-                  ? "pointer-events-none opacity-60 cursor-not-allowed"
-                  : "cursor-pointer"
-              )}
+            <Button
+              type="button"
+              disabled={filePickerDisabled}
+              size="sm"
+              className={`${purpleAttachClass} gap-2`}
+              onClick={() => fileInputRef.current?.click()}
             >
               <Upload className="h-4 w-4" />
               Anexar arquivos
@@ -109,7 +122,7 @@ export function EvolutionEnrichmentTools({
                   {additionalExamFiles.length}
                 </span>
               )}
-            </label>
+            </Button>
 
             <Button
               onClick={reviseWithAI}
@@ -166,15 +179,20 @@ export function EvolutionEnrichmentTools({
               </p>
               {additionalExamFiles.map((file, index) => (
                 <div
-                  key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
-                  className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700"
+                  key={
+                    additionalExamStableKeys?.[index] ??
+                    `${file.name}-${file.size}-${file.lastModified}-${index}`
+                  }
+                  className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700 gap-2"
                 >
-                  <p className="text-sm text-slate-700 dark:text-slate-300 truncate flex-1 mr-4">
-                    {file.name}
+                  <p className="text-sm text-slate-700 dark:text-slate-300 truncate flex-1 min-w-0">
+                    {additionalExamDisplayNames?.[index]?.trim() ||
+                      file.name?.trim() ||
+                      `Anexo ${index + 1}`}
                   </p>
                   <button
                     onClick={() => handleRemoveAdditionalExam(index)}
-                    className="text-red-500 hover:text-red-700 transition-colors"
+                    className="text-red-500 hover:text-red-700 transition-colors shrink-0"
                     type="button"
                   >
                     <X size={16} />
