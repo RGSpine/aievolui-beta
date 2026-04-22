@@ -2,6 +2,27 @@
 
 App Next.js para evoluções clínicas com IA, Prisma (PostgreSQL) e Supabase (Auth + Storage).
 
+## Requisitos
+
+- **Node.js 20** (LTS). O repositório inclui `.nvmrc` com `20` para o [nvm](https://github.com/nvm-sh/nvm).
+
+### Node 20 com nvm (Linux / WSL / macOS)
+
+Se o comando `nvm` não existir, instale o nvm e use a versão indicada pelo projeto:
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash
+# Feche e reabra o terminal, ou:
+export NVM_DIR="$HOME/.nvm" && [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+
+cd /caminho/para/aievolui-beta
+nvm install    # lê .nvmrc (20)
+nvm use
+node -v   # deve mostrar v20.x
+```
+
+Opcional: `nvm alias default 20` para novos terminais usarem Node 20 por defeito.
+
 ## Começar
 
 ```bash
@@ -12,6 +33,18 @@ npm run dev
 Abra [http://localhost:3000](http://localhost:3000).
 
 Variáveis de ambiente: use um `.env` local com `DATABASE_URL`, chaves Supabase, etc. (não commitar segredos).
+
+### Prisma e base de dados
+
+- O **schema** está em `prisma/schema.prisma`; a **fonte de verdade do SQL versionado** é `prisma/migrations/`.
+- **`DATABASE_URL`** aponta para PostgreSQL (pooler Supabase ou local; ver comentários no schema sobre `DIRECT_URL` para migrações).
+- **Após `git pull` ou alterações ao schema:** `npx prisma generate`.
+- **Aplicar migrações:** `npx prisma migrate deploy`. Para drift pontual, ver `docs/PRISMA-MIGRATE-DRIFT.md` (evitar misturar `db push` com migrações no mesmo ambiente sem acordo da equipa).
+- O script `npm run db:sync` usa `prisma db push` — só quando esse modelo for intencional.
+
+### Auditoria de dependências (`npm audit`)
+
+Corre `npm audit` periodicamente. `npm audit fix` (sem `--force`) quando fizer sentido; **evita** `npm audit fix --force` sem rever o diff.
 
 ### Erros comuns no `npm run dev`
 
