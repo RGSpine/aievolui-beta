@@ -48,10 +48,13 @@ Corre `npm audit` periodicamente. `npm audit fix` (sem `--force`) quando fizer s
 
 ### Erros comuns no `npm run dev`
 
-1. **`ChunkLoaderError` / falha ao carregar chunk `tailwind-merge` (Turbopack)**  
+1. **`Node.js 18.x` / "version >=20.9.0 is required"` com nvm já instalado**  
+   Em WSL/Ubuntu o `.bashrc` padrão faz `return` cedo em **shells não interativos**; se o bloco do **nvm** estiver **no fim** do ficheiro, o `npm` pode usar o Node do sistema (`/usr/bin/node`, 18.x). **Solução:** o bloco do nvm deve ficar **antes** desse `return`, ou garantir `nvm` em `~/.profile`; depois feche e reabra o terminal (ou `source ~/.bashrc`). Confirme com `which node` (deve ser `.../.nvm/...`) e `node -v` (≥ 20.9). No projeto: `nvm use` lê `.nvmrc`.
+
+2. **`ChunkLoaderError` / falha ao carregar chunk `tailwind-merge` (Turbopack)**  
    O script `dev` usa **`next dev --webpack`** para alinhar com o build de produção (`next build --webpack`) e evitar bugs de carregamento de chunks no Turbopack. Se ainda vir erro antigo, pare o servidor, apague a pasta `.next` e rode `npm run dev` de novo.
 
-2. **`Cannot redefine property: ethereum` no `/login`**  
+3. **`Cannot redefine property: ethereum` no `/login`**  
    Isso vem de **extensões do Chrome** (carteiras Web3 como MetaMask/Rabby) que injetam `window.ethereum` antes do Next.js. Não é bug do app. **Solução:** use uma janela anônima sem extensões, desative temporariamente a carteira em `localhost`, ou outro perfil/navegador só para desenvolvimento.
 
 ---
