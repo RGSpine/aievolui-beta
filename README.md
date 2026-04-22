@@ -23,6 +23,12 @@ node -v   # deve mostrar v20.x
 
 Opcional: `nvm alias default 20` para novos terminais usarem Node 20 por defeito.
 
+### Cursor / VS Code (integração de perfis)
+
+- O workspace define o perfil de terminal **`bash (nvm + bashrc)`** (ver `.vscode/settings.json`), que usa **`.vscode/terminal-nvm-rc`**: carrega o **nvm** e depois o teu **`~/.bashrc`**, alinhando o terminal integrado com o Ubuntu/WSL.
+- Os scripts **`dev`**, **`build`**, **`start`** e **`lint`** passam por **`scripts/with-nvm-node.sh`**, que carrega o nvm, corre `nvm use` (`.nvmrc`) e valida **Node ≥ 20.9** antes de executar o Next — assim `npm run dev` **não depende** do `node`/`npm` do sistema (`/usr/bin`, 18.x) quando o nvm está instalado.
+- Se vires o erro do nvm sobre **`npm_config_prefix`**, corre `unset npm_config_prefix` no terminal ou remove definições globais que fixem prefix em `/usr/local` (o wrapper e o `terminal-nvm-rc` já tentam limpar isto).
+
 ## Começar
 
 ```bash

@@ -6,10 +6,10 @@
     "node": ">=20.9.0"
   },
   "scripts": {
-    "dev": "NODE_OPTIONS='--no-deprecation' next dev --webpack",
-    "build": "prisma generate && NODE_OPTIONS='--max-old-space-size=2048' next build --webpack",
-    "start": "next start",
-    "lint": "eslint",
+    "dev": "bash scripts/with-nvm-node.sh -- env NODE_OPTIONS='--no-deprecation' next dev --webpack",
+    "build": "bash scripts/with-nvm-node.sh -- sh -c 'prisma generate && NODE_OPTIONS=\"--max-old-space-size=2048\" next build --webpack'",
+    "start": "bash scripts/with-nvm-node.sh -- next start",
+    "lint": "bash scripts/with-nvm-node.sh -- eslint",
     "set-free-plan": "npx tsx scripts/set-users-free-plan.ts",
     "apply-influencers": "npx tsx scripts/apply-influencers.ts",
     "db:sync": "prisma db push && prisma generate"

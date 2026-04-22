@@ -1,4 +1,12 @@
 {
+  "terminal.integrated.defaultProfile.linux": "bash (nvm + bashrc)",
+  "terminal.integrated.profiles.linux": {
+    "bash (nvm + bashrc)": {
+      "path": "/bin/bash",
+      "args": ["--init-file", "${workspaceFolder}/.vscode/terminal-nvm-rc"],
+      "icon": "terminal-bash"
+    }
+  },
   "search.exclude": {
     "**/.next": true,
     "**/node_modules": true
