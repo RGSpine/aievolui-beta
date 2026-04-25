@@ -37,6 +37,10 @@ import {
 } from "@/lib/clinical-document-types";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { FREE_AI_DOCUMENTS_PER_MONTH } from "@/lib/plan-limits";
+import {
+  fileExtensionForAudioBlob,
+  getSupportedRecorderMimeOptions,
+} from "@/lib/audio-recording-mime";
 
 type DocumentExamSlot = {
   key: string;
@@ -263,7 +267,8 @@ function GenerateDocumentContent() {
   const processAdditionalAudio = async (audioBlob: Blob) => {
     try {
       const formData = new FormData();
-      formData.append("audio", audioBlob, "audio.wav");
+      const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
+      formData.append("audio", audioBlob, `recording.${ext}`);
       formData.append("existingContent", transcription || "");
       formData.append("mergeMode", "true");
       const response = await fetch("/api/evolution", {
@@ -300,11 +305,18 @@ function GenerateDocumentContent() {
       setAdditionalRawTranscription("");
       additionalFinalTranscriptRef.current = "";
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const recorderOpts = getSupportedRecorderMimeOptions();
+      const recorder = recorderOpts
+        ? new MediaRecorder(stream, recorderOpts)
+        : new MediaRecorder(stream);
       const chunks: Blob[] = [];
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.onstop = () => {
-        const audioBlob = new Blob(chunks, { type: "audio/wav" });
+        const baseMime =
+          (recorder.mimeType && recorder.mimeType.split(";")[0]?.trim()) ||
+          (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
+          "audio/webm";
+        const audioBlob = new Blob(chunks, { type: baseMime || "audio/webm" });
         void processAdditionalAudio(audioBlob);
       };
       recorder.start();

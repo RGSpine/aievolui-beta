@@ -27,6 +27,10 @@ import {
   type PatientHandoutStored,
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
+import {
+  fileExtensionForAudioBlob,
+  getSupportedRecorderMimeOptions,
+} from "@/lib/audio-recording-mime";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
 
@@ -431,12 +435,19 @@ function NewEvolutionPage() {
       finalTranscriptRef.current = "";
       
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const recorderOpts = getSupportedRecorderMimeOptions();
+      const recorder = recorderOpts
+        ? new MediaRecorder(stream, recorderOpts)
+        : new MediaRecorder(stream);
       const chunks: Blob[] = [];
 
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.onstop = () => {
-        const audioBlob = new Blob(chunks, { type: "audio/wav" });
+        const baseMime =
+          (recorder.mimeType && recorder.mimeType.split(";")[0]?.trim()) ||
+          (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
+          "audio/webm";
+        const audioBlob = new Blob(chunks, { type: baseMime || "audio/webm" });
         processAudio(audioBlob);
       };
 
@@ -492,8 +503,9 @@ function NewEvolutionPage() {
     try {
       // Criar FormData para enviar áudio e arquivos de exame
       const formData = new FormData();
-      formData.append('audio', audioBlob, 'audio.wav');
-      
+      const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
+      formData.append("audio", audioBlob, `recording.${ext}`);
+
       // Adicionar arquivos de exame ao FormData
       examFiles.forEach((file) => {
         formData.append('examFiles', file);
@@ -670,12 +682,19 @@ function NewEvolutionPage() {
       additionalFinalTranscriptRef.current = "";
       
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const recorderOpts = getSupportedRecorderMimeOptions();
+      const recorder = recorderOpts
+        ? new MediaRecorder(stream, recorderOpts)
+        : new MediaRecorder(stream);
       const chunks: Blob[] = [];
 
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.onstop = () => {
-        const audioBlob = new Blob(chunks, { type: "audio/wav" });
+        const baseMime =
+          (recorder.mimeType && recorder.mimeType.split(";")[0]?.trim()) ||
+          (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
+          "audio/webm";
+        const audioBlob = new Blob(chunks, { type: baseMime || "audio/webm" });
         processAdditionalAudio(audioBlob);
       };
 
@@ -755,7 +774,8 @@ function NewEvolutionPage() {
   const processAdditionalAudio = async (audioBlob: Blob) => {
     try {
       const formData = new FormData();
-      formData.append('audio', audioBlob, 'audio.wav');
+      const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
+      formData.append("audio", audioBlob, `recording.${ext}`);
       formData.append('existingContent', transcription || "");
       formData.append('mergeMode', 'true');
       

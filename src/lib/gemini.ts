@@ -58,6 +58,25 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/**
+ * Gemini v1beta: cada elemento de `parts` tem de ser `{ text }` ou `{ inlineData }`, nunca string solta.
+ * Sem isto a API devolve 400 em contents[0].parts[0].
+ */
+function normalizeUserContentPartsToParts(content: string | Part[]): Part[] {
+  if (typeof content === "string") {
+    return [{ text: content }];
+  }
+  const out: Part[] = [];
+  for (const p of content) {
+    if (typeof p === "string") {
+      out.push({ text: p });
+    } else {
+      out.push(p);
+    }
+  }
+  return out;
+}
+
 /** Modelo padrão (Pro) do sistema. */
 export const GEMINI_MODEL: string =
   process.env.GEMINI_MODEL?.trim() || "gemini-3.1-pro-preview";
@@ -214,11 +233,12 @@ async function generateContentOnce(
   content: string | Part[],
   timeoutMs: number,
 ): Promise<GenerateContentResult> {
+  const parts = normalizeUserContentPartsToParts(content);
   const payload = {
     contents: [
       {
         role: "user" as const,
-        parts: typeof content === "string" ? [{ text: content }] : content,
+        parts,
       },
     ],
   };

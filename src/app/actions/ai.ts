@@ -330,7 +330,8 @@ export async function generateEvolution(
   audioBase64: string | null, // Agora pode ser null para processar apenas exames
   examFile?: { base64: string; mimeType: string; fileName: string } | null,
   examFiles?: { base64: string; mimeType: string; fileName: string }[] | string[],
-  existingContent?: string // Conteudo existente para merge inteligente
+  existingContent?: string, // Conteudo existente para merge inteligente
+  audioMimeType?: string | null,
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
   try {
     // Buscar profissao e ID do usuario logado
@@ -797,15 +798,11 @@ Audio fornecido`;
           ? promptExamsOnly
           : promptWithAudio;
 
-    // Montagem do Payload (Parts): array de parts para multimodalidade
-    // Estrutura: 1. Prompt de texto, 2. Arquivos convertidos, 3. Áudio (se houver)
-    type GeminiContentPart =
-      | string
-      | { inlineData: { data: string; mimeType: string } };
-    const parts: GeminiContentPart[] = [];
-    
+    // Gemini: parts[] só com objetos Part — nunca push(string) no prompt (400 API).
+    const parts: Part[] = [];
+
     // 1. Prompt de texto (instruções)
-    parts.push(prompt);
+    parts.push({ text: prompt });
     
     // 2. Arquivos convertidos (se houver)
     if (filesToProcess.length > 0) {
@@ -831,11 +828,14 @@ Audio fornecido`;
     
     // 3. Objeto do Áudio (somente se houver áudio)
     if (audioBase64) {
+      const rawMime = (audioMimeType || "audio/webm").split(";")[0]!.trim().toLowerCase();
+      const mimeForAudio =
+        rawMime === "audio/x-m4a" ? "audio/mp4" : rawMime === "audio/m4a" ? "audio/mp4" : rawMime;
       parts.push({
         inlineData: {
           data: audioBase64,
-          mimeType: "audio/wav"
-        }
+          mimeType: mimeForAudio || "audio/webm",
+        },
       });
       console.log(`📤 [DEBUG] Payload final: ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s) + 1 áudio)`);
     } else {
@@ -858,7 +858,7 @@ Audio fornecido`;
           ...(useJsonMime ? { responseMimeType: "application/json" as const } : {}),
         },
       },
-      parts as Part[],
+      parts,
       multimodalTimeoutMs,
       visionModelOrder,
     );

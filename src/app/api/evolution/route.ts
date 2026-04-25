@@ -87,15 +87,30 @@ export async function POST(request: NextRequest) {
     // Recuperar e validar áudio (opcional)
     const audioFile = formData.get('audio') as File | null;
     let audioBase64: string | null = null;
+    let audioMimeForModel: string | null = null;
 
     if (audioFile && audioFile.size > 0) {
       if (audioFile.size > MAX_AUDIO_BYTES) {
         return NextResponse.json({ error: "Arquivo de áudio excede o limite de 25 MB." }, { status: 400 });
       }
-      const audioMime = audioFile.type || "";
-      if (audioMime && !ALLOWED_AUDIO_MIME.has(audioMime)) {
-        return NextResponse.json({ error: `Tipo de áudio não permitido: ${audioMime}` }, { status: 400 });
+      const baseMime = (audioFile.type || "").split(";")[0].trim().toLowerCase();
+      let resolvedMime = baseMime;
+      if (!resolvedMime || !ALLOWED_AUDIO_MIME.has(resolvedMime)) {
+        const name = (audioFile.name || "").toLowerCase();
+        if (name.endsWith(".webm")) resolvedMime = "audio/webm";
+        else if (name.endsWith(".wav")) resolvedMime = "audio/wav";
+        else if (name.endsWith(".mp3")) resolvedMime = "audio/mpeg";
+        else if (name.endsWith(".m4a") || name.endsWith(".mp4")) resolvedMime = "audio/mp4";
+        else if (name.endsWith(".ogg")) resolvedMime = "audio/ogg";
+        else resolvedMime = "audio/webm";
       }
+      if (!ALLOWED_AUDIO_MIME.has(resolvedMime)) {
+        return NextResponse.json(
+          { error: `Tipo de áudio não permitido: ${audioFile.type || resolvedMime}` },
+          { status: 400 },
+        );
+      }
+      audioMimeForModel = resolvedMime;
       const audioArrayBuffer = await audioFile.arrayBuffer();
       const audioBuffer = Buffer.from(audioArrayBuffer);
       audioBase64 = audioBuffer.toString('base64');
@@ -111,7 +126,7 @@ export async function POST(request: NextRequest) {
     }
     for (const f of examFilesData) {
       if (f.size > MAX_EXAM_BYTES) {
-        return NextResponse.json({ error: `Arquivo "${f.name}" excede o limite de 8 MB.` }, { status: 400 });
+        return NextResponse.json({ error: `Arquivo "${f.name}" excede o limite de 4 MB.` }, { status: 400 });
       }
       const rawMime = (f.type || "").split(";")[0].trim().toLowerCase();
       const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
@@ -207,7 +222,8 @@ export async function POST(request: NextRequest) {
       audioBase64,
       null,
       examFilesForAI,
-      mergeMode && existingContent ? existingContent : undefined
+      mergeMode && existingContent ? existingContent : undefined,
+      audioMimeForModel,
     );
     
     // Verificar se houve erro
