@@ -155,7 +155,7 @@ export function EvolutionArtifactsReviewEditor({
               type="button"
               variant="outline"
               size="sm"
-              className="gap-1"
+              className="gap-1 text-black dark:text-black disabled:text-black/50 dark:disabled:text-black/50"
               onClick={addItem}
               disabled={professionalActions.items.length >= 20}
             >

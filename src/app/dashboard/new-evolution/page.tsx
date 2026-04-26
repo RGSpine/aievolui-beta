@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X, Wand2, Upload, Lightbulb, Users, LayoutDashboard } from "lucide-react";
+import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X, Wand2, Upload, Lightbulb, Users, LayoutDashboard, CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -43,6 +43,38 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
     binary += String.fromCharCode(bytes[i]!);
   }
   return btoa(binary);
+}
+
+function isoToPtBrDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-");
+  if (!year || !month || !day) return new Date().toLocaleDateString("pt-BR");
+  return `${day.padStart(2, "0")}/${month.padStart(2, "0")}/${year}`;
+}
+
+function ptBrToIsoDate(ptBrDate: string): string | null {
+  const match = ptBrDate.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return null;
+  const [, day, month, year] = match;
+  const d = day!.padStart(2, "0");
+  const m = month!.padStart(2, "0");
+  return `${year}-${m}-${d}`;
+}
+
+function normalizeDateToPtBr(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (!value) return null;
+  const br = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (br) {
+    const [, d, m, y] = br;
+    return `${d!.padStart(2, "0")}/${m!.padStart(2, "0")}/${y}`;
+  }
+  const iso = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) {
+    const [, y, m, d] = iso;
+    return `${d!.padStart(2, "0")}/${m!.padStart(2, "0")}/${y}`;
+  }
+  return null;
 }
 
 // Tipos para Speech Recognition
@@ -165,6 +197,8 @@ function NewEvolutionPage() {
   // Modal de sucesso após gerar evolução ("Evolução feita! Agora você deseja:")
   const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const attendanceDateInputRef = useRef<HTMLInputElement | null>(null);
+  const todayIso = new Date().toISOString().split("T")[0]!;
 
   const [patientData, setPatientData] = useState({
     nome: "",
@@ -172,7 +206,7 @@ function NewEvolutionPage() {
     queixa: "",
     diagnostico: "",
     conduta: "",
-    dataAtendimento: new Date().toLocaleDateString('pt-BR')
+    dataAtendimento: isoToPtBrDate(todayIso),
   });
 
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
@@ -448,6 +482,7 @@ function NewEvolutionPage() {
           (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
           "audio/webm";
         const audioBlob = new Blob(chunks, { type: baseMime || "audio/webm" });
+        recorder.stream.getTracks().forEach((track) => track.stop());
         processAudio(audioBlob);
       };
 
@@ -538,6 +573,7 @@ function NewEvolutionPage() {
         ...prev,
         nome: (cameFromPatientPage.current && prev.nome) ? prev.nome : (data.nome || prev.nome),
         idade: (cameFromPatientPage.current && prev.idade) ? prev.idade : (data.idade || prev.idade),
+        dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
         queixa: data.queixa || prev.queixa,
         diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
         conduta: data.conduta || prev.conduta
@@ -628,6 +664,7 @@ function NewEvolutionPage() {
         ...prev,
         nome: (cameFromPatientPage.current && prev.nome) ? prev.nome : (data.nome || prev.nome),
         idade: (cameFromPatientPage.current && prev.idade) ? prev.idade : (data.idade || prev.idade),
+        dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
         queixa: data.queixa || prev.queixa,
         diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
         conduta: data.conduta || prev.conduta
@@ -796,6 +833,7 @@ function NewEvolutionPage() {
         ...prev,
         nome: prev.nome || data.nome || "",
         idade: prev.idade || data.idade || "",
+        dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
         queixa: prev.queixa || data.queixa || "",
         diagnostico: prev.diagnostico || data.diagnostico || "",
         conduta: prev.conduta || data.conduta || ""
@@ -899,6 +937,7 @@ function NewEvolutionPage() {
         ...prev,
         nome: prev.nome || data.nome || "",
         idade: prev.idade || data.idade || "",
+        dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
         queixa: prev.queixa || data.queixa || "",
         diagnostico: prev.diagnostico || data.diagnostico || "",
         conduta: prev.conduta || data.conduta || ""
@@ -1001,6 +1040,8 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       if (data.queixa) setPatientData(prev => ({ ...prev, queixa: data.queixa }));
       if (data.diagnostico) setPatientData(prev => ({ ...prev, diagnostico: data.diagnostico }));
       if (data.conduta) setPatientData(prev => ({ ...prev, conduta: data.conduta }));
+      const revisedDate = normalizeDateToPtBr(data.dataAtendimento);
+      if (revisedDate) setPatientData(prev => ({ ...prev, dataAtendimento: revisedDate }));
       
       if (data.technicalTranscription) {
         setTranscription(data.technicalTranscription);
@@ -1174,7 +1215,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         queixa: "",
                         diagnostico: "",
                         conduta: "",
-                        dataAtendimento: new Date().toLocaleDateString('pt-BR')
+                        dataAtendimento: isoToPtBrDate(todayIso),
                       });
                       // Limpar estados de vínculo
                       setSimilarPatientMatch(null);
@@ -1425,7 +1466,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       queixa: "",
                       diagnostico: "",
                       conduta: "",
-                      dataAtendimento: new Date().toLocaleDateString('pt-BR')
+                      dataAtendimento: isoToPtBrDate(todayIso),
                     });
                     setProfessionalData({
                       nome: "",
@@ -1480,7 +1521,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     queixa: "",
                     diagnostico: "",
                     conduta: "",
-                    dataAtendimento: new Date().toLocaleDateString('pt-BR')
+                    dataAtendimento: isoToPtBrDate(todayIso),
                   });
                   setProfessionalData({
                     nome: "",
@@ -1533,7 +1574,39 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           {(state === "review" || step === 'form') && (
                   <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-900 dark:text-slate-100">Dados do Paciente</CardTitle>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <CardTitle className="text-slate-900 dark:text-slate-100">Dados do Paciente</CardTitle>
+                  <div className="space-y-1 w-full sm:w-auto sm:min-w-[240px]">
+                    <Label className="text-slate-700 dark:text-slate-300 text-xs">Data do atendimento</Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-start gap-2 bg-white text-black dark:bg-white dark:text-black border-slate-300 hover:bg-slate-100 dark:hover:bg-slate-100"
+                      onClick={() => {
+                        const input = attendanceDateInputRef.current;
+                        if (!input) return;
+                        const picker = input as HTMLInputElement & { showPicker?: () => void };
+                        if (typeof picker.showPicker === "function") picker.showPicker();
+                        else input.click();
+                      }}
+                    >
+                      <CalendarDays className="h-4 w-4" />
+                      {patientData.dataAtendimento}
+                    </Button>
+                    <input
+                      ref={attendanceDateInputRef}
+                      type="date"
+                      value={ptBrToIsoDate(patientData.dataAtendimento) || todayIso}
+                      onChange={(e) =>
+                        setPatientData((prev) => ({
+                          ...prev,
+                          dataAtendimento: isoToPtBrDate(e.target.value),
+                        }))
+                      }
+                      className="sr-only"
+                    />
+                  </div>
+                </div>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

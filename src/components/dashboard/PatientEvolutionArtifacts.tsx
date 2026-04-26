@@ -267,19 +267,31 @@ export function PatientEvolutionArtifacts({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="gap-1.5"
+                className="gap-1.5 text-black dark:text-black disabled:text-black/50 dark:disabled:text-black/50"
                 onClick={copyHandout}
               >
                 <Copy className="h-3.5 w-3.5" />
                 Copiar
               </Button>
-              <Button type="button" variant="outline" size="sm" asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-black dark:text-black disabled:text-black/50 dark:disabled:text-black/50"
+                asChild
+              >
                 <a href={mailtoLink}>
                   <Mail className="h-3.5 w-3.5 mr-1.5 inline" />
                   E-mail
                 </a>
               </Button>
-              <Button type="button" variant="outline" size="sm" asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-black dark:text-black disabled:text-black/50 dark:disabled:text-black/50"
+                asChild
+              >
                 <a
                   href={whatsappLink}
                   target="_blank"
@@ -293,7 +305,7 @@ export function PatientEvolutionArtifacts({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="gap-1.5"
+                className="gap-1.5 text-black dark:text-black disabled:text-black/50 dark:disabled:text-black/50"
                 onClick={downloadTxt}
               >
                 <Download className="h-3.5 w-3.5" />

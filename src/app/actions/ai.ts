@@ -43,6 +43,7 @@ export interface ClinicalMeta {
 export interface ExtractedPatientData {
   nome: string;
   idade: string;
+  dataAtendimento?: string;
   queixa: string;
   diagnostico: string;
   conduta: string;
@@ -334,6 +335,7 @@ export async function generateEvolution(
   audioMimeType?: string | null,
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
   try {
+    const currentDateBr = new Date().toLocaleDateString("pt-BR");
     // Buscar profissao e ID do usuario logado
     let userProfession: string | null = null;
     let loggedUserId: string | null = null;
@@ -587,6 +589,12 @@ Exemplos obrigatorios:
 
 Se o termo for generico demais e voce nao tiver certeza absoluta do codigo, transcreva apenas o termo medico sem inventar codigos.
 
+REGRA DE DATA DO ATENDIMENTO (OBRIGATORIA):
+- Extraia a data do atendimento quando houver mencao explicita no audio/relato/anexos (ex.: "23/04/2026", "23-04-2026", "23 de abril de 2026", "ontem", "anteontem", "hoje").
+- Devolva essa data no campo "dataAtendimento" no formato DD/MM/AAAA.
+- Se nao houver mencao de data, use a data atual (${currentDateBr}) em "dataAtendimento".
+- Nao invente datas futuras.
+
 INSTRUCAO FINAL - EXAMES ANEXOS:
 Se voce receber arquivos visuais ou PDFs junto com o audio, processe-os separadamente.
 A transcricao tecnica do audio deve ir no campo 'technicalTranscription'.
@@ -676,6 +684,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
 {
   "nome": "string ou vazio (extraido dos exames)",
   "idade": "string ou vazio (extraido dos exames)",
+  "dataAtendimento": "DD/MM/AAAA (data mencionada nos exames/relato; se ausente, use ${currentDateBr})",
   "queixa": "string ou vazio (indicacao clinica do exame)",
   "diagnostico": "string ou vazio (conclusao dos exames)",
   "conduta": "string ou vazio (recomendacoes dos laudos)",
@@ -705,6 +714,7 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" qu
 {
   "nome": "",
   "idade": "",
+  "dataAtendimento": "DD/MM/AAAA (data do atendimento mencionada nos anexos/conteudo; se ausente, use ${currentDateBr})",
   "queixa": "",
   "diagnostico": "",
   "conduta": "",
@@ -765,6 +775,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
 {
   "nome": "string ou vazio",
   "idade": "string ou vazio",
+  "dataAtendimento": "DD/MM/AAAA (se houver data mencionada no audio/anexos; senao, use ${currentDateBr})",
   "queixa": "string ou vazio",
   "diagnostico": "string ou vazio",
   "conduta": "string ou vazio",
@@ -865,7 +876,7 @@ Audio fornecido`;
     console.log(`[generateEvolution] Multimodal OK com modelo: ${modelUsed}`);
 
     const responseText = result.response.text();
-    let cleanedText = responseText
+    const cleanedText = responseText
       .replace(/```json\n?/g, "")
       .replace(/```\n?/g, "")
       .replace(/^\s*```\s*\n?/gm, "")

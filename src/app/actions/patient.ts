@@ -336,6 +336,7 @@ export interface SaveEvolutionInput {
   patientName: string;
   patientAge?: string;
   patientDiagnosis?: string;
+  attendanceDate?: string;
   content: string;
   examsAnalysis?: string;
   pdfUrl?: string;
@@ -360,6 +361,42 @@ export async function saveEvolution(
   data: SaveEvolutionInput
 ): Promise<SaveEvolutionResult> {
   try {
+    const parseAttendanceDate = (raw?: string): Date | null => {
+      if (!raw) return null;
+      const value = raw.trim();
+      if (!value) return null;
+
+      const br = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (br) {
+        const day = Number(br[1]);
+        const month = Number(br[2]);
+        const year = Number(br[3]);
+        if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(year)) {
+          return null;
+        }
+        const now = new Date();
+        const parsed = new Date(year, month - 1, day, now.getHours(), now.getMinutes(), now.getSeconds(), 0);
+        if (Number.isNaN(parsed.getTime())) return null;
+        return parsed;
+      }
+
+      const iso = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      if (iso) {
+        const year = Number(iso[1]);
+        const month = Number(iso[2]);
+        const day = Number(iso[3]);
+        if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(year)) {
+          return null;
+        }
+        const now = new Date();
+        const parsed = new Date(year, month - 1, day, now.getHours(), now.getMinutes(), now.getSeconds(), 0);
+        if (Number.isNaN(parsed.getTime())) return null;
+        return parsed;
+      }
+
+      return null;
+    };
+
     // Validação básica
     if (!data.patientName || data.patientName.trim().length === 0) {
       return {
@@ -524,12 +561,14 @@ export async function saveEvolution(
     }
 
     // Criar a evolução COM tags
+    const evolutionDate = parseAttendanceDate(data.attendanceDate) ?? new Date();
+
     const evolution = await prisma.evolution.create({
       data: {
         patientId: patient.id,
         content: fullContent,
         pdfUrl: data.pdfUrl || null,
-        date: new Date(),
+        date: evolutionDate,
         tags: tags,
         clinicalMeta: data.clinicalMeta || undefined,
         professionalActions: data.professionalActions

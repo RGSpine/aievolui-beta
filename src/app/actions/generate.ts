@@ -375,6 +375,7 @@ export async function generatePDF(
           patientName: patientData.nome,
           patientAge: patientData.idade || undefined,
           patientDiagnosis: patientData.diagnostico || undefined,
+          attendanceDate: patientData.dataAtendimento || undefined,
           content: patientData.transcription,
           examsAnalysis: patientData.examsAnalysis || undefined,
           pdfUrl: pdfUrl,
