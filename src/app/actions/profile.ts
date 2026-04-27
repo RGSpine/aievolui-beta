@@ -1,8 +1,10 @@
 "use server";
 
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
+import { checkRateLimit, PROFILE_LOGO_RATE_LIMIT } from "@/lib/rate-limit";
 
 export interface ProfileData {
   id: string;
@@ -26,6 +28,19 @@ export interface UpdateProfileResult {
   success: boolean;
   error?: string;
 }
+
+export interface ClinicLogoResult {
+  success: boolean;
+  error?: string;
+  clinicLogoUrl?: string | null;
+}
+
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+const logoFileMetaSchema = z.object({
+  size: z.number().int().positive().max(LOGO_MAX_BYTES),
+  type: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+});
 
 export interface DeleteAccountResult {
   success: boolean;
@@ -112,6 +127,135 @@ export async function updateMyProfile(data: {
   } catch (error) {
     console.error("Erro ao atualizar perfil:", error);
     return { success: false, error: "Erro ao atualizar perfil" };
+  }
+}
+
+/** Upload ou substituição da logo do profissional (Storage `images/logos/…` + `User.clinicLogoUrl`). */
+export async function uploadMyClinicLogo(formData: FormData): Promise<ClinicLogoResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.email) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+
+    const rate = checkRateLimit(
+      `profile-logo:${authUser.email.toLowerCase()}`,
+      PROFILE_LOGO_RATE_LIMIT
+    );
+    if (!rate.allowed) {
+      return {
+        success: false,
+        error: `Muitas alterações de logo. Tente em ${rate.resetIn}s.`,
+      };
+    }
+
+    const file = formData.get("clinicLogo");
+    if (!file || !(file instanceof File) || file.size === 0) {
+      return { success: false, error: "Selecione um arquivo de imagem." };
+    }
+
+    const metaParsed = logoFileMetaSchema.safeParse({
+      size: file.size,
+      type: file.type,
+    });
+    if (!metaParsed.success) {
+      return {
+        success: false,
+        error: "Arquivo inválido: use PNG, JPEG, WebP ou GIF de até 2 MB.",
+      };
+    }
+
+    const dbUser = await prisma.user.findUnique({
+      where: { email: authUser.email },
+      select: { id: true },
+    });
+    if (!dbUser) {
+      return { success: false, error: "Usuário não encontrado" };
+    }
+
+    const safeName = file.name.replace(/[^\w.\-]/g, "_").slice(0, 80);
+    const logoPath = `logos/${dbUser.id}-${Date.now()}-${safeName}`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    const { error: uploadError } = await supabase.storage.from("images").upload(logoPath, buffer, {
+      contentType: file.type || "image/png",
+      upsert: false,
+    });
+
+    if (uploadError) {
+      console.error("[uploadMyClinicLogo]", uploadError);
+      if (
+        uploadError.message.includes("Bucket") ||
+        uploadError.message.includes("not found")
+      ) {
+        return {
+          success: false,
+          error:
+            "Bucket 'images' não encontrado no Supabase Storage. Crie o bucket no dashboard do Supabase.",
+        };
+      }
+      return { success: false, error: `Erro ao enviar logo: ${uploadError.message}` };
+    }
+
+    const { data: publicData } = supabase.storage.from("images").getPublicUrl(logoPath);
+    const clinicLogoUrl = publicData.publicUrl;
+
+    await prisma.user.update({
+      where: { email: authUser.email },
+      data: { clinicLogoUrl },
+    });
+
+    revalidatePath("/dashboard/profile");
+    revalidatePath("/dashboard/new-evolution");
+    revalidatePath("/dashboard/generate-document");
+    return { success: true, clinicLogoUrl };
+  } catch (error) {
+    console.error("uploadMyClinicLogo:", error);
+    return { success: false, error: "Erro ao enviar logo" };
+  }
+}
+
+/** Remove a logo guardada no perfil (não apaga o ficheiro antigo no Storage). */
+export async function removeMyClinicLogo(): Promise<ClinicLogoResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.email) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+
+    const rate = checkRateLimit(
+      `profile-logo:${authUser.email.toLowerCase()}`,
+      PROFILE_LOGO_RATE_LIMIT
+    );
+    if (!rate.allowed) {
+      return {
+        success: false,
+        error: `Muitas alterações. Tente em ${rate.resetIn}s.`,
+      };
+    }
+
+    await prisma.user.update({
+      where: { email: authUser.email },
+      data: { clinicLogoUrl: null },
+    });
+
+    revalidatePath("/dashboard/profile");
+    revalidatePath("/dashboard/new-evolution");
+    revalidatePath("/dashboard/generate-document");
+    return { success: true, clinicLogoUrl: null };
+  } catch (error) {
+    console.error("removeMyClinicLogo:", error);
+    return { success: false, error: "Erro ao remover logo" };
   }
 }
 

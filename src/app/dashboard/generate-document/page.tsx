@@ -27,6 +27,7 @@ import {
   uploadUserDocumentTemplate,
   deleteUserDocumentTemplate,
   reviseClinicalDocumentDraft,
+  extractClinicalSummaryFromPatientEvolutions,
   type UserTemplateSummary,
 } from "@/app/actions/generated-documents";
 import { EvolutionEnrichmentTools } from "@/components/dashboard/EvolutionEnrichmentTools";
@@ -53,6 +54,39 @@ function newDocumentExamSlotKey(): string {
     return crypto.randomUUID();
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+const AI_EVOLUI_PUBLIC_SITE = "https://www.aievolui.com.br";
+
+/**
+ * Texto pré-preenchido para `wa.me` — marca AI.Evolui.
+ * `documentLink` deve ser o URL de partilha (`/api/document-share?…`) quando existir, senão o URL público do Storage.
+ */
+function formatWhatsAppDocumentShareMessage(
+  fileName: string,
+  documentLink: string
+): string {
+  const displayTitle = fileName.replace(/_/g, " ").trim();
+  const envUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim();
+  const site =
+    envUrl.length > 0 && !/^https?:\/\/localhost(?::\d+)?$/i.test(envUrl)
+      ? envUrl.replace(/\/$/, "")
+      : AI_EVOLUI_PUBLIC_SITE;
+
+  return [
+    "AI.Evolui — documento clínico",
+    "",
+    "Olá! Segue o PDF gerado na plataforma AI.Evolui.",
+    "",
+    `Título: ${displayTitle}`,
+    "",
+    "Abrir ou descarregar o documento:",
+    documentLink,
+    "",
+    `Saiba mais: ${site}`,
+    "",
+    "— AI.Evolui",
+  ].join("\n");
 }
 
 const PROFESSION_COUNCIL_MAP: Record<string, string> = {
@@ -119,6 +153,8 @@ function GenerateDocumentContent() {
   const [isAddingAudio, setIsAddingAudio] = useState(false);
   const [isProcessingAdditional, setIsProcessingAdditional] = useState(false);
   const [isRevisingWithAI, setIsRevisingWithAI] = useState(false);
+  const [isExtractingClinicalSummary, setIsExtractingClinicalSummary] =
+    useState(false);
   const [documentExamSlots, setDocumentExamSlots] = useState<DocumentExamSlot[]>(
     []
   );
@@ -133,13 +169,18 @@ function GenerateDocumentContent() {
   const [additionalAudioRecorder, setAdditionalAudioRecorder] =
     useState<MediaRecorder | null>(null);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const maxAudioSecondsRef = useRef(120);
+  const maxAudioSecondsRef = useRef(5 * 60);
+  const recordingSecondsRef = useRef(0);
+  const discardAdditionalRecordingRef = useRef(false);
+  const [additionalRecordingPaused, setAdditionalRecordingPaused] =
+    useState(false);
 
   const [generating, setGenerating] = useState(false);
   const [done, setDone] = useState<{
     publicUrl: string;
     fileName: string;
     emailSent: boolean;
+    shareUrl?: string;
   } | null>(null);
 
   useEffect(() => {
@@ -235,6 +276,12 @@ function GenerateDocumentContent() {
     }
   }, [patientIdFromUrl, patients]);
 
+  useEffect(() => {
+    if (!isAddingAudio) {
+      setAdditionalRecordingPaused(false);
+    }
+  }, [isAddingAudio]);
+
   const refreshTemplates = async () => {
     const tRes = await listUserDocumentTemplates();
     if (tRes.success && tRes.templates) setTemplates(tRes.templates);
@@ -257,11 +304,16 @@ function GenerateDocumentContent() {
     }
   };
 
-  const clearRecordingTimer = () => {
+  const stopRecordingTimerOnly = () => {
     if (recordingTimerRef.current) {
       clearInterval(recordingTimerRef.current);
       recordingTimerRef.current = null;
     }
+  };
+
+  const clearRecordingTimer = () => {
+    stopRecordingTimerOnly();
+    recordingSecondsRef.current = 0;
   };
 
   const processAdditionalAudio = async (audioBlob: Blob) => {
@@ -302,6 +354,8 @@ function GenerateDocumentContent() {
 
   const startAdditionalRecording = async () => {
     try {
+      discardAdditionalRecordingRef.current = false;
+      setAdditionalRecordingPaused(false);
       setAdditionalRawTranscription("");
       additionalFinalTranscriptRef.current = "";
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -312,6 +366,17 @@ function GenerateDocumentContent() {
       const chunks: Blob[] = [];
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.onstop = () => {
+        recorder.stream.getTracks().forEach((t) => t.stop());
+        if (discardAdditionalRecordingRef.current) {
+          discardAdditionalRecordingRef.current = false;
+          setAdditionalAudioRecorder(null);
+          setAdditionalRawTranscription("");
+          additionalFinalTranscriptRef.current = "";
+          setAdditionalRecordingPaused(false);
+          setIsAddingAudio(false);
+          setIsProcessingAdditional(false);
+          return;
+        }
         const baseMime =
           (recorder.mimeType && recorder.mimeType.split(";")[0]?.trim()) ||
           (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
@@ -321,13 +386,14 @@ function GenerateDocumentContent() {
       };
       recorder.start();
       setAdditionalAudioRecorder(recorder);
-      let elapsed = 0;
+      recordingSecondsRef.current = 0;
       recordingTimerRef.current = setInterval(() => {
-        elapsed += 1;
+        recordingSecondsRef.current += 1;
+        const elapsed = recordingSecondsRef.current;
         if (elapsed >= maxAudioSecondsRef.current) {
           recorder.stop();
-          recorder.stream.getTracks().forEach((t) => t.stop());
           clearRecordingTimer();
+          setAdditionalRecordingPaused(false);
           setIsAddingAudio(false);
           setIsProcessingAdditional(true);
           toast.warning("Limite de gravação atingido");
@@ -340,13 +406,86 @@ function GenerateDocumentContent() {
   };
 
   const stopAdditionalRecording = () => {
+    setAdditionalRecordingPaused(false);
     clearRecordingTimer();
     if (additionalAudioRecorder) {
       additionalAudioRecorder.stop();
-      additionalAudioRecorder.stream.getTracks().forEach((t) => t.stop());
     }
     setIsAddingAudio(false);
     setIsProcessingAdditional(true);
+  };
+
+  const pauseAdditionalRecording = () => {
+    const rec = additionalAudioRecorder;
+    if (!rec || rec.state !== "recording") return;
+    if (typeof rec.pause !== "function") {
+      toast.error("Pausa não é suportada neste navegador.", {
+        description: "Use «Parar gravação» para enviar à IA ou descarte o trecho.",
+      });
+      return;
+    }
+    try {
+      rec.pause();
+    } catch {
+      toast.error("Não foi possível pausar a gravação.");
+      return;
+    }
+    stopRecordingTimerOnly();
+    setAdditionalRecordingPaused(true);
+  };
+
+  const resumeAdditionalRecording = () => {
+    const rec = additionalAudioRecorder;
+    if (!rec || rec.state !== "paused") {
+      setAdditionalRecordingPaused(false);
+      return;
+    }
+    try {
+      rec.resume();
+    } catch {
+      toast.error("Não foi possível retomar a gravação.");
+      return;
+    }
+    recordingTimerRef.current = setInterval(() => {
+      recordingSecondsRef.current += 1;
+      const elapsed = recordingSecondsRef.current;
+      if (elapsed >= maxAudioSecondsRef.current) {
+        rec.stop();
+        clearRecordingTimer();
+        setAdditionalRecordingPaused(false);
+        setIsAddingAudio(false);
+        setIsProcessingAdditional(true);
+        toast.warning("Limite de gravação atingido");
+      }
+    }, 1000);
+    setAdditionalRecordingPaused(false);
+  };
+
+  const discardAdditionalRecording = () => {
+    clearRecordingTimer();
+    const rec = additionalAudioRecorder;
+    if (!rec) {
+      setAdditionalRecordingPaused(false);
+      setAdditionalRawTranscription("");
+      additionalFinalTranscriptRef.current = "";
+      setIsAddingAudio(false);
+      setIsProcessingAdditional(false);
+      return;
+    }
+    if (rec.state === "inactive") {
+      setAdditionalRecordingPaused(false);
+      setAdditionalAudioRecorder(null);
+      setAdditionalRawTranscription("");
+      additionalFinalTranscriptRef.current = "";
+      setIsAddingAudio(false);
+      setIsProcessingAdditional(false);
+      return;
+    }
+    discardAdditionalRecordingRef.current = true;
+    rec.stop();
+    toast.info("Gravação interrompida", {
+      description: "O áudio adicional foi descartado.",
+    });
   };
 
   const handleAdditionalExamUpload = (
@@ -465,6 +604,43 @@ function GenerateDocumentContent() {
     }
   };
 
+  const extractSummaryFromEvolutions = async () => {
+    if (!patientId) {
+      toast.error("Selecione um paciente");
+      return;
+    }
+    if (documentType === "RECIBO") {
+      toast.error(
+        "Recibo não usa resumo clínico das evoluções. Escolha outro tipo ou escreva o texto."
+      );
+      return;
+    }
+    if (transcription.trim().length > 0) {
+      const ok = window.confirm(
+        "Substituir o texto atual pelo resumo extraído das evoluções?"
+      );
+      if (!ok) return;
+    }
+    setIsExtractingClinicalSummary(true);
+    try {
+      const r = await extractClinicalSummaryFromPatientEvolutions({
+        patientId,
+        documentType,
+      });
+      if ("error" in r) {
+        toast.error(formatAiProviderErrorForUser(r.error));
+        return;
+      }
+      setTranscription(r.body);
+      toast.success("Texto preenchido com resumo das evoluções.");
+    } catch (e) {
+      console.error(e);
+      toast.error(formatAiProviderErrorForUser(e));
+    } finally {
+      setIsExtractingClinicalSummary(false);
+    }
+  };
+
   const reviseWithAI = async () => {
     if (!transcription.trim()) {
       toast.error("Escreva ou grave conteúdo antes de revisar");
@@ -578,6 +754,7 @@ function GenerateDocumentContent() {
         publicUrl: result.publicUrl || "",
         fileName: result.fileName || "documento.pdf",
         emailSent: !!result.emailSent,
+        shareUrl: result.shareUrl,
       });
       toast.success(
         result.emailSent
@@ -667,14 +844,17 @@ function GenerateDocumentContent() {
                   ? "O PDF foi enviado para o e-mail indicado e descarregado neste dispositivo."
                   : "O PDF foi descarregado neste dispositivo. Não foi pedido envio por e-mail ou o servidor de e-mail não está configurado."}
               </p>
-              {done.publicUrl && (
+              {(done.shareUrl || done.publicUrl) && (
                 <Button
                   type="button"
                   className="w-full gap-2 bg-green-600 hover:bg-green-700 text-white"
                   onClick={() =>
                     window.open(
                       `https://wa.me/?text=${encodeURIComponent(
-                        `Documento: ${done.fileName}\n${done.publicUrl}`
+                        formatWhatsAppDocumentShareMessage(
+                          done.fileName,
+                          done.shareUrl || done.publicUrl
+                        )
                       )}`,
                       "_blank"
                     )
@@ -751,12 +931,21 @@ function GenerateDocumentContent() {
             </Card>
 
             <EvolutionEnrichmentTools
-              subtitle="Áudio, arquivos (ex.: captura de pagamento) e revisão com IA — a revisão usa os modelos de referência do tipo de documento selecionado, se existirem."
+              subtitle="Áudio, arquivos (ex.: captura de pagamento), extrair resumo das evoluções do paciente e revisão com IA — a revisão usa os modelos de referência do tipo de documento selecionado, se existirem."
               isAddingAudio={isAddingAudio}
               startAdditionalRecording={startAdditionalRecording}
               stopAdditionalRecording={stopAdditionalRecording}
+              discardAdditionalRecording={discardAdditionalRecording}
+              additionalRecordingPaused={additionalRecordingPaused}
+              pauseAdditionalRecording={pauseAdditionalRecording}
+              resumeAdditionalRecording={resumeAdditionalRecording}
               isProcessingAdditional={isProcessingAdditional}
               isRevisingWithAI={isRevisingWithAI}
+              onExtractClinicalSummaryFromEvolutions={() =>
+                void extractSummaryFromEvolutions()
+              }
+              isExtractingClinicalSummary={isExtractingClinicalSummary}
+              extractClinicalSummaryDisabled={!patientId || documentType === "RECIBO"}
               additionalExamFiles={documentExamSlots.map((s) => s.file)}
               additionalExamStableKeys={documentExamSlots.map((s) => s.key)}
               additionalExamDisplayNames={documentExamSlots.map(

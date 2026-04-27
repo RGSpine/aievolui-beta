@@ -39,6 +39,7 @@ const registerSchema = z
     councilType: z.string().min(1, "Conselho obrigatório."),
     councilNumber: z.string().optional().or(z.literal("")),
     officeAddress: z.string().optional().or(z.literal("")),
+    couponCode: z.string().optional().or(z.literal("")),
     clinicLogo: z.any().optional(),
     acceptTerms: z.boolean().refine((val) => val === true, {
       message: "Você deve aceitar os termos e condições para continuar.",
@@ -126,6 +127,7 @@ export default function RegisterPage() {
       councilType: currentData.councilType || "",
       councilNumber: currentData.councilNumber || "",
       officeAddress: currentData.officeAddress || "",
+      couponCode: currentData.couponCode || "",
       acceptTerms: currentData.acceptTerms || false,
     };
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(dataToSave));
@@ -152,6 +154,8 @@ export default function RegisterPage() {
       formData.append("councilType", data.councilType);
       formData.append("councilNumber", data.councilNumber ?? "");
       formData.append("officeAddress", data.officeAddress ?? "");
+      const normalizedCoupon = (data.couponCode ?? "").trim().toUpperCase();
+      formData.append("couponCode", normalizedCoupon);
 
       const logoFile = data.clinicLogo?.[0];
       if (logoFile) {
@@ -176,7 +180,10 @@ export default function RegisterPage() {
 
       clearFormData();
       toast.success("Cadastro realizado! Escolha seu plano abaixo.");
-      router.push("/dashboard/planos?from=signup");
+      const target = normalizedCoupon
+        ? `/dashboard/planos?from=signup&coupon=${encodeURIComponent(normalizedCoupon)}`
+        : "/dashboard/planos?from=signup";
+      router.push(target);
     } catch (error) {
       console.error("Erro ao cadastrar:", error);
       toast.error("Erro inesperado ao cadastrar.");
@@ -407,6 +414,23 @@ export default function RegisterPage() {
             accept="image/png,image/jpeg"
             className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 file:mr-4 file:rounded-md file:border-0 file:bg-blue-600 file:px-3 file:py-2 file:text-white hover:file:bg-blue-700"
             {...register("clinicLogo")}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="couponCode" className="text-slate-700 dark:text-slate-300">
+            Cupom (Opcional)
+          </Label>
+          <Input
+            id="couponCode"
+            type="text"
+            placeholder="Ex: BEMVINDO20"
+            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 uppercase"
+            {...register("couponCode", {
+              onChange: (event) => {
+                event.target.value = event.target.value.toUpperCase();
+              },
+            })}
           />
         </div>
 

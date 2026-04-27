@@ -10,11 +10,15 @@ export function UpgradeButton({
   children = "Assinar",
   planType,
   interval,
+  couponCode,
+  onCouponAlreadyUsed,
 }: {
   className?: string;
   children?: React.ReactNode;
   planType?: "STARTER" | "PRO";
   interval?: "MONTHLY" | "ANNUAL";
+  couponCode?: string;
+  onCouponAlreadyUsed?: () => void;
 }) {
   const [loading, setLoading] = useState(false);
 
@@ -29,11 +33,18 @@ export function UpgradeButton({
         body: JSON.stringify({
           planType: planType ?? "PRO",
           interval: interval ?? "MONTHLY",
+          couponCode: couponCode?.trim() || undefined,
         }),
       });
       const data = await res.json();
 
       if (!res.ok) {
+        if (data?.errorCode === "COUPON_ALREADY_USED") {
+          onCouponAlreadyUsed?.();
+          toast.error("Você já usou seu cupom único.");
+          setLoading(false);
+          return;
+        }
         toast.error(data.error ?? "Erro ao iniciar checkout.");
         setLoading(false);
         return;

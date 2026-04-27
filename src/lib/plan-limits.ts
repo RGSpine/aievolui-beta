@@ -45,19 +45,19 @@ const LIMITS: Record<PlanType, PlanLimits> = {
   FREE: {
     maxEvolutions: 40,
     maxPatients: 20,
-    maxAudioMinutes: 2,
+    maxAudioMinutes: 5,
     canAnalyzeImages: false,
   },
   STARTER: {
     maxEvolutions: 200,
     maxPatients: Infinity,
-    maxAudioMinutes: 15,
+    maxAudioMinutes: 30,
     canAnalyzeImages: false,
   },
   PRO: {
     maxEvolutions: Infinity,
     maxPatients: Infinity,
-    maxAudioMinutes: 60,
+    maxAudioMinutes: 120,
     canAnalyzeImages: true,
   },
 };

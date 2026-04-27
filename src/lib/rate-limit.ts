@@ -70,3 +70,15 @@ export const DOCUMENT_GENERATION_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 8,
   windowSeconds: 60,
 };
+
+/** GET /api/document-share — por IP (mitigação em serverless sem Redis). */
+export const DOCUMENT_SHARE_REDIRECT_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 45,
+  windowSeconds: 60,
+};
+
+/** Upload / remoção da logo no perfil — por utilizador. */
+export const PROFILE_LOGO_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 15,
+  windowSeconds: 3600,
+};

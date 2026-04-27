@@ -7,8 +7,11 @@ const nextConfig: NextConfig = {
 
   experimental: {
     serverActions: {
-      bodySizeLimit: '10mb',
+      /** Alinhado ao upload de áudio + exames (FormData); rotas /api também dependem dos limites da Vercel. */
+      bodySizeLimit: "40mb",
     },
+    /** Corpo grande em rotas com middleware/proxy (ex.: `/api/evolution`). Next 16+: preferir a `proxyClientMaxBodySize`. */
+    proxyClientMaxBodySize: "40mb",
     webpackBuildWorker: true,
   },
 
@@ -58,6 +61,10 @@ const sentryOptions = {
   hideSourceMaps: true,
 };
 
-export default process.env.NEXT_PUBLIC_SENTRY_DSN
+const enableSentry =
+  Boolean(process.env.NEXT_PUBLIC_SENTRY_DSN) &&
+  (process.env.NODE_ENV === "production" || process.env.SENTRY_ENABLE_DEV === "true");
+
+export default enableSentry
   ? withSentryConfig(nextConfig, sentryOptions)
   : nextConfig;

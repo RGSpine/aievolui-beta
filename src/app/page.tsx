@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { Mic, Brain, FileText } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -9,9 +10,34 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-50">
       {/* Header com Branding */}
-      <header className="w-full py-6 px-8">
+      <header className="w-full py-3 px-8">
         <div className="container mx-auto">
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">AI.Evolui</h2>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2.5"
+          >
+            <Image
+              src="/logo-light.png"
+              alt="AI.Evolui Logo"
+              width={258}
+              height={168}
+              className="block dark:hidden h-8 w-auto shrink-0 object-contain object-left"
+              unoptimized
+              priority
+            />
+            <Image
+              src="/logo-dark.png"
+              alt="AI.Evolui Logo"
+              width={264}
+              height={183}
+              className="hidden dark:block h-8 w-auto shrink-0 object-contain object-left"
+              unoptimized
+              priority
+            />
+            <h2 className="text-2xl font-bold leading-none text-slate-900 dark:text-white">
+              AI.Evolui
+            </h2>
+          </Link>
         </div>
       </header>
       
@@ -103,14 +129,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Rodapé */}
-      <footer className="py-8 px-4 bg-slate-100 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800">
-        <div className="container mx-auto text-center">
-          <p className="text-sm text-slate-500 dark:text-slate-500">
-            AI.Evolui Beta - Versão de Testes MVP.
-          </p>
-        </div>
-      </footer>
     </div>
   );
 }

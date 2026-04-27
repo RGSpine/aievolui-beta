@@ -8,6 +8,12 @@ import { checkRateLimit } from "@/lib/rate-limit";
 const CheckoutSchema = z.object({
   planType: z.enum(["STARTER", "PRO"], { error: "planType deve ser 'STARTER' ou 'PRO'" }),
   interval: z.enum(["MONTHLY", "ANNUAL"], { error: "interval deve ser 'MONTHLY' ou 'ANNUAL'" }),
+  couponCode: z
+    .string()
+    .trim()
+    .max(64, "Cupom inválido.")
+    .optional()
+    .transform((value) => value?.toUpperCase() ?? ""),
 });
 
 // Limite conservador para checkout: 5 tentativas por 10 minutos por IP/email
@@ -26,6 +32,11 @@ export async function POST(request: NextRequest) {
   try {
     const secretKey = process.env.STRIPE_SECRET_KEY;
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const stripeMode = secretKey?.startsWith("sk_live_")
+      ? "live"
+      : secretKey?.startsWith("sk_test_")
+        ? "test"
+        : "unknown";
 
     if (!secretKey) {
       return NextResponse.json(
@@ -42,7 +53,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    const { planType, interval } = parsed.data;
+    const { planType, interval, couponCode } = parsed.data;
 
     const key =
       planType === "STARTER"
@@ -101,6 +112,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    console.log(
+      "[stripe/checkout] Iniciando checkout:",
+      JSON.stringify({
+        stripeMode,
+        userId: dbUser.id,
+        planType,
+        interval,
+        hasCouponCode: Boolean(couponCode),
+      })
+    );
+
     if (dbUser.isInfluencer) {
       return NextResponse.json(
         {
@@ -109,6 +131,30 @@ export async function POST(request: NextRequest) {
         },
         { status: 403 }
       );
+    }
+
+    if (couponCode && dbUser.couponRedeemedAt) {
+      return NextResponse.json(
+        {
+          error: "Você já utilizou um cupom anteriormente. Cada usuário pode usar apenas 1 cupom.",
+          errorCode: "COUPON_ALREADY_USED",
+        },
+        { status: 400 }
+      );
+    }
+
+    let promotionCodeId: string | null = null;
+    if (couponCode) {
+      const promotionCodeResult = await stripe.promotionCodes.list({
+        code: couponCode,
+        active: true,
+        limit: 1,
+      });
+      const promotionCode = promotionCodeResult.data[0];
+      if (!promotionCode) {
+        return NextResponse.json({ error: "Cupom inválido ou inativo." }, { status: 400 });
+      }
+      promotionCodeId = promotionCode.id;
     }
 
     let stripeCustomerId = dbUser.stripeCustomerId;
@@ -126,12 +172,21 @@ export async function POST(request: NextRequest) {
         where: { id: dbUser.id },
         data: { stripeCustomerId },
       });
+      console.log(
+        "[stripe/checkout] Customer Stripe criado:",
+        JSON.stringify({
+          stripeMode,
+          userId: dbUser.id,
+          stripeCustomerId,
+        })
+      );
     }
 
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       customer: stripeCustomerId,
-      allow_promotion_codes: true,
+      allow_promotion_codes: false,
+      ...(promotionCodeId ? { discounts: [{ promotion_code: promotionCodeId }] } : {}),
       line_items: [
         {
           price: priceId,
@@ -144,9 +199,10 @@ export async function POST(request: NextRequest) {
         userId: dbUser.id,
         planType,
         interval,
+        couponCode,
       },
       subscription_data: {
-        metadata: { userId: dbUser.id, planType, interval },
+        metadata: { userId: dbUser.id, planType, interval, couponCode },
       },
     });
 
@@ -155,7 +211,14 @@ export async function POST(request: NextRequest) {
       sessionId: session.id,
     });
   } catch (error) {
+    const secretKey = process.env.STRIPE_SECRET_KEY;
+    const stripeMode = secretKey?.startsWith("sk_live_")
+      ? "live"
+      : secretKey?.startsWith("sk_test_")
+        ? "test"
+        : "unknown";
     console.error("[stripe/checkout] Erro:", error);
+    console.error("[stripe/checkout] Contexto:", JSON.stringify({ stripeMode }));
     return NextResponse.json(
       {
         error:

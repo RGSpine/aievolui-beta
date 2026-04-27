@@ -49,6 +49,9 @@ model User {
   currentPeriodEnd    DateTime? @map("current_period_end")
   plan                String    @default("FREE") // "FREE", "STARTER", "PRO"
   planInterval        String?   @map("plan_interval") // "MONTHLY" ou "ANNUAL"
+  // Controle de cupom: cada usuário pode resgatar no máximo 1 cupom no ciclo de vida.
+  couponRedemptionCode String?  @map("coupon_redemption_code")
+  couponRedeemedAt     DateTime? @map("coupon_redeemed_at")
   evolutionCount      Int       @default(0) // Contador mensal (resetar por ciclo)
   evolutionCountResetAt DateTime? @map("evolution_count_reset_at") // Data do último reset mensal
   patientCount        Int       @default(0) // Contador absoluto

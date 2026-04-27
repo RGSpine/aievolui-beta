@@ -100,6 +100,16 @@ function PlanosContent() {
   const fromSignup = searchParams.get("from") === "signup";
   const [result, setResult] = useState<GetCurrentPlanResult | null>(null);
   const [isAnnual, setIsAnnual] = useState(false);
+  const [couponCode, setCouponCode] = useState("");
+  const [couponErrorMessage, setCouponErrorMessage] = useState("");
+
+  useEffect(() => {
+    const couponFromQuery = (searchParams.get("coupon") ?? "").trim().toUpperCase();
+    if (couponFromQuery) {
+      setCouponCode(couponFromQuery);
+      setCouponErrorMessage("");
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     getCurrentPlan()
@@ -208,7 +218,7 @@ function PlanosContent() {
                       Plano PRO vitalício (dono da plataforma). Sem assinatura Stripe.
                     </p>
                   ) : (
-                    <ManageSubscriptionButton className="w-auto shrink-0" />
+                    <ManageSubscriptionButton className="w-auto shrink-0 bg-white text-black border-slate-300 hover:bg-slate-100 hover:text-black dark:bg-white dark:text-black dark:border-slate-300 dark:hover:bg-slate-100" />
                   )}
                 </CardContent>
               </Card>
@@ -256,7 +266,11 @@ function PlanosContent() {
                         Plano atual
                       </div>
                     ) : (
-                      <Button variant="outline" className="w-full" disabled>
+                      <Button
+                        variant="outline"
+                        className="w-full bg-white text-black border-slate-300 dark:bg-white dark:text-black dark:border-slate-300 disabled:opacity-100 disabled:text-black"
+                        disabled
+                      >
                         Plano atual
                       </Button>
                     )}
@@ -308,15 +322,40 @@ function PlanosContent() {
                     {plan === "STARTER" ? (
                       <ManageSubscriptionButton />
                     ) : plan === "FREE" ? (
-                      <UpgradeButton
-                        planType="STARTER"
-                        interval={interval}
-                        className="w-full bg-amber-600 hover:bg-amber-700 text-white"
-                      >
-                        Assinar Starter
-                      </UpgradeButton>
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={couponCode}
+                          onChange={(event) => {
+                            setCouponCode(event.target.value.toUpperCase());
+                            setCouponErrorMessage("");
+                          }}
+                          placeholder="Cupom (opcional)"
+                          className="w-full h-9 rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100 uppercase"
+                        />
+                        {couponErrorMessage ? (
+                          <p className="text-xs text-rose-500 dark:text-rose-400">
+                            {couponErrorMessage}
+                          </p>
+                        ) : null}
+                        <UpgradeButton
+                          planType="STARTER"
+                          interval={interval}
+                          couponCode={couponCode}
+                          onCouponAlreadyUsed={() =>
+                            setCouponErrorMessage("Você já usou seu cupom único.")
+                          }
+                          className="w-full bg-amber-600 hover:bg-amber-700 text-white"
+                        >
+                          Assinar Starter
+                        </UpgradeButton>
+                      </div>
                     ) : (
-                      <Button variant="outline" className="w-full" disabled>
+                      <Button
+                        variant="outline"
+                        className="w-full bg-white text-black border-slate-300 dark:bg-white dark:text-black dark:border-slate-300 disabled:opacity-100 disabled:text-black"
+                        disabled
+                      >
                         Upgrade para Pro
                       </Button>
                     )}
@@ -377,13 +416,34 @@ function PlanosContent() {
                         <ManageSubscriptionButton />
                       )
                     ) : (
-                      <UpgradeButton
-                        planType="PRO"
-                        interval={interval}
-                        className="w-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white"
-                      >
-                        Assinar Pro
-                      </UpgradeButton>
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={couponCode}
+                          onChange={(event) => {
+                            setCouponCode(event.target.value.toUpperCase());
+                            setCouponErrorMessage("");
+                          }}
+                          placeholder="Cupom (opcional)"
+                          className="w-full h-9 rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100 uppercase"
+                        />
+                        {couponErrorMessage ? (
+                          <p className="text-xs text-rose-500 dark:text-rose-400">
+                            {couponErrorMessage}
+                          </p>
+                        ) : null}
+                        <UpgradeButton
+                          planType="PRO"
+                          interval={interval}
+                          couponCode={couponCode}
+                          onCouponAlreadyUsed={() =>
+                            setCouponErrorMessage("Você já usou seu cupom único.")
+                          }
+                          className="w-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white"
+                        >
+                          Assinar Pro
+                        </UpgradeButton>
+                      </div>
                     )}
                   </div>
                 </CardContent>

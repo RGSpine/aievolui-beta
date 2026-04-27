@@ -7,13 +7,17 @@ import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { canAnalyzeImages, canUseVisionInDocumentMerge } from "@/lib/plan-limits";
 
-/** Gemini multimodal + base64 pode ultrapassar o default (10s no Hobby Vercel). Ajuste no painel se necessário. */
-export const maxDuration = 120;
+/**
+ * Tempo máximo de execução da função (processar FormData + IA), não a duração da gravação no browser.
+ * Alinhado ao pior caso com áudio longo (ex.: PRO 120 min) + exames; teto Hobby Vercel costuma ser 300s.
+ */
+export const maxDuration = 300;
 
 const ALLOWED_AUDIO_MIME = new Set(["audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-m4a"]);
 const ALLOWED_EXAM_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
-const MAX_AUDIO_BYTES = 25 * 1024 * 1024;  // 25 MB
-/** Corpo total do POST (FormData) costuma ter teto ~4,5 MB no serverless Vercel; base64 aumenta ~33%. */
+/** Teto do ficheiro de áudio no upload; alinhar com `bodySizeLimit` e memória (buffer + base64 na rota). */
+const MAX_AUDIO_BYTES = 40 * 1024 * 1024; // 40 MB
+/** Corpo total do POST (FormData) pode ter teto na infra; `next.config` aumenta `bodySizeLimit` em paralelo. */
 const MAX_EXAM_BYTES = 4 * 1024 * 1024;    // 4 MB por ficheiro
 const MAX_EXAM_FILES = 5;
 
@@ -91,7 +95,7 @@ export async function POST(request: NextRequest) {
 
     if (audioFile && audioFile.size > 0) {
       if (audioFile.size > MAX_AUDIO_BYTES) {
-        return NextResponse.json({ error: "Arquivo de áudio excede o limite de 25 MB." }, { status: 400 });
+        return NextResponse.json({ error: "Arquivo de áudio excede o limite de 40 MB." }, { status: 400 });
       }
       const baseMime = (audioFile.type || "").split(";")[0].trim().toLowerCase();
       let resolvedMime = baseMime;

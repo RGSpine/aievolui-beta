@@ -1,7 +1,18 @@
 "use client";
 
 import { useRef } from "react";
-import { Mic, Square, Upload, Wand2, Loader2, FileText, X } from "lucide-react";
+import {
+  Mic,
+  Square,
+  Upload,
+  Wand2,
+  Loader2,
+  FileText,
+  X,
+  Pause,
+  Play,
+  ClipboardList,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -10,6 +21,11 @@ export interface EvolutionEnrichmentToolsProps {
   isAddingAudio: boolean;
   startAdditionalRecording: () => void;
   stopAdditionalRecording: () => void;
+  /** Descarta o áudio em gravação e volta ao estado inicial (sem enviar à API). */
+  discardAdditionalRecording: () => void;
+  additionalRecordingPaused: boolean;
+  pauseAdditionalRecording: () => void;
+  resumeAdditionalRecording: () => void;
   isProcessingAdditional: boolean;
   isRevisingWithAI: boolean;
   additionalExamFiles: File[];
@@ -17,6 +33,10 @@ export interface EvolutionEnrichmentToolsProps {
   handleRemoveAdditionalExam: (index: number) => void;
   processAdditionalExams: () => void;
   reviseWithAI: () => void;
+  /** Só na página «Gerar documento»: preenche o rascunho com resumo das evoluções do paciente. */
+  onExtractClinicalSummaryFromEvolutions?: () => void;
+  isExtractingClinicalSummary?: boolean;
+  extractClinicalSummaryDisabled?: boolean;
   additionalRawTranscription: string;
   /** Incrementar após cada seleção válida — remonta o input (mobile/iOS refire onChange). */
   fileInputResetKey?: number;
@@ -34,6 +54,10 @@ export function EvolutionEnrichmentTools({
   isAddingAudio,
   startAdditionalRecording,
   stopAdditionalRecording,
+  discardAdditionalRecording,
+  additionalRecordingPaused,
+  pauseAdditionalRecording,
+  resumeAdditionalRecording,
   isProcessingAdditional,
   isRevisingWithAI,
   additionalExamFiles,
@@ -41,6 +65,9 @@ export function EvolutionEnrichmentTools({
   handleRemoveAdditionalExam,
   processAdditionalExams,
   reviseWithAI,
+  onExtractClinicalSummaryFromEvolutions,
+  isExtractingClinicalSummary = false,
+  extractClinicalSummaryDisabled = false,
   additionalRawTranscription,
   fileInputResetKey = 0,
   additionalExamStableKeys,
@@ -53,7 +80,8 @@ export function EvolutionEnrichmentTools({
     attachDisabled ||
     additionalExamFiles.length >= 3 ||
     isProcessingAdditional ||
-    isRevisingWithAI;
+    isRevisingWithAI ||
+    isExtractingClinicalSummary;
 
   const attachAccept =
     "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
@@ -78,7 +106,11 @@ export function EvolutionEnrichmentTools({
             {!isAddingAudio ? (
               <Button
                 onClick={startAdditionalRecording}
-                disabled={isProcessingAdditional || isRevisingWithAI}
+                disabled={
+                  isProcessingAdditional ||
+                  isRevisingWithAI ||
+                  isExtractingClinicalSummary
+                }
                 className="bg-blue-600 hover:bg-blue-700 gap-2"
                 size="sm"
               >
@@ -86,14 +118,40 @@ export function EvolutionEnrichmentTools({
                 Acrescentar com áudio
               </Button>
             ) : (
-              <Button
-                onClick={stopAdditionalRecording}
-                className="bg-red-600 hover:bg-red-700 gap-2 animate-pulse"
-                size="sm"
-              >
-                <Square className="h-4 w-4" />
-                Parar gravação
-              </Button>
+              <>
+                <Button
+                  onClick={stopAdditionalRecording}
+                  className={`bg-red-600 hover:bg-red-700 gap-2 ${additionalRecordingPaused ? "" : "animate-pulse"}`}
+                  size="sm"
+                >
+                  <Square className="h-4 w-4" />
+                  Parar gravação
+                </Button>
+                {!additionalRecordingPaused ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={pauseAdditionalRecording}
+                    disabled={isProcessingAdditional}
+                    className="gap-2 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black disabled:opacity-50 [&_svg]:text-black"
+                  >
+                    <Pause className="h-4 w-4 shrink-0 text-black" />
+                    Pausar gravação
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={resumeAdditionalRecording}
+                    className="gap-2 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black [&_svg]:text-black"
+                  >
+                    <Play className="h-4 w-4 shrink-0 text-black" />
+                    Continuar gravação
+                  </Button>
+                )}
+              </>
             )}
 
             <input
@@ -126,7 +184,12 @@ export function EvolutionEnrichmentTools({
 
             <Button
               onClick={reviseWithAI}
-              disabled={isRevisingWithAI || isProcessingAdditional || isAddingAudio}
+              disabled={
+                isRevisingWithAI ||
+                isProcessingAdditional ||
+                isAddingAudio ||
+                isExtractingClinicalSummary
+              }
               className="bg-emerald-600 hover:bg-emerald-700 gap-2"
               size="sm"
             >
@@ -142,13 +205,49 @@ export function EvolutionEnrichmentTools({
                 </>
               )}
             </Button>
+
+            {onExtractClinicalSummaryFromEvolutions ? (
+              <Button
+                type="button"
+                onClick={onExtractClinicalSummaryFromEvolutions}
+                disabled={
+                  extractClinicalSummaryDisabled ||
+                  isExtractingClinicalSummary ||
+                  isProcessingAdditional ||
+                  isAddingAudio ||
+                  isRevisingWithAI
+                }
+                className="bg-teal-600 hover:bg-teal-700 gap-2"
+                size="sm"
+              >
+                {isExtractingClinicalSummary ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    A extrair…
+                  </>
+                ) : (
+                  <>
+                    <ClipboardList className="h-4 w-4" />
+                    Extrair resumo clínico das evoluções
+                  </>
+                )}
+              </Button>
+            ) : null}
           </div>
 
           {isAddingAudio && (
             <div className="mt-4">
               <div className="flex items-center gap-2 justify-center mb-2">
-                <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-                <p className="text-red-400 text-sm">Gravando áudio adicional...</p>
+                <div
+                  className={`w-2 h-2 rounded-full ${additionalRecordingPaused ? "bg-amber-500" : "bg-red-500 animate-pulse"}`}
+                />
+                <p
+                  className={`text-sm ${additionalRecordingPaused ? "text-amber-600 dark:text-amber-400" : "text-red-400"}`}
+                >
+                  {additionalRecordingPaused
+                    ? "Áudio adicional em pausa"
+                    : "Gravando áudio adicional..."}
+                </p>
               </div>
               {additionalRawTranscription && (
                 <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg p-3 max-h-32 overflow-y-auto">
@@ -157,6 +256,19 @@ export function EvolutionEnrichmentTools({
                   </p>
                 </div>
               )}
+              <div className="flex justify-center mt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={discardAdditionalRecording}
+                  className="border-0 bg-white px-4 text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black"
+                >
+                  {additionalRecordingPaused
+                    ? "Descartar o que foi gravado"
+                    : "Interromper gravação"}
+                </Button>
+              </div>
             </div>
           )}
 

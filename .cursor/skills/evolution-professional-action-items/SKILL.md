@@ -59,5 +59,6 @@ Ao alterar esta definição, **atualizar em conjunto**:
 
 1. A constante **`evolutionArtefactosPromptBlock`** (função `generateEvolution`) em `src/app/actions/ai.ts`, reutilizada nos dois modos de prompt — manter o texto alinhado a esta skill.
 2. Este `SKILL.md`.
+3. O mapa do pipeline em [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md) (se mudar ficheiros ou ramos de `generateEvolution`).
 
 Assim a Skill guia desenvolvedores e agentes no Cursor; o texto em `ai.ts` é o que o **Gemini** executa em produção.

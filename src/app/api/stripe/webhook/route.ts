@@ -6,6 +6,12 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
 export async function POST(request: NextRequest) {
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+  const stripeMode = secretKey?.startsWith("sk_live_")
+    ? "live"
+    : secretKey?.startsWith("sk_test_")
+      ? "test"
+      : "unknown";
   if (!webhookSecret) {
     console.error("[stripe/webhook] STRIPE_WEBHOOK_SECRET não configurado.");
     return NextResponse.json(
@@ -32,6 +38,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    console.log(
+      "[stripe/webhook] Evento recebido:",
+      JSON.stringify({
+        stripeMode,
+        eventType: event.type,
+        eventId: event.id,
+      })
+    );
     switch (event.type) {
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session;
@@ -67,7 +81,7 @@ export async function POST(request: NextRequest) {
         if (dbUserId) {
           const existing = await prisma.user.findUnique({
             where: { id: dbUserId },
-            select: { isInfluencer: true },
+            select: { isInfluencer: true, couponRedeemedAt: true },
           });
           if (existing?.isInfluencer) {
             console.log(
@@ -78,6 +92,7 @@ export async function POST(request: NextRequest) {
           const planType = session.metadata?.planType === "STARTER" ? "STARTER" : "PRO";
           const planInterval =
             session.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY";
+          const couponCode = (session.metadata?.couponCode ?? "").trim().toUpperCase();
           await prisma.user.update({
             where: { id: dbUserId },
             data: {
@@ -86,8 +101,28 @@ export async function POST(request: NextRequest) {
               currentPeriodEnd: periodEnd,
               plan: planType,
               planInterval,
+              ...(couponCode && !existing?.couponRedeemedAt
+                ? {
+                    couponRedemptionCode: couponCode,
+                    couponRedeemedAt: new Date(),
+                  }
+                : {}),
             },
           });
+          if (couponCode) {
+            console.log(
+              "[stripe/webhook] Cupom aplicado com sucesso:",
+              JSON.stringify({
+                stripeMode,
+                userId: dbUserId,
+                couponCode,
+                planType,
+                planInterval,
+                checkoutSessionId: session.id,
+                subscriptionId: subscription.id,
+              })
+            );
+          }
           console.log(`[stripe/webhook] Plano ${planType} (${planInterval}) ativado para userId=${dbUserId}`);
         }
         break;
@@ -175,6 +210,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true });
   } catch (error) {
     console.error("[stripe/webhook] Erro ao processar evento:", error);
+    console.error("[stripe/webhook] Contexto:", JSON.stringify({ stripeMode }));
     return NextResponse.json(
       {
         error:

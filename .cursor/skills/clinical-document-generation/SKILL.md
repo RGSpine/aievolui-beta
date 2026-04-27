@@ -50,6 +50,8 @@ Definicoes centralizadas em `src/lib/gemini.ts` (`GEMINI_MODEL`, `GEMINI_FAST_MO
 | 5 | **Anexar arquivos** (merge: capturas de pagamento, PDF, imagens) | **Pro** (`GEMINI_MODEL`) | Idem; `mergeMode` + visao: **STARTER ou PRO** (`canUseVisionInDocumentMerge` em plan-limits) |
 | 6 | **Gerar documento** (corpo + ate 2 templates) | **Pro** (`GEMINI_MODEL`) | `generateClinicalDocument` |
 
+**Detalhe do pedido HTTP** (FormData, auth, limites de corpo, `mergeMode`, ramos `promptWithAudio` / `promptDocumentFileMergeOnly`, etc.): ver skill [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md). As linhas **4** e **5** da tabela resumem **modelo (Pro) e ponto de entrada** na UI de documentos (`POST /api/evolution` → `generateEvolution`).
+
 **E-mail de destino** na geracao e **opcional** (so descarga local se vazio).
 
 **Pasta Exames/Documentos (paciente):** cartoes com botao **Baixar e abrir** (fetch + blob + nova guia + download) para melhor UX em mobile.
@@ -173,7 +175,7 @@ O utilizador pode fazer upload de PDFs/imagens como referencia de estilo:
 
 1. src/lib/clinical-document-types.ts -- prompts por tipo + regras comuns
 2. src/app/actions/generated-documents.ts -- geracao PDF, `reviseClinicalDocumentDraft`, templates
-3. src/app/actions/ai.ts -- `generateEvolution` (merge + prompts documento/pagamento)
+3. src/app/actions/ai.ts -- `generateEvolution` (merge + prompts documento/pagamento); mapa do fluxo em `.cursor/skills/nova-evolucao-audio-api/SKILL.md`
 4. src/app/dashboard/generate-document/page.tsx -- UI; `EvolutionEnrichmentTools` ("Anexar arquivos")
 5. src/lib/plan-limits.ts -- quotas e permissoes por plano
 6. src/app/actions/patient-exams.ts -- createAiGeneratedPatientExam + listagem

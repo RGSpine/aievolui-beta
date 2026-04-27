@@ -22,22 +22,10 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 
-function readRememberMeFromStorage(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return false;
-    const { email } = JSON.parse(saved) as { email?: string };
-    return Boolean(email);
-  } catch {
-    return false;
-  }
-}
-
 export default function LoginPage() {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(readRememberMeFromStorage);
+  const [rememberMe, setRememberMe] = useState(false);
 
   const {
     register,
@@ -54,15 +42,19 @@ export default function LoginPage() {
       const savedData = localStorage.getItem(STORAGE_KEY);
       if (savedData) {
         const { email, password } = JSON.parse(savedData);
+        setRememberMe(Boolean(email));
         if (email) {
           setValue("email", email);
         }
         if (password) {
           setValue("password", password);
         }
+      } else {
+        setRememberMe(false);
       }
     } catch (error) {
       console.error("Erro ao carregar dados salvos:", error);
+      setRememberMe(false);
     }
   }, [setValue]);
 

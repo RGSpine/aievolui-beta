@@ -1,0 +1,107 @@
+---
+name: nova-evolucao-audio-api
+description: >-
+  Pipeline completo da Nova Evolução: gravação no browser, POST /api/evolution,
+  generateEvolution (prompts Gemini, merge, só exames), limites de plano e
+  artefactos JSON. Usar ao editar src/app/actions/ai.ts (generateEvolution),
+  src/app/api/evolution/route.ts, src/app/dashboard/new-evolution/page.tsx,
+  EvolutionEnrichmentTools, plan-limits de áudio, ou scripts de teste de áudio.
+  Gatilhos: Nova Evolução, processAudio, evolution API, mergeMode, technicalTranscription,
+  examsAnalysis, clinicalMeta, MediaRecorder, gravar evolução, FormData evolution.
+---
+
+# Nova Evolução — áudio, API e `generateEvolution`
+
+## Objetivo
+
+Documentar o fluxo **da gravação (ou exames) no cliente** até à **resposta JSON** da IA (evolução estruturada + artefactos), incluindo **limites de plano**, **rota API** e **prompts** centralizados em `generateEvolution`. Reduz regressões quando se toca em áudio, merge, visão por plano ou contrato JSON.
+
+## Pipeline completo
+
+```
+[Dashboard] new-evolution/page.tsx
+  -> MediaRecorder + (opcional) Web Speech API (pt-BR)
+  -> timer = maxAudioMinutes * 60 (getMyPlanLimits / plan-limits)
+  -> pausa / retomar / descartar / parar (processar)
+  -> fetch POST /api/evolution (FormData: audio, examFiles, mergeMode, existingContent)
+
+[API] src/app/api/evolution/route.ts
+  -> auth Supabase + rate limit (AI_GENERATION_RATE_LIMIT)
+  -> Zod EvolutionFormSchema (mergeMode, revisionMode, existingContent, …)
+  -> áudio: MIME permitido, tamanho <= MAX_AUDIO_BYTES (40 MB)
+  -> exames: MIME, MAX_EXAM_BYTES, MAX_EXAM_FILES; visão conforme plano
+  -> generateEvolution(audioBase64, null, examFilesForAI, existingContent?, audioMimeType?)
+
+[IA] src/app/actions/ai.ts — generateEvolution
+  -> systemInstruction (humano vs vet, CID-10, datas, clinical tagger por profissão)
+  -> ramo: promptWithAudio | promptExamsOnly | promptDocumentFileMergeOnly (+ mergeInstruction)
+  -> Gemini (getGeminiModel + generateContentSafe / multimodal)
+  -> parse JSON + parseAndSanitizeEvolutionArtifacts (src/lib/evolution-artifacts.ts)
+
+[Cliente] resposta JSON -> estado review/form, reviewProfessionalActions, etc.
+```
+
+Persistência de evolução em PDF/paciente (`saveEvolution`, e-mail) é **fora** deste pipeline; tocar apenas se a alteração mudar o **contrato JSON** esperado pelo front.
+
+## Ficheiros-chave
+
+| Área | Caminho |
+|------|---------|
+| UI principal gravação / estados | [`src/app/dashboard/new-evolution/page.tsx`](../../../src/app/dashboard/new-evolution/page.tsx) |
+| Áudio adicional + anexos (formulário / gerar documento) | [`src/components/dashboard/EvolutionEnrichmentTools.tsx`](../../../src/components/dashboard/EvolutionEnrichmentTools.tsx) |
+| Rota HTTP | [`src/app/api/evolution/route.ts`](../../../src/app/api/evolution/route.ts) |
+| Prompts + chamada modelo | [`src/app/actions/ai.ts`](../../../src/app/actions/ai.ts) — função **`generateEvolution`** |
+| Limites por plano (min áudio, visão merge) | [`src/lib/plan-limits.ts`](../../../src/lib/plan-limits.ts) |
+| MIME do gravador | [`src/lib/audio-recording-mime.ts`](../../../src/lib/audio-recording-mime.ts) |
+| Contrato artefactos | [`src/lib/evolution-artifacts.ts`](../../../src/lib/evolution-artifacts.ts) |
+| Modelos / fallbacks | [`src/lib/gemini.ts`](../../../src/lib/gemini.ts) |
+| Teste longo áudio + fumaça Gemini (opcional) | [`scripts/test-15min-starter-audio-integrity.ts`](../../../scripts/test-15min-starter-audio-integrity.ts), [`scripts/lib/load-env-cwd.ts`](../../../scripts/lib/load-env-cwd.ts), [`scripts/lib/silent-wav.ts`](../../../scripts/lib/silent-wav.ts) |
+
+## Modos de `generateEvolution` (resumo)
+
+- **Áudio** (`audioBase64` preenchido): prompt principal **`promptWithAudio`** — transcrição/correção + JSON com `technicalTranscription`, `examsAnalysis` se houver ficheiros na mesma ida, `clinicalMeta`, artefactos.
+- **Só exames** (sem áudio, com anexos): **`promptExamsOnly`**.
+- **Merge documento só anexos** (`isExamsOnly && isMergeMode && files`): **`promptDocumentFileMergeOnly`** — JSON mínimo; comentário no código sobre timeout/fiabilidade.
+- **`mergeInstruction`**: quando `existingContent` vem preenchido (áudio ou exames adicionais ao texto já existente); regras de preservar / integrar / evitar redundância.
+- **`revisionMode`** na rota: atalho para `reviseEvolutionContent` (texto), não multimodal de áudio.
+
+Nunca fazer **`JSON.stringify` de objetos com base64** no fluxo de evolução (comentário explícito em `ai.ts` — risco OOM / 413).
+
+## System instruction vs prompt de utilizador
+
+- **`systemInstruction`**: papel do assistente, **segurança humano vs veterinário**, **CID-10**, **data de atendimento**, separação áudio vs `examsAnalysis`, bloco **`getClinicalTaggingInstruction(userProfession)`**.
+- **Prompt de utilizador** (`promptWithAudio` / `promptExamsOnly` / …): tarefa concreta, **formato JSON obrigatório**, texto limpo sem Markdown, **`evolutionArtefactosPromptBlock`**.
+
+O bloco de artefactos **deve manter-se alinhado** com a skill [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md) (o próprio `ai.ts` referencia essa skill no comentário acima de `evolutionArtefactosPromptBlock`).
+
+## Rota `/api/evolution` (comportamento a não quebrar)
+
+- Autenticação obrigatória; `examFiles` + plano: **PRO** (`canAnalyzeImages`) ou **merge** com **STARTER+** (`canUseVisionInDocumentMerge`); caso contrário pode processar **só áudio** e ignorar exames (log), ou **403** se não houver áudio nem permissão.
+- **`maxDuration`** e **`MAX_AUDIO_BYTES`** no ficheiro da rota — alinhar com `next.config` (`bodySizeLimit` / `proxyClientMaxBodySize`) ao subir limites.
+
+## Segurança e validação
+
+- Corpo da rota: validar com **Zod** antes da lógica (já em uso). Dados clínicos: não expor **service role** no cliente; ver regra global do projeto (`security-gold-standard`).
+
+## Skills relacionadas
+
+- **Action items / handout**: [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md)
+- **Merge áudio na geração de documentos** (referência cruzada): [`clinical-document-generation`](../clinical-document-generation/SKILL.md) (secção que cita POST `/api/evolution` e `generateEvolution`)
+- **Resumo paciente (outro fluxo)**: [`evolution-clinical-case-highlights`](../evolution-clinical-case-highlights/SKILL.md)
+
+## Teste manual / CI leve
+
+```bash
+npm run test:audio-15-starter
+# Opcional: RUN_GEMINI_SMOKE=1 (carrega .env; não use export GEMINI_API_KEY=... literal)
+```
+
+Gera WAV silencioso 15 min, valida limites STARTER e teto de ficheiro; fumaça Gemini opcional.
+
+## Checklist ao alterar esta feature
+
+1. Se mudar **JSON** ou chaves de artefactos → atualizar **`evolution-artifacts.ts`** e UI de revisão em `new-evolution`.
+2. Se mudar **regras de merge ou CID** → rever **`systemInstruction`** e prompts em **`generateEvolution`**.
+3. Se mudar **minutos de áudio por plano** → `plan-limits.ts` + UI timer (`maxAudioSeconds`).
+4. Se mudar **limites de upload** → `route.ts` + `next.config` + mensagens de erro.
+5. Atualizar **esta skill** se o diagrama ou ficheiros-chave mudarem.

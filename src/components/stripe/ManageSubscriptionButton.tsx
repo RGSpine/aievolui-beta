@@ -49,7 +49,7 @@ export function ManageSubscriptionButton({
       variant="outline"
       className={
         className ??
-        "w-full border-violet-500/50 text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 hover:border-violet-500 dark:hover:bg-violet-500/20 font-medium"
+        "w-full bg-white text-black border-slate-300 hover:bg-slate-100 hover:text-black dark:bg-white dark:text-black dark:border-slate-300 dark:hover:bg-slate-100 font-medium"
       }
     >
       {loading ? (

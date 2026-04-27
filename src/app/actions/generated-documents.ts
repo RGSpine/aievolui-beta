@@ -20,14 +20,17 @@ import {
 } from "@/lib/plan-limits";
 import {
   CLINICAL_DOCUMENT_TYPE_LABELS,
+  documentTypeSupportsEvolutionClinicalSummary,
   getClinicalDocumentPromptPack,
   getEvolutionAssistStructureHint,
+  getEvolutionClinicalSummaryFormatInstructions,
   isClinicalDocumentTypeKey,
   isEvolutionAssistDocumentType,
   pdfTitleForDocumentType,
   type ClinicalDocumentTypeKey,
 } from "@/lib/clinical-document-types";
 import { createAiGeneratedPatientExam } from "@/app/actions/patient-exams";
+import { buildPatientExamShareUrl } from "@/lib/document-share-link";
 
 /** Partes de conteúdo aceites por `generateContent` (evita depender do export `Part` do SDK). */
 type GeminiContentPart =
@@ -43,6 +46,11 @@ const REVISE_SHORT_DRAFT_MAX_CHARS = 560;
 const EVOLUTION_ASSIST_MAX_ROWS = 12;
 const EVOLUTION_ASSIST_MAX_CHARS_PER_ROW = 3200;
 const EVOLUTION_ASSIST_TOTAL_BUDGET = 26000;
+
+/** Resumo clínico a partir de evoluções (botão na página gerar documento). */
+const EXTRACT_SUMMARY_MAX_ROWS = 18;
+const EXTRACT_SUMMARY_MAX_CHARS_PER_ROW = 3500;
+const EXTRACT_SUMMARY_TOTAL_BUDGET = 45000;
 
 const ALLOWED_TEMPLATE_MIME = new Set([
   "application/pdf",
@@ -459,6 +467,8 @@ export interface GenerateClinicalDocumentResult {
   pdfBase64?: string;
   fileName?: string;
   publicUrl?: string;
+  /** Link curto no domínio da app (`/api/document-share`) quando `DOCUMENT_SHARE_LINK_SECRET` está definido. */
+  shareUrl?: string;
   examId?: string;
   emailSent?: boolean;
   error?: string;
@@ -649,11 +659,14 @@ REGRAS OBRIGATÓRIAS (violação = erro):
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${data.patientId}`);
 
+    const shareUrl = buildPatientExamShareUrl(saveResult.exam.id) ?? undefined;
+
     return {
       success: true,
       pdfBase64: pdfBuffer.toString("base64"),
       fileName: safeFile,
       publicUrl: saveResult.exam.fileUrl,
+      shareUrl,
       examId: saveResult.exam.id,
       emailSent,
     };
@@ -858,6 +871,134 @@ Responda APENAS com o texto revisado, sem markdown, sem JSON, sem comentarios.`;
     return { body };
   } catch (e) {
     console.error("[reviseClinicalDocumentDraft]", e);
+    return { error: formatAiProviderErrorForUser(e) };
+  }
+}
+
+const ExtractClinicalSummaryFromEvolutionsSchema = z.object({
+  patientId: z.string().uuid(),
+  documentType: z.string(),
+});
+
+/**
+ * Gera texto-base a partir das evoluções do paciente, com estrutura alinhada ao tipo de documento.
+ */
+export async function extractClinicalSummaryFromPatientEvolutions(
+  raw: unknown
+): Promise<{ body: string } | { error: string }> {
+  try {
+    const u = await getDbUserForDocs();
+    if (!u) return { error: "Não autenticado." };
+
+    const key = u.sessionEmail || u.id;
+    const rl = checkRateLimit(
+      `doc-evolution-summary:${key}`,
+      DOCUMENT_GENERATION_RATE_LIMIT
+    );
+    if (!rl.allowed) {
+      return {
+        error: `Muitas solicitações em pouco tempo. Tente em ${rl.resetIn}s.`,
+      };
+    }
+
+    const parsed = ExtractClinicalSummaryFromEvolutionsSchema.safeParse(raw);
+    if (!parsed.success) return { error: "Dados inválidos." };
+
+    const { patientId, documentType } = parsed.data;
+    if (!isClinicalDocumentTypeKey(documentType)) {
+      return { error: "Tipo de documento inválido." };
+    }
+    const docType: ClinicalDocumentTypeKey = documentType;
+
+    if (!documentTypeSupportsEvolutionClinicalSummary(docType)) {
+      return {
+        error:
+          "Recibo não usa resumo clínico das evoluções. Escolha outro tipo de documento ou escreva o texto manualmente.",
+      };
+    }
+
+    const formatBlock = getEvolutionClinicalSummaryFormatInstructions(docType);
+    if (!formatBlock) {
+      return { error: "Tipo de documento não suporta este resumo." };
+    }
+
+    if (!(await assertPatientOwnedByUser(patientId, u.id))) {
+      return { error: "Paciente não encontrado." };
+    }
+
+    const patient = await prisma.patient.findFirst({
+      where: { id: patientId, userId: u.id },
+      select: { name: true, age: true, diagnosis: true },
+    });
+    if (!patient) return { error: "Paciente não encontrado." };
+
+    const evRows = await prisma.evolution.findMany({
+      where: { patientId, patient: { userId: u.id } },
+      orderBy: { date: "desc" },
+      take: EXTRACT_SUMMARY_MAX_ROWS,
+      select: { content: true, date: true, tags: true },
+    });
+
+    let budget = EXTRACT_SUMMARY_TOTAL_BUDGET;
+    const chunks: string[] = [];
+    for (const ev of evRows) {
+      const rawEvo = (ev.content || "").trim();
+      if (!rawEvo) continue;
+      const cleaned = sanitizeText(rawEvo).slice(0, EXTRACT_SUMMARY_MAX_CHARS_PER_ROW);
+      if (!cleaned) continue;
+      const dateStr = ev.date.toLocaleDateString("pt-BR");
+      const tagStr =
+        ev.tags && ev.tags.length > 0
+          ? ` Tags: ${ev.tags.slice(0, 8).join(", ")}.`
+          : "";
+      const header = `--- Evolução ${dateStr}.${tagStr} ---\n`;
+      const room = budget - header.length;
+      if (room < 80) break;
+      const bodySlice = cleaned.length <= room ? cleaned : cleaned.slice(0, room);
+      chunks.push(header + bodySlice);
+      budget -= header.length + bodySlice.length;
+      if (budget < 80) break;
+    }
+
+    const evolutionContextBlock =
+      chunks.join("\n\n") || "(Nenhuma evolução com texto registado.)";
+
+    const typeLabel = CLINICAL_DOCUMENT_TYPE_LABELS[docType];
+    const diag = patient.diagnosis?.trim();
+    const agePart = patient.age?.trim() || "não informada";
+
+    const userBlock = `Tipo de documento pretendido no formulário: ${typeLabel}.
+
+FORMATO E CONTEÚDO QUE O RASCUNHO DEVE SEGUIR:
+${formatBlock}
+
+Ficha (metadados — o sistema pode prefixar identificação no PDF; NÃO inclua no teu texto o bloco «IDENTIFICAÇÃO DO PACIENTE» nem rótulos soltos PACIENTE/IDADE no topo):
+- Nome: ${patient.name}
+- Idade: ${agePart}
+${diag ? `- Diagnóstico registado na ficha: ${diag}` : ""}
+
+EVOLUÇÕES (mais recente primeiro):
+${evolutionContextBlock}
+
+Tarefa: produza um único texto-base em português brasileiro para colar no formulário de geração de documento, seguindo o formato acima e usando apenas o que consta nas evoluções e na ficha.
+
+Regras adicionais:
+1. Sem markdown (proibido *, #, listas com hífen estilo markdown).
+2. Não inclua data no texto; não inclua assinatura nem saudações finais.
+3. Se não houver texto útil nas evoluções, devolva um parágrafo curto a informar que não há notas clínicas registadas para extrair — sem inventar caso clínico.`;
+
+    const systemInstruction =
+      "Voce e um assistente clinico que sintetiza evolucoes em rascunho para documento formal. Nao invente dados clinicos. Resposta: somente o texto em portugues brasileiro, sem markdown.";
+
+    const model = getGeminiModel({ systemInstruction });
+    const result = await generateContentSafe(model, userBlock, 90_000, 1);
+    const body = sanitizeText(result.response.text()).trim();
+    if (!body || body.length < 12) {
+      return { error: "A IA não devolveu texto suficiente." };
+    }
+    return { body };
+  } catch (e) {
+    console.error("[extractClinicalSummaryFromPatientEvolutions]", e);
     return { error: formatAiProviderErrorForUser(e) };
   }
 }

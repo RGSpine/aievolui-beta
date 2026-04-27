@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FileText, Users, Plus, Activity, LogOut, Loader2, Shield, User, Sparkles, MessageSquareText, FileStack } from "lucide-react";
@@ -94,9 +95,32 @@ function DashboardContent() {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8">
         <div className="mb-8">
-          <h1 className="text-4xl font-bold text-slate-900 dark:text-slate-100 mb-2">
-            AI.Evolui Dashboard
-          </h1>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center gap-2.5 mb-1.5"
+          >
+            <Image
+              src="/logo-light.png"
+              alt="AI.Evolui Logo"
+              width={258}
+              height={168}
+              className="block dark:hidden h-10 w-auto shrink-0 object-contain object-left"
+              unoptimized
+              priority
+            />
+            <Image
+              src="/logo-dark.png"
+              alt="AI.Evolui Logo"
+              width={264}
+              height={183}
+              className="hidden dark:block h-10 w-auto shrink-0 object-contain object-left"
+              unoptimized
+              priority
+            />
+            <h1 className="text-4xl font-bold leading-tight text-slate-900 dark:text-slate-100">
+              AI.Evolui Dashboard
+            </h1>
+          </Link>
           <p className="text-slate-600 dark:text-slate-400">
             Sistema inteligente para criação de evoluções clínicas
           </p>

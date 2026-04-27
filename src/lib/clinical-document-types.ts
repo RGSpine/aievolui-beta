@@ -54,6 +54,67 @@ export function isEvolutionAssistDocumentType(type: ClinicalDocumentTypeKey): bo
 }
 
 /** Orientação curta para expandir rascunho a partir de evoluções (revisão com IA). */
+/** RECIBO não usa resumo clínico das evoluções (contexto financeiro). */
+export function documentTypeSupportsEvolutionClinicalSummary(
+  type: ClinicalDocumentTypeKey
+): boolean {
+  return type !== "RECIBO";
+}
+
+/**
+ * Instruções para a IA gerar o rascunho a partir só das evoluções + ficha,
+ * alinhado ao tipo de documento (dropdown «Gerar documento»).
+ */
+export function getEvolutionClinicalSummaryFormatInstructions(
+  type: ClinicalDocumentTypeKey
+): string | null {
+  if (type === "RECIBO") return null;
+
+  const noInv =
+    "Use apenas factos presentes nas evoluções ou na ficha; não invente datas, valores de exame, diagnósticos ou episódios não documentados.";
+
+  switch (type) {
+    case "PEDIDO_EXAMES":
+      return `Formato alvo: PEDIDO DE EXAME (texto-base para o PDF).
+Estruture em secções claras em texto corrido ou linhas simples (sem markdown):
+1) QUADRO CLÍNICO / HIPÓTESE: resumo do que as evoluções sustentam.
+2) JUSTIFICATIVA DO PEDIDO: por que pedir exames, com base nas notas.
+3) EXAMES SOLICITADOS: lista numerada apenas de exames explicitamente mencionados nas evoluções como pedidos ou desejados; se não houver nenhum explícito, uma linha: «Exames a complementar pelo profissional.» (sem inventar painéis).
+${noInv}`;
+    case "LAUDO":
+      return `Formato alvo: LAUDO / PARECER (texto-base).
+Estruture: introdução breve; quadro clínico e antecedentes relevantes extraídos das evoluções; achados ou evolução descrita nas notas; discussão sucinta quando houver material; conclusão ou impressão apenas se sustentada pelo texto. Sem método de laboratório inventado.
+${noInv}`;
+    case "PLANO_ALIMENTAR":
+      return `Formato alvo: PLANO ALIMENTAR (texto-base).
+Inclua: objectivos nutricionais inferíveis do contexto clínico descrito; orientações dietéticas só quando as evoluções mencionem restrições, preferências ou prescrições; hidratação e observações se constarem. Se faltar detalhe, use parágrafo curto «Detalhes a completar pelo nutricionista» em vez de inventar cardápios.
+${noInv}`;
+    case "ATESTADO":
+      return `Formato alvo: ATESTADO (texto-base).
+Redija uma declaração objetiva (aptidão, afastamento, necessidade de acompanhamento) apenas com o que as evoluções suportam. Não invente períodos de afastamento nem CID. Se não for possível atestar categoricamente, declare os factos observados («compareceu», «em acompanhamento», etc.) sem extrapolar.
+${noInv}`;
+    case "DECLARACAO_COMPARECIMENTO":
+      return `Formato alvo: DECLARAÇÃO DE COMPARECIMENTO (texto-base).
+Texto formal declarando comparecimento: use datas/horários/locais apenas se constarem nas evoluções; caso contrário indique «data/hora conforme registo clínico a completar» sem forjar valores.
+${noInv}`;
+    case "RELATORIO":
+      return `Formato alvo: RELATÓRIO CLÍNICO (texto-base).
+Estruture: identificação narrativa mínima (nome já pode ser omitido no corpo — o PDF prefixa ficha); história do problema; evolução do tratamento; avaliação actual; recomendações ou seguimento apenas se derivados das notas.
+${noInv}`;
+    case "ENCAMINHAMENTO":
+      return `Formato alvo: ENCAMINHAMENTO (texto-base).
+Inclua: destino ou especialidade se mencionados; motivo do encaminhamento; resumo do caso com dados relevantes das evoluções; urgência só se documentada. Se o destino não constar, «Especialidade a definir pelo profissional.»
+${noInv}`;
+    case "OUTRO":
+      return `Formato alvo: DOCUMENTO CLÍNICO GERAL (texto-base).
+Organize o resumo de forma formal e legível (parágrafos ou secções curtas com rótulos em MAIÚSCULAS numa linha), cobrindo queixa, história breve, conduta e plano descritos nas evoluções.
+${noInv}`;
+    default:
+      return `Formato: documento formal em português brasileiro, coerente com o tipo selecionado e com o material das evoluções.
+${noInv}`;
+  }
+}
+
 export function getEvolutionAssistStructureHint(type: ClinicalDocumentTypeKey): string {
   switch (type) {
     case "PEDIDO_EXAMES":

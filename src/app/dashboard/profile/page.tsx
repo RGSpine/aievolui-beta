@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Save, Trash2, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Loader2, Save, Trash2, AlertTriangle, ImageIcon } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -12,11 +12,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { 
-  getMyProfile, 
-  updateMyProfile, 
+import {
+  getMyProfile,
+  updateMyProfile,
   deleteMyAccount,
-  type ProfileData 
+  uploadMyClinicLogo,
+  removeMyClinicLogo,
+  type ProfileData,
 } from "@/app/actions/profile";
 
 const professionOptions = [
@@ -57,11 +59,14 @@ const formatPhone = (value: string) => {
 
 export default function ProfilePage() {
   const router = useRouter();
+  const logoInputRef = useRef<HTMLInputElement>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeleted, setIsDeleted] = useState(false);
+  const [isLogoUploading, setIsLogoUploading] = useState(false);
+  const [isLogoRemoving, setIsLogoRemoving] = useState(false);
 
   const {
     register,
@@ -117,6 +122,52 @@ export default function ProfilePage() {
       }
     }
   }, [profession, setValue]);
+
+  const handleClinicLogoChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setIsLogoUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("clinicLogo", file);
+      const result = await uploadMyClinicLogo(fd);
+      if (!result.success) {
+        toast.error(result.error || "Erro ao enviar logo");
+        return;
+      }
+      setProfile((prev) =>
+        prev ? { ...prev, clinicLogoUrl: result.clinicLogoUrl ?? null } : prev
+      );
+      router.refresh();
+      toast.success("Logo atualizada. Ela será usada na Nova Evolução e em documentos.");
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao enviar logo");
+    } finally {
+      setIsLogoUploading(false);
+    }
+  };
+
+  const handleRemoveClinicLogo = async () => {
+    setIsLogoRemoving(true);
+    try {
+      const result = await removeMyClinicLogo();
+      if (!result.success) {
+        toast.error(result.error || "Erro ao remover logo");
+        return;
+      }
+      setProfile((prev) => (prev ? { ...prev, clinicLogoUrl: null } : prev));
+      router.refresh();
+      toast.success("Logo removida do perfil.");
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao remover logo");
+    } finally {
+      setIsLogoRemoving(false);
+    }
+  };
 
   const onSubmit = async (data: ProfileFormValues) => {
     try {
@@ -361,6 +412,113 @@ export default function ProfilePage() {
                 )}
               </Button>
             </form>
+          </CardContent>
+        </Card>
+
+        {/* Logo profissional — mesma URL usada em Nova Evolução / gerar documento */}
+        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
+          <CardHeader>
+            <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <ImageIcon className="h-5 w-5 text-blue-500" />
+              Logo profissional (opcional)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              A logo é guardada no seu perfil e preenchida automaticamente nos dados profissionais da{" "}
+              <strong className="text-slate-800 dark:text-slate-200">Nova Evolução</strong> (novos
+              pacientes e pacientes já cadastrados), quando existir.
+            </p>
+
+            {profile?.clinicLogoUrl ? (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-1">
+                  {/* URL pública do Storage; <img> evita remotePatterns do next/image */}
+                  <img
+                    key={profile.clinicLogoUrl}
+                    src={profile.clinicLogoUrl}
+                    alt="Pré-visualização da sua logo"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="hidden"
+                    onChange={handleClinicLogoChange}
+                    disabled={isLogoUploading}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isLogoUploading || isLogoRemoving}
+                    onClick={() => logoInputRef.current?.click()}
+                    className="w-full sm:w-auto border-slate-300 dark:border-slate-600"
+                  >
+                    {isLogoUploading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        A enviar…
+                      </>
+                    ) : (
+                      "Substituir logo"
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={isLogoUploading || isLogoRemoving}
+                    onClick={handleRemoveClinicLogo}
+                    className="w-full sm:w-auto text-slate-600 dark:text-slate-400 hover:text-rose-500"
+                  >
+                    {isLogoRemoving ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        A remover…
+                      </>
+                    ) : (
+                      "Remover logo"
+                    )}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="hidden"
+                  onChange={handleClinicLogoChange}
+                  disabled={isLogoUploading}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isLogoUploading}
+                  onClick={() => logoInputRef.current?.click()}
+                  className="border-slate-300 dark:border-slate-600"
+                >
+                  {isLogoUploading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      A enviar…
+                    </>
+                  ) : (
+                    <>
+                      <ImageIcon className="h-4 w-4 mr-2" />
+                      Carregar logo
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
+
+            <p className="text-xs text-slate-500 dark:text-slate-500">
+              PNG, JPEG, WebP ou GIF · máximo 2 MB
+            </p>
           </CardContent>
         </Card>
 
