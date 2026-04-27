@@ -67,7 +67,7 @@ export default function Home() {
                 size="lg"
                 className="bg-blue-600 hover:bg-blue-700 text-white text-lg px-8 py-6 rounded-lg shadow-xl hover:shadow-2xl transition-all transform hover:scale-105"
               >
-                Não tem login? Cadastre aqui
+                Não tem login? Cadastre-se e ganhe 14 dias grátis
               </Button>
             </Link>
           </div>
