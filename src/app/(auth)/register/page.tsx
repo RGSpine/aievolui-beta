@@ -13,20 +13,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { signupAction } from "@/app/actions/auth";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
-
-const professionOptions = [
-  { label: "Cirurgião-Dentista", value: "Cirurgiao-Dentista", council: "CRO" },
-  { label: "Enfermeiro", value: "Enfermeiro", council: "COREN" },
-  { label: "Estudante", value: "Estudante", council: "Acadêmico" },
-  { label: "Fisioterapeuta", value: "Fisioterapeuta", council: "CREFITO" },
-  { label: "Fonoaudiólogo", value: "Fonoaudiologo", council: "CREFON" },
-  { label: "Médico", value: "Medico", council: "CRM" },
-  { label: "Nutricionista", value: "Nutricionista", council: "CRN" },
-  { label: "Profissional de Educação Física", value: "Educacao-Fisica", council: "CREF" },
-  { label: "Psicólogo", value: "Psicologo", council: "CRP" },
-  { label: "Terapeuta Ocupacional", value: "Terapeuta-Ocupacional", council: "CREFITO" },
-  { label: "Veterinário", value: "Veterinario", council: "CRMV" },
-];
+import { professionOptions } from "@/lib/profession-options";
 
 const registerSchema = z
   .object({
@@ -354,22 +341,25 @@ export default function RegisterPage() {
             </Label>
             <select
               id="profession"
-              className="w-full rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:placeholder:text-slate-400"
               {...register("profession")}
             >
-              <option value="" disabled className="bg-white dark:bg-slate-950 text-slate-500 dark:text-slate-400">
+              <option value="" disabled className="bg-white text-slate-500 dark:bg-slate-950 dark:text-slate-400">
                 Selecione
               </option>
               {professionOptions.map((option) => (
                 <option
                   key={option.value}
                   value={option.value}
-                  className="bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                  className="bg-white text-slate-900 dark:bg-slate-950 dark:text-white"
                 >
                   {option.label}
                 </option>
               ))}
             </select>
+            {errors.profession && (
+              <p className="text-xs text-rose-400">{errors.profession.message}</p>
+            )}
           </div>
 
           <div className="space-y-2">
