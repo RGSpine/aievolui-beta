@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { 
-  ArrowLeft, 
   User,
   Calendar, 
   FileText, 
@@ -47,7 +46,6 @@ import { getPatientDocumentsAccess } from "@/app/actions/patient-exams";
 
 export default function PatientDetailsPage() {
   const params = useParams();
-  const router = useRouter();
   const patientId = params.id as string;
   
   const [isLoading, setIsLoading] = useState(true);
@@ -264,14 +262,6 @@ export default function PatientDetailsPage() {
         {/* Header */}
         <div className="flex items-start justify-between mb-8">
           <div>
-            <button 
-              onClick={() => router.back()}
-              className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-4"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Voltar
-            </button>
-            
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center">
                 <User className="h-8 w-8 text-white" />

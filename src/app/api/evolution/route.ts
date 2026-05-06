@@ -1,31 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { generateEvolution, reviseEvolutionContent } from "@/app/actions/ai";
+import { reviseEvolutionContent } from "@/app/actions/ai";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
-import { canAnalyzeImages, canUseVisionInDocumentMerge } from "@/lib/plan-limits";
+import {
+  ALLOWED_AUDIO_MIME,
+  ALLOWED_EXAM_MIME,
+  MAX_AUDIO_BYTES,
+  MAX_EXAM_BYTES,
+  MAX_EXAM_FILES,
+  normalizeExamFiles,
+  resolveAudioMime,
+  runEvolutionFromPayload,
+  shouldUseAsyncAudioMode,
+} from "@/lib/evolution-hybrid";
+import { EVOLUTION_CRON_MAX_DURATION } from "@/lib/evolution-cron-limits";
+import {
+  kickEvolutionWorkerBestEffort,
+  tryProcessQueuedEvolutionJobInline,
+} from "@/lib/evolution-job-worker";
 
 /**
- * Tempo máximo de execução da função (processar FormData + IA), não a duração da gravação no browser.
- * Alinhado ao pior caso com áudio longo (ex.: PRO 120 min) + exames; teto Hobby Vercel costuma ser 300s.
+ * Mesmo teto que o worker (`EVOLUTION_CRON_MAX_DURATION_SECONDS`): caminho síncrono ou payloads grandes.
+ * Em Hobby pode ser preciso baixar a env para 300.
  */
-export const maxDuration = 300;
-
-const ALLOWED_AUDIO_MIME = new Set(["audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/x-m4a"]);
-const ALLOWED_EXAM_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
-/** Teto do ficheiro de áudio no upload; alinhar com `bodySizeLimit` e memória (buffer + base64 na rota). */
-const MAX_AUDIO_BYTES = 40 * 1024 * 1024; // 40 MB
-/** Corpo total do POST (FormData) pode ter teto na infra; `next.config` aumenta `bodySizeLimit` em paralelo. */
-const MAX_EXAM_BYTES = 4 * 1024 * 1024;    // 4 MB por ficheiro
-const MAX_EXAM_FILES = 5;
+export const maxDuration = EVOLUTION_CRON_MAX_DURATION;
 
 const EvolutionFormSchema = z.object({
   mergeMode: z.boolean().default(false),
   revisionMode: z.boolean().default(false),
   existingContent: z.string().max(200_000).optional().nullable(),
   revisionContent: z.string().max(200_000).optional().nullable(),
+  audioDurationSec: z.number().int().min(0).optional().nullable(),
 });
 
 export async function POST(request: NextRequest) {
@@ -67,6 +75,10 @@ export async function POST(request: NextRequest) {
       revisionMode: formData.get('revisionMode') === 'true',
       existingContent: formData.get('existingContent') as string | null,
       revisionContent: formData.get('revisionContent') as string | null,
+      audioDurationSec:
+        typeof formData.get("audioDurationSec") === "string"
+          ? Number(formData.get("audioDurationSec"))
+          : undefined,
     });
     if (!parsedForm.success) {
       return NextResponse.json(
@@ -74,7 +86,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    const { mergeMode, revisionMode, existingContent, revisionContent } = parsedForm.data;
+    const { mergeMode, revisionMode, existingContent, revisionContent, audioDurationSec } = parsedForm.data;
 
     // Modo de revisão: apenas organiza o texto existente
     if (revisionMode && revisionContent) {
@@ -97,17 +109,7 @@ export async function POST(request: NextRequest) {
       if (audioFile.size > MAX_AUDIO_BYTES) {
         return NextResponse.json({ error: "Arquivo de áudio excede o limite de 40 MB." }, { status: 400 });
       }
-      const baseMime = (audioFile.type || "").split(";")[0].trim().toLowerCase();
-      let resolvedMime = baseMime;
-      if (!resolvedMime || !ALLOWED_AUDIO_MIME.has(resolvedMime)) {
-        const name = (audioFile.name || "").toLowerCase();
-        if (name.endsWith(".webm")) resolvedMime = "audio/webm";
-        else if (name.endsWith(".wav")) resolvedMime = "audio/wav";
-        else if (name.endsWith(".mp3")) resolvedMime = "audio/mpeg";
-        else if (name.endsWith(".m4a") || name.endsWith(".mp4")) resolvedMime = "audio/mp4";
-        else if (name.endsWith(".ogg")) resolvedMime = "audio/ogg";
-        else resolvedMime = "audio/webm";
-      }
+      const resolvedMime = resolveAudioMime(audioFile);
       if (!ALLOWED_AUDIO_MIME.has(resolvedMime)) {
         return NextResponse.json(
           { error: `Tipo de áudio não permitido: ${audioFile.type || resolvedMime}` },
@@ -139,36 +141,6 @@ export async function POST(request: NextRequest) {
       }
     }
     console.log(`📥 [DEBUG] Recebidos ${examFilesData.length} arquivo(s) de exame via FormData`);
-
-    // PRO: análise multimodal na evolução; mergeMode + STARTER+: anexos na geração de documentos (capturas de pagamento, etc.)
-    let planAllowsImageAnalysis = true;
-    if (examFilesData.length > 0) {
-      const dbUser = await prisma.user.findFirst({
-        where: { OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }] },
-        select: { plan: true, email: true, isInfluencer: true },
-      });
-      if (dbUser) {
-        const proVision = canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer);
-        const mergeVision =
-          mergeMode &&
-          canUseVisionInDocumentMerge(dbUser.plan, dbUser.email, dbUser.isInfluencer);
-        const allowedVision = proVision || mergeVision;
-        if (!allowedVision) {
-          planAllowsImageAnalysis = false;
-          if (!audioBase64) {
-            return NextResponse.json(
-              {
-                error: mergeMode
-                  ? "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano STARTER ou superior."
-                  : "A análise de exames por IA é exclusiva do plano PRO. Faça upgrade para usar esta funcionalidade.",
-              },
-              { status: 403 }
-            );
-          }
-          console.log(`⚠️ [DEBUG] Plano não permite visão neste fluxo — exames ignorados, processando apenas áudio`);
-        }
-      }
-    }
     
     // Validar: precisa ter áudio OU exames (pelo menos um)
     if (!audioBase64 && examFilesData.length === 0) {
@@ -178,63 +150,81 @@ export async function POST(request: NextRequest) {
       );
     }
     
-    // Converter arquivos File para formato esperado por generateEvolution
-    const processedExamFiles: { base64: string; mimeType: string; fileName: string }[] = [];
-    
-    for (const file of examFilesData) {
-      try {
-        const arrayBuffer = await file.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
-        const base64 = buffer.toString('base64');
-        
-        let mimeType = (file.type || "").split(";")[0].trim();
-        if (mimeType.toLowerCase() === "image/jpg") {
-          mimeType = "image/jpeg";
-        }
-        if (!mimeType || mimeType === 'application/octet-stream') {
-          // Detectar mimeType pela extensão
-          const fileName = file.name.toLowerCase();
-          if (fileName.endsWith('.pdf')) {
-            mimeType = 'application/pdf';
-          } else if (fileName.endsWith('.jpg') || fileName.endsWith('.jpeg')) {
-            mimeType = 'image/jpeg';
-          } else if (fileName.endsWith('.png')) {
-            mimeType = 'image/png';
-          } else {
-            mimeType = 'image/jpeg'; // Default
-          }
-        }
-        
-        processedExamFiles.push({
-          base64,
-          mimeType,
-          fileName: file.name,
-        });
-        
-        console.log(`✅ [SUCESSO] Arquivo processado: ${file.name} (${mimeType}, ${buffer.length} bytes)`);
-      } catch (error) {
-        console.error(`❌ [ERRO] processando arquivo ${file.name}:`, error instanceof Error ? error.message : String(error));
-        // Continuar processamento mesmo se um arquivo falhar
-      }
-    }
+    const processedExamFiles = await normalizeExamFiles(examFilesData);
     
     console.log(`📤 [DEBUG] Enviando ${processedExamFiles.length} arquivo(s) processado(s) para generateEvolution`);
-    
-    // Chamar generateEvolution — exames só passam para IA se o plano permitir
-    const examFilesForAI = planAllowsImageAnalysis && processedExamFiles.length > 0 ? processedExamFiles : undefined;
-    const result = await generateEvolution(
+
+    const shouldUseAsync =
+      !revisionMode &&
+      shouldUseAsyncAudioMode({
+        hasAudio: !!audioBase64,
+        audioDurationSec: audioDurationSec ?? null,
+        audioBytes: audioFile?.size,
+      });
+
+    if (shouldUseAsync) {
+      const dbUser = await prisma.user.findFirst({
+        where: { OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }] },
+        select: { id: true },
+      });
+      if (dbUser?.id) {
+        const job = await prisma.evolutionProcessingJob.create({
+          data: {
+            userId: dbUser.id,
+            status: "QUEUED",
+            requestData: {
+              mergeMode,
+              existingContent: mergeMode && existingContent ? existingContent : undefined,
+              audioBase64,
+              audioMimeForModel,
+              examFiles: processedExamFiles,
+            },
+          },
+          select: { id: true, status: true, createdAt: true },
+        });
+        if (process.env.NODE_ENV === "development") {
+          void tryProcessQueuedEvolutionJobInline(job.id).catch((err: unknown) => {
+            logger.error("API evolution: processamento inline (dev) do job falhou", {
+              feature: "api/evolution",
+              jobId: job.id,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          });
+        }
+        kickEvolutionWorkerBestEffort();
+        if (!process.env.CRON_SECRET?.trim()) {
+          logger.warn(
+            "API evolution: CRON_SECRET ausente — configure para processar jobs assíncronos (cron ou kick).",
+            { feature: "api/evolution" },
+          );
+        }
+        return NextResponse.json(
+          { async: true, jobId: job.id, status: job.status, createdAt: job.createdAt },
+          { status: 202 },
+        );
+      }
+      logger.warn("API evolution: usuário sem registro local, fallback síncrono", {
+        feature: "api/evolution",
+        email: authUser.email.slice(0, 3) + "***",
+      });
+    }
+
+    const result = await runEvolutionFromPayload(
+      { id: authUser.id, email: authUser.email },
+      {
+        mergeMode,
+        existingContent: mergeMode && existingContent ? existingContent : undefined,
       audioBase64,
-      null,
-      examFilesForAI,
-      mergeMode && existingContent ? existingContent : undefined,
       audioMimeForModel,
+        examFiles: processedExamFiles,
+      },
     );
     
     // Verificar se houve erro
     if ('error' in result) {
       return NextResponse.json(
         { error: result.error },
-        { status: 500 }
+        { status: result.error.includes("plano") ? 403 : 500 }
       );
     }
     

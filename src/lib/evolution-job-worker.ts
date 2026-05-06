@@ -1,0 +1,182 @@
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { logger } from "@/lib/logger";
+import { prisma } from "@/lib/prisma";
+import {
+  type EvolutionAsyncRequestPayload,
+  runEvolutionFromPayload,
+} from "@/lib/evolution-hybrid";
+
+export const EvolutionJobPayloadSchema = z.object({
+  mergeMode: z.boolean(),
+  existingContent: z.string().optional(),
+  audioBase64: z.string().nullable(),
+  audioMimeForModel: z.string().nullable(),
+  examFiles: z.array(
+    z.object({
+      base64: z.string(),
+      mimeType: z.string(),
+      fileName: z.string(),
+    }),
+  ),
+});
+
+/**
+ * Claim atómico do próximo job QUEUED (Postgres SKIP LOCKED).
+ * Evita dois workers processarem o mesmo job.
+ */
+export async function claimNextEvolutionProcessingJob(): Promise<string | null> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    WITH cte AS (
+      SELECT id FROM "EvolutionProcessingJob"
+      WHERE status = 'QUEUED'::"EvolutionProcessingJobStatus"
+      ORDER BY created_at ASC
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE "EvolutionProcessingJob" AS j
+    SET
+      status = 'PROCESSING'::"EvolutionProcessingJobStatus",
+      started_at = NOW(),
+      updated_at = NOW(),
+      error_message = NULL
+    FROM cte
+    WHERE j.id = cte.id
+    RETURNING j.id;
+  `;
+  return rows[0]?.id ?? null;
+}
+
+export async function processEvolutionJobById(jobId: string): Promise<void> {
+  const job = await prisma.evolutionProcessingJob.findUnique({
+    where: { id: jobId },
+    select: {
+      id: true,
+      status: true,
+      requestData: true,
+      user: { select: { authUserId: true, email: true } },
+    },
+  });
+
+  if (!job || job.status !== "PROCESSING") {
+    return;
+  }
+
+  const parsedPayload = EvolutionJobPayloadSchema.safeParse(job.requestData);
+  if (!parsedPayload.success) {
+    await prisma.evolutionProcessingJob.update({
+      where: { id: jobId },
+      data: {
+        status: "FAILED",
+        errorMessage: "Payload inválido do job.",
+        finishedAt: new Date(),
+      },
+    });
+    return;
+  }
+
+  const authUserId = job.user.authUserId?.trim();
+  if (!authUserId) {
+    await prisma.evolutionProcessingJob.update({
+      where: { id: jobId },
+      data: {
+        status: "FAILED",
+        errorMessage:
+          "Conta sem vínculo com Supabase Auth. Contacte o suporte ou faça login novamente.",
+        finishedAt: new Date(),
+      },
+    });
+    return;
+  }
+
+  const payload = parsedPayload.data as EvolutionAsyncRequestPayload;
+
+  try {
+    const result = await runEvolutionFromPayload(
+      { id: authUserId, email: job.user.email ?? "" },
+      payload,
+    );
+
+    if ("error" in result) {
+      await prisma.evolutionProcessingJob.update({
+        where: { id: jobId },
+        data: {
+          status: "FAILED",
+          errorMessage: result.error,
+          finishedAt: new Date(),
+        },
+      });
+      return;
+    }
+
+    await prisma.evolutionProcessingJob.update({
+      where: { id: jobId },
+      data: {
+        status: "SUCCEEDED",
+        resultData: result as unknown as Prisma.InputJsonValue,
+        finishedAt: new Date(),
+      },
+    });
+  } catch (err) {
+    await prisma.evolutionProcessingJob.update({
+      where: { id: jobId },
+      data: {
+        status: "FAILED",
+        errorMessage:
+          err instanceof Error ? err.message : "Erro inesperado ao processar job.",
+        finishedAt: new Date(),
+      },
+    });
+  }
+}
+
+/**
+ * Em `next dev`, processa este job sem HTTP (evita falhas de `fetch` loopback / concorrência).
+ * Em produção use kick + cron; não await isto no handler — em serverless o isolate pode terminar após o 202.
+ */
+export async function tryProcessQueuedEvolutionJobInline(
+  jobId: string,
+): Promise<void> {
+  const claimed = await prisma.evolutionProcessingJob.updateMany({
+    where: { id: jobId, status: "QUEUED" },
+    data: {
+      status: "PROCESSING",
+      startedAt: new Date(),
+      errorMessage: null,
+    },
+  });
+  if (claimed.count === 0) {
+    return;
+  }
+  await processEvolutionJobById(jobId);
+}
+
+/** Dispara o worker assim que um job é enfileirado (melhora latência vs só cron). */
+export function kickEvolutionWorkerBestEffort(): void {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret) return;
+
+  let origin = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") ?? "";
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (!origin && vercelUrl) {
+    origin = `https://${vercelUrl}`;
+  }
+  /** Sem URL pública o kick não corria em `npm run dev` → jobs ficavam QUEUED indefinidamente. */
+  if (!origin && process.env.NODE_ENV === "development") {
+    const port = process.env.PORT?.trim() || "3000";
+    origin = `http://127.0.0.1:${port}`;
+  }
+  if (!origin) return;
+
+  void fetch(`${origin}/api/cron/evolution-jobs`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${secret}` },
+    cache: "no-store",
+  }).catch((err: unknown) => {
+    logger.warn("kickEvolutionWorkerBestEffort: fetch ao cron falhou", {
+      feature: "evolution-job-worker",
+      origin,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
+}

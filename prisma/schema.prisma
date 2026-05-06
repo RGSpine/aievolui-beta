@@ -4,9 +4,12 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")   // Pooler (porta 6543) - usado pelo Prisma Client
-  directUrl = env("DIRECT_URL")     // Direct (porta 5432) - usado por migrations/introspect
+  provider          = "postgresql"
+  url               = env("DATABASE_URL") // Pooler (porta 6543) - usado pelo Prisma Client
+  directUrl         = env("DIRECT_URL") // Direct (porta 5432) - usado por migrations/introspect
+  // Opcional: Postgres dedicado ao shadow (ex.: `aievolui_shadow` no docker-compose.dev-db.yml).
+  // Sem esta URL o Prisma cria o shadow no mesmo servidor — falha em alguns hosts sem schema `auth`.
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
 }
 
 // Enum para sistema de cargos (Roles)
@@ -19,6 +22,28 @@ enum Role {
 enum PatientExamSource {
   MANUAL_UPLOAD
   AI_GENERATED
+}
+
+/** Estado da marcação na agenda própria do profissional */
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+/** Origem do agendamento (voz e sync Google nas fases seguintes) */
+enum AppointmentSource {
+  MANUAL
+  VOICE
+  GOOGLE_SYNC
+}
+
+/** Estado do processamento híbrido da Nova Evolução. */
+enum EvolutionProcessingJobStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
 }
 
 model User {
@@ -64,6 +89,8 @@ model User {
   cidProfileLabels UserCidProfileLabel[]
   /** Modelos de documento enviados pelo utilizador (referência para geração com IA) */
   documentTemplates UserDocumentTemplate[]
+  appointments    Appointment[]
+  evolutionProcessingJobs EvolutionProcessingJob[]
 
   accounts      Account[]
   sessions      Session[]
@@ -122,6 +149,7 @@ model Patient {
   evolutions      Evolution[]
   visualMetrics  PatientMetric[] // Nova: métricas clínicas estruturadas para "Evolução Visual"
   exams           PatientExam[] // Pasta de Exames (PRO): imagens/PDFs de exames e fichas
+  appointments    Appointment[]
 
   @@index([userId])
   @@index([name])
@@ -215,6 +243,25 @@ model Evolution {
   @@index([tags])
 }
 
+/** Job assíncrono para áudios longos na rota /api/evolution. */
+model EvolutionProcessingJob {
+  id           String                     @id @default(cuid())
+  userId       String                     @map("user_id")
+  status       EvolutionProcessingJobStatus @default(QUEUED)
+  requestData  Json                       @map("request_data")
+  resultData   Json?                      @map("result_data")
+  errorMessage String?                    @map("error_message") @db.Text
+  startedAt    DateTime?                  @map("started_at")
+  finishedAt   DateTime?                  @map("finished_at")
+  createdAt    DateTime                   @default(now()) @map("created_at")
+  updatedAt    DateTime                   @updatedAt @map("updated_at")
+  user         User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([createdAt])
+  @@map("EvolutionProcessingJob")
+}
+
 // Metas de volume (atendimentos) do usuário
 // Permite uma meta por tipo (WEEKLY e/ou MONTHLY) por usuário
 model UserGoal {
@@ -256,4 +303,27 @@ model RemarketingContact {
   deletedAt DateTime @default(now())
 
   @@index([email])
+}
+
+/** Consulta agendada na agenda do profissional (fonte de verdade interna). */
+model Appointment {
+  id                   String              @id @default(cuid())
+  professionalUserId   String              @map("professional_user_id")
+  patientId            String              @map("patient_id")
+  startAt              DateTime            @map("start_at") @db.Timestamptz(6)
+  endAt                DateTime            @map("end_at") @db.Timestamptz(6)
+  /** IANA no momento do agendamento (ex.: America/Sao_Paulo). */
+  timezoneAtBooking    String              @default("America/Sao_Paulo") @map("timezone_at_booking")
+  status               AppointmentStatus   @default(SCHEDULED)
+  source               AppointmentSource   @default(MANUAL)
+  title                String?
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  professional User   @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  patient      Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([professionalUserId, startAt])
+  @@index([patientId])
+  @@map("Appointment")
 }

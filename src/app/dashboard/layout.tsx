@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { DashboardSubnavChrome } from "@/components/dashboard/DashboardSubnavChrome";
 
 export default async function DashboardLayout({
   children,
@@ -31,5 +32,5 @@ export default async function DashboardLayout({
     redirect("/login?reason=blocked");
   }
 
-  return <>{children}</>;
+  return <DashboardSubnavChrome>{children}</DashboardSubnavChrome>;
 }

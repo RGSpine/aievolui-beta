@@ -1,0 +1,17 @@
+# Postgres local para desenvolvimento: `migrate dev` / `migrate reset` sem depender
+# do shadow na Supabase (schema `auth` ausente no shadow).
+services:
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: aievolui_dev
+    volumes:
+      - prisma_dev_pgdata:/var/lib/postgresql/data
+      - ./docker/prisma-dev-init.sql:/docker-entrypoint-initdb.d/00-init.sql
+
+volumes:
+  prisma_dev_pgdata:

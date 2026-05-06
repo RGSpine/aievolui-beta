@@ -13,7 +13,7 @@ import {
   type PlanLimits,
   FREE_AI_DOCUMENTS_PER_MONTH,
 } from "@/lib/plan-limits";
-import { ArrowLeft, Check, Loader2, Zap, Crown } from "lucide-react";
+import { Check, Loader2, Zap, Crown } from "lucide-react";
 
 function formatRenewalDate(date: Date | null | undefined): string {
   if (!date) return "";
@@ -127,14 +127,6 @@ function PlanosContent() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8 max-w-5xl">
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 mb-6"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Voltar ao Dashboard
-        </Link>
-
         <div className="mb-8 text-center">
           <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 mb-2">
             Planos

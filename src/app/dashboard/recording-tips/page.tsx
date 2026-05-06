@@ -1,25 +1,15 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Mic, Clock, Volume2, FileText, Layers, AlertTriangle, CheckCircle, Lightbulb } from "lucide-react";
+import { Mic, Clock, Volume2, FileText, Layers, AlertTriangle, CheckCircle, Lightbulb } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 
 export default function RecordingTipsPage() {
-  const router = useRouter();
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4">
       <div className="max-w-3xl mx-auto">
         {/* Header */}
         <div className="mb-10">
-          <button
-            onClick={() => router.back()}
-            className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-6"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Voltar
-          </button>
-
           <div className="text-center">
             <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-blue-500/10 border border-blue-500/20 mb-4">
               <Lightbulb className="h-8 w-8 text-blue-500" />

@@ -12,6 +12,31 @@
 --     segura em retry após falha parcial ou estado sujo na BD.
 -- ============================================================
 
+-- Compatibilidade para shadow DB/local sem Supabase Auth:
+-- garante schema `auth` e função `auth.uid()` antes das policies.
+DO $do$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'auth') THEN
+    CREATE SCHEMA auth;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'auth'
+      AND p.proname = 'uid'
+  ) THEN
+    CREATE FUNCTION auth.uid()
+    RETURNS uuid
+    LANGUAGE sql
+    STABLE
+    AS $func$
+      SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid
+    $func$;
+  END IF;
+END $do$;
+
 -- ------------------------------------------------------------
 -- 1. PATIENT
 -- ------------------------------------------------------------

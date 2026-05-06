@@ -1,5 +1,10 @@
 "use client";
 
+/**
+ * Lista legada — o menu global do dashboard vive em `DashboardPagesMenu` e em
+ * `src/lib/dashboard-nav-pages.ts`. Ao alterar rotas do dashboard, atualize esse ficheiro.
+ */
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FileText, Users, History, Settings, MessageSquareText } from "lucide-react";

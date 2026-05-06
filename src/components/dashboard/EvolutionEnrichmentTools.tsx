@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
 
 export interface EvolutionEnrichmentToolsProps {
   subtitle?: string;
@@ -47,6 +48,12 @@ export interface EvolutionEnrichmentToolsProps {
   /** Bloquear anexos (ex.: plano FREE na página «Gerar documento»). */
   attachDisabled?: boolean;
   attachDisabledHint?: string;
+  /** Segundos decorridos na gravação adicional (para marcador MM:SS / limite). */
+  recordingElapsedSeconds?: number;
+  /** Limite em segundos conforme o plano (ex.: 600 para 10 min). */
+  recordingMaxSeconds?: number;
+  /** Controla visibilidade do botão "Acrescentar com áudio". */
+  showAudioButton?: boolean;
 }
 
 export function EvolutionEnrichmentTools({
@@ -74,6 +81,9 @@ export function EvolutionEnrichmentTools({
   additionalExamDisplayNames,
   attachDisabled = false,
   attachDisabledHint,
+  recordingElapsedSeconds,
+  recordingMaxSeconds,
+  showAudioButton = true,
 }: EvolutionEnrichmentToolsProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const filePickerDisabled =
@@ -103,7 +113,7 @@ export function EvolutionEnrichmentTools({
           ) : null}
 
           <div className="flex flex-wrap gap-3 justify-center">
-            {!isAddingAudio ? (
+            {!isAddingAudio && showAudioButton ? (
               <Button
                 onClick={startAdditionalRecording}
                 disabled={
@@ -117,7 +127,7 @@ export function EvolutionEnrichmentTools({
                 <Mic className="h-4 w-4" />
                 Acrescentar com áudio
               </Button>
-            ) : (
+            ) : isAddingAudio ? (
               <>
                 <Button
                   onClick={stopAdditionalRecording}
@@ -152,7 +162,7 @@ export function EvolutionEnrichmentTools({
                   </Button>
                 )}
               </>
-            )}
+            ) : null}
 
             <input
               key={`doc-attach-${fileInputResetKey}`}
@@ -249,6 +259,15 @@ export function EvolutionEnrichmentTools({
                     : "Gravando áudio adicional..."}
                 </p>
               </div>
+              {recordingElapsedSeconds !== undefined &&
+              recordingMaxSeconds !== undefined ? (
+                <div className="flex justify-center mb-2">
+                  <RecordingDurationMarker
+                    elapsedSeconds={recordingElapsedSeconds}
+                    maxSeconds={recordingMaxSeconds}
+                  />
+                </div>
+              ) : null}
               {additionalRawTranscription && (
                 <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg p-3 max-h-32 overflow-y-auto">
                   <p className="text-slate-700 dark:text-slate-300 text-sm">

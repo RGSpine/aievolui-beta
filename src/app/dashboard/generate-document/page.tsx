@@ -2,9 +2,8 @@
 
 import { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
-  ArrowLeft,
   FileText,
   Loader2,
   MessageCircle,
@@ -42,6 +41,7 @@ import {
   fileExtensionForAudioBlob,
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
+import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
 
 type DocumentExamSlot = {
   key: string;
@@ -118,7 +118,6 @@ export default function GenerateDocumentPage() {
 }
 
 function GenerateDocumentContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const patientIdFromUrl = searchParams.get("patientId");
   const [loading, setLoading] = useState(true);
@@ -170,7 +169,11 @@ function GenerateDocumentContent() {
     useState<MediaRecorder | null>(null);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const maxAudioSecondsRef = useRef(5 * 60);
+  const [maxAudioSeconds, setMaxAudioSeconds] = useState(5 * 60);
   const recordingSecondsRef = useRef(0);
+  const [additionalRecordingDisplaySec, setAdditionalRecordingDisplaySec] =
+    useState(0);
+  const lastAdditionalRecordingDurationSecRef = useRef(0);
   const discardAdditionalRecordingRef = useRef(false);
   const [additionalRecordingPaused, setAdditionalRecordingPaused] =
     useState(false);
@@ -242,10 +245,9 @@ function GenerateDocumentContent() {
           }
         }
         if (limRes.success && limRes.limits) {
-          maxAudioSecondsRef.current = Math.max(
-            30,
-            limRes.limits.maxAudioMinutes * 60
-          );
+          const cap = Math.max(30, limRes.limits.maxAudioMinutes * 60);
+          maxAudioSecondsRef.current = cap;
+          setMaxAudioSeconds(cap);
         }
         if (limRes.success && limRes.plan !== undefined) {
           setMergeVisionAllowed(limRes.plan !== "FREE");
@@ -314,6 +316,7 @@ function GenerateDocumentContent() {
   const clearRecordingTimer = () => {
     stopRecordingTimerOnly();
     recordingSecondsRef.current = 0;
+    setAdditionalRecordingDisplaySec(0);
   };
 
   const processAdditionalAudio = async (audioBlob: Blob) => {
@@ -323,11 +326,47 @@ function GenerateDocumentContent() {
       formData.append("audio", audioBlob, `recording.${ext}`);
       formData.append("existingContent", transcription || "");
       formData.append("mergeMode", "true");
+      const dur = lastAdditionalRecordingDurationSecRef.current;
+      if (dur > 0) {
+        formData.append("audioDurationSec", String(dur));
+      }
       const response = await fetch("/api/evolution", {
         method: "POST",
         body: formData,
         credentials: "same-origin",
       });
+
+      if (response.status === 202) {
+        const queued = await response.json().catch(() => ({}));
+        const jobId = typeof queued.jobId === "string" ? queued.jobId : "";
+        if (!jobId) {
+          throw new Error("Job assíncrono não retornou identificador.");
+        }
+        toast.info("Áudio longo enviado", {
+          description: "Processando em segundo plano. Aguarde alguns instantes.",
+        });
+        const raw = await pollEvolutionJobUntilDone(jobId);
+        const data = raw as Record<string, unknown>;
+        const newT =
+          (typeof data.technicalTranscription === "string"
+            ? data.technicalTranscription
+            : "") ||
+          (typeof data.transcricao_corrigida === "string"
+            ? data.transcricao_corrigida
+            : "") ||
+          "";
+        if (newT) {
+          setTranscription((prev) =>
+            prev
+              ? `${prev}\n\n--- Informações adicionais (áudio) ---\n\n${newT}`
+              : newT
+          );
+        }
+        setAdditionalRawTranscription("");
+        toast.success("Áudio processado!");
+        return;
+      }
+
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
         throw new Error(err.error || "Erro ao processar áudio");
@@ -358,6 +397,7 @@ function GenerateDocumentContent() {
       setAdditionalRecordingPaused(false);
       setAdditionalRawTranscription("");
       additionalFinalTranscriptRef.current = "";
+      lastAdditionalRecordingDurationSecRef.current = 0;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorderOpts = getSupportedRecorderMimeOptions();
       const recorder = recorderOpts
@@ -387,10 +427,13 @@ function GenerateDocumentContent() {
       recorder.start();
       setAdditionalAudioRecorder(recorder);
       recordingSecondsRef.current = 0;
+      setAdditionalRecordingDisplaySec(0);
       recordingTimerRef.current = setInterval(() => {
         recordingSecondsRef.current += 1;
         const elapsed = recordingSecondsRef.current;
+        setAdditionalRecordingDisplaySec(elapsed);
         if (elapsed >= maxAudioSecondsRef.current) {
+          lastAdditionalRecordingDurationSecRef.current = elapsed;
           recorder.stop();
           clearRecordingTimer();
           setAdditionalRecordingPaused(false);
@@ -406,6 +449,7 @@ function GenerateDocumentContent() {
   };
 
   const stopAdditionalRecording = () => {
+    lastAdditionalRecordingDurationSecRef.current = recordingSecondsRef.current;
     setAdditionalRecordingPaused(false);
     clearRecordingTimer();
     if (additionalAudioRecorder) {
@@ -449,7 +493,9 @@ function GenerateDocumentContent() {
     recordingTimerRef.current = setInterval(() => {
       recordingSecondsRef.current += 1;
       const elapsed = recordingSecondsRef.current;
+      setAdditionalRecordingDisplaySec(elapsed);
       if (elapsed >= maxAudioSecondsRef.current) {
+        lastAdditionalRecordingDurationSecRef.current = elapsed;
         rec.stop();
         clearRecordingTimer();
         setAdditionalRecordingPaused(false);
@@ -796,10 +842,10 @@ function GenerateDocumentContent() {
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10 px-4">
         <div className="max-w-lg mx-auto text-center space-y-4">
           <p className="text-slate-600 dark:text-slate-400">
-            Cadastre pelo menos um paciente para gerar documentos.
+            Cadastre um paciente ao criar uma Nova Evolução; depois poderá gerar documentos aqui.
           </p>
           <Button asChild>
-            <Link href="/dashboard/patients/new">Novo paciente</Link>
+            <Link href="/dashboard/new-evolution">Nova Evolução</Link>
           </Button>
         </div>
       </div>
@@ -809,15 +855,6 @@ function GenerateDocumentContent() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4">
       <div className="max-w-4xl mx-auto">
-        <button
-          type="button"
-          onClick={() => router.back()}
-          className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white mb-6"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Voltar
-        </button>
-
         <h1 className="text-3xl font-bold mb-2 flex items-center gap-2">
           <FileText className="h-8 w-8 text-teal-500" />
           Gerar documento clínico
@@ -963,6 +1000,12 @@ function GenerateDocumentContent() {
               reviseWithAI={reviseWithAI}
               additionalRawTranscription={additionalRawTranscription}
               fileInputResetKey={attachFileInputKey}
+              recordingElapsedSeconds={
+                isAddingAudio ? additionalRecordingDisplaySec : undefined
+              }
+              recordingMaxSeconds={
+                isAddingAudio ? maxAudioSeconds : undefined
+              }
             />
 
             <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">

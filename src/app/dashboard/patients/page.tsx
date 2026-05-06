@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { 
-  ArrowLeft, 
   Users, 
   Calendar, 
   FileText, 
@@ -26,7 +24,6 @@ import { getMyPatients, deletePatient, type PatientWithLastEvolution } from "@/a
 type SortOption = 'alphabetical' | 'oldest' | 'newest';
 
 export default function PatientsPage() {
-  const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [patients, setPatients] = useState<PatientWithLastEvolution[]>([]);
   const [sortOption, setSortOption] = useState<SortOption>('newest');
@@ -135,19 +132,11 @@ export default function PatientsPage() {
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <div>
-            <div className="flex items-center gap-3 mb-2">
-              <button 
-                onClick={() => router.back()}
-                className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </button>
-              <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-3">
-                <Users className="h-8 w-8 text-blue-500" />
-                Meus Pacientes
-              </h1>
-            </div>
-            <p className="text-slate-600 dark:text-slate-400 ml-10">
+            <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 mb-2 flex items-center gap-3">
+              <Users className="h-8 w-8 text-blue-500" />
+              Meus Pacientes
+            </h1>
+            <p className="text-slate-600 dark:text-slate-400">
               Visualize e gerencie as evoluções dos seus pacientes
             </p>
           </div>

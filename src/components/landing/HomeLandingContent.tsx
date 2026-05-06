@@ -18,12 +18,24 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { professionOptions } from "@/lib/profession-options";
+import { cn } from "@/lib/utils";
 
-function NavAnchor({ href, children }: { href: string; children: ReactNode }) {
+function NavAnchor({
+  href,
+  children,
+  className,
+}: {
+  href: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <a
       href={href}
-      className="text-slate-600 transition-colors hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+      className={cn(
+        "text-slate-600 transition-colors hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400",
+        className,
+      )}
     >
       {children}
     </a>
@@ -196,13 +208,38 @@ export function HomeLandingContent() {
         </div>
         <nav
           aria-label="Seções da página"
-          className="container mx-auto flex max-w-6xl gap-4 overflow-x-auto py-2 text-sm font-medium md:hidden [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="container mx-auto grid max-w-6xl grid-cols-2 gap-2 px-3 py-3 md:hidden"
         >
-          <NavAnchor href="#como-funciona">Como funciona</NavAnchor>
-          <NavAnchor href="#para-quem">Para quem é</NavAnchor>
-          <NavAnchor href="#funcionalidades">Funcionalidades</NavAnchor>
-          <NavAnchor href="#seguranca">Segurança</NavAnchor>
-          <NavAnchor href="#faq">Dúvidas</NavAnchor>
+          <NavAnchor
+            href="#como-funciona"
+            className="block rounded-lg border border-slate-200/90 bg-white/90 px-2 py-2.5 text-center text-sm font-medium leading-snug shadow-sm dark:border-slate-700 dark:bg-slate-800/90 dark:shadow-none"
+          >
+            Como funciona
+          </NavAnchor>
+          <NavAnchor
+            href="#para-quem"
+            className="block rounded-lg border border-slate-200/90 bg-white/90 px-2 py-2.5 text-center text-sm font-medium leading-snug shadow-sm dark:border-slate-700 dark:bg-slate-800/90 dark:shadow-none"
+          >
+            Para quem é
+          </NavAnchor>
+          <NavAnchor
+            href="#funcionalidades"
+            className="block rounded-lg border border-slate-200/90 bg-white/90 px-2 py-2.5 text-center text-sm font-medium leading-snug shadow-sm dark:border-slate-700 dark:bg-slate-800/90 dark:shadow-none"
+          >
+            Funcionalidades
+          </NavAnchor>
+          <NavAnchor
+            href="#seguranca"
+            className="block rounded-lg border border-slate-200/90 bg-white/90 px-2 py-2.5 text-center text-sm font-medium leading-snug shadow-sm dark:border-slate-700 dark:bg-slate-800/90 dark:shadow-none"
+          >
+            Segurança
+          </NavAnchor>
+          <NavAnchor
+            href="#faq"
+            className="col-span-2 rounded-lg border border-slate-200/90 bg-white/90 px-2 py-2.5 text-center text-sm font-medium leading-snug shadow-sm dark:border-slate-700 dark:bg-slate-800/90 dark:shadow-none"
+          >
+            Dúvidas
+          </NavAnchor>
         </nav>
       </header>
 
@@ -230,9 +267,9 @@ export function HomeLandingContent() {
             <Link href="/register" className="w-full">
               <Button
                 size="lg"
-                className="w-full bg-blue-600 px-8 py-6 text-lg font-semibold text-white shadow-xl transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-2xl"
+                className="h-auto min-h-12 w-full whitespace-normal bg-blue-600 px-4 py-5 text-base font-semibold leading-snug text-white shadow-xl transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-2xl sm:px-8 sm:py-6 sm:text-lg"
               >
-                Não tem login? Cadastre-se e ganhe 14 dias grátis
+                Cadastre-se e aproveite 14 dias grátis
               </Button>
             </Link>
             <Button

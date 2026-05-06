@@ -6,10 +6,42 @@ import Link from "next/link";
 import Image from "next/image";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, Users, Plus, Activity, LogOut, Loader2, Shield, User, Sparkles, MessageSquareText, FileStack } from "lucide-react";
+import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, Sparkles, MessageSquareText, FileStack, CalendarDays, Lightbulb } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+
+const RECORDING_TIP_STEPS = [
+  {
+    light: encodeURI(
+      "/images/landing/screenshots/light/31- orient áudio 1 light.png",
+    ),
+    dark: encodeURI(
+      "/images/landing/screenshots/dark/31- orient áudio 1 dark.png",
+    ),
+    caption: "Inicie a gravação",
+  },
+  {
+    light: encodeURI(
+      "/images/landing/screenshots/light/32- orient áudio 2 light.png",
+    ),
+    dark: encodeURI(
+      "/images/landing/screenshots/dark/32- orient áudio 2 dark.png",
+    ),
+    caption: "Grave até 2 minutos e finalize",
+  },
+  {
+    light: encodeURI(
+      "/images/landing/screenshots/light/33- orient áudio 3 light.png",
+    ),
+    dark: encodeURI(
+      "/images/landing/screenshots/dark/33- orient áudio 3 dark.png",
+    ),
+    caption:
+      "Se quiser acrescentar mais conteúdos com áudio basta clicar nesse botão e gravar até 2 minutos, e repetir isso quantas vezes quiser",
+  },
+] as const;
 
 function DashboardContent() {
   const router = useRouter();
@@ -23,6 +55,9 @@ function DashboardContent() {
   const [isLoadingStats, setIsLoadingStats] = useState(true);
   const [plan, setPlan] = useState<"FREE" | "STARTER" | "PRO" | null>(null);
   const [isOwnerLifetimePro, setIsOwnerLifetimePro] = useState(false);
+  /** Última imagem das dicas: zoom por clique até novo clique ou sair da área da figura. */
+  const [recordingTipLastImagePinned, setRecordingTipLastImagePinned] =
+    useState(false);
 
   // Toast ao retornar do checkout Stripe
   useEffect(() => {
@@ -94,7 +129,9 @@ function DashboardContent() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8">
-        <div className="mb-8">
+        {/* Coluna centralizada no desktop (evita faixa vazia à direita) */}
+        <div className="mx-auto w-full max-w-2xl lg:max-w-3xl xl:max-w-6xl 2xl:max-w-7xl">
+          <div className="mb-8">
           <Link
             href="/dashboard"
             className="inline-flex items-center gap-2.5 mb-1.5"
@@ -124,10 +161,10 @@ function DashboardContent() {
           <p className="text-slate-600 dark:text-slate-400">
             Sistema inteligente para criação de evoluções clínicas
           </p>
-        </div>
+          </div>
 
         {/* Plano atual + link para planos */}
-        <div className="mb-6 max-w-2xl">
+        <div className="mb-6">
           <Link href="/dashboard/planos" className="group block">
             <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:shadow-md transition-shadow cursor-pointer">
               <CardContent className="py-4 flex items-center justify-between">
@@ -164,28 +201,157 @@ function DashboardContent() {
           </Link>
         </div>
 
-        <div className="flex flex-col gap-6 max-w-2xl">
-          {/* Card Nova Evolução - Destaque no Topo */}
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-            <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
-                <FileText className="w-5 h-5" />
-                Nova Evolução
-              </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
-                Crie uma nova evolução clínica usando reconhecimento de voz e IA
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Link href="/dashboard/new-evolution">
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white h-16 text-lg font-semibold shadow-lg hover:shadow-xl transition-all">
-                  <Plus className="w-5 h-5 mr-2" />
-                  Criar Evolução
-                </Button>
-              </Link>
-            </CardContent>
-          </Card>
+          <div className="flex flex-col gap-6 xl:grid xl:grid-cols-12 xl:items-stretch xl:gap-8">
+            {/* Em xl+: coluna esquerda em destaque. Abaixo de xl: mesma ordem vertical de antes. */}
+            <div className="flex flex-col gap-6 xl:col-span-5 xl:h-full xl:min-h-0">
+              <Card className="flex shrink-0 flex-col hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 xl:border-blue-200/90 xl:shadow-lg xl:shadow-blue-500/10 dark:xl:border-blue-700/40 dark:xl:shadow-blue-950/20 xl:min-h-[300px]">
+                <CardHeader className="text-center">
+                  <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+                    <FileText className="w-5 h-5" />
+                    Nova Evolução
+                  </CardTitle>
+                  <CardDescription className="text-slate-600 dark:text-slate-400">
+                    Crie uma nova evolução clínica usando reconhecimento de voz e IA
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-1 flex-col justify-center px-6 pb-6 pt-2 xl:pb-8">
+                  <Link
+                    href="/dashboard/new-evolution"
+                    className="group flex min-h-[7.5rem] w-full items-center justify-center gap-3 rounded-full bg-blue-600 px-6 py-5 text-white shadow-lg ring-4 ring-blue-500/25 transition hover:bg-blue-700 hover:ring-blue-400/35 active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:ring-blue-400/20 dark:focus-visible:ring-offset-slate-900 xl:min-h-[10rem] xl:gap-4 xl:py-8"
+                    aria-label="Criar evolução com áudio e IA"
+                  >
+                    <Mic className="h-6 w-6 shrink-0 xl:h-7 xl:w-7" strokeWidth={2.25} aria-hidden />
+                    <span className="text-lg font-semibold tracking-tight xl:text-xl">Criar Evolução</span>
+                  </Link>
+                </CardContent>
+              </Card>
 
+              <Card className="hidden min-h-0 flex-col gap-3 py-5 hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 xl:flex xl:flex-col">
+                <CardHeader className="text-center gap-1.5 px-6 pb-0 pt-0">
+                  <CardTitle className="flex items-center justify-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100 sm:text-lg">
+                    <Lightbulb className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    Dicas para a gravação
+                  </CardTitle>
+                  <CardDescription className="text-base leading-snug text-slate-600 dark:text-slate-400">
+                    Pequenos hábitos que melhoram a transcrição e o texto da evolução
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="px-6 pb-5 pt-0">
+                  <ul className="space-y-3 text-left text-base leading-relaxed text-slate-600 dark:text-slate-400">
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span>Prefira local silencioso e microfone próximo, sem ruído de ventilador ou teclado alto.</span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span>No início, diga o nome do paciente e o contexto (motivo da consulta ou evolução) para orientar a IA.</span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span>Fale em frases completas; pausas curtas entre tópicos ajudam na organização do texto.</span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span>Revise sempre o resultado antes de salvar — a IA apoia o registro, mas o critério clínico é seu.</span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span className="font-bold text-slate-800 dark:text-slate-100">
+                        Grave áudios de até 2 minutos, abaixo está o passo a passo para se precisar gravar um conteúdo que demanda mais tempo
+                      </span>
+                    </li>
+                  </ul>
+                  <div
+                    className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-3 sm:items-start"
+                    aria-label="Passo a passo para gravações mais longas"
+                  >
+                    {RECORDING_TIP_STEPS.map((step, index) => {
+                      const isLastStep = index === RECORDING_TIP_STEPS.length - 1;
+                      return (
+                      <figure
+                        key={`recording-tip-step-${index}`}
+                        className={cn(
+                          "flex flex-col gap-2.5",
+                          isLastStep && "group/lasttip relative",
+                        )}
+                        onMouseLeave={
+                          isLastStep
+                            ? () => setRecordingTipLastImagePinned(false)
+                            : undefined
+                        }
+                      >
+                        <div
+                          role={isLastStep ? "button" : undefined}
+                          tabIndex={isLastStep ? 0 : undefined}
+                          aria-pressed={
+                            isLastStep ? recordingTipLastImagePinned : undefined
+                          }
+                          aria-label={
+                            isLastStep
+                              ? recordingTipLastImagePinned
+                                ? "Reduzir imagem do passo 3"
+                                : "Ampliar imagem do passo 3 (clique ou passe o rato)"
+                              : undefined
+                          }
+                          onClick={
+                            isLastStep
+                              ? (e) => {
+                                  e.preventDefault();
+                                  setRecordingTipLastImagePinned((z) => !z);
+                                }
+                              : undefined
+                          }
+                          onKeyDown={
+                            isLastStep
+                              ? (e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setRecordingTipLastImagePinned((z) => !z);
+                                  }
+                                }
+                              : undefined
+                          }
+                          className={cn(
+                            "relative aspect-[4/3] w-full rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80",
+                            isLastStep &&
+                              "transition-transform duration-300 ease-out outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900",
+                            isLastStep &&
+                              recordingTipLastImagePinned &&
+                              "z-30 scale-[1.38] cursor-zoom-out overflow-visible shadow-2xl ring-2 ring-blue-500/35 dark:ring-blue-400/40",
+                            isLastStep &&
+                              !recordingTipLastImagePinned &&
+                              "cursor-zoom-in overflow-hidden hover:z-20 group-hover/lasttip:scale-[1.12] group-hover/lasttip:shadow-lg",
+                          )}
+                        >
+                          <Image
+                            src={step.light}
+                            alt={step.caption}
+                            fill
+                            className="object-contain object-top p-1 dark:hidden pointer-events-none"
+                            sizes="(min-width: 1280px) 240px, 50vw"
+                            unoptimized
+                          />
+                          <Image
+                            src={step.dark}
+                            alt={step.caption}
+                            fill
+                            className="hidden object-contain object-top p-1 dark:block pointer-events-none"
+                            sizes="(min-width: 1280px) 240px, 50vw"
+                            unoptimized
+                          />
+                        </div>
+                        <figcaption className="text-center text-sm leading-snug text-slate-600 dark:text-slate-400">
+                          {step.caption}
+                        </figcaption>
+                      </figure>
+                    );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="flex flex-col gap-6 xl:col-span-7">
           {/* Card Pacientes - Meio */}
           <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader className="text-center">
@@ -213,6 +379,26 @@ function DashboardContent() {
               <Link href="/dashboard/patients">
                 <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
                   Ver Todos
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+
+          {/* Card Agenda */}
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+                <CalendarDays className="w-5 h-5 text-blue-500" />
+                Agenda semanal
+              </CardTitle>
+              <CardDescription className="text-slate-600 dark:text-slate-400">
+                Visualize sua semana, feriados nacionais e faça marcações manuais
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Link href="/dashboard/agenda">
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                  Abrir agenda
                 </Button>
               </Link>
             </CardContent>
@@ -364,6 +550,8 @@ function DashboardContent() {
                 </>
               )}
             </Button>
+          </div>
+            </div>
           </div>
         </div>
       </div>

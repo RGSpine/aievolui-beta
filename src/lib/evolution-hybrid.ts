@@ -1,0 +1,139 @@
+import { generateEvolution } from "@/app/actions/ai";
+import { prisma } from "@/lib/prisma";
+import { canAnalyzeImages, canUseVisionInDocumentMerge } from "@/lib/plan-limits";
+
+export const ALLOWED_AUDIO_MIME = new Set([
+  "audio/webm",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/ogg",
+  "audio/wav",
+  "audio/x-m4a",
+]);
+export const ALLOWED_EXAM_MIME = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+]);
+
+export const MAX_AUDIO_BYTES = 40 * 1024 * 1024; // 40 MB
+export const MAX_EXAM_BYTES = 4 * 1024 * 1024; // 4 MB por ficheiro
+export const MAX_EXAM_FILES = 5;
+
+export const ASYNC_AUDIO_THRESHOLD_SECONDS = Number(
+  process.env.EVOLUTION_ASYNC_AUDIO_THRESHOLD_SECONDS || 180,
+);
+export const ASYNC_AUDIO_THRESHOLD_BYTES = Number(
+  process.env.EVOLUTION_ASYNC_AUDIO_THRESHOLD_BYTES || 6 * 1024 * 1024,
+);
+
+export type EvolutionExamPayload = {
+  base64: string;
+  mimeType: string;
+  fileName: string;
+};
+
+export type EvolutionAsyncRequestPayload = {
+  mergeMode: boolean;
+  existingContent?: string;
+  audioBase64: string | null;
+  audioMimeForModel: string | null;
+  examFiles: EvolutionExamPayload[];
+};
+
+export function resolveAudioMime(file: File): string {
+  const baseMime = (file.type || "").split(";")[0].trim().toLowerCase();
+  let resolvedMime = baseMime;
+  if (!resolvedMime || !ALLOWED_AUDIO_MIME.has(resolvedMime)) {
+    const name = (file.name || "").toLowerCase();
+    if (name.endsWith(".webm")) resolvedMime = "audio/webm";
+    else if (name.endsWith(".wav")) resolvedMime = "audio/wav";
+    else if (name.endsWith(".mp3")) resolvedMime = "audio/mpeg";
+    else if (name.endsWith(".m4a") || name.endsWith(".mp4")) resolvedMime = "audio/mp4";
+    else if (name.endsWith(".ogg")) resolvedMime = "audio/ogg";
+    else resolvedMime = "audio/webm";
+  }
+  return resolvedMime;
+}
+
+export async function normalizeExamFiles(files: File[]): Promise<EvolutionExamPayload[]> {
+  const out: EvolutionExamPayload[] = [];
+  for (const file of files) {
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    const base64 = buffer.toString("base64");
+
+    let mimeType = (file.type || "").split(";")[0].trim();
+    if (mimeType.toLowerCase() === "image/jpg") {
+      mimeType = "image/jpeg";
+    }
+    if (!mimeType || mimeType === "application/octet-stream") {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith(".pdf")) mimeType = "application/pdf";
+      else if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) mimeType = "image/jpeg";
+      else if (lower.endsWith(".png")) mimeType = "image/png";
+      else if (lower.endsWith(".webp")) mimeType = "image/webp";
+      else mimeType = "image/jpeg";
+    }
+    out.push({ base64, mimeType, fileName: file.name });
+  }
+  return out;
+}
+
+export function shouldUseAsyncAudioMode(args: {
+  hasAudio: boolean;
+  audioDurationSec?: number | null;
+  audioBytes?: number;
+}): boolean {
+  if (!args.hasAudio) return false;
+  if (typeof args.audioDurationSec === "number" && args.audioDurationSec >= ASYNC_AUDIO_THRESHOLD_SECONDS) {
+    return true;
+  }
+  if (typeof args.audioBytes === "number" && args.audioBytes >= ASYNC_AUDIO_THRESHOLD_BYTES) {
+    return true;
+  }
+  return false;
+}
+
+export async function runEvolutionFromPayload(
+  authUser: { id: string; email: string },
+  payload: EvolutionAsyncRequestPayload,
+) {
+  const { mergeMode, existingContent, audioBase64, audioMimeForModel, examFiles } = payload;
+  let planAllowsImageAnalysis = true;
+
+  if (examFiles.length > 0) {
+    const dbUser = await prisma.user.findFirst({
+      where: { OR: [{ authUserId: authUser.id }, { email: authUser.email }] },
+      select: { plan: true, email: true, isInfluencer: true },
+    });
+    if (dbUser) {
+      const proVision = canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer);
+      const mergeVision =
+        mergeMode &&
+        canUseVisionInDocumentMerge(dbUser.plan, dbUser.email, dbUser.isInfluencer);
+      const allowedVision = proVision || mergeVision;
+      if (!allowedVision) {
+        planAllowsImageAnalysis = false;
+        if (!audioBase64) {
+          throw new Error(
+            mergeMode
+              ? "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano STARTER ou superior."
+              : "A análise de exames por IA é exclusiva do plano PRO. Faça upgrade para usar esta funcionalidade.",
+          );
+        }
+      }
+    }
+  }
+
+  const examFilesForAI = planAllowsImageAnalysis && examFiles.length > 0 ? examFiles : undefined;
+  return generateEvolution(
+    audioBase64,
+    null,
+    examFilesForAI,
+    mergeMode && existingContent ? existingContent : undefined,
+    audioMimeForModel,
+  );
+}

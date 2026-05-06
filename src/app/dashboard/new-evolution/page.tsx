@@ -16,12 +16,14 @@ import { toast } from "sonner";
 import Lottie from "lottie-react";
 import recordingMicAnim from "@/assets/recording-mic.json";
 import Link from "next/link";
+import Image from "next/image";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import {
   EvolutionArtifactsReviewEditor,
   evolutionArtifactsForPersistence,
 } from "@/components/dashboard/EvolutionArtifactsReviewEditor";
 import { EvolutionEnrichmentTools } from "@/components/dashboard/EvolutionEnrichmentTools";
+import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
 import {
   EVOLUTION_ARTIFACTS_VERSION,
   type PatientHandoutStored,
@@ -31,13 +33,60 @@ import {
   fileExtensionForAudioBlob,
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
+import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
 
+/** Tutorial visual (31–33): só telemóvel; legenda do passo 3 mais curta que no desktop. */
+const MOBILE_RECORDING_TIP_STEPS = [
+  {
+    light: encodeURI(
+      "/images/landing/screenshots/light/31- orient áudio 1 light.png",
+    ),
+    dark: encodeURI(
+      "/images/landing/screenshots/dark/31- orient áudio 1 dark.png",
+    ),
+    caption: "Inicie a gravação",
+  },
+  {
+    light: encodeURI(
+      "/images/landing/screenshots/light/32- orient áudio 2 light.png",
+    ),
+    dark: encodeURI(
+      "/images/landing/screenshots/dark/32- orient áudio 2 dark.png",
+    ),
+    caption: "Grave até 2 minutos e finalize",
+  },
+  {
+    light: encodeURI(
+      "/images/landing/screenshots/light/33- orient áudio 3 light.png",
+    ),
+    dark: encodeURI(
+      "/images/landing/screenshots/dark/33- orient áudio 3 dark.png",
+    ),
+    caption:
+      "Clique nesse botão e grave até 2 minutos, e repetir isso quantas vezes quiser",
+  },
+] as const;
+
 type AppState = "initial" | "recording" | "processing" | "review";
+type EvolutionApiSuccess = {
+  nome?: string;
+  idade?: string;
+  dataAtendimento?: string;
+  queixa?: string;
+  diagnostico?: string;
+  conduta?: string;
+  technicalTranscription?: string;
+  transcricao_corrigida?: string;
+  examsAnalysis?: string;
+  clinicalMeta?: Record<string, string | undefined>;
+  professionalActions?: ProfessionalActionsStored;
+  patientHandout?: PatientHandoutStored;
+};
 
 /** Pré-carregamento do cronómetro antes de `getMyPlanLimits()` — alinhado ao FREE em `plan-limits`. */
-const FREE_AUDIO_DEFAULT_SECONDS = 5 * 60;
+const FREE_AUDIO_DEFAULT_SECONDS = 2 * 60;
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -200,6 +249,7 @@ function NewEvolutionPage() {
   // Modal de sucesso após gerar evolução ("Evolução feita! Agora você deseja:")
   const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [currentPlan, setCurrentPlan] = useState<"FREE" | "STARTER" | "PRO">("FREE");
   const attendanceDateInputRef = useRef<HTMLInputElement | null>(null);
   const todayIso = new Date().toISOString().split("T")[0]!;
 
@@ -213,6 +263,8 @@ function NewEvolutionPage() {
   });
 
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
+  const lastMainRecordingDurationSecRef = useRef(0);
+  const lastAdditionalRecordingDurationSecRef = useRef(0);
 
   // Pré-preencher dados do paciente se vindo da página de um paciente
   // Usa tanto searchParams (React) quanto window.location.search (fallback) para máxima robustez
@@ -269,6 +321,11 @@ function NewEvolutionPage() {
   const discardMainRecordingRef = useRef(false);
   /** Idem para o gravador de áudio adicional no formulário (merge). */
   const discardAdditionalRecordingRef = useRef(false);
+  /** Permite retentativas da Web Speech só enquanto a gravação principal está ativa. */
+  const allowMainLiveSpeechRef = useRef(false);
+  const mainLiveSpeechNetworkRetriesRef = useRef(0);
+  const allowAdditionalLiveSpeechRef = useRef(false);
+  const additionalLiveSpeechNetworkRetriesRef = useRef(0);
 
   useEffect(() => {
     getMyPlanLimits().then((res) => {
@@ -276,6 +333,9 @@ function NewEvolutionPage() {
         const secs = res.limits.maxAudioMinutes * 60;
         setMaxAudioSeconds(secs);
         maxAudioSecondsRef.current = secs;
+        if (res.plan === "FREE" || res.plan === "STARTER" || res.plan === "PRO") {
+          setCurrentPlan(res.plan);
+        }
       }
     });
   }, []);
@@ -294,7 +354,14 @@ function NewEvolutionPage() {
   // Verificar se há pacientes com nomes similares (apenas no fluxo de novos pacientes)
   const checkSimilarPatients = async (nome: string) => {
     // Só verifica se NÃO veio da página do paciente e se o nome tem pelo menos 2 caracteres
-    if (cameFromPatientPage.current || !nome || nome.trim().length < 2) return;
+    if (
+      cameFromPatientPage.current ||
+      currentPlan === "FREE" ||
+      !nome ||
+      nome.trim().length < 2
+    ) {
+      return;
+    }
     
     try {
       const result = await findSimilarPatients(nome);
@@ -455,10 +522,31 @@ function NewEvolutionPage() {
 
         recognitionInstance.onerror = (event: SpeechRecognitionErrorEvent) => {
           console.error("Erro no reconhecimento de voz:", event.error);
+          if (!allowMainLiveSpeechRef.current) return;
+          const code = event.error;
+          if (code !== "network" && code !== "aborted") return;
+          if (mainLiveSpeechNetworkRetriesRef.current >= 5) {
+            toast.warning("Transcrição ao vivo: serviço temporariamente indisponível.", {
+              description:
+                "A gravação do microfone continua; só o texto em tempo real pode falhar. O áudio enviado à IA não depende disto.",
+              duration: 8000,
+            });
+            return;
+          }
+          mainLiveSpeechNetworkRetriesRef.current += 1;
+          window.setTimeout(() => {
+            if (!allowMainLiveSpeechRef.current) return;
+            try {
+              recognitionInstance.start();
+            } catch {
+              /* já ativo */
+            }
+            toast.info("A retomar transcrição ao vivo…", { duration: 2500 });
+          }, 1200);
         };
 
         recognitionInstance.onend = () => {
-          // Não reiniciar automaticamente
+          // Não reiniciar automaticamente (exceto retentativas em onerror)
         };
 
         setRecognition(recognitionInstance);
@@ -497,6 +585,7 @@ function NewEvolutionPage() {
       setMainRecordingPaused(false);
       setRawTranscription("");
       finalTranscriptRef.current = "";
+      lastMainRecordingDurationSecRef.current = 0;
       
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorderOpts = getSupportedRecorderMimeOptions();
@@ -523,7 +612,7 @@ function NewEvolutionPage() {
           (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
           "audio/webm";
         const audioBlob = new Blob(chunks, { type: baseMime || "audio/webm" });
-        processAudio(audioBlob);
+        processAudio(audioBlob, lastMainRecordingDurationSecRef.current || undefined);
       };
 
       recorder.start();
@@ -537,6 +626,8 @@ function NewEvolutionPage() {
         const elapsed = recordingSecondsRef.current;
         setRecordingSeconds(elapsed);
         if (elapsed >= maxAudioSecondsRef.current) {
+          lastMainRecordingDurationSecRef.current = elapsed;
+          allowMainLiveSpeechRef.current = false;
           recorder.stop();
           if (recognition) recognition.stop();
           clearRecordingTimer();
@@ -549,6 +640,8 @@ function NewEvolutionPage() {
         }
       }, 1000);
       
+      allowMainLiveSpeechRef.current = true;
+      mainLiveSpeechNetworkRetriesRef.current = 0;
       if (recognition) {
         try {
           recognition.start();
@@ -564,6 +657,8 @@ function NewEvolutionPage() {
   };
 
   const stopRecording = () => {
+    allowMainLiveSpeechRef.current = false;
+    lastMainRecordingDurationSecRef.current = recordingSecondsRef.current;
     setMainRecordingPaused(false);
     clearRecordingTimer();
     if (mediaRecorder) {
@@ -592,6 +687,7 @@ function NewEvolutionPage() {
       return;
     }
     stopRecordingTimerOnly();
+    allowMainLiveSpeechRef.current = false;
     if (recognition) {
       try {
         recognition.stop();
@@ -619,6 +715,8 @@ function NewEvolutionPage() {
       const elapsed = recordingSecondsRef.current;
       setRecordingSeconds(elapsed);
       if (elapsed >= maxAudioSecondsRef.current) {
+        lastMainRecordingDurationSecRef.current = elapsed;
+        allowMainLiveSpeechRef.current = false;
         rec.stop();
         if (recognition) {
           try {
@@ -636,6 +734,8 @@ function NewEvolutionPage() {
         });
       }
     }, 1000);
+    allowMainLiveSpeechRef.current = true;
+    mainLiveSpeechNetworkRetriesRef.current = 0;
     if (recognition) {
       try {
         recognition.start();
@@ -648,6 +748,7 @@ function NewEvolutionPage() {
 
   /** Para e descarta o áudio em andamento; volta à tela inicial de gravação (sem enviar à API). */
   const discardMainRecording = () => {
+    allowMainLiveSpeechRef.current = false;
     clearRecordingTimer();
     if (recognition) {
       try {
@@ -681,13 +782,16 @@ function NewEvolutionPage() {
     });
   };
 
-  const processAudio = async (audioBlob: Blob) => {
+  const processAudio = async (audioBlob: Blob, audioDurationSec?: number) => {
     setIsExamsOnlyMode(false); // Marcar que estamos processando áudio
     try {
       // Criar FormData para enviar áudio e arquivos de exame
       const formData = new FormData();
       const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
       formData.append("audio", audioBlob, `recording.${ext}`);
+      if (typeof audioDurationSec === "number" && audioDurationSec > 0) {
+        formData.append("audioDurationSec", String(audioDurationSec));
+      }
 
       // Adicionar arquivos de exame ao FormData
       examFiles.forEach((file) => {
@@ -699,6 +803,48 @@ function NewEvolutionPage() {
         method: 'POST',
         body: formData,
       });
+
+      if (response.status === 202) {
+        const queued = await response.json();
+        const jobId = queued?.jobId;
+        if (!jobId) {
+          throw new Error("Job assíncrono não retornou identificador.");
+        }
+        toast.info("Áudio longo enviado", {
+          description: "Processando em segundo plano. Aguarde alguns instantes.",
+        });
+        const asyncResult = (await pollEvolutionJobUntilDone(jobId)) as EvolutionApiSuccess;
+        const data = asyncResult;
+
+        setPatientData(prev => ({
+          ...prev,
+          nome: (cameFromPatientPage.current && prev.nome) ? prev.nome : (data.nome || prev.nome),
+          idade: (cameFromPatientPage.current && prev.idade) ? prev.idade : (data.idade || prev.idade),
+          dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
+          queixa: data.queixa || prev.queixa,
+          diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
+          conduta: data.conduta || prev.conduta
+        }));
+        setTranscription(data.technicalTranscription || data.transcricao_corrigida || "");
+        setExamsText(data.examsAnalysis || "");
+        evolutionExtrasRef.current = {
+          clinicalMeta: data.clinicalMeta as Record<string, string | undefined> | undefined,
+          professionalActions: data.professionalActions,
+          patientHandout: data.patientHandout,
+        };
+        setReviewProfessionalActions(
+          data.professionalActions ?? { v: EVOLUTION_ARTIFACTS_VERSION, items: [] }
+        );
+        setReviewPatientHandout(
+          data.patientHandout ?? { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] }
+        );
+        setIsProcessing(false);
+        setState("review");
+        setStep('form');
+        const nomeFinal = (cameFromPatientPage.current && patientData.nome) ? patientData.nome : (data.nome || patientData.nome);
+        checkSimilarPatients(nomeFinal);
+        return;
+      }
       
       if (!response.ok) {
         const errorData = await response.json();
@@ -754,7 +900,13 @@ function NewEvolutionPage() {
       checkSimilarPatients(nomeFinal);
     } catch (error) {
       console.error(error);
-      alert("Erro ao processar áudio. Tente novamente.");
+      const msg =
+        error instanceof Error ? error.message : "Erro ao processar áudio.";
+      toast.error(msg, {
+        description:
+          "Áudio longo pode demorar vários minutos. Se viu limite de espera, o servidor pode ainda estar a processar.",
+        duration: 12_000,
+      });
       setIsProcessing(false);
       setState("initial");
     }
@@ -867,6 +1019,7 @@ function NewEvolutionPage() {
       setAdditionalRecordingPaused(false);
       setAdditionalRawTranscription("");
       additionalFinalTranscriptRef.current = "";
+      lastAdditionalRecordingDurationSecRef.current = 0;
       
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorderOpts = getSupportedRecorderMimeOptions();
@@ -894,7 +1047,7 @@ function NewEvolutionPage() {
           (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
           "audio/webm";
         const audioBlob = new Blob(chunks, { type: baseMime || "audio/webm" });
-        processAdditionalAudio(audioBlob);
+        processAdditionalAudio(audioBlob, lastAdditionalRecordingDurationSecRef.current || undefined);
       };
 
       recorder.start();
@@ -908,6 +1061,7 @@ function NewEvolutionPage() {
         const elapsed = recordingSecondsRef.current;
         setRecordingSeconds(elapsed);
         if (elapsed >= maxAudioSecondsRef.current) {
+          lastAdditionalRecordingDurationSecRef.current = elapsed;
           recorder.stop();
           clearRecordingTimer();
           setAdditionalRecordingPaused(false);
@@ -944,6 +1098,32 @@ function NewEvolutionPage() {
             setAdditionalRawTranscription(finalTranscript + interimTranscript);
           };
 
+          recognitionInstance.onerror = (event: SpeechRecognitionErrorEvent) => {
+            console.error("Erro no reconhecimento de voz (áudio adicional):", event.error);
+            if (!allowAdditionalLiveSpeechRef.current) return;
+            const code = event.error;
+            if (code !== "network" && code !== "aborted") return;
+            if (additionalLiveSpeechNetworkRetriesRef.current >= 5) {
+              toast.warning("Transcrição ao vivo (adicional): serviço indisponível.", {
+                description: "A gravação continua; o áudio enviado à IA não depende disto.",
+                duration: 8000,
+              });
+              return;
+            }
+            additionalLiveSpeechNetworkRetriesRef.current += 1;
+            window.setTimeout(() => {
+              if (!allowAdditionalLiveSpeechRef.current) return;
+              try {
+                recognitionInstance.start();
+              } catch {
+                /* */
+              }
+              toast.info("A retomar transcrição ao vivo…", { duration: 2500 });
+            }, 1200);
+          };
+
+          allowAdditionalLiveSpeechRef.current = true;
+          additionalLiveSpeechNetworkRetriesRef.current = 0;
           recognitionInstance.start();
           setAdditionalRecognition(recognitionInstance);
         }
@@ -958,6 +1138,8 @@ function NewEvolutionPage() {
   };
 
   const stopAdditionalRecording = () => {
+    allowAdditionalLiveSpeechRef.current = false;
+    lastAdditionalRecordingDurationSecRef.current = recordingSecondsRef.current;
     setAdditionalRecordingPaused(false);
     clearRecordingTimer();
     if (additionalAudioRecorder) {
@@ -986,6 +1168,7 @@ function NewEvolutionPage() {
       return;
     }
     stopRecordingTimerOnly();
+    allowAdditionalLiveSpeechRef.current = false;
     if (additionalRecognition) {
       try {
         additionalRecognition.stop();
@@ -1013,6 +1196,7 @@ function NewEvolutionPage() {
       const elapsed = recordingSecondsRef.current;
       setRecordingSeconds(elapsed);
       if (elapsed >= maxAudioSecondsRef.current) {
+        lastAdditionalRecordingDurationSecRef.current = elapsed;
         rec.stop();
         clearRecordingTimer();
         setAdditionalRecordingPaused(false);
@@ -1023,6 +1207,8 @@ function NewEvolutionPage() {
         });
       }
     }, 1000);
+    allowAdditionalLiveSpeechRef.current = true;
+    additionalLiveSpeechNetworkRetriesRef.current = 0;
     if (additionalRecognition) {
       try {
         additionalRecognition.start();
@@ -1034,6 +1220,7 @@ function NewEvolutionPage() {
   };
 
   const discardAdditionalRecording = () => {
+    allowAdditionalLiveSpeechRef.current = false;
     clearRecordingTimer();
     if (additionalRecognition) {
       try {
@@ -1069,18 +1256,78 @@ function NewEvolutionPage() {
   };
 
   // Processar áudio adicional e mesclar com texto existente
-  const processAdditionalAudio = async (audioBlob: Blob) => {
+  const processAdditionalAudio = async (audioBlob: Blob, audioDurationSec?: number) => {
     try {
       const formData = new FormData();
       const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
       formData.append("audio", audioBlob, `recording.${ext}`);
       formData.append('existingContent', transcription || "");
       formData.append('mergeMode', 'true');
+      if (typeof audioDurationSec === "number" && audioDurationSec > 0) {
+        formData.append("audioDurationSec", String(audioDurationSec));
+      }
       
       const response = await fetch('/api/evolution', {
         method: 'POST',
         body: formData,
       });
+
+      if (response.status === 202) {
+        const queued = await response.json();
+        const jobId = queued?.jobId;
+        if (!jobId) {
+          throw new Error("Job assíncrono não retornou identificador.");
+        }
+        toast.info("Áudio adicional longo enviado", {
+          description: "A IA está processando em segundo plano.",
+        });
+        const data = (await pollEvolutionJobUntilDone(jobId)) as EvolutionApiSuccess;
+        setPatientData(prev => ({
+          ...prev,
+          nome: prev.nome || data.nome || "",
+          idade: prev.idade || data.idade || "",
+          dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
+          queixa: prev.queixa || data.queixa || "",
+          diagnostico: prev.diagnostico || data.diagnostico || "",
+          conduta: prev.conduta || data.conduta || ""
+        }));
+        const newTranscription = data.technicalTranscription || data.transcricao_corrigida || "";
+        if (newTranscription) {
+          setTranscription((prev) => {
+            if (!prev?.trim()) return newTranscription;
+            // Se o modelo devolveu o texto completo mesclado, substitui (evita duplicação).
+            const prevHead = prev.trim().slice(0, 180);
+            if (prevHead && newTranscription.includes(prevHead)) {
+              return newTranscription;
+            }
+            // Fallback: quando vier apenas o delta, mantém comportamento de append.
+            return `${prev}\n\n--- Informações adicionais (áudio) ---\n\n${newTranscription}`;
+          });
+        }
+        evolutionExtrasRef.current = {
+          ...evolutionExtrasRef.current,
+          clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
+          professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
+          patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
+        };
+        setReviewProfessionalActions(
+          evolutionExtrasRef.current.professionalActions ?? {
+            v: EVOLUTION_ARTIFACTS_VERSION,
+            items: [],
+          }
+        );
+        setReviewPatientHandout(
+          evolutionExtrasRef.current.patientHandout ?? {
+            v: EVOLUTION_ARTIFACTS_VERSION,
+            bullets: [],
+          }
+        );
+        setAdditionalRawTranscription("");
+        toast.success("Áudio processado!", {
+          description: "As informações foram adicionadas à evolução.",
+        });
+        return;
+      }
       
       if (!response.ok) {
         const errorData = await response.json();
@@ -1103,9 +1350,15 @@ function NewEvolutionPage() {
       // Mesclar transcrição (adicionar ao existente)
       const newTranscription = data.technicalTranscription || data.transcricao_corrigida || "";
       if (newTranscription) {
-        setTranscription(prev => {
-          if (!prev) return newTranscription;
-          return prev + "\n\n--- Informações adicionais (áudio) ---\n\n" + newTranscription;
+        setTranscription((prev) => {
+          if (!prev?.trim()) return newTranscription;
+          // Se o modelo devolveu o texto completo mesclado, substitui (evita duplicação).
+          const prevHead = prev.trim().slice(0, 180);
+          if (prevHead && newTranscription.includes(prevHead)) {
+            return newTranscription;
+          }
+          // Fallback: quando vier apenas o delta, mantém comportamento de append.
+          return `${prev}\n\n--- Informações adicionais (áudio) ---\n\n${newTranscription}`;
         });
       }
 
@@ -1134,7 +1387,10 @@ function NewEvolutionPage() {
       });
     } catch (error) {
       console.error(error);
-      toast.error("Erro ao processar áudio adicional");
+      toast.error(
+        error instanceof Error ? error.message : "Erro ao processar áudio adicional",
+        { duration: 12_000 },
+      );
     } finally {
       setIsProcessingAdditional(false);
     }
@@ -1537,6 +1793,46 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       Dicas para a melhor gravação
                     </Link>
                   </div>
+
+                  {/* Passo a passo áudio longo: só abaixo de xl (telemóvel); acima do card de instruções */}
+                  <div
+                    className="xl:hidden w-full space-y-3 rounded-xl border border-slate-200 bg-slate-50/95 p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900/70 dark:shadow-none"
+                    aria-label="Passo a passo para gravações mais longas no telemóvel"
+                  >
+                    <p className="px-0.5 text-center text-xs font-bold leading-snug text-slate-800 dark:text-slate-100 sm:text-sm">
+                      Grave áudios de até 2 minutos, abaixo está o passo a passo para se precisar gravar um conteúdo que demanda mais tempo
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+                      {MOBILE_RECORDING_TIP_STEPS.map((step, idx) => (
+                        <figure
+                          key={`mobile-rec-tip-${idx}`}
+                          className="flex min-w-0 flex-col gap-1 sm:gap-1.5"
+                        >
+                          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-600 dark:bg-slate-800/90">
+                            <Image
+                              src={step.light}
+                              alt={step.caption}
+                              fill
+                              className="object-contain object-top p-0.5 dark:hidden sm:p-1"
+                              sizes="(max-width: 768px) 28vw, 200px"
+                              unoptimized
+                            />
+                            <Image
+                              src={step.dark}
+                              alt={step.caption}
+                              fill
+                              className="hidden object-contain object-top p-0.5 dark:block sm:p-1"
+                              sizes="(max-width: 768px) 28vw, 200px"
+                              unoptimized
+                            />
+                          </div>
+                          <figcaption className="text-center text-[10px] leading-tight text-slate-600 dark:text-slate-400 sm:text-xs sm:leading-snug">
+                            {step.caption}
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  </div>
                   
                   {/* Card com instruções */}
                   <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 w-full">
@@ -1668,11 +1964,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         {mainRecordingPaused ? "Gravação em pausa" : "Gravando..."}
                       </p>
                     </div>
-                    <p className="text-slate-500 dark:text-slate-400 text-sm tabular-nums">
-                      {String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')}
-                      {" / "}
-                      {maxAudioSeconds >= 3600 ? "∞" : `${String(Math.floor(maxAudioSeconds / 60)).padStart(2, '0')}:00`}
-                    </p>
+                    <RecordingDurationMarker
+                      elapsedSeconds={recordingSeconds}
+                      maxSeconds={maxAudioSeconds}
+                    />
                     <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
                       {mainRecordingPaused ? (
                         <>
@@ -1881,6 +2176,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               reviseWithAI={reviseWithAI}
               additionalRawTranscription={additionalRawTranscription}
               fileInputResetKey={attachFileInputKey}
+              recordingElapsedSeconds={
+                isAddingAudio ? recordingSeconds : undefined
+              }
+              recordingMaxSeconds={
+                isAddingAudio ? maxAudioSeconds : undefined
+              }
+              showAudioButton
             />
           )}
 
@@ -2066,6 +2368,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               reviseWithAI={reviseWithAI}
               additionalRawTranscription={additionalRawTranscription}
               fileInputResetKey={attachFileInputKey}
+              recordingElapsedSeconds={
+                isAddingAudio ? recordingSeconds : undefined
+              }
+              recordingMaxSeconds={
+                isAddingAudio ? maxAudioSeconds : undefined
+              }
+              showAudioButton={currentPlan !== "FREE"}
             />
           )}
 
@@ -2293,29 +2602,54 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       {showEvolutionSuccessModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 dark:bg-black/70">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl max-w-md w-full p-6 space-y-5">
+            <div className="flex justify-end -mt-1 -mr-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowEvolutionSuccessModal(false)}
+                className="h-8 w-8 text-slate-500 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white"
+                aria-label="Fechar opções de navegação"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
             <p className="text-center text-lg font-semibold text-slate-800 dark:text-slate-100">
               Evolução feita! Agora você deseja:
             </p>
             <div className="flex flex-col gap-3">
               <Button
-                onClick={() => router.push('/dashboard/new-evolution')}
+                type="button"
+                onClick={() => {
+                  setShowEvolutionSuccessModal(false);
+                  // Mesmo path: forçar navegação completa para reiniciar o fluxo.
+                  window.location.assign("/dashboard/new-evolution");
+                }}
                 className="w-full bg-blue-600 hover:bg-blue-700 text-white gap-2"
                 size="lg"
               >
                 <FileText className="h-4 w-4" />
-                Ir para Nova Evolução
+                Fazer outra evolução
               </Button>
               <Button
-                onClick={() => router.push('/dashboard/patients')}
-                className="w-full bg-slate-600 hover:bg-slate-700 dark:bg-slate-500 dark:hover:bg-slate-600 text-white gap-2"
+                type="button"
+                onClick={() => {
+                  setShowEvolutionSuccessModal(false);
+                  router.push("/dashboard/patients");
+                }}
+                className="w-full bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-600 text-white gap-2"
                 size="lg"
               >
                 <Users className="h-4 w-4" />
                 Ir para Pacientes
               </Button>
               <Button
-                onClick={() => router.push('/dashboard')}
-                className="w-full bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-900 dark:text-slate-100 gap-2"
+                type="button"
+                onClick={() => {
+                  setShowEvolutionSuccessModal(false);
+                  router.push("/dashboard");
+                }}
+                className="w-full bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white gap-2"
                 size="lg"
               >
                 <LayoutDashboard className="h-4 w-4" />

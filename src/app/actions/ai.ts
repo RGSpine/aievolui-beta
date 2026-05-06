@@ -88,6 +88,61 @@ function extractFirstJsonObject(text: string): string | null {
   return null;
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Remove blocos/linhas de identificação do paciente do corpo da evolução técnica.
+ * Esses dados já são expostos nos campos estruturados (nome, idade, etc.).
+ */
+function sanitizeTechnicalNarrative(
+  raw: string | undefined,
+  nome?: string,
+  idade?: string,
+): string {
+  if (!raw) return "";
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((line) => {
+      const normalized = line
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+      if (!normalized) return true;
+      if (/^evolucao clinica/i.test(normalized)) return false;
+      if (/^evolucao clinica fisioterapeutica/i.test(normalized)) return false;
+      if (/^identificacao do paciente/i.test(normalized)) return false;
+      if (/^paciente:\s*/i.test(normalized)) return false;
+      if (/^idade:\s*/i.test(normalized)) return false;
+      if (/^perfil:\s*/i.test(normalized)) return false;
+      return true;
+    });
+  let out = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+  // Remove frase inicial de identificação (ex.: "Paciente X, 42 anos, ...")
+  if (nome?.trim()) {
+    const nomeEsc = escapeRegExp(nome.trim());
+    out = out.replace(new RegExp(`^paciente\\s+${nomeEsc}\\s*,?\\s*`, "i"), "");
+    out = out.replace(new RegExp(`^${nomeEsc}\\s*,?\\s*`, "i"), "");
+  }
+  // Remove padrões comuns no início: "Paciente, 42 anos, ..." / "Paciente de 42 anos, ..."
+  out = out.replace(/^paciente\s*,\s*\d{1,3}\s*anos\s*,?\s*/i, "");
+  out = out.replace(/^paciente\s+de\s+\d{1,3}\s*anos\s*,?\s*/i, "");
+  if (idade?.trim()) {
+    const idadeEsc = escapeRegExp(idade.trim());
+    out = out.replace(new RegExp(`^${idadeEsc}\\s*,?\\s*`, "i"), "");
+    out = out.replace(new RegExp(`^paciente\\s*,?\\s*${idadeEsc}\\s*,?\\s*`, "i"), "");
+    out = out.replace(new RegExp(`^paciente\\s+de\\s+${idadeEsc}\\s*,?\\s*`, "i"), "");
+  } else {
+    out = out.replace(/^\d{1,3}\s*anos\s*,?\s*/i, "");
+  }
+
+  return out.trim();
+}
+
 // Métricas clínicas estruturadas para a "Evolução Visual"
 export interface VisualMetric {
   name: string; // Ex.: "Dor (EVA)", "Total SF-36", "Carga (kg)"
@@ -312,6 +367,16 @@ Responda APENAS com um objeto JSON valido:
       data.transcricao_corrigida = data.technicalTranscription;
     } else if (!data.technicalTranscription && data.transcricao_corrigida) {
       data.technicalTranscription = data.transcricao_corrigida;
+    }
+
+    const cleanedTechnical = sanitizeTechnicalNarrative(
+      data.technicalTranscription,
+      data.nome,
+      data.idade,
+    );
+    if (cleanedTechnical) {
+      data.technicalTranscription = cleanedTechnical;
+      data.transcricao_corrigida = cleanedTechnical;
     }
     
     if (!data.examsAnalysis) {
@@ -689,7 +754,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "diagnostico": "string ou vazio (conclusao dos exames)",
   "conduta": "string ou vazio (recomendacoes dos laudos)",
   "transcricao_corrigida": "texto da evolucao baseada nos exames",
-  "technicalTranscription": "texto completo da evolucao baseada nos achados dos exames, em portugues formal e tecnico. SEM markdown. Apenas texto limpo e profissional",
+  "technicalTranscription": "texto completo da evolucao baseada nos achados dos exames, em portugues formal e tecnico. SEM markdown. Apenas texto limpo e profissional. Nao repetir bloco de identificacao do paciente (nome/idade/perfil).",
   "examsAnalysis": "resumo detalhado dos achados clinicos dos exames: valores, referencias, conclusoes. SEM markdown, texto limpo e profissional",
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER acima ... },
   "hasProfessionalActions": false,
@@ -704,6 +769,8 @@ REGRA DE TEXTO LIMPO:
 - Use texto limpo e profissional
 - Se alguma informacao nao estiver presente, use string vazia ""
 - Nao invente informacoes que nao estao nos exames
+- Nao inclua bloco de identificacao do paciente (nome/idade/perfil) em technicalTranscription/transcricao_corrigida; isso vai nos campos estruturados.
+- NUNCA inicie technicalTranscription/transcricao_corrigida com "Paciente, X anos" ou variantes; comece direto pela anamnese/evolucao.
 - OBRIGATORIO: Preencha o campo "clinicalMeta" conforme instrucao do CLINICAL TAGGER`;
 
     /** Modo documento: só anexos + merge — prompt curto e JSON mínimo (menos falhas e timeout). */
@@ -780,7 +847,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "diagnostico": "string ou vazio",
   "conduta": "string ou vazio",
   "transcricao_corrigida": "texto da evolucao tecnica (para compatibilidade - use o mesmo texto de technicalTranscription)",
-  "technicalTranscription": "texto completo da evolucao reescrito e corrigido em portugues formal e tecnico, SEM markdown, SEM negrito, SEM titulos com ##. Apenas texto limpo e profissional",
+  "technicalTranscription": "texto completo da evolucao reescrito e corrigido em portugues formal e tecnico, SEM markdown, SEM negrito, SEM titulos com ##. Apenas texto limpo e profissional. Nao repetir bloco de identificacao do paciente (nome/idade/perfil).",
   "examsAnalysis": "${filesToProcess.length > 0 ? 'resumo conciso dos achados clinicos dos exames anexados, valores de referencia, conclusoes dos laudos e correlacao com o audio. SEM markdown, texto limpo e profissional. Se os arquivos nao forem legiveis, use string vazia' : 'string vazia se nao houver exames anexados'}",
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER ... },
   "hasProfessionalActions": false,
@@ -795,6 +862,8 @@ REGRA DE TEXTO LIMPO:
 - Use texto limpo e profissional
 - Se alguma informacao nao estiver presente, use string vazia ""
 - Nao invente informacoes que nao estao no texto original
+- Nao inclua bloco de identificacao do paciente (nome/idade/perfil) em technicalTranscription/transcricao_corrigida; isso vai nos campos estruturados.
+- NUNCA inicie technicalTranscription/transcricao_corrigida com "Paciente, X anos" ou variantes; comece direto pela anamnese/evolucao.
 ${filesToProcess.length > 0 ? `- OBRIGATORIO: Se houver ${filesToProcess.length > 1 ? 'exames anexos' : 'exame anexo'}, preencha o campo "examsAnalysis" com os dados extraidos ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}. Mantenha "technicalTranscription" apenas com a evolucao do audio.` : ''}
 - OBRIGATORIO: Preencha o campo "clinicalMeta" conforme instrucao do CLINICAL TAGGER no System Prompt
 
@@ -853,13 +922,31 @@ Audio fornecido`;
       console.log(`📤 [DEBUG] Payload final (SOMENTE EXAMES): ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s), SEM áudio)`);
     }
 
-    const multimodalTimeoutMs = 180_000;
+    // Evita timeout artificial em áudios mais longos (relato recorrente ~3 min).
+    // Mantemos teto abaixo do maxDuration da rota para não estourar o serverless.
+    const approxAudioBytes = audioBase64 ? Math.floor((audioBase64.length * 3) / 4) : 0;
+    const multimodalTimeoutMs = audioBase64
+      ? approxAudioBytes >= 12 * 1024 * 1024
+        ? 285_000
+        : approxAudioBytes >= 6 * 1024 * 1024
+          ? 255_000
+          : 210_000
+      : 180_000;
     const useJsonMime = process.env.GEMINI_EVOLUTION_JSON_MIME === "1";
 
+    const preferFastModelForLongAudio =
+      !!audioBase64 && approxAudioBytes >= 6 * 1024 * 1024;
     const visionModelOrder =
       isExamsOnly && isMergeMode && filesToProcess.length > 0
         ? getDocumentMergeVisionModelIds()
-        : undefined;
+        : preferFastModelForLongAudio
+          ? getDocumentMergeVisionModelIds()
+          : undefined;
+    if (audioBase64) {
+      console.log(
+        `[generateEvolution] audioBytes≈${approxAudioBytes} timeoutMs=${multimodalTimeoutMs} preferFast=${preferFastModelForLongAudio}`,
+      );
+    }
 
     const { result, modelUsed } = await generateContentSafeWithModelFallback(
       {

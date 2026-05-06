@@ -1,0 +1,156 @@
+---
+name: agenda-profissional-brasil-google
+description: >-
+  Agenda própria do profissional (timezone Brasil, feriados nacionais), resolução
+  temporal em pt-BR, anti-conflito no servidor, áudio para marcações, relatórios
+  curtos e cruzamento com evoluções; fase posterior sync opcional Google Calendar
+  sobre OAuth já existente. Usar ao modelar Prisma/Appointment, prompts de IA para
+  agendamento por voz, UI de calendário, feriados BR, rate limit, ou integração
+  Calendar API. Gatilhos: agenda profissional, agendar por áudio, conflito de horário,
+  amanhã próxima semana feriado nacional, quantos pacientes amanhã, Google Calendar sync.
+---
+
+# Agenda profissional (Brasil) + Google (fase 2)
+
+## Objetivo
+
+Orientar implementação de uma **agenda própria** como fonte de verdade — calendário civil **brasileiro** (timezone padrão `America/Sao_Paulo` ou configurável por profissional), **feriados nacionais** visíveis nas vistas e na lógica de disponibilidade — e, depois, **sincronização opcional** com Google Calendar reutilizando **OAuth Google** já presente no projeto (`next-auth` + escopos adicionais na fase 2).
+
+Complementar: **marcações por áudio** (intenção → dados estruturados → validação servidor), **relatórios** entregues como **notificações de texto curto**, e **métricas** cruzando agenda com **evoluções** já persistidas.
+
+## Princípios arquiteturais (não negociáveis)
+
+1. **Fonte de verdade**: eventos de consulta vivem no **Prisma** (ou equivalente servidor). A LLM **propõe** `patientId`/`patientHint`, `start`, `end`, `title`; o **servidor** confirma identidade do paciente, timezone e **livre/ocupado** em transação ou query com exclusão mútua.
+2. **Anti-conflito**: nunca confiar na LLM para “estar livre”. Resposta de conflito clara ao utilizador (e ao modelo, se retry): *slot indisponível*, com **sugestão opcional** de horários adjacentes gerada por código (não inventada pela modelo).
+3. **LGPD / segurança**: rotas e Server Actions autenticadas; `body`/FormData com **Zod**; texto longo sanitizado se aplicável (`sanitizeText`); dados clínicos sem **service role** no cliente — alinhar com a regra global `security-gold-standard` do repositório.
+4. **Áudio**: mesmo padrão conceptual da Nova Evolução — áudio na API com rate limit; extração estruturada; **persistência só após validação** de slots e ACL do paciente.
+
+## Calendário brasileiro e feriados nacionais
+
+- **Timezone**: armazenar **UTC no banco** (`timestamptz`) e converter sempre com biblioteca explícita (ex.: Luxon/Temporal) usando IANA `America/Sao_Paulo` por defeito ou `professional.timezone` quando existir.
+- **Feriados nacionais**: manter lista **derivada de fonte oficial** (ex.: tabela por ano ou pacote `date-holidays` com país `BR` **só nacional**, sem estaduais na v1 salvo decisão produto). Feriados móveis (Páscoa/Carnaval/Corpus Christi) devem vir de **cálculo ou dataset**, não da LLM.
+- **UI**: indicar feriado na grelha; opcionalmente bloquear marcação em feriado **só se** a clínica configurar assim (regra de negócio, não hardcoded obrigatório).
+
+## Resolução temporal (pt-BR)
+
+Resolver **no servidor** com relógio de referência = **agora no timezone do profissional** + data de contexto da sessão se existir:
+
+| Linguagem natural | Comportamento esperado |
+|-------------------|------------------------|
+| Amanhã / hoje / depois de amanhã | Dia civil local |
+| Semana que vem | Intervalo [dom–sab] ou [seg–dom] — **definir uma convenção** no código e documentar na UI |
+| Próxima segunda / próxima quinta | Primeira ocorrência **estritamente posterior** ao hoje local; se hoje for quinta, “próxima quinta” = +7 dias (convenção comum) |
+| Quinta dia 30 de abril | Resolver ano: ano corrente se ainda futuro; senão pedir clarificação ou ano seguinte conforme política |
+| “Às 14” | Interpretar como 14:00 local; ambiguidade manhã/tarde → pedir confirmação |
+
+A LLM pode **pre-parse** para JSON; o servidor **re-parse** com biblioteca e rejeita ambiguidades críticas.
+
+## Pipeline áudio → marcação (resumo)
+
+```
+[Cliente] gravação áudio + contexto (patientId opcional)
+    -> POST /api/... (Zod, rate limit, MIME/tamanho)
+
+[Servidor] transcrição / extract intent (Gemini ou ASR existente)
+    -> JSON: { action, patientRef, dateHints, timeHints, durationMinutes? }
+
+[Servidor] resolve paciente (ID ou busca nome scoped ao profissional)
+    -> resolve instantes UTC
+    -> query overlap Appointments
+    -> create OU erro + suggestedSlots (código)
+```
+
+Persistir **áudio bruto** só se política de retenção o permitir; preferir **metadata** + transcript sanitizado.
+
+## Relatórios curtos e notificações
+
+- Perguntas tipo: *“Quantos pacientes tenho amanhã?”*, *“Quais os nomes?”*, *“Quantos atendi na última semana / último mês?”* → **queries Prisma** agregadas; resposta **curta** para toast/banner/in-app notification (sem dados desnecessários).
+- “Atendi” deve ter definição única: ex.: `Appointment.status = COMPLETED` **e** existência de `Evolution` ligada ao mesmo paciente/data — **definir no schema** e não mudar silenciosamente.
+
+## Cruzamento com evoluções e Estatísticas
+
+- Chaves prováveis: `patientId`, `professionalUserId`, intervalo de datas.
+- Evitar dupla contagem: uma consulta agendada ≠ sempre uma evolução; métricas separadas **agendados** vs **com evolução registada**.
+
+## Fase 2 — Google Calendar (OAuth)
+
+- Login Google já cobre identidade; Calendar exige **escopos adicionais** e gestão de **refresh token**.
+- Modo recomendado na primeira integração: **push** de eventos criados/alterados na app para um calendário escolhido; política clara para eventos criados **só** no Google (importação é esforço à parte).
+- Nunca substituir a validação de conflitos na base interna por leitura só do Google.
+
+## Ficheiros esperados (criar à medida que a feature existir)
+
+| Área | Caminho (alvo) |
+|------|----------------|
+| Schema e migrações | `prisma/schema.prisma` — modelo `Appointment` (ou nome alinhado à equipa) + enums `status` |
+| Ações servidor / API áudio | `src/app/api/...`, `src/app/actions/...` — Zod + `checkRateLimit` onde aplicável |
+| Feriados BR | `src/lib/brazil-national-holidays.ts` (ou pacote + wrapper) |
+| Resolução temporal | `src/lib/schedule-temporal-parse.ts` (entrada: texto + `now` + timezone) |
+| Conflitos / slots | `src/lib/appointment-availability.ts` |
+| Prompts IA agendamento | `src/app/actions/ai.ts` ou módulo dedicado `src/lib/ai-scheduling-prompt.ts` |
+| UI calendário | `src/app/dashboard/...` — componente semana/mês |
+| Skill | `.cursor/skills/agenda-profissional-brasil-google/SKILL.md` (este ficheiro) |
+
+Ajustar caminhos reais quando a feature for mergeada.
+
+## Contrato de comportamento para prompts (LLM)
+
+Instruir o modelo a:
+
+- Devolver **apenas** JSON no schema acordado (`action`, `patientNameOrId`, `dateExpression`, `timeExpression`, `durationMinutes`, `notes` opcional).
+- **Nunca** afirmar que um horário está livre; usar linguagem: *“proposta sujeita à confirmação do sistema”*.
+- Em conflito, **não** sugerir horários alternativos inventados; deixar o **servidor** devolver alternativas.
+- Respeitar profissão e contexto clínico: não agendar fora do perfil do produto (ex.: só utilizadores autenticados com relação ao paciente).
+
+## Skills relacionadas
+
+- Pipeline áudio evolução (padrão técnico): [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md)
+
+---
+
+## Próximos passos (roadmap sugerido)
+
+Ordem sugerida para alinhar às intenções do produto e à análise anterior (agenda própria primeiro, Google depois).
+
+### Fase A — Fundação de dados e regras
+
+1. **Modelar `Appointment` (nome final alinhado à equipa)**: `professionalUserId`, `patientId`, `startAt`, `endAt`, `timezoneAtBooking`, `status`, `source` (`MANUAL` \| `VOICE` \| `GOOGLE_SYNC` futuro), `createdAt`/`updatedAt`; índice composto para queries de overlap `(professionalUserId, startAt, endAt)` ou exclusão por range.
+2. **Server Action ou rota interna**: criar/alterar/cancelar com **Zod** + verificação de overlap **sempre** no servidor.
+3. **`brazil-national-holidays`**: implementar lista ou dependência certificada por ano; testes unitários para datas fixas e móveis conhecidas.
+4. **`schedule-temporal-parse`**: função pura `resolveAppointmentWindow(expression, now, tz) -> Result` com testes para os exemplos do prompt (amanhã, semana que vem, próxima segunda, dia 30 de abril).
+
+### Fase B — UI e fluxo manual
+
+5. **Página calendário** (vista semana prioritária): listar appointments do profissional; badges de feriado; criar/editar manual com picker em timezone local.
+6. **Regras opcionais**: duração padrão, buffer entre consultas — configuráveis mais tarde.
+
+### Fase C — Áudio e IA
+
+7. **POST API** (espelhar padrões de `/api/evolution`): auth, rate limit, limites de ficheiro, Zod.
+8. **Prompt + schema JSON** para extrair intenção de agendamento; **merge** com output do parser temporal quando o texto for explícito em datas.
+9. **Fluxo feliz + conflito**: mensagens UX; opcional **retry** com contexto de erro para a LLM **sem** confiar na verificação de overlap na modelo.
+
+### Fase D — Relatórios e notificações
+
+10. **Queries** para contagens e listas (amanhã, semana, mês); endpoint ou Server Action dedicada a “insight curto”.
+11. **UI**: toasts ou centro de notificações com texto curto; não expor PII em logs.
+
+### Fase E — Estatísticas
+
+12. **Definir métricas** “atendidos” vs “evolução registada”; materializar agregações ou usar jobs se volume crescer.
+13. **Integrar** com o módulo de Estatísticas existente (mesmo padrão de auth e filtros por profissional).
+
+### Fase F — Google Calendar (opcional)
+
+14. **Rever OAuth** existente em `src/auth.ts`; adicionar escopos Calendar com fluxo de consentimento claro.
+15. **Tabela** `GoogleCalendarLink` (ou campos no `User`): tokens encriptados ou gestão via provider; job ou ação síncrona para **push** de eventos após commit na base.
+16. **Política de sync** documentada para suporte e LGPD (conta pessoal vs profissional).
+
+### Transversal
+
+- **Testes**: overlap edge (tocar no `end` exato de outro slot), DST no `America/Sao_Paulo` (casos raros mas documentados), feriado em dia útil.
+- **Observabilidade**: métricas de falha de parse temporal vs conflito vs sucesso.
+
+---
+
+*Última orientação: ao editar prompts ou rotas de agendamento, reler este skill e a regra `security-gold-standard` do projeto.*

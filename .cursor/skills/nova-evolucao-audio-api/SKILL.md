@@ -50,12 +50,15 @@ Persistência de evolução em PDF/paciente (`saveEvolution`, e-mail) é **fora*
 | UI principal gravação / estados | [`src/app/dashboard/new-evolution/page.tsx`](../../../src/app/dashboard/new-evolution/page.tsx) |
 | Áudio adicional + anexos (formulário / gerar documento) | [`src/components/dashboard/EvolutionEnrichmentTools.tsx`](../../../src/components/dashboard/EvolutionEnrichmentTools.tsx) |
 | Rota HTTP | [`src/app/api/evolution/route.ts`](../../../src/app/api/evolution/route.ts) |
+| Worker cron (jobs assíncronos) | [`src/app/api/cron/evolution-jobs/route.ts`](../../../src/app/api/cron/evolution-jobs/route.ts) |
+| Claim/exec job | [`src/lib/evolution-job-worker.ts`](../../../src/lib/evolution-job-worker.ts) |
+| Polling browser | [`src/lib/evolution-async-client.ts`](../../../src/lib/evolution-async-client.ts) |
 | Prompts + chamada modelo | [`src/app/actions/ai.ts`](../../../src/app/actions/ai.ts) — função **`generateEvolution`** |
 | Limites por plano (min áudio, visão merge) | [`src/lib/plan-limits.ts`](../../../src/lib/plan-limits.ts) |
 | MIME do gravador | [`src/lib/audio-recording-mime.ts`](../../../src/lib/audio-recording-mime.ts) |
 | Contrato artefactos | [`src/lib/evolution-artifacts.ts`](../../../src/lib/evolution-artifacts.ts) |
 | Modelos / fallbacks | [`src/lib/gemini.ts`](../../../src/lib/gemini.ts) |
-| Teste longo áudio + fumaça Gemini (opcional) | [`scripts/test-15min-starter-audio-integrity.ts`](../../../scripts/test-15min-starter-audio-integrity.ts), [`scripts/lib/load-env-cwd.ts`](../../../scripts/lib/load-env-cwd.ts), [`scripts/lib/silent-wav.ts`](../../../scripts/lib/silent-wav.ts) |
+| Teste áudio até limite STARTER + fumaça Gemini (opcional) | [`scripts/test-starter-audio-max-integrity.ts`](../../../scripts/test-starter-audio-max-integrity.ts), [`scripts/lib/load-env-cwd.ts`](../../../scripts/lib/load-env-cwd.ts), [`scripts/lib/silent-wav.ts`](../../../scripts/lib/silent-wav.ts) |
 
 ## Modos de `generateEvolution` (resumo)
 
@@ -78,6 +81,7 @@ O bloco de artefactos **deve manter-se alinhado** com a skill [`evolution-profes
 
 - Autenticação obrigatória; `examFiles` + plano: **PRO** (`canAnalyzeImages`) ou **merge** com **STARTER+** (`canUseVisionInDocumentMerge`); caso contrário pode processar **só áudio** e ignorar exames (log), ou **403** se não houver áudio nem permissão.
 - **`maxDuration`** e **`MAX_AUDIO_BYTES`** no ficheiro da rota — alinhar com `next.config` (`bodySizeLimit` / `proxyClientMaxBodySize`) ao subir limites.
+- Áudio longo (threshold): **202 + jobId**; processamento em [`/api/cron/evolution-jobs`](../../../src/app/api/cron/evolution-jobs/route.ts) com **`CRON_SECRET`**; `GET /api/evolution/jobs/[jobId]` só lê estado (não dispara IA).
 
 ## Segurança e validação
 
@@ -92,11 +96,12 @@ O bloco de artefactos **deve manter-se alinhado** com a skill [`evolution-profes
 ## Teste manual / CI leve
 
 ```bash
-npm run test:audio-15-starter
+npm run test:audio-starter-max
 # Opcional: RUN_GEMINI_SMOKE=1 (carrega .env; não use export GEMINI_API_KEY=... literal)
+# Alias legado: npm run test:audio-15-starter
 ```
 
-Gera WAV silencioso 15 min, valida limites STARTER e teto de ficheiro; fumaça Gemini opcional.
+Gera WAV silencioso até ao `maxAudioMinutes` do STARTER em `plan-limits`, valida teto de ficheiro; fumaça Gemini opcional.
 
 ## Checklist ao alterar esta feature
 

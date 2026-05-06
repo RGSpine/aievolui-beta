@@ -1,10 +1,8 @@
 "use client";
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { 
-  ArrowLeft, 
   Loader2, 
   Download, 
   TrendingUp, 
@@ -60,7 +58,6 @@ const ATENDIMENTOS_CHART_HEIGHT = 320;
 const ATENDIMENTOS_CHART_MIN_W = 280;
 
 export default function StatsPage() {
-  const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [stats, setStats] = useState<DetailedStats | null>(null);
   const [chartView, setChartView] = useState<ChartView>('daily');
@@ -442,7 +439,9 @@ export default function StatsPage() {
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="text-center">
           <p className="text-slate-600 dark:text-slate-400 mb-4">Não foi possível carregar as estatísticas</p>
-          <Button onClick={() => router.back()}>Voltar ao Dashboard</Button>
+          <Button asChild>
+            <Link href="/dashboard">Voltar ao Dashboard</Link>
+          </Button>
         </div>
       </div>
     );
@@ -455,14 +454,6 @@ export default function StatsPage() {
       <div className="max-w-6xl mx-auto">
         {/* Header */}
         <div className="mb-8">
-          <button
-            onClick={() => router.back()}
-            className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-6"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Voltar
-          </button>
-          
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-3xl font-bold text-slate-900 dark:text-white mb-2 flex items-center gap-3">

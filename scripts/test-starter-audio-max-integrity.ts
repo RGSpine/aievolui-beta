@@ -1,18 +1,18 @@
 /**
- * Teste de integridade para fluxo de evolução com áudio longo (plano STARTER, paciente fictício).
+ * Teste de integridade para fluxo de evolução com áudio até ao limite do plano STARTER (paciente fictício).
  *
  * O que faz (sempre, sem custo de API):
- * - Confirma limites STARTER em `plan-limits` (minutos de áudio ≥ 15).
- * - Gera WAV PCM silencioso mono 15 min a 8 kHz (~14,4 MB), válido para `audio/wav`.
+ * - Confirma limites STARTER em `plan-limits` e usa `maxAudioMinutes` como duração do WAV de teste.
+ * - Gera WAV PCM silencioso mono na duração máxima do STARTER a 8 kHz (tamanho proporcional aos minutos).
  * - Confirma tamanho < teto da rota (40 MB) e duração ≤ limite do plano em segundos.
  *
  * Opcional (custo / quota Gemini):
  *   RUN_GEMINI_SMOKE=1 — envia ~45 s do mesmo tipo de WAV ao Flash e pede uma linha de texto.
- *   RUN_GEMINI_FULL_15MIN=1 — envia o WAV completo de 15 min (demorado, caro; use só com quota confortável).
+ *   RUN_GEMINI_FULL_PLAN_MAX=1 — envia o WAV completo até ao limite STARTER (demorado conforme minutos; use só com quota confortável).
  *
  * Uso (na raiz do repo):
- *   npm run test:audio-15-starter
- *   RUN_GEMINI_SMOKE=1 npm run test:audio-15-starter
+ *   npm run test:audio-starter-max
+ *   RUN_GEMINI_SMOKE=1 npm run test:audio-starter-max
  *
  * O script carrega `.env` automaticamente. Não use `export GEMINI_API_KEY=...` com
  * reticências literais — isso define a chave como os três caracteres "." e a API devolve API_KEY_INVALID.
@@ -26,12 +26,11 @@ import { getPlanLimits } from "../src/lib/plan-limits";
 import { buildSilentPcmWavBuffer } from "./lib/silent-wav";
 
 const MAX_AUDIO_BYTES_ROUTE = 40 * 1024 * 1024;
-const DURATION_SEC = 15 * 60;
 const FICTITIOUS_PATIENT_HINT =
   "Paciente fictício de teste: Ana Teste, 42 anos, dor lombar inespecífica (cenário só para validação de pipeline).";
 
-async function maybeGeminiSmoke(shortWav: Buffer, fullWav: Buffer) {
-  const full = process.env.RUN_GEMINI_FULL_15MIN === "1";
+async function maybeGeminiSmoke(shortWav: Buffer, fullWav: Buffer, durationSec: number) {
+  const full = process.env.RUN_GEMINI_FULL_PLAN_MAX === "1";
   const smoke = process.env.RUN_GEMINI_SMOKE === "1" || full;
   if (!smoke) {
     console.log("\n[Dica] Defina RUN_GEMINI_SMOKE=1 e GEMINI_API_KEY para fumaça rápida com Gemini Flash.");
@@ -49,7 +48,7 @@ async function maybeGeminiSmoke(shortWav: Buffer, fullWav: Buffer) {
   if (key === "..." || key.length < 30) {
     console.warn(
       "\n[AVISO] GEMINI_API_KEY parece inválida (demasiado curta ou literal «...»).\n" +
-        "        Remova exports errados: unset GEMINI_API_KEY && npm run test:audio-15-starter",
+        "        Remova exports errados: unset GEMINI_API_KEY && npm run test:audio-starter-max",
     );
     return;
   }
@@ -57,7 +56,7 @@ async function maybeGeminiSmoke(shortWav: Buffer, fullWav: Buffer) {
   const { getGeminiFastModel } = await import("../src/lib/gemini");
   const model = getGeminiFastModel();
   const payload = full ? fullWav : shortWav;
-  const label = full ? "15 min (completo)" : "~45 s (fumaça)";
+  const label = full ? `${Math.round(durationSec / 60)} min (completo, limite STARTER)` : "~45 s (fumaça)";
   console.log(`\n[Gemini] A enviar WAV ${label} (${(payload.length / (1024 * 1024)).toFixed(2)} MB) ao modelo Flash…`);
 
   const t0 = Date.now();
@@ -86,26 +85,24 @@ async function maybeGeminiSmoke(shortWav: Buffer, fullWav: Buffer) {
 
 async function main() {
   loadEnvFromProjectRoot();
-  console.log("=== Teste áudio 15 min — plano STARTER (integridade) ===\n");
+  console.log("=== Teste áudio — plano STARTER (integridade, duração = limite do plano) ===\n");
 
   const starter = getPlanLimits("STARTER", null, false);
   const maxSec = starter.maxAudioMinutes * 60;
+  const durationSec = maxSec;
   console.log(`[Plano] STARTER: maxAudioMinutes = ${starter.maxAudioMinutes} (${maxSec}s)`);
-  if (starter.maxAudioMinutes < 15) {
-    throw new Error("Esperado ≥ 15 min de áudio para STARTER.");
-  }
-  if (DURATION_SEC > maxSec) {
-    throw new Error(`Duração de teste ${DURATION_SEC}s excede o limite STARTER ${maxSec}s.`);
+  if (durationSec <= 0) {
+    throw new Error("maxAudioMinutes STARTER inválido.");
   }
 
-  console.log(`\n[WAV] A gerar silêncio PCM ${DURATION_SEC}s, 8000 Hz, mono, 16-bit…`);
+  console.log(`\n[WAV] A gerar silêncio PCM ${durationSec}s, 8000 Hz, mono, 16-bit…`);
   const tGen = Date.now();
-  const wav15 = buildSilentPcmWavBuffer(DURATION_SEC, 8000, 1, 16);
-  console.log(`[WAV] Gerado em ${((Date.now() - tGen) / 1000).toFixed(1)}s — tamanho ${(wav15.length / (1024 * 1024)).toFixed(2)} MB`);
+  const wavFull = buildSilentPcmWavBuffer(durationSec, 8000, 1, 16);
+  console.log(`[WAV] Gerado em ${((Date.now() - tGen) / 1000).toFixed(1)}s — tamanho ${(wavFull.length / (1024 * 1024)).toFixed(2)} MB`);
 
-  if (wav15.length > MAX_AUDIO_BYTES_ROUTE) {
+  if (wavFull.length > MAX_AUDIO_BYTES_ROUTE) {
     throw new Error(
-      `Ficheiro ${wav15.length} bytes excede MAX_AUDIO_BYTES da API (${MAX_AUDIO_BYTES_ROUTE}).`,
+      `Ficheiro ${wavFull.length} bytes excede MAX_AUDIO_BYTES da API (${MAX_AUDIO_BYTES_ROUTE}).`,
     );
   }
 
@@ -113,12 +110,12 @@ async function main() {
   if (!existsSync(outDir)) {
     mkdirSync(outDir, { recursive: true });
   }
-  const outPath = join(outDir, "silent-15min-starter-test.wav");
-  writeFileSync(outPath, wav15);
+  const outPath = join(outDir, `silent-starter-${starter.maxAudioMinutes}min-test.wav`);
+  writeFileSync(outPath, wavFull);
   console.log(`[WAV] Escrito em ${outPath}`);
 
   const wav45 = buildSilentPcmWavBuffer(45, 8000, 1, 16);
-  await maybeGeminiSmoke(wav45, wav15);
+  await maybeGeminiSmoke(wav45, wavFull, durationSec);
 
   console.log("\n=== Concluído sem erros ===");
 }

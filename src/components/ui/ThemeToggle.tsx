@@ -20,7 +20,7 @@ export function ThemeToggle() {
   if (!mounted) {
     return (
       <div
-        className="w-[4.5rem] h-8 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-600"
+        className="h-8 w-[4.5rem] rounded-full border-2 border-slate-400 bg-slate-200 shadow-[0_4px_12px_-4px_rgba(15,23,42,0.12)] dark:border-slate-500 dark:bg-slate-800 dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.4)]"
         aria-hidden
       />
     );
@@ -32,7 +32,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={() => setTheme(isDark ? "light" : "dark")}
-      className="relative flex items-center w-[4.5rem] h-8 rounded-full border-2 border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-50 dark:focus:ring-offset-slate-950 shadow-inner overflow-hidden"
+      className="relative flex h-8 w-[4.5rem] items-center overflow-hidden rounded-full border-2 border-slate-400 bg-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_0_0_1px_rgba(15,23,42,0.05),0_4px_14px_-4px_rgba(15,23,42,0.15),0_12px_28px_-10px_rgba(15,23,42,0.12)] transition-[colors,box-shadow,transform] focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-50 active:translate-y-px dark:border-slate-500 dark:bg-slate-800 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_0_0_1px_rgba(0,0,0,0.4),0_6px_20px_-4px_rgba(0,0,0,0.5),0_16px_40px_-12px_rgba(0,0,0,0.4)] dark:focus:ring-offset-slate-950"
       aria-label={isDark ? "Ativar modo claro" : "Ativar modo escuro"}
       title={isDark ? "Ativar modo claro" : "Ativar modo escuro"}
     >
