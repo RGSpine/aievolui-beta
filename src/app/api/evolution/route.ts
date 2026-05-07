@@ -16,17 +16,16 @@ import {
   runEvolutionFromPayload,
   shouldUseAsyncAudioMode,
 } from "@/lib/evolution-hybrid";
-import { EVOLUTION_CRON_MAX_DURATION } from "@/lib/evolution-cron-limits";
 import {
   kickEvolutionWorkerBestEffort,
   tryProcessQueuedEvolutionJobInline,
 } from "@/lib/evolution-job-worker";
 
 /**
- * Mesmo teto que o worker (`EVOLUTION_CRON_MAX_DURATION_SECONDS`): caminho síncrono ou payloads grandes.
- * Em Hobby pode ser preciso baixar a env para 300.
+ * Segment config do Next precisa de literal estático.
+ * Mantido em 300s para compatibilidade com build/deploy.
  */
-export const maxDuration = EVOLUTION_CRON_MAX_DURATION;
+export const maxDuration = 300;
 
 const EvolutionFormSchema = z.object({
   mergeMode: z.boolean().default(false),

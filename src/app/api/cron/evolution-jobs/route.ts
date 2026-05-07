@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { EVOLUTION_CRON_MAX_DURATION } from "@/lib/evolution-cron-limits";
 import { failStaleEvolutionProcessingJobs } from "@/lib/evolution-job-stale";
 import { logger } from "@/lib/logger";
 import {
@@ -7,8 +6,11 @@ import {
   processEvolutionJobById,
 } from "@/lib/evolution-job-worker";
 
-/** Áudio longo + Gemini; teto via `EVOLUTION_CRON_MAX_DURATION_SECONDS` (ver `evolution-cron-limits.ts`). */
-export const maxDuration = EVOLUTION_CRON_MAX_DURATION;
+/**
+ * Segment config do Next precisa de literal estático.
+ * Em Vercel Hobby o teto efetivo costuma ser 300s.
+ */
+export const maxDuration = 300;
 
 function authorizeCron(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET?.trim();
