@@ -1,47 +1,17 @@
 "use client";
 
-import { useState, useEffect, useRef, Suspense } from "react";
+import { useState, useEffect, useRef, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, Sparkles, MessageSquareText, FileStack, CalendarDays, Lightbulb } from "lucide-react";
+import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, MessageSquareText, FileStack, CalendarDays, Lightbulb, Check, Zap, Crown } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-
-const RECORDING_TIP_STEPS = [
-  {
-    light: encodeURI(
-      "/images/landing/screenshots/light/31- orient áudio 1 light.png",
-    ),
-    dark: encodeURI(
-      "/images/landing/screenshots/dark/31- orient áudio 1 dark.png",
-    ),
-    caption: "Inicie a gravação",
-  },
-  {
-    light: encodeURI(
-      "/images/landing/screenshots/light/32- orient áudio 2 light.png",
-    ),
-    dark: encodeURI(
-      "/images/landing/screenshots/dark/32- orient áudio 2 dark.png",
-    ),
-    caption: "Grave até 2 minutos e finalize",
-  },
-  {
-    light: encodeURI(
-      "/images/landing/screenshots/light/33- orient áudio 3 light.png",
-    ),
-    dark: encodeURI(
-      "/images/landing/screenshots/dark/33- orient áudio 3 dark.png",
-    ),
-    caption:
-      "Se quiser acrescentar mais conteúdos com áudio basta clicar nesse botão e gravar até 2 minutos, e repetir isso quantas vezes quiser",
-  },
-] as const;
+import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 
 function DashboardContent() {
   const router = useRouter();
@@ -54,6 +24,8 @@ function DashboardContent() {
   const [totalEvolutions, setTotalEvolutions] = useState(0);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
   const [plan, setPlan] = useState<"FREE" | "STARTER" | "PRO" | null>(null);
+  /** Minutos por gravação (servidor); default FREE até carregar. */
+  const [maxAudioMinutes, setMaxAudioMinutes] = useState(2);
   const [isOwnerLifetimePro, setIsOwnerLifetimePro] = useState(false);
   /** Última imagem das dicas: zoom por clique até novo clique ou sair da área da figura. */
   const [recordingTipLastImagePinned, setRecordingTipLastImagePinned] =
@@ -69,6 +41,7 @@ function DashboardContent() {
       getDashboardData().then((result) => {
         if (result.success && result.data) {
           setPlan(result.data.plan);
+          setMaxAudioMinutes(result.data.maxAudioMinutes);
           setIsOwnerLifetimePro(result.data.isOwnerLifetimePro);
           setIsAdmin(result.data.isAdmin);
           setTotalPatients(result.data.totalPatients);
@@ -89,6 +62,7 @@ function DashboardContent() {
         if (!mounted) return;
         if (result.success && result.data) {
           setPlan(result.data.plan);
+          setMaxAudioMinutes(result.data.maxAudioMinutes);
           setIsOwnerLifetimePro(result.data.isOwnerLifetimePro);
           setIsAdmin(result.data.isAdmin);
           setTotalPatients(result.data.totalPatients);
@@ -107,6 +81,11 @@ function DashboardContent() {
       });
     return () => { mounted = false; };
   }, []);
+
+  const recordingTipSteps = useMemo(
+    () => buildRecordingTipSteps(maxAudioMinutes),
+    [maxAudioMinutes],
+  );
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
@@ -170,20 +149,23 @@ function DashboardContent() {
               <CardContent className="py-4 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium ${
-                      plan === "PRO"
-                        ? "bg-violet-500/20 text-violet-400 dark:text-violet-300"
-                        : plan === "STARTER"
-                          ? "bg-amber-500/20 text-amber-600 dark:text-amber-400"
-                          : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400"
-                    }`}
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    {plan === null ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      plan
+                    className={cn(
+                      "flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium",
+                      plan === "PRO" || plan === "STARTER"
+                        ? "border border-green-600/40 bg-green-100 text-green-900 dark:border-green-500/35 dark:bg-green-500/20 dark:text-green-300"
+                        : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400"
                     )}
+                  >
+                    {plan === null ? (
+                      <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                    ) : plan === "FREE" ? (
+                      <Check className="h-4 w-4 shrink-0" aria-hidden />
+                    ) : plan === "STARTER" ? (
+                      <Zap className="h-4 w-4 shrink-0" aria-hidden />
+                    ) : (
+                      <Crown className="h-4 w-4 shrink-0" aria-hidden />
+                    )}
+                    {plan === null ? null : plan}
                   </div>
                   <span className="text-sm text-slate-600 dark:text-slate-400">
                     {isOwnerLifetimePro
@@ -239,25 +221,31 @@ function DashboardContent() {
                 <CardContent className="px-6 pb-5 pt-0">
                   <ul className="space-y-3 text-left text-base leading-relaxed text-slate-600 dark:text-slate-400">
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
                       <span>Prefira local silencioso e microfone próximo, sem ruído de ventilador ou teclado alto.</span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
                       <span>No início, diga o nome do paciente e o contexto (motivo da consulta ou evolução) para orientar a IA.</span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
                       <span>Fale em frases completas; pausas curtas entre tópicos ajudam na organização do texto.</span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
                       <span>Revise sempre o resultado antes de salvar — a IA apoia o registro, mas o critério clínico é seu.</span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
+                      <span>
+                        A depender do tamanho do seu áudio, a transcrição da IA pode demorar até cerca de 2 minutos para carregar.
+                      </span>
+                    </li>
+                    <li className="flex gap-2.5">
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
                       <span className="font-bold text-slate-800 dark:text-slate-100">
-                        Grave áudios de até 2 minutos, abaixo está o passo a passo para se precisar gravar um conteúdo que demanda mais tempo
+                        {recordingAudioLimitBulletText(maxAudioMinutes)}
                       </span>
                     </li>
                   </ul>
@@ -265,8 +253,8 @@ function DashboardContent() {
                     className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-3 sm:items-start"
                     aria-label="Passo a passo para gravações mais longas"
                   >
-                    {RECORDING_TIP_STEPS.map((step, index) => {
-                      const isLastStep = index === RECORDING_TIP_STEPS.length - 1;
+                    {recordingTipSteps.map((step, index) => {
+                      const isLastStep = index === recordingTipSteps.length - 1;
                       return (
                       <figure
                         key={`recording-tip-step-${index}`}
@@ -510,9 +498,9 @@ function DashboardContent() {
 
           {/* Card Admin - Apenas para administradores */}
           {isAdmin && (
-            <Card className="hover:shadow-lg transition-shadow bg-gradient-to-r from-purple-100 to-slate-100 dark:from-purple-900/50 dark:to-slate-900 border-purple-300 dark:border-purple-500/30">
+            <Card className="border-green-600/35 hover:shadow-lg transition-shadow bg-gradient-to-r from-green-100 to-slate-100 dark:from-green-900/45 dark:to-slate-900 dark:border-green-500/35">
               <CardHeader className="text-center">
-                <CardTitle className="flex items-center justify-center gap-2 text-purple-700 dark:text-purple-300">
+                <CardTitle className="flex items-center justify-center gap-2 text-green-800 dark:text-green-300">
                   <Shield className="w-5 h-5" />
                   Painel Administrativo
                 </CardTitle>
@@ -522,7 +510,7 @@ function DashboardContent() {
               </CardHeader>
               <CardContent>
                 <Link href="/admin">
-                  <Button className="w-full bg-purple-600 hover:bg-purple-700 text-white">
+                  <Button className="w-full bg-green-600 hover:bg-green-700 text-white">
                     Acessar Painel Admin
                   </Button>
                 </Link>

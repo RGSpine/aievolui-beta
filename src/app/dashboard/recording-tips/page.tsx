@@ -28,7 +28,7 @@ export default function RecordingTipsPage() {
         {/* Passo 1 - Tempo */}
         <div className="relative">
           {/* Linha conectora */}
-          <div className="absolute left-8 top-16 bottom-0 w-0.5 bg-gradient-to-b from-blue-500 via-green-500 via-yellow-500 to-red-500 hidden md:block" />
+          <div className="absolute left-8 top-16 bottom-0 w-0.5 bg-gradient-to-b from-blue-500 via-green-500 via-emerald-500 to-red-500 hidden md:block" />
 
           {/* Card 1 - Tempo ideal */}
           <div className="relative flex gap-4 mb-6">
@@ -49,10 +49,10 @@ export default function RecordingTipsPage() {
                       <strong className="text-green-600 dark:text-green-400">Ideal:</strong> até 15 minutos por gravação
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 p-2.5 bg-yellow-500/5 border border-yellow-500/20 rounded-lg">
-                    <AlertTriangle className="h-5 w-5 text-yellow-500 flex-shrink-0" />
+                  <div className="flex items-center gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5">
+                    <AlertTriangle className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span className="text-slate-700 dark:text-slate-300">
-                      <strong className="text-yellow-600 dark:text-yellow-400">Aceitável:</strong> até 25 minutos
+                      <strong className="text-emerald-700 dark:text-emerald-400">Aceitável:</strong> até 25 minutos
                     </span>
                   </div>
                   <div className="flex items-center gap-3 p-2.5 bg-red-500/5 border border-red-500/20 rounded-lg">
@@ -103,26 +103,26 @@ export default function RecordingTipsPage() {
           {/* Card 3 - Exames */}
           <div className="relative flex gap-4 mb-6">
             <div className="flex-shrink-0 z-10">
-              <div className="w-16 h-16 rounded-full bg-purple-500/10 border-2 border-purple-500 flex items-center justify-center">
-                <FileText className="h-7 w-7 text-purple-500" />
+              <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-emerald-600 bg-emerald-500/10">
+                <FileText className="h-7 w-7 text-emerald-600" />
               </div>
             </div>
             <Card className="flex-1 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
               <CardContent className="pt-5 pb-5">
-                <h3 className="text-lg font-semibold text-purple-600 dark:text-purple-400 mb-3">
+                <h3 className="mb-3 text-lg font-semibold text-emerald-700 dark:text-emerald-400">
                   3. Anexando exames
                 </h3>
                 <ul className="space-y-2 text-slate-700 dark:text-slate-300">
                   <li className="flex items-start gap-2">
-                    <CheckCircle className="h-4 w-4 text-purple-500 mt-0.5 flex-shrink-0" />
+                    <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                     <strong>Anexe os exames antes de gravar</strong> para que a IA considere tudo junto
                   </li>
                   <li className="flex items-start gap-2">
-                    <CheckCircle className="h-4 w-4 text-purple-500 mt-0.5 flex-shrink-0" />
+                    <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                     Se for anexar exames, prefira gravações mais curtas (até 15 minutos)
                   </li>
                   <li className="flex items-start gap-2">
-                    <CheckCircle className="h-4 w-4 text-purple-500 mt-0.5 flex-shrink-0" />
+                    <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                     Você pode anexar até <strong>3 arquivos</strong> (PDF ou imagem)
                   </li>
                 </ul>
@@ -133,13 +133,13 @@ export default function RecordingTipsPage() {
           {/* Card 4 - Consultas longas */}
           <div className="relative flex gap-4 mb-6">
             <div className="flex-shrink-0 z-10">
-              <div className="w-16 h-16 rounded-full bg-orange-500/10 border-2 border-orange-500 flex items-center justify-center">
-                <Layers className="h-7 w-7 text-orange-500" />
+              <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-green-600 bg-green-500/10">
+                <Layers className="h-7 w-7 text-green-600" />
               </div>
             </div>
             <Card className="flex-1 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
               <CardContent className="pt-5 pb-5">
-                <h3 className="text-lg font-semibold text-orange-600 dark:text-orange-400 mb-3">
+                <h3 className="mb-3 text-lg font-semibold text-green-700 dark:text-green-400">
                   4. Consultas longas? Grave em partes!
                 </h3>
                 <p className="text-slate-700 dark:text-slate-300 mb-3">
@@ -151,7 +151,7 @@ export default function RecordingTipsPage() {
                   <li>Use o botão <strong>&quot;Adicionar ao texto&quot;</strong> para gravar a continuação</li>
                   <li>A IA vai integrar tudo sem perder nenhuma informação</li>
                 </ol>
-                <div className="mt-3 p-3 bg-orange-500/5 border border-orange-500/20 rounded-lg">
+                <div className="mt-3 rounded-lg border border-green-500/20 bg-green-500/5 p-3">
                   <p className="text-sm text-slate-600 dark:text-slate-400">
                     Cada trecho é processado com máxima atenção. Gravando em partes menores, a IA mantém a fidelidade e evita omitir detalhes importantes.
                   </p>

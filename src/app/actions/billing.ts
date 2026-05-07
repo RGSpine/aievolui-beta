@@ -116,6 +116,8 @@ export interface DashboardData {
   isAdmin: boolean;
   totalPatients: number;
   totalEvolutions: number;
+  /** Limite por gravação (minutos); `Infinity` para super-admin. */
+  maxAudioMinutes: number;
 }
 
 export interface GetDashboardDataResult {
@@ -176,6 +178,8 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
       prisma.evolution.count({ where: { patient: { userId: dbUser.id } } }),
     ]);
 
+    const limits = getPlanLimits(dbUser.plan, sessionEmail, dbUser.isInfluencer);
+
     return {
       success: true,
       data: {
@@ -185,6 +189,7 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
         isAdmin,
         totalPatients,
         totalEvolutions,
+        maxAudioMinutes: limits.maxAudioMinutes,
       },
     };
   } catch (error) {

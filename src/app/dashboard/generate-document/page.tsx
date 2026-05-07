@@ -865,7 +865,7 @@ function GenerateDocumentContent() {
         </p>
 
         {quota && !quota.unlimited && quota.limit != null && (
-          <p className="text-sm text-amber-700 dark:text-amber-400 mb-4">
+          <p className="mb-4 text-sm text-green-700 dark:text-green-400">
             Plano FREE: {quota.used}/{quota.limit} documentos por IA este mês (UTC).
           </p>
         )}

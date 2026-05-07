@@ -81,7 +81,7 @@ O bloco de artefactos **deve manter-se alinhado** com a skill [`evolution-profes
 
 - Autenticação obrigatória; `examFiles` + plano: **PRO** (`canAnalyzeImages`) ou **merge** com **STARTER+** (`canUseVisionInDocumentMerge`); caso contrário pode processar **só áudio** e ignorar exames (log), ou **403** se não houver áudio nem permissão.
 - **`maxDuration`** e **`MAX_AUDIO_BYTES`** no ficheiro da rota — alinhar com `next.config` (`bodySizeLimit` / `proxyClientMaxBodySize`) ao subir limites.
-- Áudio longo (threshold): **202 + jobId**; processamento em [`/api/cron/evolution-jobs`](../../../src/app/api/cron/evolution-jobs/route.ts) com **`CRON_SECRET`**; `GET /api/evolution/jobs/[jobId]` só lê estado (não dispara IA).
+- Áudio longo (threshold): **202 + jobId**; processamento em [`/api/cron/evolution-jobs`](../../../src/app/api/cron/evolution-jobs/route.ts) com **`CRON_SECRET`**; `GET /api/evolution/jobs/[jobId]` só lê estado (não dispara IA). Em produção Vercel **Hobby**, o cron em `vercel.json` é **1×/dia** (UTC); latência típica depende do **kick** (`kickEvolutionWorkerBestEffort`) após enfileirar.
 
 ## Segurança e validação
 

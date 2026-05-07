@@ -148,7 +148,7 @@ export default function TermsPage() {
               <li>Parceiros comerciais para fins de marketing e ofertas relevantes ao seu segmento profissional, 
               limitando-se a dados de contato e profissão.</li>
             </ul>
-            <p className="text-amber-400 text-sm">
+            <p className="text-sm text-green-600 dark:text-green-400">
               <strong>Importante:</strong> Em nenhuma hipótese os dados de pacientes serão compartilhados 
               com terceiros, exceto por determinação legal expressa.
             </p>

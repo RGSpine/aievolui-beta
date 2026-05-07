@@ -35,7 +35,7 @@ Threshold configurável por env:
 - `src/app/api/cron/evolution-jobs/route.ts` — worker (cron ou chamada manual)
 - `src/app/dashboard/new-evolution/page.tsx` — `audioDurationSec`, `202`, polling
 - `src/app/dashboard/generate-document/page.tsx` — merge por áudio longo + polling
-- `vercel.json` — schedule `* * * * *` para o cron
+- `vercel.json` — cron **1× por dia** (`0 0 * * *`, UTC) para cumprir Vercel Hobby; processamento rápido normal via **kick** (`kickEvolutionWorkerBestEffort`) após `202`
 
 ## Contrato HTTP
 
@@ -67,4 +67,4 @@ Somente leitura:
 
 1. Áudio curto → resposta **200**, UI preenche na hora.
 2. Áudio acima do threshold → **202**, toast “segundo plano”, polling até **SUCCEEDED**.
-3. Logs/worker: `GET /api/cron/evolution-jobs` com `Bearer` ou esperar o cron na Vercel.
+3. Worker: após **202**, o servidor deve **kick** para `/api/cron/evolution-jobs`; confirma em logs ou invoca manualmente com `Bearer`. Em Hobby o cron Vercel só corre **1×/dia** — não uses só o cron para validar latência.

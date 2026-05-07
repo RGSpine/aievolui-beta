@@ -496,27 +496,27 @@ export default function StatsPage() {
           </Card>
 
           {/* Streak Atual */}
-          <Card className="bg-gradient-to-br from-orange-500/20 to-orange-600/10 border-orange-500/30">
+          <Card className="border-green-500/30 bg-gradient-to-br from-green-500/20 to-green-600/10">
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-orange-600 dark:text-orange-300">Sequência Atual</p>
+                  <p className="text-sm text-green-700 dark:text-green-300">Sequência Atual</p>
                   <p className="text-3xl font-bold text-slate-900 dark:text-white">{stats.streaks.currentStreak} dias</p>
                 </div>
-                <Flame className="h-8 w-8 text-orange-400" />
+                <Flame className="h-8 w-8 text-green-500" />
               </div>
             </CardContent>
           </Card>
 
           {/* Conquistas */}
-          <Card className="bg-gradient-to-br from-purple-500/20 to-purple-600/10 border-purple-500/30">
+          <Card className="border-green-500/30 bg-gradient-to-br from-green-500/20 to-emerald-600/10">
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-purple-600 dark:text-purple-300">Conquistas</p>
+                  <p className="text-sm text-green-700 dark:text-green-300">Conquistas</p>
                   <p className="text-3xl font-bold text-slate-900 dark:text-white">{unlockedCount}/{stats.achievements.length}</p>
                 </div>
-                <Trophy className="h-8 w-8 text-purple-400" />
+                <Trophy className="h-8 w-8 text-green-500" />
               </div>
             </CardContent>
           </Card>
@@ -563,7 +563,7 @@ export default function StatsPage() {
                         <span className={`px-2 py-1 rounded text-xs font-medium ${
                           g.goal.type === "WEEKLY" 
                             ? "bg-blue-500/20 text-blue-400" 
-                            : "bg-purple-500/20 text-purple-400"
+                            : "bg-green-500/20 text-green-400"
                         }`}>
                           {g.goal.type === "WEEKLY" ? "Semanal" : "Mensal"}
                         </span>
@@ -573,7 +573,7 @@ export default function StatsPage() {
                               ? "bg-red-500/20 text-red-400"
                               : g.deadlineAlert.urgency === "expired"
                                 ? "bg-red-600/30 text-red-300"
-                                : "bg-yellow-500/20 text-yellow-400"
+                                : "bg-green-500/20 text-green-400"
                           }`}>
                             <Clock className="h-3 w-3" />
                             {g.daysRemaining} dias
@@ -616,7 +616,7 @@ export default function StatsPage() {
                               : g.progressPercent >= 75 
                                 ? "bg-gradient-to-r from-cyan-500 to-blue-500"
                                 : g.progressPercent >= 50
-                                  ? "bg-gradient-to-r from-yellow-500 to-orange-500"
+                                  ? "bg-gradient-to-r from-green-500 to-emerald-500"
                                   : "bg-gradient-to-r from-slate-500 to-slate-400"
                           }`}
                           style={{ width: `${g.progressPercent}%` }}
@@ -639,7 +639,7 @@ export default function StatsPage() {
                       ) : g.progressPercent >= 80 ? (
                         <p className="text-cyan-400">Quase la! Faltam {g.goal.target - g.currentProgress} atendimentos.</p>
                       ) : g.progressPercent >= 50 ? (
-                        <p className="text-yellow-400">Bom progresso! Metade do caminho.</p>
+                        <p className="text-green-400">Bom progresso! Metade do caminho.</p>
                       ) : g.progressPercent >= 20 ? (
                         <p className="text-slate-600 dark:text-slate-400">Continue assim!</p>
                       ) : (
@@ -957,14 +957,14 @@ export default function StatsPage() {
           <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader>
               <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Target className="h-5 w-5 text-yellow-500" />
+                <Target className="h-5 w-5 text-green-500" />
                 Suas Médias
               </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-6">
-                <div className="text-center p-4 bg-gradient-to-r from-yellow-500/10 to-orange-500/10 rounded-lg border border-yellow-500/20">
-                  <p className="text-sm text-yellow-600 dark:text-yellow-300 mb-1">Média Diária</p>
+                <div className="text-center p-4 rounded-lg border border-green-500/20 bg-gradient-to-r from-green-500/10 to-emerald-500/10">
+                  <p className="text-sm text-green-700 dark:text-green-300 mb-1">Média Diária</p>
                   <p className="text-4xl font-bold text-slate-900 dark:text-white">{stats.averages.perDay.toFixed(1)}</p>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">atendimentos por dia</p>
                 </div>
@@ -983,13 +983,13 @@ export default function StatsPage() {
                 </div>
 
                 {/* Streak Info */}
-                <div className="p-4 bg-gradient-to-r from-orange-500/10 to-red-500/10 rounded-lg border border-orange-500/20">
+                <div className="p-4 rounded-lg border border-green-500/20 bg-gradient-to-r from-green-500/10 to-emerald-500/10">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm text-orange-600 dark:text-orange-300">Maior Sequência</p>
+                      <p className="text-sm text-green-700 dark:text-green-300">Maior Sequência</p>
                       <p className="text-2xl font-bold text-slate-900 dark:text-white">{stats.streaks.longestStreak} dias</p>
                     </div>
-                    <Flame className="h-10 w-10 text-orange-400" />
+                    <Flame className="h-10 w-10 text-green-500" />
                   </div>
                 </div>
               </div>
@@ -1001,7 +1001,7 @@ export default function StatsPage() {
         <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
           <CardHeader>
               <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Award className="h-5 w-5 text-purple-500" />
+                <Award className="h-5 w-5 text-green-500" />
                 Conquistas ({unlockedCount}/{stats.achievements.length})
             </CardTitle>
           </CardHeader>
@@ -1012,7 +1012,7 @@ export default function StatsPage() {
                   key={achievement.id}
                   className={`p-4 rounded-lg border transition-all ${
                     achievement.unlocked
-                      ? "bg-gradient-to-br from-purple-500/20 to-pink-500/10 border-purple-500/30"
+                      ? "border-green-500/30 bg-gradient-to-br from-green-500/20 to-emerald-600/10"
                       : "bg-slate-100 dark:bg-slate-800/30 border-slate-200 dark:border-slate-700/50 opacity-60"
                   }`}
                 >
@@ -1033,7 +1033,7 @@ export default function StatsPage() {
                       </div>
                       <div className="h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                         <div 
-                          className="h-full bg-purple-500 rounded-full transition-all"
+                          className="h-full rounded-full bg-green-500 transition-all"
                           style={{ width: `${achievement.progress}%` }}
                         />
                       </div>

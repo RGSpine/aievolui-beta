@@ -41,7 +41,7 @@ export function ThemeToggle() {
         className={`absolute inset-y-0 w-1/2 rounded-full transition-all duration-200 ${
           isDark
             ? "left-0 bg-slate-700 dark:bg-slate-600 shadow-inner"
-            : "left-1/2 bg-amber-100 dark:bg-amber-900/30 shadow-inner"
+            : "left-1/2 bg-amber-200/90 shadow-inner ring-1 ring-inset ring-amber-500/35"
         }`}
         aria-hidden
       />
@@ -55,10 +55,10 @@ export function ThemeToggle() {
         <Moon className="w-4 h-4" />
       </span>
 
-      {/* Sol sempre à direita: no modo escuro tom padrão escuro, no modo claro luminoso */}
+      {/* Sol à direita: modo claro ativo — tom dourado (única exceção ao verde da UI) */}
       <span
         className={`absolute right-3 top-1/2 -translate-y-1/2 transition-colors ${
-          isDark ? "text-slate-500" : "text-amber-500"
+          isDark ? "text-slate-500" : "text-amber-600"
         }`}
       >
         <Sun className="w-4 h-4" />

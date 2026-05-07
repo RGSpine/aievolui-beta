@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from "react";
+import { useState, useEffect, useRef, useMemo, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X, Wand2, Upload, Lightbulb, Users, LayoutDashboard, CalendarDays, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -34,40 +34,9 @@ import {
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
+import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
-
-/** Tutorial visual (31–33): só telemóvel; legenda do passo 3 mais curta que no desktop. */
-const MOBILE_RECORDING_TIP_STEPS = [
-  {
-    light: encodeURI(
-      "/images/landing/screenshots/light/31- orient áudio 1 light.png",
-    ),
-    dark: encodeURI(
-      "/images/landing/screenshots/dark/31- orient áudio 1 dark.png",
-    ),
-    caption: "Inicie a gravação",
-  },
-  {
-    light: encodeURI(
-      "/images/landing/screenshots/light/32- orient áudio 2 light.png",
-    ),
-    dark: encodeURI(
-      "/images/landing/screenshots/dark/32- orient áudio 2 dark.png",
-    ),
-    caption: "Grave até 2 minutos e finalize",
-  },
-  {
-    light: encodeURI(
-      "/images/landing/screenshots/light/33- orient áudio 3 light.png",
-    ),
-    dark: encodeURI(
-      "/images/landing/screenshots/dark/33- orient áudio 3 dark.png",
-    ),
-    caption:
-      "Clique nesse botão e grave até 2 minutos, e repetir isso quantas vezes quiser",
-  },
-] as const;
 
 type AppState = "initial" | "recording" | "processing" | "review";
 type EvolutionApiSuccess = {
@@ -339,6 +308,16 @@ function NewEvolutionPage() {
       }
     });
   }, []);
+
+  const maxAudioMinutesForTips = useMemo(() => {
+    if (!Number.isFinite(maxAudioSeconds)) return Number.POSITIVE_INFINITY;
+    return maxAudioSeconds / 60;
+  }, [maxAudioSeconds]);
+
+  const mobileRecordingTipSteps = useMemo(
+    () => buildRecordingTipSteps(maxAudioMinutesForTips),
+    [maxAudioMinutesForTips],
+  );
 
   // Estados para o fluxo inverso (página de edição)
   const [isAddingAudio, setIsAddingAudio] = useState(false);
@@ -1799,11 +1778,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     className="xl:hidden w-full space-y-3 rounded-xl border border-slate-200 bg-slate-50/95 p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900/70 dark:shadow-none"
                     aria-label="Passo a passo para gravações mais longas no telemóvel"
                   >
+                    <p className="px-0.5 text-center text-[11px] leading-snug text-slate-600 dark:text-slate-400 sm:text-xs">
+                      A depender do tamanho do seu áudio, a transcrição da IA pode demorar até cerca de 2 minutos para carregar.
+                    </p>
                     <p className="px-0.5 text-center text-xs font-bold leading-snug text-slate-800 dark:text-slate-100 sm:text-sm">
-                      Grave áudios de até 2 minutos, abaixo está o passo a passo para se precisar gravar um conteúdo que demanda mais tempo
+                      {recordingAudioLimitBulletText(maxAudioMinutesForTips)}
                     </p>
                     <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
-                      {MOBILE_RECORDING_TIP_STEPS.map((step, idx) => (
+                      {mobileRecordingTipSteps.map((step, idx) => (
                         <figure
                           key={`mobile-rec-tip-${idx}`}
                           className="flex min-w-0 flex-col gap-1 sm:gap-1.5"
@@ -1956,10 +1938,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   <div className="flex flex-col items-center gap-2 mt-4">
                     <div className="flex items-center gap-2">
                       <div
-                        className={`w-3 h-3 rounded-full ${mainRecordingPaused ? "bg-amber-500" : "bg-red-500 animate-pulse"}`}
+                        className={`w-3 h-3 rounded-full ${mainRecordingPaused ? "bg-green-500" : "bg-red-500 animate-pulse"}`}
                       />
                       <p
-                        className={`font-medium ${mainRecordingPaused ? "text-amber-500 dark:text-amber-400" : "text-red-400"}`}
+                        className={`font-medium ${mainRecordingPaused ? "text-green-600 dark:text-green-400" : "text-red-400"}`}
                       >
                         {mainRecordingPaused ? "Gravação em pausa" : "Gravando..."}
                       </p>

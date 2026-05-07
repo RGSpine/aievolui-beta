@@ -169,7 +169,7 @@ export function PatientExamFolder({
       <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
         <CardHeader className="pb-2">
           <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
-            <FolderOpen className="h-5 w-5 text-amber-500" />
+            <FolderOpen className="h-5 w-5 text-green-600" />
             Exames / Documentos
           </CardTitle>
         </CardHeader>
@@ -188,7 +188,7 @@ export function PatientExamFolder({
         <CardHeader className="pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
-              <FolderOpen className="h-5 w-5 text-amber-500" />
+              <FolderOpen className="h-5 w-5 text-green-600" />
               Exames / Documentos
               <Badge className="bg-teal-500/15 text-teal-800 dark:text-teal-300 border-teal-500/30 text-xs">
                 Todos os planos
@@ -214,7 +214,7 @@ export function PatientExamFolder({
                   type="button"
                   onClick={handlePickFile}
                   disabled={uploading}
-                  className="bg-amber-600 hover:bg-amber-700 text-white gap-2"
+                  className="gap-2 bg-green-600 text-white hover:bg-green-700"
                 >
                   {uploading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -226,7 +226,7 @@ export function PatientExamFolder({
               </div>
             ) : (
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
-                <Badge className="mr-2 bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30">
+                <Badge className="mr-2 border-green-500/30 bg-green-500/15 text-green-800 dark:text-green-300">
                   PRO
                 </Badge>
                 Envio manual de ficheiros (PDF/imagem) está disponível no plano PRO. Documentos
@@ -276,7 +276,7 @@ export function PatientExamFolder({
                   <div className="p-2.5 min-w-0 flex-1 flex flex-col gap-1">
                     <p className="text-xs font-medium text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
                       {exam.source === "AI_GENERATED" && (
-                        <Badge className="mr-1 text-[9px] px-1 py-0 bg-violet-500/20 text-violet-800 dark:text-violet-300 border-violet-500/30">
+                        <Badge className="mr-1 border-green-500/30 bg-green-500/20 px-1 py-0 text-[9px] text-green-800 dark:text-green-300">
                           IA
                         </Badge>
                       )}
@@ -296,7 +296,7 @@ export function PatientExamFolder({
                     </p>
                     {exam.aiSummary ? (
                       <div className="mt-1 pt-1.5 border-t border-slate-200 dark:border-slate-600">
-                        <p className="text-[10px] font-medium text-violet-600 dark:text-violet-400 flex items-center gap-1 mb-0.5">
+                        <p className="mb-0.5 flex items-center gap-1 text-[10px] font-medium text-green-600 dark:text-green-400">
                           <Sparkles className="h-3 w-3" />
                           IA
                         </p>

@@ -330,7 +330,7 @@ export default function PatientDetailsPage() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">Primeiro Registro</p>
                   <p className="text-lg font-bold text-slate-900 dark:text-white">{formatDate(patient.createdAt)}</p>
                 </div>
-                <Clock className="h-6 w-6 text-orange-500" />
+                <Clock className="h-6 w-6 text-green-600" />
               </div>
             </CardContent>
           </Card>
@@ -344,7 +344,7 @@ export default function PatientDetailsPage() {
                     Ativo
                   </Badge>
                 </div>
-                <Activity className="h-6 w-6 text-purple-500" />
+                <Activity className="h-6 w-6 text-emerald-600" />
               </div>
             </CardContent>
           </Card>
@@ -412,7 +412,7 @@ export default function PatientDetailsPage() {
             onClick={() => setActiveTab("visual")}
             className={`px-4 py-2 rounded-full text-sm font-medium border transition-colors ${
               activeTab === "visual"
-                ? "bg-violet-600 text-white border-violet-600"
+                ? "border-green-600 bg-green-600 text-white"
                 : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
             }`}
           >
@@ -423,7 +423,7 @@ export default function PatientDetailsPage() {
             onClick={() => setActiveTab("exams")}
             className={`px-4 py-2 rounded-full text-sm font-medium border transition-colors ${
               activeTab === "exams"
-                ? "bg-amber-600 text-white border-amber-600"
+                ? "border-emerald-600 bg-emerald-600 text-white"
                 : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
             }`}
           >

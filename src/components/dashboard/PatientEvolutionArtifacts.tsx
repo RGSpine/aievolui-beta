@@ -227,7 +227,7 @@ export function PatientEvolutionArtifacts({
                     </p>
                   )}
                   {item.dueHint && (
-                    <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
+                    <p className="mt-1 text-[11px] text-green-700 dark:text-green-400">
                       Prazo: {item.dueHint}
                     </p>
                   )}

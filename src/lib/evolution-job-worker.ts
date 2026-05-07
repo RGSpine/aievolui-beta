@@ -151,7 +151,11 @@ export async function tryProcessQueuedEvolutionJobInline(
   await processEvolutionJobById(jobId);
 }
 
-/** Dispara o worker assim que um job é enfileirado (melhora latência vs só cron). */
+/**
+ * Dispara o worker assim que um job é enfileirado (latência normal em produção).
+ * Com Vercel Hobby o cron em `vercel.json` é no máximo 1×/dia; sem kick fiel, jobs
+ * podem esperar até à próxima janela do cron.
+ */
 export function kickEvolutionWorkerBestEffort(): void {
   const secret = process.env.CRON_SECRET?.trim();
   if (!secret) return;

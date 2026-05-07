@@ -496,7 +496,7 @@ export function VisualProgress({
       <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-violet-500" />
+            <Sparkles className="h-5 w-5 text-green-500" />
             Evolução Visual
           </CardTitle>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
@@ -509,7 +509,7 @@ export function VisualProgress({
           disabled={
             generating || generatingFromText || generatingFromFile
           }
-          className="bg-violet-600 hover:bg-violet-700 text-white gap-2"
+          className="bg-green-600 hover:bg-green-700 text-white gap-2"
         >
           {generating ? (
             <>
@@ -527,9 +527,9 @@ export function VisualProgress({
 
       <CardContent className="space-y-8">
         {/* Pipeline Analysis / Structured output – Evolução Visual */}
-        <div className="rounded-lg border border-violet-200/80 dark:border-violet-800/50 bg-violet-50/35 dark:bg-violet-950/20 p-4 space-y-4">
+        <div className="rounded-lg border border-green-200/80 dark:border-green-800/50 bg-green-50/35 dark:bg-green-950/20 p-4 space-y-4">
           <div>
-            <p className="text-xs font-semibold text-violet-800 dark:text-violet-200">
+            <p className="text-xs font-semibold text-green-800 dark:text-green-200">
               Extração estruturada (IA)
             </p>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
@@ -560,7 +560,7 @@ export function VisualProgress({
                   key={r}
                   type="button"
                   onClick={() => removeRequestedMetric(r)}
-                  className="inline-flex items-center gap-1 rounded-full bg-violet-600/15 text-violet-800 dark:text-violet-300 px-2.5 py-0.5 text-xs border border-violet-500/30"
+                  className="inline-flex items-center gap-1 rounded-full bg-green-600/15 text-green-800 dark:text-green-300 px-2.5 py-0.5 text-xs border border-green-500/30"
                 >
                   {r}
                   <X className="h-3 w-3" />
@@ -586,7 +586,7 @@ export function VisualProgress({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="border-violet-500/40 text-violet-700 dark:text-violet-300"
+                className="border-green-500/40 text-green-700 dark:text-green-300"
                 onClick={() => {
                   addRequestedMetric(priorityInput);
                   setPriorityInput("");
@@ -606,7 +606,7 @@ export function VisualProgress({
                       addRequestedMetric(m);
                       setMetricName(m);
                     }}
-                    className="text-[11px] rounded-full bg-slate-200/80 dark:bg-slate-800 px-2 py-0.5 text-slate-700 dark:text-slate-300 hover:bg-violet-500/20"
+                    className="text-[11px] rounded-full bg-slate-200/80 dark:bg-slate-800 px-2 py-0.5 text-slate-700 dark:text-slate-300 hover:bg-green-500/20"
                   >
                     {m}
                   </button>
@@ -620,7 +620,7 @@ export function VisualProgress({
               type="button"
               disabled={!canGenerateFromText || generatingFromText || generatingFromFile}
               onClick={handleGenerateFromSkillText}
-              className="bg-violet-600 hover:bg-violet-700 text-white gap-2"
+              className="bg-green-600 hover:bg-green-700 text-white gap-2"
             >
               {generatingFromText ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -655,12 +655,12 @@ export function VisualProgress({
             />
           </div>
           {!canGenerateFromText && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] text-green-600 dark:text-green-400">
               Geração a partir de texto: plano STARTER ou PRO.
             </p>
           )}
           {!canAnalyzeExamFile && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] text-green-600 dark:text-green-400">
               Análise de ficheiro: plano PRO (inclui armazenamento na pasta de exames).
             </p>
           )}
@@ -680,7 +680,7 @@ export function VisualProgress({
               value={metricName}
               onChange={(e) => setMetricName(e.target.value)}
               list={datalistId}
-              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-green-500"
               placeholder="Ex.: Mobilidade, EVA, SF-36, carga (kg)…"
             />
             <datalist id={datalistId}>
@@ -714,7 +714,7 @@ export function VisualProgress({
               value={metricValueInput}
               onChange={(e) => setMetricValueInput(e.target.value)}
               placeholder="Ex.: 3, 12,5, 80"
-              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-green-500"
             />
           </div>
 
@@ -726,7 +726,7 @@ export function VisualProgress({
               type="date"
               value={metricDate}
               onChange={(e) => setMetricDate(e.target.value)}
-              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-green-500"
             />
           </div>
 
@@ -904,7 +904,7 @@ export function VisualProgress({
                         ) : null}
                       </span>
                       {m.isAutoGenerated && (
-                        <span className="ml-1 text-[10px] uppercase text-violet-400">
+                        <span className="ml-1 text-[10px] uppercase text-green-400">
                           (IA)
                         </span>
                       )}

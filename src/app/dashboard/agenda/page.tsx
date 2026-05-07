@@ -231,7 +231,7 @@ export default function AgendaPage() {
                         <div className="mb-2">
                           <p className="font-semibold">{day.toFormat("cccc, dd/LL")}</p>
                           {holidayName && (
-                            <Badge variant="outline" className="mt-1 border-amber-500/40 text-amber-600 dark:text-amber-300">
+                            <Badge variant="outline" className="mt-1 border-green-500/40 text-green-700 dark:text-green-300">
                               {holidayName}
                             </Badge>
                           )}

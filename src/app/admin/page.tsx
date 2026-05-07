@@ -395,7 +395,7 @@ export default function AdminDashboard() {
               <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
                 Administradores
               </CardTitle>
-              <Shield className="h-5 w-5 text-purple-500" />
+              <Shield className="h-5 w-5 text-green-600" />
             </CardHeader>
             <CardContent>
               <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
@@ -423,7 +423,7 @@ export default function AdminDashboard() {
               <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
                 Evoluções
               </CardTitle>
-              <FileText className="h-5 w-5 text-orange-500" />
+              <FileText className="h-5 w-5 text-emerald-600" />
             </CardHeader>
             <CardContent>
               <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
@@ -728,7 +728,7 @@ export default function AdminDashboard() {
                       variant={user.role === "ADMIN" ? "default" : "secondary"}
                       className={`${
                         user.role === "ADMIN"
-                          ? "bg-purple-500/20 text-purple-400 border border-purple-500/30 hover:bg-purple-500/30"
+                          ? "border border-green-500/30 bg-green-500/20 text-green-400 hover:bg-green-500/30"
                           : "bg-slate-200/50 dark:bg-slate-700/50 text-slate-600 dark:text-slate-400 border border-slate-300/30 dark:border-slate-600/30"
                       }`}
                     >
@@ -767,9 +767,9 @@ export default function AdminDashboard() {
                       variant="secondary"
                       className={
                         billingPlan === "PRO"
-                          ? "bg-violet-500/20 text-violet-600 dark:text-violet-300 border border-violet-500/40"
+                          ? "border border-green-500/40 bg-green-500/20 text-green-700 dark:text-green-300"
                           : billingPlan === "STARTER"
-                            ? "bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/40"
+                            ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
                             : "bg-slate-200/80 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border border-slate-300/50 dark:border-slate-600/50"
                       }
                     >
@@ -846,7 +846,7 @@ export default function AdminDashboard() {
                     className={`${
                       user.role === "ADMIN"
                         ? "border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
-                        : "border-purple-500/30 text-purple-400 hover:text-purple-300 hover:bg-purple-500/10"
+                        : "border-green-500/30 text-green-600 hover:bg-green-500/10 hover:text-green-700 dark:text-green-400 dark:hover:text-green-300"
                     }`}
                   >
                     {updatingRoleId === user.id ? (

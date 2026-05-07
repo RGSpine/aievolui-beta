@@ -183,7 +183,7 @@ export default function PatientsPage() {
               <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
                 Última Atividade
               </CardTitle>
-              <Calendar className="h-5 w-5 text-orange-500" />
+              <Calendar className="h-5 w-5 text-green-600" />
             </CardHeader>
             <CardContent>
               <div className="text-lg font-bold text-slate-900 dark:text-slate-100">

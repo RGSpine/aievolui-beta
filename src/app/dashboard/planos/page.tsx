@@ -186,7 +186,7 @@ function PlanosContent() {
                     <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
                       Seu plano atual:
                     </span>
-                    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg font-semibold bg-violet-500/20 text-violet-600 dark:text-violet-400">
+                    <span className="inline-flex items-center gap-2 rounded-lg border border-green-600/40 bg-green-100 px-3 py-1.5 font-semibold text-green-900 dark:border-green-500/35 dark:bg-green-500/20 dark:text-green-300">
                       {plan === "PRO" ? <Crown className="w-4 h-4" /> : <Zap className="w-4 h-4" />}
                       {plan}
                       {planInterval && (
@@ -202,11 +202,11 @@ function PlanosContent() {
                     )}
                   </div>
                   {isInfluencer ? (
-                    <p className="text-sm text-emerald-700 dark:text-emerald-400 text-right max-w-xs sm:max-w-md">
+                    <p className="text-right text-sm font-medium text-emerald-900 dark:text-emerald-400 max-w-xs sm:max-w-md">
                       Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
                     </p>
                   ) : isOwnerLifetimePro ? (
-                    <p className="text-sm text-violet-700 dark:text-violet-400 text-right max-w-xs sm:max-w-md">
+                    <p className="text-right text-sm font-medium text-green-900 dark:text-green-300 max-w-xs sm:max-w-md">
                       Plano PRO vitalício (dono da plataforma). Sem assinatura Stripe.
                     </p>
                   ) : (
@@ -274,7 +274,7 @@ function PlanosContent() {
               <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 flex flex-col">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-                    <Zap className="w-5 h-5 text-amber-500" />
+                    <Zap className="w-5 h-5 text-green-600 dark:text-green-400" />
                     Starter
                   </CardTitle>
                   <CardDescription className="text-slate-600 dark:text-slate-400">
@@ -337,7 +337,7 @@ function PlanosContent() {
                           onCouponAlreadyUsed={() =>
                             setCouponErrorMessage("Você já usou seu cupom único.")
                           }
-                          className="w-full bg-amber-600 hover:bg-amber-700 text-white"
+                          className="w-full bg-green-600 hover:bg-green-700 text-white"
                         >
                           Assinar Starter
                         </UpgradeButton>
@@ -356,13 +356,13 @@ function PlanosContent() {
               </Card>
 
               {/* PRO - Destaque */}
-              <Card className="bg-white dark:bg-slate-900 border-2 border-violet-500 dark:border-violet-500 flex flex-col shadow-lg shadow-violet-500/10 relative">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-violet-500 text-white text-xs font-bold px-3 py-1 rounded-full">
+              <Card className="bg-white dark:bg-slate-900 border-2 border-green-600 dark:border-green-500 flex flex-col shadow-lg shadow-green-600/15 relative">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-green-600 text-white text-xs font-bold px-3 py-1 rounded-full">
                   Recomendado
                 </div>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-                    <Crown className="w-5 h-5 text-violet-500" />
+                    <Crown className="w-5 h-5 text-green-600 dark:text-green-400" />
                     Pro
                   </CardTitle>
                   <CardDescription className="text-slate-600 dark:text-slate-400">
@@ -431,7 +431,7 @@ function PlanosContent() {
                           onCouponAlreadyUsed={() =>
                             setCouponErrorMessage("Você já usou seu cupom único.")
                           }
-                          className="w-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white"
+                          className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white"
                         >
                           Assinar Pro
                         </UpgradeButton>

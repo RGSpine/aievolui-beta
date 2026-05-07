@@ -71,7 +71,7 @@ export function UpgradeButton({
       disabled={loading}
       className={
         className ??
-        "w-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white shadow-lg hover:shadow-xl transition-all font-semibold"
+        "w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white shadow-lg hover:shadow-xl transition-all font-semibold"
       }
     >
       {loading ? (

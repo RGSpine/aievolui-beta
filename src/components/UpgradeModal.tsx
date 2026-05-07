@@ -39,7 +39,7 @@ export function UpgradeModal({
       >
         <div className="flex items-start justify-between gap-4 mb-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-violet-500/20 text-violet-600 dark:text-violet-400">
+            <div className="p-2 rounded-lg bg-green-600/15 text-green-700 dark:bg-green-500/20 dark:text-green-300">
               <Sparkles className="w-5 h-5" />
             </div>
             <h2
@@ -63,7 +63,7 @@ export function UpgradeModal({
         </p>
         <div className="flex flex-col sm:flex-row gap-3">
           <Link href="/dashboard/planos" className="flex-1">
-            <Button className="w-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white">
+            <Button className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white">
               Ver planos
             </Button>
           </Link>

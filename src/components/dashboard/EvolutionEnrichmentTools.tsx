@@ -96,18 +96,18 @@ export function EvolutionEnrichmentTools({
   const attachAccept =
     "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
 
-  const purpleAttachClass =
-    "bg-purple-600 text-white hover:bg-purple-700 focus-visible:ring-purple-500/30 min-h-11 min-w-[11rem] touch-manipulation";
+  const actionButtonBaseClass =
+    "h-12 min-w-[12.75rem] justify-center px-4 text-sm font-semibold text-white [&_svg]:text-white touch-manipulation";
 
   return (
     <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 mb-6">
       <CardContent className="pt-6">
         <div className="space-y-4">
-          <p className="text-slate-600 dark:text-slate-400 text-sm text-center">
+          <p className="text-center text-blue-700 dark:text-white text-2xl font-bold leading-snug">
             {subtitle}
           </p>
           {attachDisabled && attachDisabledHint ? (
-            <p className="text-amber-700 dark:text-amber-400 text-xs text-center px-2">
+            <p className="text-green-800 dark:text-green-300 text-xs text-center px-2">
               {attachDisabledHint}
             </p>
           ) : null}
@@ -121,7 +121,7 @@ export function EvolutionEnrichmentTools({
                   isRevisingWithAI ||
                   isExtractingClinicalSummary
                 }
-                className="bg-blue-600 hover:bg-blue-700 gap-2"
+                className={`${actionButtonBaseClass} bg-blue-600 hover:bg-blue-700`}
                 size="sm"
               >
                 <Mic className="h-4 w-4" />
@@ -180,13 +180,13 @@ export function EvolutionEnrichmentTools({
               type="button"
               disabled={filePickerDisabled}
               size="sm"
-              className={`${purpleAttachClass} gap-2`}
+              className={`${actionButtonBaseClass} bg-green-600 hover:bg-green-700 focus-visible:ring-green-500/35`}
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload className="h-4 w-4" />
               Anexar arquivos
               {additionalExamFiles.length > 0 && (
-                <span className="bg-purple-800 px-1.5 py-0.5 rounded text-xs">
+                <span className="rounded bg-green-800 px-1.5 py-0.5 text-xs">
                   {additionalExamFiles.length}
                 </span>
               )}
@@ -200,7 +200,7 @@ export function EvolutionEnrichmentTools({
                 isAddingAudio ||
                 isExtractingClinicalSummary
               }
-              className="bg-emerald-600 hover:bg-emerald-700 gap-2"
+              className={`${actionButtonBaseClass} bg-emerald-600 hover:bg-emerald-700`}
               size="sm"
             >
               {isRevisingWithAI ? (
@@ -249,10 +249,10 @@ export function EvolutionEnrichmentTools({
             <div className="mt-4">
               <div className="flex items-center gap-2 justify-center mb-2">
                 <div
-                  className={`w-2 h-2 rounded-full ${additionalRecordingPaused ? "bg-amber-500" : "bg-red-500 animate-pulse"}`}
+                  className={`h-2 w-2 rounded-full ${additionalRecordingPaused ? "bg-green-500" : "bg-red-500 animate-pulse"}`}
                 />
                 <p
-                  className={`text-sm ${additionalRecordingPaused ? "text-amber-600 dark:text-amber-400" : "text-red-400"}`}
+                  className={`text-sm ${additionalRecordingPaused ? "text-green-700 dark:text-green-400" : "text-red-400"}`}
                 >
                   {additionalRecordingPaused
                     ? "Áudio adicional em pausa"
@@ -333,7 +333,7 @@ export function EvolutionEnrichmentTools({
               <Button
                 onClick={processAdditionalExams}
                 disabled={isProcessingAdditional}
-                className="w-full bg-purple-600 hover:bg-purple-700 gap-2 mt-2"
+                className="mt-2 w-full gap-2 bg-green-600 hover:bg-green-700"
                 size="sm"
               >
                 {isProcessingAdditional ? (

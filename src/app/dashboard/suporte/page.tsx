@@ -13,8 +13,8 @@ import { sendFeedbackAction } from "@/app/actions/support";
 const CATEGORIES = [
   { value: "feedback", label: "Feedback geral", icon: MessageSquareText, color: "text-blue-500" },
   { value: "bug", label: "Reportar problema", icon: Bug, color: "text-red-500" },
-  { value: "duvida", label: "Dúvida", icon: HelpCircle, color: "text-amber-500" },
-  { value: "reclamacao", label: "Reclamação", icon: AlertCircle, color: "text-orange-500" },
+  { value: "duvida", label: "Dúvida", icon: HelpCircle, color: "text-green-600" },
+  { value: "reclamacao", label: "Reclamação", icon: AlertCircle, color: "text-green-700 dark:text-green-500" },
   { value: "sugestao", label: "Sugestão", icon: Lightbulb, color: "text-emerald-500" },
 ] as const;
 
