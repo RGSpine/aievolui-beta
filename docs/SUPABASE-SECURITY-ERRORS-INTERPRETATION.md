@@ -1,5 +1,7 @@
 # Interpretação dos erros do Security Advisor (Supabase)
 
+> ⚠️ **Nota:** as tabelas `tenants`, `appointments` e `interaction_logs` citadas pelo Security Advisor **não fazem parte do `schema.prisma` atual** do AI.Evolui (apenas `Patient`/`patients` existe, como model `Patient`). Provavelmente são resíduos de um template Supabase ou outro projeto no mesmo banco — antes de aplicar qualquer SQL, confirmar no Table Editor se elas existem; se não existirem, ignorar o aviso ou remover as tabelas ociosas. Para tabelas reais do app (`Patient`, `Evolution`), o estado atual de RLS está descrito em `docs/RLS-TENANT-POLICIES.md` e no roadmap.
+
 ## Resumo do JSON
 
 O Security Advisor reportou **6 erros** em **4 tabelas** do schema `public`:

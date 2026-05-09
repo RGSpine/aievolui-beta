@@ -12,6 +12,8 @@ description: >-
 
 # Nova Evolução — áudio, API e `generateEvolution`
 
+> 🔗 **Caminho assíncrono (áudios longos):** o detalhamento do contrato HTTP `202 + jobId`, threshold (`EVOLUTION_ASYNC_AUDIO_THRESHOLD_*`), worker (`/api/cron/evolution-jobs`), `CRON_SECRET` e `kickEvolutionWorkerBestEffort` está em [`docs/hybrid-audio-mvp.md`](../../../docs/hybrid-audio-mvp.md). Esta skill cobre o pipeline ponta-a-ponta (síncrono + assíncrono); aquele documento aprofunda apenas o assíncrono.
+
 ## Objetivo
 
 Documentar o fluxo **da gravação (ou exames) no cliente** até à **resposta JSON** da IA (evolução estruturada + artefactos), incluindo **limites de plano**, **rota API** e **prompts** centralizados em `generateEvolution`. Reduz regressões quando se toca em áudio, merge, visão por plano ou contrato JSON.
@@ -69,6 +71,8 @@ Persistência de evolução em PDF/paciente (`saveEvolution`, e-mail) é **fora*
 - **`revisionMode`** na rota: atalho para `reviseEvolutionContent` (texto), não multimodal de áudio.
 
 Nunca fazer **`JSON.stringify` de objetos com base64** no fluxo de evolução (comentário explícito em `ai.ts` — risco OOM / 413).
+
+**Nunca** usar `gemini-2.0-flash` como default global. O modelo é resolvido por [`getGeminiModel`](../../../src/lib/gemini.ts) a partir de `GEMINI_MODEL` / `GEMINI_FAST_MODEL` (envs); a Nova Evolução roda em **Pro** por padrão e qualquer mudança de modelo passa por `src/lib/gemini.ts`, não por hard-code dentro de `generateEvolution`. Esta política é compartilhada com [`clinical-document-generation`](../clinical-document-generation/SKILL.md).
 
 ## System instruction vs prompt de utilizador
 

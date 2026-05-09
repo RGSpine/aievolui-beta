@@ -1,5 +1,21 @@
 # Setup Fase Beta - EvoluAI
 
+> ⚠️ **Documento histórico — não usar como referência atual.**
+>
+> Este arquivo descreve o setup original da fase beta, quando o **NextAuth v5 + Google Provider** era a fonte da identidade de sessão. Hoje a stack é **híbrida**:
+>
+> - **Sessão da aplicação** (proteção de rotas via `proxy.ts` / `middleware.ts`) — **Supabase Auth** (`supabase.auth.getUser()`); envs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`. RLS por tenant usa `auth.uid()` / `auth_user_id`.
+> - **NextAuth v5** em `src/auth.ts` — **continua existindo**, mas serve apenas ao fluxo OAuth do Google e à persistência do `accessToken` em `session.accessToken`, consumido por `src/lib/google-drive.ts` (escopo `drive.file`). **Não é mais a fonte da identidade da sessão.**
+>
+> **Para o setup atual, consulte:**
+> - `README.md` (Node 20, Prisma, Supabase Storage)
+> - `docs/RLS-TENANT-POLICIES.md` (RLS por tenant)
+> - `docs/2FA-SETUP.md` (MFA/TOTP)
+> - `docs/SUPABASE-REDIRECT-CONFIG.md` (Redirect URLs do Supabase Auth)
+> - `.cursor/rules/security-gold-standard.mdc` (regras de segurança canônicas)
+>
+> O conteúdo abaixo é mantido apenas como contexto histórico (LGPD/auditoria/arqueologia de PRs).
+
 ## ✅ Implementações Realizadas
 
 ### 1. **Prisma Schema (PostgreSQL)**

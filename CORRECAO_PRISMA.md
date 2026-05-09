@@ -1,5 +1,12 @@
 # 🔧 Correção do Erro do Prisma Client
 
+> ⚠️ **Documento histórico — receita pontual, não é referência de setup.**
+>
+> Este arquivo registra como foi resolvido um erro específico de "Cannot find module .../runtime/library.js" do `@prisma/client`. Para o setup atual e troubleshooting de Prisma, ver:
+> - `README.md` (Node 20, scripts, Prisma)
+> - `docs/PRISMA-MIGRATE-DRIFT.md` (drift e `db push`)
+> - `docs/SUPABASE-DB-TROUBLESHOOTING.md` (conexão com Supabase)
+
 ## 📋 Diagnóstico
 
 ### Problema Identificado:
@@ -91,5 +98,5 @@ Se após executar todos os comandos o erro ainda ocorrer:
 
 1. Verifique se o `DATABASE_URL` está configurado corretamente no `.env.local`
 2. Execute `npx prisma db pull` para sincronizar o schema com o banco
-3. Verifique se há conflitos de versão do Node.js (recomendado: Node 18+)
+3. Verifique a versão do Node.js — o projeto exige **Node ≥ 20.9** (ver `.nvmrc` e `scripts/with-nvm-node.sh`).
 

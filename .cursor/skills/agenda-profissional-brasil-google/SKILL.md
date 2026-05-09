@@ -12,9 +12,15 @@ description: >-
 
 # Agenda profissional (Brasil) + Google (fase 2)
 
+> 🛣️ **Feature em roadmap — ainda não implementada.**
+>
+> Esta skill é **prescritiva** (guia arquitetural), não descreve código existente. Os caminhos listados em "Estrutura-alvo (a criar)" abaixo **não existem** no repositório hoje; serão criados conforme a feature avançar pelas Fases A–F.
+>
+> **Stack de auth — leitura obrigatória antes da Fase F:** o app é **híbrido** — a **sessão da aplicação** (proteção de rotas via `proxy.ts` / `middleware.ts`) é **Supabase Auth** (`supabase.auth.getUser()`); o **NextAuth v5** em `src/auth.ts` **continua existindo apenas** para guardar tokens OAuth do Google (`session.accessToken`, escopo `drive.file` consumido por `src/lib/google-drive.ts`). Para Calendar, o caminho natural é **adicionar o escopo `calendar`/`calendar.events` no Google Provider do `src/auth.ts`** (não criar nova stack). A identidade canônica do profissional vem do Supabase; o NextAuth fornece **apenas** os tokens do Google.
+
 ## Objetivo
 
-Orientar implementação de uma **agenda própria** como fonte de verdade — calendário civil **brasileiro** (timezone padrão `America/Sao_Paulo` ou configurável por profissional), **feriados nacionais** visíveis nas vistas e na lógica de disponibilidade — e, depois, **sincronização opcional** com Google Calendar reutilizando **OAuth Google** já presente no projeto (`next-auth` + escopos adicionais na fase 2).
+Orientar implementação de uma **agenda própria** como fonte de verdade — calendário civil **brasileiro** (timezone padrão `America/Sao_Paulo` ou configurável por profissional), **feriados nacionais** visíveis nas vistas e na lógica de disponibilidade — e, depois, **sincronização opcional** com Google Calendar **reutilizando o OAuth Google já presente** no `src/auth.ts` (NextAuth Google Provider) — bastando estender os escopos. Ver bloco "Stack de auth" acima para a divisão exata entre sessão (Supabase) e tokens externos (NextAuth).
 
 Complementar: **marcações por áudio** (intenção → dados estruturados → validação servidor), **relatórios** entregues como **notificações de texto curto**, e **métricas** cruzando agenda com **evoluções** já persistidas.
 
@@ -74,11 +80,15 @@ Persistir **áudio bruto** só se política de retenção o permitir; preferir *
 
 ## Fase 2 — Google Calendar (OAuth)
 
-- Login Google já cobre identidade; Calendar exige **escopos adicionais** e gestão de **refresh token**.
-- Modo recomendado na primeira integração: **push** de eventos criados/alterados na app para um calendário escolhido; política clara para eventos criados **só** no Google (importação é esforço à parte).
-- Nunca substituir a validação de conflitos na base interna por leitura só do Google.
+- **Identidade da sessão** continua via **Supabase Auth** (proxy/middleware) — Calendar não substitui isso. O profissional já está autenticado quando concede o consentimento Google.
+- **OAuth Google** vive no NextAuth (`src/auth.ts`); para Calendar, **acrescentar escopo** ao bloco `authorization.params.scope` do Google Provider — hoje há `openid email profile https://www.googleapis.com/auth/drive.file`; adicionar `https://www.googleapis.com/auth/calendar` ou `calendar.events`.
+- **Refresh token**: o Google só devolve `refresh_token` no **primeiro consentimento** com `access_type=offline` + `prompt=consent`. Configurar isso na fase 2 (parâmetros adicionais do Google Provider) e persistir no `Account` do Prisma (já gerido pelo `@auth/prisma-adapter`).
+- **Modo recomendado** na primeira integração: **push** de eventos criados/alterados na app para um calendário escolhido; política clara para eventos criados **só** no Google (importação é esforço à parte).
+- **Nunca** substituir a validação de conflitos na base interna por leitura só do Google.
 
-## Ficheiros esperados (criar à medida que a feature existir)
+## Estrutura-alvo (a criar)
+
+> ⚠️ **Os caminhos abaixo ainda não existem no repositório.** Serão criados conforme a feature evoluir pelas Fases A–F. Antes de assumir qualquer caminho, validar com `Glob`/leitura — quando a feature for implementada, esta tabela vira o "mapa do código".
 
 | Área | Caminho (alvo) |
 |------|----------------|
@@ -142,9 +152,10 @@ Ordem sugerida para alinhar às intenções do produto e à análise anterior (a
 
 ### Fase F — Google Calendar (opcional)
 
-14. **Rever OAuth** existente em `src/auth.ts`; adicionar escopos Calendar com fluxo de consentimento claro.
-15. **Tabela** `GoogleCalendarLink` (ou campos no `User`): tokens encriptados ou gestão via provider; job ou ação síncrona para **push** de eventos após commit na base.
-16. **Política de sync** documentada para suporte e LGPD (conta pessoal vs profissional).
+14. **Estender o Google Provider do NextAuth** em `src/auth.ts`: acrescentar escopo Calendar ao `authorization.params.scope` (já contém `openid email profile https://www.googleapis.com/auth/drive.file`); adicionar parâmetros `access_type=offline` e `prompt=consent` para garantir `refresh_token` no primeiro consentimento. **Não tocar** no proxy/middleware — a sessão da app continua sendo Supabase Auth.
+15. **Persistência de tokens**: o `@auth/prisma-adapter` já grava `access_token` / `refresh_token` / `expires_at` na tabela `Account` (Prisma). Ler esses campos via Prisma na Server Action que vai conversar com o Google Calendar API; refrescar manualmente quando expirado (NextAuth com `strategy: "jwt"` não refresca tokens externos automaticamente).
+16. **Sync push**: job ou Server Action para enviar `Appointment` criados/alterados ao calendário escolhido, **após** commit na base. Nunca confiar no Google como fonte de verdade para conflito (ver "Anti-conflito" nos princípios).
+17. **Política de sync** documentada para suporte e LGPD (conta pessoal vs profissional, revogação de consentimento, retenção dos `event_id` do Google).
 
 ### Transversal
 

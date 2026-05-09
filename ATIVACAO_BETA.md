@@ -1,5 +1,20 @@
 # ✅ Ativação da Fase Beta - EvoluAI
 
+> ⚠️ **Documento histórico — não usar como referência atual.**
+>
+> Este arquivo descreve a ativação da beta com **NextAuth v5** (envs `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`) como fonte da identidade de sessão. Hoje a stack é **híbrida**:
+>
+> - **Sessão da aplicação** (proteção de rotas via `proxy.ts` / `middleware.ts`) — **Supabase Auth** (`supabase.auth.getUser()`).
+> - **NextAuth v5** em `src/auth.ts` — **continua existindo**, mas hoje serve apenas para guardar tokens OAuth do Google (`session.accessToken`, escopo `drive.file`, consumido por `src/lib/google-drive.ts`); **não é mais a fonte da identidade da sessão**.
+>
+> **Para o setup atual, consulte:**
+> - `README.md` (Node 20, Prisma, Supabase Storage, RLS de `storage.objects`)
+> - `docs/PRISMA-MIGRATE-DRIFT.md` (drift sem perda de dados)
+> - `docs/SUPABASE-DB-TROUBLESHOOTING.md` (erros de conexão Supabase)
+> - `docs/RLS-TENANT-POLICIES.md` (RLS por tenant)
+>
+> O conteúdo abaixo é mantido apenas como contexto histórico.
+
 ## 📦 Pacotes Necessários
 
 Os seguintes pacotes já estão instalados no projeto:
@@ -125,7 +140,8 @@ npx prisma migrate dev --create-only --name init
 - No Supabase Dashboard, vá em Settings > Database > Connection Pooling e use a connection string correta
 
 ### Erro: "P2002: Unique constraint failed"
-- O banco pode já ter dados. Use `npx prisma db push --force-reset` (CUIDADO: apaga todos os dados!)
+- O banco pode já ter dados que conflitam com um `@unique`. **Não usar `--force-reset`** (apaga todos os dados clínicos).
+- Procedimento seguro: identificar a constraint violada, limpar/ajustar os registros conflitantes manualmente e reaplicar a migration. Para drift do schema sem perder dados, ver `docs/PRISMA-MIGRATE-DRIFT.md` (uso correto de `prisma db push`).
 
 ### Erro: "Invalid AUTH_GOOGLE_ID"
 - Verifique se as variáveis estão no `.env.local` (não `.env`)

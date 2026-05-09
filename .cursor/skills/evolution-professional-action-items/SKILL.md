@@ -62,3 +62,16 @@ Ao alterar esta definição, **atualizar em conjunto**:
 3. O mapa do pipeline em [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md) (se mudar ficheiros ou ramos de `generateEvolution`).
 
 Assim a Skill guia desenvolvedores e agentes no Cursor; o texto em `ai.ts` é o que o **Gemini** executa em produção.
+
+## Checklist ao alterar esta feature
+
+1. **Limites Zod** em [`src/lib/evolution-artifacts.ts`](../../../src/lib/evolution-artifacts.ts):
+   - `professionalActionsStoredSchema`: `items: z.array(...).max(20)` — teto absoluto de itens por evolução.
+   - `professionalActionItemSchema`: `type` até **80** chars, `rationale` até **2000**, `dueHint` até **200**, `priority` opcional.
+   - `patientHandoutStoredSchema`: até **30** bullets de até **2000** chars (não confundir com action items).
+   Mudou o teto no prompt? Mudar aqui também.
+2. **Tipos válidos** do campo `type` (atualmente `schedule_exam | message | spreadsheet | referral | nutrition_plan | custom`) — se adicionar/remover, conferir UI (ícones/labels) e qualquer agrupamento por tipo em relatórios futuros.
+3. **UI de revisão** — `reviewProfessionalActions` em [`src/app/dashboard/new-evolution/page.tsx`](../../../src/app/dashboard/new-evolution/page.tsx) controla a edição manual antes de salvar. Mexer no shape do item exige ajustar essa tela e a chave `EVOLUTION_ARTIFACTS_VERSION`.
+4. **Versão dos artefactos** — `EVOLUTION_ARTIFACTS_VERSION` é a chave `v` no JSON persistido (`Evolution.professionalActions` e `Evolution.patientHandout`); bumping requer migração ou `parseAndSanitizeEvolutionArtifacts` retro-compatível.
+5. **Sanitização de saída** — `sanitizeActionItem` corta espaços, remove `label` vazio e aplica truncamento; novas chaves no item devem passar por sanitização equivalente.
+6. **Cross-skills** — separação `professionalActions` vs `patientHandout` é citada também em [`evolution-clinical-case-highlights`](../evolution-clinical-case-highlights/SKILL.md) ("o que NÃO entra"). Mudar a fronteira exige sincronizar lá.

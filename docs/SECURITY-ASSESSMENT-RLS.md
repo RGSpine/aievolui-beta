@@ -3,6 +3,15 @@
 **Data:** 2026  
 **Escopo:** Isolamento multi-tenant (HIPAA/LGPD) via RLS no PostgreSQL/Supabase.
 
+> ℹ️ **Snapshot de auditoria — preservado para LGPD/compliance.**
+>
+> Este documento registra o estado do RLS **no momento da auditoria** (sem RLS nas migrações Prisma). **Não reflete o estado atual.** Hoje:
+> - RLS está **habilitado** com bloqueio geral em `Patient` e `Evolution`.
+> - Coluna `auth_user_id` em `User` está implementada e sincronizada no login.
+> - Falta aplicar políticas **tenant-aware** para PostgREST/Realtime — ver `docs/RLS-TENANT-POLICIES.md`.
+>
+> Para o estado atual e próximos passos, consultar `docs/SECURITY-AND-SCALABILITY-ROADMAP.md` (checklist) e `docs/RLS-TENANT-POLICIES.md`.
+
 ---
 
 ## TAREFA 1 — Análise estática (migrações)

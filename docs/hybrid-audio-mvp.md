@@ -1,5 +1,7 @@
 # MVP Híbrido de Áudio Longo + Fase 2 (worker)
 
+> 🔗 **Pipeline completo de Nova Evolução (síncrono + assíncrono):** ver a skill [`.cursor/skills/nova-evolucao-audio-api/SKILL.md`](../.cursor/skills/nova-evolucao-audio-api/SKILL.md), que cobre `generateEvolution`, prompts Gemini, merge, artefatos e limites de plano. Este documento aprofunda **apenas o caminho assíncrono** (threshold, `202 + jobId`, worker, kick).
+
 ## Objetivo
 
 Manter o fluxo **síncrono** para áudios curtos e **enfileirar** áudios longos, processados por um **worker em background**, sem depender do polling do cliente para **iniciar** o processamento.

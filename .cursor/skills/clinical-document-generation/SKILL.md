@@ -188,3 +188,9 @@ O utilizador pode fazer upload de PDFs/imagens como referencia de estilo:
 - Rate limiting via checkRateLimit + DOCUMENT_GENERATION_RATE_LIMIT
 - Upload de templates valida MIME type e tamanho maximo
 - Filenames sanitizados para Supabase Storage (sem espacos, sem acentos)
+
+## Skills relacionadas
+
+- **Pipeline áudio + rota `/api/evolution`** (FormData, `mergeMode`, ramos de prompt, async/jobId, plan-limits): [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md). Esta skill é o "mapa mestre" do `generateEvolution` — referência obrigatória ao tocar nos itens **4** e **5** da tabela de modelos (merge por áudio / anexos).
+- **Action items profissionais e handout do paciente** (artefactos JSON `professionalActions` / `patientHandout` produzidos no fluxo de áudio que alimenta o documento): [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md).
+- **Tópicos do caso na ficha do paciente** (independente, mas comparte limites de modelo Gemini): [`evolution-clinical-case-highlights`](../evolution-clinical-case-highlights/SKILL.md).
