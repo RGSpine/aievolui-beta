@@ -124,12 +124,18 @@ export function DashboardPagesMenu() {
             role="dialog"
             aria-modal="true"
             aria-label="Páginas do dashboard"
-            className="absolute left-0 top-full z-50 mt-2 w-[min(calc(100vw-2rem),36rem)] rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            className={cn(
+              "z-50 flex min-h-0 max-h-[min(80dvh,32rem)] flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900",
+              /* Mobile: painel com margens iguais (centrado na viewport, texto visível) */
+              "fixed inset-x-3 top-[calc(4.5rem+env(safe-area-inset-top,0px))] w-auto sm:inset-x-4",
+              /* md+: sob o botão hambúrguer, alinhado à esquerda */
+              "md:absolute md:inset-x-auto md:left-0 md:top-full md:mt-2 md:max-h-[min(70vh,28rem)] md:w-[min(calc(100vw-2rem),36rem)]"
+            )}
           >
             <p className="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Ir para
             </p>
-            <ul className="max-h-[min(70vh,28rem)] space-y-2 overflow-y-auto overscroll-contain pr-0.5">
+            <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-0.5 pr-0.5">
               {DASHBOARD_NAV_PAGES.map((page: DashboardNavPageDef) => {
                 const Icon = NAV_ICONS[page.icon];
                 const active = isDashboardNavPageActive(pathname, page);
@@ -150,7 +156,7 @@ export function DashboardPagesMenu() {
                       </span>
                       <span className="min-w-0 flex-1 text-left">
                         <span className="block font-semibold text-slate-900 dark:text-slate-100">{page.title}</span>
-                        <span className="mt-0.5 block text-sm leading-snug text-slate-600 dark:text-slate-400">
+                        <span className="mt-0.5 block text-sm leading-snug text-slate-600 break-words dark:text-slate-400">
                           {page.description}
                         </span>
                       </span>

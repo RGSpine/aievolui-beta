@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { 
-  User,
   Calendar, 
   FileText, 
   Loader2,
@@ -259,38 +258,41 @@ export default function PatientDetailsPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8 max-w-5xl">
-        {/* Header */}
-        <div className="flex items-start justify-between mb-8">
-          <div>
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center">
-                <User className="h-8 w-8 text-white" />
-              </div>
-              <div>
-                <h1 className="text-3xl font-bold text-slate-900 dark:text-white">{patient.name}</h1>
-                {patient.diagnosis && (
-                  <p className="text-slate-600 dark:text-slate-400 flex items-center gap-2 mt-1">
-                    <span className="text-teal-400">•</span>
-                    {patient.diagnosis}
-                  </p>
-                )}
-                {patient.age && (
-                  <p className="text-sm text-slate-500">{patient.age} anos</p>
-                )}
-              </div>
-            </div>
+        {/* Header — mobile: coluna cheia; md+: linha com ações à direita */}
+        <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-start md:justify-between md:gap-6">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h1 className="break-words text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">
+              {patient.name}
+            </h1>
+            {patient.diagnosis && (
+              <p className="mt-1 flex items-start gap-2 text-slate-600 dark:text-slate-400">
+                <span className="mt-1.5 shrink-0 text-teal-400">•</span>
+                <span className="min-w-0 flex-1 text-pretty leading-snug">{patient.diagnosis}</span>
+              </p>
+            )}
+            {patient.age && (
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                {/\b(ano|anos)\b/i.test(patient.age.trim()) ? patient.age.trim() : `${patient.age.trim()} anos`}
+              </p>
+            )}
           </div>
-          
-          <div className="flex flex-col sm:flex-row gap-2 shrink-0">
-            <Link href={`/dashboard/new-evolution?patient=${encodeURIComponent(patient.name)}${patient.age ? `&age=${encodeURIComponent(patient.age)}` : ''}${patient.diagnosis ? `&diagnosis=${encodeURIComponent(patient.diagnosis)}` : ''}`}>
-              <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white gap-2">
-                <Plus className="h-4 w-4" />
+
+          <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap md:w-auto md:max-w-md md:shrink-0">
+            <Link
+              className="block w-full min-w-0 sm:w-auto sm:min-w-[11rem]"
+              href={`/dashboard/new-evolution?patient=${encodeURIComponent(patient.name)}${patient.age ? `&age=${encodeURIComponent(patient.age)}` : ""}${patient.diagnosis ? `&diagnosis=${encodeURIComponent(patient.diagnosis)}` : ""}`}
+            >
+              <Button className="h-auto w-full gap-2 whitespace-normal bg-blue-600 px-3 py-2.5 text-left text-sm font-semibold leading-tight text-white hover:bg-blue-700 sm:text-center">
+                <Plus className="h-4 w-4 shrink-0" />
                 Nova Evolução
               </Button>
             </Link>
-            <Link href={`/dashboard/generate-document?patientId=${encodeURIComponent(patient.id)}`}>
-              <Button className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white gap-2">
-                <FileText className="h-4 w-4" />
+            <Link
+              className="block w-full min-w-0 sm:w-auto sm:min-w-[11rem]"
+              href={`/dashboard/generate-document?patientId=${encodeURIComponent(patient.id)}`}
+            >
+              <Button className="h-auto w-full gap-2 whitespace-normal bg-emerald-600 px-3 py-2.5 text-left text-sm font-semibold leading-tight text-white hover:bg-emerald-700 sm:text-center">
+                <FileText className="h-4 w-4 shrink-0" />
                 Gerar documento
               </Button>
             </Link>
@@ -387,8 +389,8 @@ export default function PatientDetailsPage() {
               </Button>
             </div>
           </CardHeader>
-          <CardContent>
-            <p className="text-slate-700 dark:text-slate-200 text-lg leading-relaxed">
+          <CardContent className="px-4 pb-6 pt-0 sm:px-6">
+            <p className="text-pretty break-words text-base leading-relaxed text-slate-700 dark:text-slate-200 sm:text-lg">
               {patient.clinicalSummary || "Nenhum resumo clínico gerado ainda. Clique em 'Atualizar' para gerar ou crie novas evoluções."}
             </p>
           </CardContent>
@@ -538,12 +540,12 @@ export default function PatientDetailsPage() {
                         <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-800 border-2 border-blue-500" />
                         
                         {/* Card da evolução */}
-                        <div className="bg-slate-50 dark:bg-slate-800/50 rounded-lg p-4 ml-2">
-                          <div className="flex items-center justify-between mb-3">
-                            <div className="flex items-center gap-3">
-                              <div className="flex items-center gap-2 text-sm">
-                                <Calendar className="h-4 w-4 text-slate-500" />
-                                <span className="text-slate-700 dark:text-slate-300 font-medium">
+                        <div className="ml-2 rounded-lg bg-slate-50 p-3 sm:p-4 dark:bg-slate-800/50">
+                          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+                                <Calendar className="h-4 w-4 shrink-0 text-slate-500" />
+                                <span className="font-medium text-slate-700 dark:text-slate-300">
                                   {formatDate(evolution.date)}
                                 </span>
                                 <span className="text-slate-500">
@@ -551,19 +553,19 @@ export default function PatientDetailsPage() {
                                 </span>
                               </div>
                               {index === 0 && (
-                                <Badge className="bg-green-500/20 text-green-400 border-green-500/30 text-xs">
+                                <Badge className="border-green-500/30 bg-green-500/20 text-xs text-green-400">
                                   Mais recente
                                 </Badge>
                               )}
                             </div>
-                            
-                            <div className="flex items-center gap-2">
+
+                            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end">
                               {evolution.pdfUrl && (
                                 <a
                                   href={evolution.pdfUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition-colors text-sm"
+                                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-500/20 px-2.5 py-1.5 text-sm text-blue-400 transition-colors hover:bg-blue-500/30"
                                 >
                                   <Download className="h-3.5 w-3.5" />
                                   Baixar
@@ -577,7 +579,7 @@ export default function PatientDetailsPage() {
                               />
                               <button
                                 onClick={() => setDeleteConfirm({ show: true, evolutionId: evolution.id })}
-                                className="p-1.5 rounded-lg bg-slate-200 dark:bg-slate-700/50 hover:bg-red-500/20 text-slate-600 dark:text-slate-400 hover:text-red-400 transition-colors"
+                                className="shrink-0 rounded-lg bg-slate-200 p-1.5 text-slate-600 transition-colors hover:bg-red-500/20 hover:text-red-400 dark:bg-slate-700/50 dark:text-slate-400"
                                 title="Deletar evolução"
                               >
                                 <Trash2 className="h-4 w-4" />

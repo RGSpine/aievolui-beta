@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, ChevronLeft, ChevronRight, X, Wand2, Upload, Lightbulb, Users, LayoutDashboard, CalendarDays, Pause, Play } from "lucide-react";
+import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, X, Wand2, Upload, Lightbulb, Users, LayoutDashboard, CalendarDays, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,7 @@ import {
   fileExtensionForAudioBlob,
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
+import { cn } from "@/lib/utils";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
@@ -1675,75 +1676,29 @@ ${examsText ? `Exames:\n${examsText}` : ""}
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-4xl mx-auto">
-          {/* Barra de Navegação */}
-          <div className="flex justify-between items-center w-full px-4 mb-4">
-            {step === 'recording' ? (
-              <>
-                <button 
-                  onClick={() => router.back()}
-                  className="flex items-center gap-2 text-slate-700 dark:text-white/80 hover:text-slate-900 dark:hover:text-white transition-colors"
-                >
-                  <ChevronLeft size={32} />
-                  <span className="text-sm font-medium">Voltar</span>
-                </button>
-                <button
-                  onClick={() => setStep('form')}
-                  className="flex items-center gap-2 text-slate-700 dark:text-white/80 hover:text-slate-900 dark:hover:text-white transition-colors"
-                >
-                  <span className="text-sm font-medium">Vou escrever primeiro</span>
-                  <ChevronRight size={32} />
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  onClick={() => {
-                    // Se veio da página do paciente (dados pré-preenchidos), voltar para a página anterior
-                    if (cameFromPatientPage.current) {
-                      router.back();
-                    } else {
-                      setStep('recording');
-                      // Limpar dados do formulário se necessário
-                      setTranscription("");
-                      setPatientData({
-                        nome: "",
-                        idade: "",
-                        queixa: "",
-                        diagnostico: "",
-                        conduta: "",
-                        dataAtendimento: isoToPtBrDate(todayIso),
-                      });
-                      // Limpar estados de vínculo
-                      setSimilarPatientMatch(null);
-                      setShowSimilarWarning(false);
-                      setLinkedToExistingPatient(false);
-                      linkedPatientIdRef.current = null;
-                    }
-                  }}
-                  className="flex items-center gap-2 text-slate-700 dark:text-white/80 hover:text-slate-900 dark:hover:text-white transition-colors"
-                >
-                  <ChevronLeft size={32} />
-                  <span className="text-sm font-medium">Voltar</span>
-                </button>
-                <Link
-                  href="/dashboard/recording-tips"
-                  className="inline-flex items-center gap-1.5 text-sm text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
-                >
-                  <Lightbulb className="h-4 w-4" />
-                  <span className="hidden sm:inline">Dicas para a melhor gravação</span>
-                  <span className="sm:hidden">Dicas</span>
-                </Link>
-              </>
-            )}
-          </div>
+          {/* Barra de ações da página (Voltar global vive no DashboardSubnavChrome) */}
+          {step !== 'recording' && (
+            <div className="mb-4 flex w-full items-center justify-end px-4">
+              <Link
+                href="/dashboard/recording-tips"
+                className="inline-flex items-center gap-1.5 text-sm text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+              >
+                <Lightbulb className="h-4 w-4" />
+                <span className="hidden sm:inline">Dicas para a melhor gravação</span>
+                <span className="sm:hidden">Dicas</span>
+              </Link>
+            </div>
+          )}
 
           {/* Título Principal */}
           <h1 className="text-4xl font-bold text-slate-900 dark:text-slate-100 text-center mb-12">
-            {step === 'recording' 
-              ? 'Nova Evolução' 
-              : cameFromPatientPage.current 
+            {step === 'recording'
+              ? 'Nova Evolução'
+              : cameFromPatientPage.current
                 ? `Evolução de ${patientData.nome || 'Paciente'}`
-                : 'Sua evolução transcrita pela IA'}
+                : state === 'review'
+                  ? 'Sua evolução transcrita pela IA'
+                  : 'Nova Evolução'}
           </h1>
 
           {/* Área Centralizada - Botão de Gravação */}
@@ -1751,6 +1706,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           <div className="flex flex-col items-center justify-center min-h-[300px] space-y-8 mb-8">
             {state === "initial" && (
               <div className="flex flex-col items-center space-y-8">
+                <button
+                  type="button"
+                  onClick={() => setStep("form")}
+                  className="mx-auto max-w-[min(100%,20rem)] rounded-md px-3 py-2 text-center text-sm font-bold tracking-tight underline-offset-4 text-blue-600 hover:text-blue-700 hover:underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:text-white dark:hover:text-white/90 dark:focus-visible:ring-white/60 dark:focus-visible:ring-offset-slate-950"
+                >
+                  Vou escrever primeiro
+                </button>
                 {/* Botão de Gravar com animação Lottie */}
                 <Button
                   onClick={startRecording}
@@ -2087,8 +2049,8 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           )}
 
           {/* Feedback de Sucesso na Etapa de Formulário */}
-          {/* Só exibe o botão redondo de "Nova Evolução" quando NÃO veio da página do paciente */}
-          {step === 'form' && !cameFromPatientPage.current && (
+          {/* Só exibe o botão redondo de "Nova Evolução" quando a IA processou a evolução (state === "review") */}
+          {step === 'form' && state === 'review' && !cameFromPatientPage.current && (
             <div className="flex flex-col items-center space-y-4 mb-8">
               <p className="text-green-500 font-semibold text-center mb-4">
                 Evolução processada com sucesso!
