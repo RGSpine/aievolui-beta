@@ -40,6 +40,19 @@ Abra [http://localhost:3000](http://localhost:3000).
 
 Variáveis de ambiente: use um `.env` local com `DATABASE_URL`, chaves Supabase, etc. (não commitar segredos).
 
+### App mobile (Expo)
+
+O monorepo inclui `apps/mobile` (React Native / Expo) para publicação nas lojas. O web Next.js continua na raiz; o mobile consome as mesmas APIs com token Supabase (Bearer).
+
+```bash
+npm install
+cp apps/mobile/.env.example apps/mobile/.env
+npm run dev          # backend
+npm run mobile:start # Expo
+```
+
+Arquitetura e roadmap: [docs/MOBILE-ARCHITECTURE.md](docs/MOBILE-ARCHITECTURE.md).
+
 ### Prisma e base de dados
 
 - O **schema** está em `prisma/schema.prisma`; a **fonte de verdade do SQL versionado** é `prisma/migrations/`.

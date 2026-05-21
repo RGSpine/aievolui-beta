@@ -2,6 +2,10 @@
   "name": "evoluai",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/mobile",
+    "packages/*"
+  ],
   "engines": {
     "node": ">=20.9.0"
   },
@@ -16,7 +20,10 @@
     "test:audio-starter-max": "tsx scripts/test-starter-audio-max-integrity.ts",
     "test:audio-15-starter": "tsx scripts/test-starter-audio-max-integrity.ts",
     "test:appointment-libs": "tsx --test src/lib/brazil-national-holidays.test.ts src/lib/schedule-temporal-parse.test.ts src/lib/appointment-availability.test.ts",
-    "db:migrate:local": "bash scripts/prisma-local-migrate-dev.sh appointment"
+    "db:migrate:local": "bash scripts/prisma-local-migrate-dev.sh appointment",
+    "mobile:start": "npm run start -w @aievolui/mobile",
+    "mobile:typecheck": "npm run typecheck -w @aievolui/mobile",
+    "shared:typecheck": "npm run typecheck -w @aievolui/shared"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.1",
