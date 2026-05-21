@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { reviseEvolutionContent } from "@/app/actions/ai";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { getSupabaseUserFromRequest } from "@/lib/supabase-request";
 import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
@@ -38,8 +38,7 @@ const EvolutionFormSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     // ========== AUTENTICAÇÃO OBRIGATÓRIA ==========
-    const supabase = await createSupabaseServerClient();
-    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+    const { user: authUser, error: authError } = await getSupabaseUserFromRequest(request);
 
     if (authError || !authUser?.email) {
       logger.warn("API evolution: acesso não autenticado bloqueado", { feature: "api/evolution" });
