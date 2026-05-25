@@ -8,7 +8,7 @@ import {
   canUsePatientExamFolder,
   isStarterOrAbove,
 } from "@/lib/plan-limits";
-import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 
 const MetricsGenerateSchema = z.object({
   patientId: z.string().uuid("patientId deve ser um UUID válido"),
@@ -160,7 +160,7 @@ export async function POST(request: NextRequest) {
     const { dbUser, authUser } = userRes;
 
     // Rate limiting por usuário (mesmos limites da rota de evolução)
-    const rl = checkRateLimit(`metrics:${authUser.email}`, AI_GENERATION_RATE_LIMIT);
+    const rl = await enforceRateLimit(`metrics:${authUser.email}`, AI_GENERATION_RATE_LIMIT);
     if (!rl.allowed) {
       return NextResponse.json(
         { success: false, error: `Muitas requisições. Tente novamente em ${rl.resetIn}s.` },

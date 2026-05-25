@@ -2,13 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { extractVisualMetricsForPatient } from "@/app/actions/ai";
+import { RoutePatientIdSchema } from "@/lib/api-schemas";
+import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 
 export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ patientId: string }> }
 ) {
   try {
-    const { patientId } = await params;
+    const { patientId: rawPatientId } = await params;
+    const paramsParsed = RoutePatientIdSchema.safeParse({ patientId: rawPatientId });
+    if (!paramsParsed.success) {
+      return NextResponse.json({ error: "ID de paciente inválido." }, { status: 400 });
+    }
+    const { patientId } = paramsParsed.data;
 
     const supabase = await createSupabaseServerClient();
     const {
@@ -35,6 +42,17 @@ export async function POST(
       return NextResponse.json(
         { error: "Usuário não encontrado." },
         { status: 404 }
+      );
+    }
+
+    const rl = await enforceRateLimit(
+      `metrics-auto:${authUser.email}`,
+      AI_GENERATION_RATE_LIMIT,
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Limite de geração excedido. Tente em ${rl.resetIn}s.` },
+        { status: 429 },
       );
     }
 

@@ -1,0 +1,95 @@
+import type { Part } from "@google/generative-ai";
+import {
+  generateContentSafeWithModelFallback,
+  getAudioMultimodalModelIds,
+  isRetryableOverloadError,
+} from "@/lib/gemini";
+import { generateTextWithDeepSeek, isDeepSeekConfigured } from "@/lib/deepseek";
+import { logger } from "@/lib/logger";
+
+const TRANSCRIBE_PROMPT =
+  "Transcreva integralmente o áudio em português brasileiro (pt-BR), linguagem clínica quando aplicável. " +
+  "Não resuma. Não invente dados que não estejam no áudio. Devolva apenas o texto da transcrição, sem JSON.";
+
+/**
+ * Fase 1: só transcrição com modelos Flash (carga menor que evolução completa multimodal).
+ */
+export async function transcribeEvolutionAudioWithGeminiFlash(
+  audioPart: Part,
+  timeoutMs: number,
+): Promise<string> {
+  const { result, modelUsed } = await generateContentSafeWithModelFallback(
+    { generationConfig: { maxOutputTokens: 8192 } },
+    [{ text: TRANSCRIBE_PROMPT }, audioPart],
+    timeoutMs,
+    getAudioMultimodalModelIds(),
+  );
+  const text = result.response.text().trim();
+  if (text.length < 8) {
+    throw new Error("Transcrição do áudio vazia ou demasiado curta.");
+  }
+  logger.info("evolution-llm-fallback: transcrição Flash OK", {
+    feature: "evolution-llm-fallback",
+    modelUsed,
+    chars: text.length,
+  });
+  return text;
+}
+
+function partsAreTextOnly(parts: Part[]): boolean {
+  return parts.every((p) => "text" in p && p.text !== undefined && !("inlineData" in p && p.inlineData));
+}
+
+/**
+ * Fase 2: estruturar JSON a partir da transcrição (sem reenviar áudio).
+ * Com anexos visuais/PDF usa Gemini multimodal; só texto pode usar DeepSeek.
+ */
+export async function structureEvolutionJsonFromParts(
+  systemInstruction: string,
+  parts: Part[],
+  timeoutMs: number,
+): Promise<string> {
+  if (partsAreTextOnly(parts) && isDeepSeekConfigured()) {
+    try {
+      const userText = parts
+        .map((p) => ("text" in p && typeof p.text === "string" ? p.text : ""))
+        .filter(Boolean)
+        .join("\n\n");
+      const text = await generateTextWithDeepSeek({
+        systemInstruction,
+        userPrompt: userText,
+        timeoutMs,
+        maxTokens: 8192,
+      });
+      logger.info("evolution-llm-fallback: JSON via DeepSeek", {
+        feature: "evolution-llm-fallback",
+        model: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
+      });
+      return text;
+    } catch (deepErr) {
+      logger.warn("evolution-llm-fallback: DeepSeek falhou; tenta Gemini", {
+        feature: "evolution-llm-fallback",
+        detail: deepErr instanceof Error ? deepErr.message : String(deepErr),
+      });
+    }
+  }
+
+  const { result, modelUsed } = await generateContentSafeWithModelFallback(
+    {
+      systemInstruction,
+      generationConfig: { maxOutputTokens: 8192 },
+    },
+    parts,
+    timeoutMs,
+    getAudioMultimodalModelIds(),
+  );
+  logger.info("evolution-llm-fallback: JSON via Gemini", {
+    feature: "evolution-llm-fallback",
+    modelUsed,
+  });
+  return result.response.text();
+}
+
+export function shouldTryEvolutionTwoPhaseFallback(err: unknown): boolean {
+  return isRetryableOverloadError(err);
+}

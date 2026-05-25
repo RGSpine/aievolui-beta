@@ -123,6 +123,7 @@ Se o painel já tiver criado uma política de leitura pública ao marcar o bucke
 | `SUPABASE_URL` | URL do projeto. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Só no servidor: upload/delete no Storage. **Nunca** no cliente. |
 | `SUPABASE_ANON_KEY` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Sessão no app; não é usada para escrita na Pasta de Exames. |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Opcional: rate limit distribuído (IA/login). Sem elas, o app usa limite em memória por instância. |
 
 ### 4. Tabela `PatientExam` (Prisma / Postgres)
 

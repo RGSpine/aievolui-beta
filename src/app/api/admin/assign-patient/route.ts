@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { hasAdminRole } from "@/lib/plan-limits";
+import { AssignPatientSchema } from "@/lib/api-schemas";
 
 /**
  * API Route para atribuir um paciente a um usuário
@@ -28,13 +29,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: "Apenas admins" }, { status: 403 });
     }
 
-    // Ler body
-    const body = await request.json();
-    const { patientId, userId } = body;
-
-    if (!patientId) {
-      return NextResponse.json({ success: false, message: "patientId é obrigatório" }, { status: 400 });
+    const rawBody = await request.json().catch(() => null);
+    const parsed = AssignPatientSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: "Dados inválidos.", issues: parsed.error.flatten() },
+        { status: 400 },
+      );
     }
+    const { patientId, userId } = parsed.data;
 
     // Buscar paciente
     const patient = await prisma.patient.findUnique({

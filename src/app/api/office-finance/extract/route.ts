@@ -1,0 +1,283 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { prisma } from "@/lib/prisma";
+import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  ALLOWED_AUDIO_MIME,
+  MAX_AUDIO_BYTES,
+  MAX_EXAM_BYTES,
+  MAX_EXAM_FILES,
+  normalizeExamFiles,
+  resolveAudioMime,
+  shouldUseAsyncAudioMode,
+} from "@/lib/evolution-hybrid";
+import { effectivePlanForFeatures, getPlanLimits } from "@/lib/plan-limits";
+import { logger } from "@/lib/logger";
+import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
+import type { EvolutionExamPayload } from "@/lib/evolution-hybrid";
+import { runOfficeFinanceExtraction } from "@/lib/office-finance-ai-extract";
+import {
+  kickOfficeFinanceWorkerBestEffort,
+  tryProcessQueuedOfficeFinanceJobInline,
+} from "@/lib/office-finance-job-worker";
+
+export const maxDuration = 300;
+
+const FormSchema = z.object({
+  audioDurationSec: z.coerce.number().int().min(0).max(36_000).optional().nullable(),
+});
+
+function payloadsToExtractFiles(payloads: EvolutionExamPayload[]): Array<{
+  base64: string;
+  mimeType: string;
+  fileName: string;
+}> {
+  return payloads.map((p) => ({
+    base64: p.base64,
+    mimeType: p.mimeType,
+    fileName: p.fileName,
+  }));
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.email) {
+      return NextResponse.json(
+        { success: false, error: "Não autenticado. Faça login para continuar." },
+        { status: 401 },
+      );
+    }
+
+    const rateLimitResult = await enforceRateLimit(
+      `office-finance-extract:${authUser.email}`,
+      AI_GENERATION_RATE_LIMIT,
+    );
+    if (!rateLimitResult.allowed) {
+      logger.warn("API office-finance/extract: rate limit", { feature: "office-finance" });
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Muitas requisições. Tente novamente em ${rateLimitResult.resetIn}s.`,
+        },
+        { status: 429 },
+      );
+    }
+
+    const dbUser = await prisma.user.findFirst({
+      where: { OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }] },
+      select: {
+        id: true,
+        plan: true,
+        email: true,
+        isInfluencer: true,
+      },
+    });
+    if (!dbUser?.id) {
+      return NextResponse.json(
+        { success: false, error: "Usuário não encontrado na base da aplicação." },
+        { status: 400 },
+      );
+    }
+
+    const effectivePlan = effectivePlanForFeatures(dbUser.plan, dbUser.isInfluencer);
+    const planAllowsAttachments = effectivePlan !== "FREE";
+    const limits = getPlanLimits(dbUser.plan, dbUser.email, dbUser.isInfluencer);
+
+    const formData = await request.formData();
+    const parsedForm = FormSchema.safeParse({
+      audioDurationSec:
+        typeof formData.get("audioDurationSec") === "string"
+          ? formData.get("audioDurationSec")
+          : typeof formData.get("audioDurationSec") === "number"
+            ? formData.get("audioDurationSec")
+            : undefined,
+    });
+    if (!parsedForm.success) {
+      return NextResponse.json(
+        { success: false, error: parsedForm.error.issues.map((i) => i.message).join("; ") },
+        { status: 400 },
+      );
+    }
+    const audioDurationSec = parsedForm.data.audioDurationSec ?? null;
+
+    const audioFile = formData.get("audio") as File | null;
+    let audio:
+      | {
+          mimeType: string;
+          base64: string;
+        }
+      | null = null;
+
+    if (audioFile && audioFile.size > 0) {
+      if (audioFile.size > MAX_AUDIO_BYTES) {
+        return NextResponse.json(
+          { success: false, error: "Arquivo de áudio excede o limite máximo permitido." },
+          { status: 400 },
+        );
+      }
+      const resolvedMime = resolveAudioMime(audioFile);
+      if (!ALLOWED_AUDIO_MIME.has(resolvedMime)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Tipo de áudio não permitido: ${audioFile.type || resolvedMime}`,
+          },
+          { status: 400 },
+        );
+      }
+
+      const maxSec = limits.maxAudioMinutes * 60;
+      if (
+        audioDurationSec != null &&
+        Number.isFinite(audioDurationSec) &&
+        audioDurationSec > maxSec + 5
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Gravação excede o limite do seu plano (${limits.maxAudioMinutes} minutos por envio).`,
+          },
+          { status: 400 },
+        );
+      }
+
+      const buffer = Buffer.from(await audioFile.arrayBuffer());
+      audio = { mimeType: resolvedMime, base64: buffer.toString("base64") };
+    }
+
+    const imageRaw = formData.getAll("imageFiles") as File[];
+    if (imageRaw.length > MAX_EXAM_FILES) {
+      return NextResponse.json(
+        { success: false, error: `Máximo de ${MAX_EXAM_FILES} anexos por pedido.` },
+        { status: 400 },
+      );
+    }
+
+    let imagePayloads: EvolutionExamPayload[] = [];
+    if (imageRaw.some((f) => f.size > 0)) {
+      if (!planAllowsAttachments) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Plano gratuito permite apenas áudio. Faça upgrade (STARTER ou PRO) para anexar fotos ou PDF.",
+          },
+          { status: 403 },
+        );
+      }
+      const files = imageRaw.filter((f) => f.size > 0);
+      for (const f of files) {
+        if (f.size > MAX_EXAM_BYTES) {
+          return NextResponse.json(
+            { success: false, error: `Ficheiro "${f.name}" excede o limite de tamanho por anexo.` },
+            { status: 400 },
+          );
+        }
+      }
+      imagePayloads = await normalizeExamFiles(files);
+    }
+
+    if (!audio && imagePayloads.length === 0) {
+      return NextResponse.json(
+        { success: false, error: "Envie pelo menos áudio gravado ou um ficheiro (imagem/PDF)." },
+        { status: 400 },
+      );
+    }
+
+    const shouldEnqueueAsync =
+      !!audio?.base64 &&
+      shouldUseAsyncAudioMode({
+        hasAudio: true,
+        audioDurationSec: audioDurationSec ?? null,
+        audioBytes: audioFile?.size ?? 0,
+      });
+
+    if (shouldEnqueueAsync) {
+      const job = await prisma.officeFinanceExtractionJob.create({
+        data: {
+          userId: dbUser.id,
+          status: "QUEUED",
+          requestData: {
+            audioBase64: audio!.base64,
+            audioMimeForModel: audio!.mimeType,
+            audioDurationSec: audioDurationSec ?? null,
+            images: imagePayloads,
+          },
+        },
+        select: { id: true, status: true, createdAt: true },
+      });
+
+      if (process.env.NODE_ENV === "development") {
+        void tryProcessQueuedOfficeFinanceJobInline(job.id).catch((err: unknown) => {
+          logger.error("API office-finance/extract: job inline em dev falhou", {
+            feature: "office-finance/extract",
+            jobId: job.id,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+      }
+
+      kickOfficeFinanceWorkerBestEffort();
+      if (!process.env.CRON_SECRET?.trim()) {
+        logger.warn(
+          "API office-finance/extract: CRON_SECRET ausente — sem kick/cron eficaz.",
+          { feature: "office-finance/extract" },
+        );
+      }
+
+      return NextResponse.json(
+        { async: true, jobId: job.id, status: job.status, createdAt: job.createdAt },
+        { status: 202 },
+      );
+    }
+
+    const [patientRows, serviceRows] = await Promise.all([
+      prisma.patient.findMany({
+        where: { userId: dbUser.id },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+        take: 500,
+      }),
+      prisma.professionalService.findMany({
+        where: { userId: dbUser.id, active: true },
+        select: { id: true, name: true, defaultPriceCents: true },
+        orderBy: { name: "asc" },
+        take: 200,
+      }),
+    ]);
+
+    const extractResult = await runOfficeFinanceExtraction({
+      audio,
+      images: payloadsToExtractFiles(imagePayloads),
+      patients: patientRows,
+      services: serviceRows,
+    });
+
+    if (!extractResult.ok) {
+      logger.warn("office-finance extract falhou", { err: extractResult.error });
+      return NextResponse.json({ success: false, error: extractResult.error }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      envelope: extractResult.envelope,
+      limits: {
+        maxAudioMinutes: limits.maxAudioMinutes,
+        attachmentsAllowed: planAllowsAttachments,
+      },
+    });
+  } catch (e) {
+    const msg = formatAiProviderErrorForUser(e);
+    logger.warn("office-finance extract exceção", {
+      detail: e instanceof Error ? e.message : String(e),
+    });
+    return NextResponse.json({ success: false, error: msg }, { status: 500 });
+  }
+}

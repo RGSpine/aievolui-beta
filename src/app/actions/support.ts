@@ -3,7 +3,7 @@
 import nodemailer from "nodemailer";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export interface SendFeedbackResult {
   success: boolean;
@@ -36,7 +36,7 @@ export async function sendFeedbackAction(data: {
       return { success: false, error: "Faça login para enviar sua mensagem." };
     }
 
-    const rateCheck = checkRateLimit(`support:${authUser.email}`, {
+    const rateCheck = await enforceRateLimit(`support:${authUser.email}`, {
       maxRequests: 5,
       windowSeconds: 3600, // 5 por hora
     });

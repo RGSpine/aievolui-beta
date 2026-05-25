@@ -1,0 +1,132 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { BarChart3 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
+import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
+
+const MAX_RECORD_SEC = 60;
+
+type ReportResponse = {
+  ok?: boolean;
+  answer?: string;
+  reportKind?: string;
+  transcript?: string | null;
+  error?: string;
+};
+
+const TEXT_SHORTCUTS: Array<{ label: string; text: string }> = [
+  { label: "Quantos amanhã?", text: "quantos pacientes amanhã" },
+  { label: "Nomes amanhã", text: "quais os nomes dos pacientes amanhã" },
+  { label: "Última semana", text: "quantos atendi na última semana" },
+  { label: "Último mês", text: "quantos atendi no último mês" },
+];
+
+type Props = {
+  outlineBtnClass?: string;
+};
+
+export function AgendaReportsPanel({ outlineBtnClass }: Props) {
+  const [processing, setProcessing] = useState(false);
+  const [lastAnswer, setLastAnswer] = useState<string | null>(null);
+
+  const submitReport = useCallback(async (formData: FormData) => {
+    setProcessing(true);
+    try {
+      const res = await fetch("/api/agenda/report", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as ReportResponse;
+      if (!res.ok) {
+        toast.error(data.error ?? "Falha ao gerar relatório.");
+        return;
+      }
+      if (data.answer) {
+        setLastAnswer(data.answer);
+        if (data.ok) {
+          toast.success(data.answer, { duration: 8000 });
+        } else {
+          toast.message(data.answer, { duration: 8000 });
+        }
+      } else if (data.error) {
+        toast.error(data.error);
+      }
+    } catch {
+      toast.error("Erro de rede ao pedir relatório.");
+    } finally {
+      setProcessing(false);
+    }
+  }, []);
+
+  async function runTextReport(text: string) {
+    const fd = new FormData();
+    fd.set("mode", "text");
+    fd.set("text", text);
+    await submitReport(fd);
+  }
+
+  async function handleAudioReady(blob: Blob) {
+    const mime = blob.type.split(";")[0] || "audio/webm";
+    const ext = fileExtensionForAudioBlob(mime);
+    const fd = new FormData();
+    fd.set("mode", "audio");
+    fd.set("audio", blob, `relatorio.${ext}`);
+    await submitReport(fd);
+  }
+
+  return (
+    <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 h-full">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <BarChart3 className="w-5 h-5" />
+          Relatórios por voz
+        </CardTitle>
+        <CardDescription>
+          Atalhos rápidos ou grave uma pergunta — a resposta aparece ao parar a gravação.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {lastAnswer && (
+          <div
+            role="status"
+            className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40 px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
+          >
+            {lastAnswer}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2 justify-center">
+          {TEXT_SHORTCUTS.map((s) => (
+            <Button
+              key={s.text}
+              type="button"
+              variant="outline"
+              size="sm"
+              className={outlineBtnClass}
+              disabled={processing}
+              onClick={() => void runTextReport(s.text)}
+            >
+              {s.label}
+            </Button>
+          ))}
+        </div>
+
+        <div className="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-4">
+          <p className="text-sm font-medium text-center">Pergunta por áudio</p>
+          <AgendaAudioRecorder
+            maxSeconds={MAX_RECORD_SEC}
+            disabled={processing}
+            processing={processing}
+            processingLabel="A consultar agenda…"
+            exampleText='Ex.: "Quantos pacientes tenho amanhã?"'
+            onAudioReady={handleAudioReady}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

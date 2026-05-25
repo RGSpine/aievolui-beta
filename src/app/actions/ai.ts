@@ -7,9 +7,17 @@ import {
   getGeminiModel,
   generateContentSafe,
   generateContentSafeWithModelFallback,
+  getAudioMultimodalModelIds,
   getDocumentMergeVisionModelIds,
 } from "@/lib/gemini";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
+import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
+import {
+  shouldTryEvolutionTwoPhaseFallback,
+  structureEvolutionJsonFromParts,
+  transcribeEvolutionAudioWithGeminiFlash,
+} from "@/lib/evolution-llm-fallback";
+import { generateTextWithDeepSeek, isDeepSeekConfigured } from "@/lib/deepseek";
 import {
   parseAndSanitizeEvolutionArtifacts,
   type PatientHandoutStored,
@@ -347,9 +355,26 @@ Responda APENAS com um objeto JSON valido:
   "clinicalMeta": { ... metadados clinicos ... }
 }`;
 
-    const result = await generateContentSafe(model, prompt, 90_000, 1);
-    const responseText = result.response.text();
-    
+    let responseText: string;
+    try {
+      const result = await generateContentSafe(model, prompt, 90_000, 1);
+      responseText = result.response.text();
+    } catch (geminiErr) {
+      if (isDeepSeekConfigured()) {
+        console.warn(
+          "[Revision] Gemini falhou; tentando DeepSeek:",
+          geminiErr instanceof Error ? geminiErr.message : geminiErr,
+        );
+        responseText = await generateTextWithDeepSeek({
+          systemInstruction,
+          userPrompt: prompt,
+          timeoutMs: 90_000,
+        });
+      } else {
+        throw geminiErr;
+      }
+    }
+
     let cleanedText = responseText
       .replace(/```json\n?/g, "")
       .replace(/```\n?/g, "")
@@ -907,16 +932,18 @@ Audio fornecido`;
     }
     
     // 3. Objeto do Áudio (somente se houver áudio)
+    let evolutionAudioPart: Part | null = null;
     if (audioBase64) {
       const rawMime = (audioMimeType || "audio/webm").split(";")[0]!.trim().toLowerCase();
       const mimeForAudio =
         rawMime === "audio/x-m4a" ? "audio/mp4" : rawMime === "audio/m4a" ? "audio/mp4" : rawMime;
-      parts.push({
+      evolutionAudioPart = {
         inlineData: {
           data: audioBase64,
           mimeType: mimeForAudio || "audio/webm",
         },
-      });
+      };
+      parts.push(evolutionAudioPart);
       console.log(`📤 [DEBUG] Payload final: ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s) + 1 áudio)`);
     } else {
       console.log(`📤 [DEBUG] Payload final (SOMENTE EXAMES): ${parts.length} part(s) (1 prompt + ${filesToProcess.length} arquivo(s), SEM áudio)`);
@@ -936,8 +963,9 @@ Audio fornecido`;
 
     const preferFastModelForLongAudio =
       !!audioBase64 && approxAudioBytes >= 6 * 1024 * 1024;
-    const visionModelOrder =
-      isExamsOnly && isMergeMode && filesToProcess.length > 0
+    const visionModelOrder = audioBase64
+      ? getAudioMultimodalModelIds()
+      : isExamsOnly && isMergeMode && filesToProcess.length > 0
         ? getDocumentMergeVisionModelIds()
         : preferFastModelForLongAudio
           ? getDocumentMergeVisionModelIds()
@@ -948,21 +976,54 @@ Audio fornecido`;
       );
     }
 
-    const { result, modelUsed } = await generateContentSafeWithModelFallback(
-      {
-        systemInstruction,
-        generationConfig: {
-          maxOutputTokens: 8192,
-          ...(useJsonMime ? { responseMimeType: "application/json" as const } : {}),
+    let responseText: string;
+    try {
+      const { result, modelUsed } = await generateContentSafeWithModelFallback(
+        {
+          systemInstruction,
+          generationConfig: {
+            maxOutputTokens: 8192,
+            ...(useJsonMime ? { responseMimeType: "application/json" as const } : {}),
+          },
         },
-      },
-      parts,
-      multimodalTimeoutMs,
-      visionModelOrder,
-    );
-    console.log(`[generateEvolution] Multimodal OK com modelo: ${modelUsed}`);
-
-    const responseText = result.response.text();
+        parts,
+        multimodalTimeoutMs,
+        visionModelOrder,
+      );
+      console.log(`[generateEvolution] Multimodal OK com modelo: ${modelUsed}`);
+      responseText = result.response.text();
+    } catch (multimodalErr) {
+      if (evolutionAudioPart && shouldTryEvolutionTwoPhaseFallback(multimodalErr)) {
+        console.warn(
+          "[generateEvolution] Multimodal falhou (sobrecarga/503); tentativa em 2 fases (Flash + fallback texto)…",
+          multimodalErr instanceof Error ? multimodalErr.message : multimodalErr,
+        );
+        const transcript = await transcribeEvolutionAudioWithGeminiFlash(
+          evolutionAudioPart,
+          Math.min(multimodalTimeoutMs, 150_000),
+        );
+        const phase2Parts: Part[] = [
+          {
+            text: `${prompt}\n\n--- TRANSCRIÇÃO DO ÁUDIO (fonte primária para technicalTranscription e campos extraídos) ---\n${transcript}`,
+          },
+        ];
+        for (const file of filesToProcess) {
+          const rawMime = (file.mimeType || "image/jpeg").toLowerCase().split(";")[0].trim();
+          const mimeForApi = rawMime === "image/jpg" ? "image/jpeg" : rawMime || "image/jpeg";
+          phase2Parts.push({
+            inlineData: { data: file.base64, mimeType: mimeForApi },
+          });
+        }
+        responseText = await structureEvolutionJsonFromParts(
+          systemInstruction,
+          phase2Parts,
+          multimodalTimeoutMs,
+        );
+        console.log("[generateEvolution] Sucesso via fallback 2 fases");
+      } else {
+        throw multimodalErr;
+      }
+    }
     const cleanedText = responseText
       .replace(/```json\n?/g, "")
       .replace(/```\n?/g, "")
@@ -1040,8 +1101,13 @@ export async function extractVisualMetricsForPatient(
   patientId: string
 ): Promise<VisualMetric[]> {
   try {
-    const patient = await prisma.patient.findUnique({
-      where: { id: patientId },
+    const dbUserId = await getAuthenticatedDbUserId();
+    if (!dbUserId) {
+      return [];
+    }
+
+    const patient = await prisma.patient.findFirst({
+      where: { id: patientId, userId: dbUserId },
       include: {
         evolutions: {
           orderBy: { date: "asc" },

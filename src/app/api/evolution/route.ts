@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { reviseEvolutionContent } from "@/app/actions/ai";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import {
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
     }
 
     // ========== RATE LIMITING ==========
-    const rateLimitResult = checkRateLimit(
+    const rateLimitResult = await enforceRateLimit(
       `evolution:${authUser.email}`,
       AI_GENERATION_RATE_LIMIT
     );

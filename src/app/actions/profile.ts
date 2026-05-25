@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
-import { checkRateLimit, PROFILE_LOGO_RATE_LIMIT } from "@/lib/rate-limit";
+import { enforceRateLimit, PROFILE_LOGO_RATE_LIMIT } from "@/lib/rate-limit";
 
 export interface ProfileData {
   id: string;
@@ -143,7 +143,7 @@ export async function uploadMyClinicLogo(formData: FormData): Promise<ClinicLogo
       return { success: false, error: "Usuário não autenticado" };
     }
 
-    const rate = checkRateLimit(
+    const rate = await enforceRateLimit(
       `profile-logo:${authUser.email.toLowerCase()}`,
       PROFILE_LOGO_RATE_LIMIT
     );
@@ -233,7 +233,7 @@ export async function removeMyClinicLogo(): Promise<ClinicLogoResult> {
       return { success: false, error: "Usuário não autenticado" };
     }
 
-    const rate = checkRateLimit(
+    const rate = await enforceRateLimit(
       `profile-logo:${authUser.email.toLowerCase()}`,
       PROFILE_LOGO_RATE_LIMIT
     );

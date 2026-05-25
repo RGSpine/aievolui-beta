@@ -10,7 +10,7 @@ import { getGeminiFastModel, getGeminiModel, generateContentSafe } from "@/lib/g
 import { sanitizeText } from "@/lib/sanitize";
 import { sendGeneratedDocumentEmail } from "@/lib/email";
 import {
-  checkRateLimit,
+  enforceRateLimit,
   DOCUMENT_GENERATION_RATE_LIMIT,
 } from "@/lib/rate-limit";
 import {
@@ -483,7 +483,7 @@ export async function generateClinicalDocument(
     if (!u) return { success: false, error: "Não autenticado." };
 
     const emailKey = u.sessionEmail || u.id;
-    const rl = checkRateLimit(
+    const rl = await enforceRateLimit(
       `doc-gen:${emailKey}`,
       DOCUMENT_GENERATION_RATE_LIMIT
     );
@@ -708,7 +708,7 @@ export async function reviseClinicalDocumentDraft(
     if (!u) return { error: "Não autenticado." };
 
     const key = u.sessionEmail || u.id;
-    const rl = checkRateLimit(`doc-revise:${key}`, DOCUMENT_GENERATION_RATE_LIMIT);
+    const rl = await enforceRateLimit(`doc-revise:${key}`, DOCUMENT_GENERATION_RATE_LIMIT);
     if (!rl.allowed) {
       return {
         error: `Muitas revisões em pouco tempo. Tente em ${rl.resetIn}s.`,
@@ -891,7 +891,7 @@ export async function extractClinicalSummaryFromPatientEvolutions(
     if (!u) return { error: "Não autenticado." };
 
     const key = u.sessionEmail || u.id;
-    const rl = checkRateLimit(
+    const rl = await enforceRateLimit(
       `doc-evolution-summary:${key}`,
       DOCUMENT_GENERATION_RATE_LIMIT
     );

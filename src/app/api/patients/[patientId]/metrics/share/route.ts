@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { MetricsShareSchema, RoutePatientIdSchema } from "@/lib/api-schemas";
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ patientId: string }> }
 ) {
   try {
-    const { patientId } = await params;
+    const { patientId: rawPatientId } = await params;
+    const paramsParsed = RoutePatientIdSchema.safeParse({ patientId: rawPatientId });
+    if (!paramsParsed.success) {
+      return NextResponse.json({ success: false, error: "ID de paciente inválido." }, { status: 400 });
+    }
+    const { patientId } = paramsParsed.data;
+
     const supabase = await createSupabaseServerClient();
     const {
       data: { user: authUser },
@@ -18,16 +25,15 @@ export async function POST(
       return NextResponse.json({ success: false, error: "Não autenticado." }, { status: 401 });
     }
 
-    const body = await request.json().catch(() => null) as
-      | { imageDataUrl?: string; format?: "png" | "jpeg" | string }
-      | null;
-
-    if (!body?.imageDataUrl || typeof body.imageDataUrl !== "string") {
+    const rawBody = await request.json().catch(() => null);
+    const parsed = MetricsShareSchema.safeParse(rawBody);
+    if (!parsed.success) {
       return NextResponse.json(
-        { success: false, error: "Envie imageDataUrl (data URL base64)." },
-        { status: 400 }
+        { success: false, error: "Dados inválidos.", issues: parsed.error.flatten() },
+        { status: 400 },
       );
     }
+    const body = parsed.data;
 
     const format = body.format === "jpeg" ? "jpeg" : "png";
     const mimeOk = format === "png" ? "image/png" : "image/jpeg";
@@ -35,19 +41,17 @@ export async function POST(
     if (!body.imageDataUrl.startsWith(`data:${mimeOk};base64,`)) {
       return NextResponse.json(
         { success: false, error: `Formato inválido. Esperado ${mimeOk}.` },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const base64 = body.imageDataUrl.split(",")[1] ?? "";
-
-    // Limite defensivo para evitar payloads gigantes
     const approxBytes = Math.floor((base64.length * 3) / 4);
-    const MAX_BYTES = 8 * 1024 * 1024; // 8MB
+    const MAX_BYTES = 8 * 1024 * 1024;
     if (!base64 || approxBytes > MAX_BYTES) {
       return NextResponse.json(
         { success: false, error: "Imagem muito grande para compartilhamento." },
-        { status: 413 }
+        { status: 413 },
       );
     }
 

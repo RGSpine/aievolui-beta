@@ -4,7 +4,7 @@
  */
 
 const MSG_OVERLOAD_OR_UNAVAILABLE =
-  "O serviço de inteligência artificial (Google Gemini) está temporariamente indisponível ou sobrecarregado. A aplicação está a funcionar com normalidade — tente novamente dentro de alguns minutos.";
+  "O serviço de inteligência artificial está temporariamente indisponível ou sobrecarregado (Google Gemini). A aplicação tenta modelos alternativos automaticamente; aguarde um momento e tente de novo.";
 
 const MSG_RATE_LIMIT =
   "O serviço de IA limitou o número de pedidos neste momento. Aguarde um pouco e tente novamente.";

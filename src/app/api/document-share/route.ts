@@ -5,7 +5,7 @@ import {
   verifyPatientExamShareToken,
 } from "@/lib/document-share-link";
 import {
-  checkRateLimit,
+  enforceRateLimit,
   DOCUMENT_SHARE_REDIRECT_RATE_LIMIT,
 } from "@/lib/rate-limit";
 
@@ -23,7 +23,7 @@ function clientIp(request: NextRequest): string {
  */
 export async function GET(request: NextRequest) {
   const ip = clientIp(request);
-  const rl = checkRateLimit(`doc-share:${ip}`, DOCUMENT_SHARE_REDIRECT_RATE_LIMIT);
+  const rl = await enforceRateLimit(`doc-share:${ip}`, DOCUMENT_SHARE_REDIRECT_RATE_LIMIT);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "Muitas tentativas. Tente mais tarde." },

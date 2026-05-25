@@ -3,7 +3,7 @@ import { z } from "zod";
 import Stripe from "stripe";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 const CheckoutSchema = z.object({
   planType: z.enum(["STARTER", "PRO"], { error: "planType deve ser 'STARTER' ou 'PRO'" }),
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Rate limiting por email autenticado
-    const rl = checkRateLimit(`checkout:${authUser.email}`, CHECKOUT_RATE_LIMIT);
+    const rl = await enforceRateLimit(`checkout:${authUser.email}`, CHECKOUT_RATE_LIMIT);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Muitas tentativas de checkout. Aguarde ${rl.resetIn}s.` },

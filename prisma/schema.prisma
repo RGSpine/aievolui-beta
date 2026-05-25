@@ -1,5 +1,5 @@
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
   engineType = "library"
 }
 
@@ -18,27 +18,36 @@ enum Role {
   ADMIN
 }
 
-/** Origem do ficheiro na pasta Exames/Documentos do paciente */
+/**
+ * Origem do ficheiro na pasta Exames/Documentos do paciente
+ */
 enum PatientExamSource {
   MANUAL_UPLOAD
   AI_GENERATED
 }
 
-/** Estado da marcação na agenda própria do profissional */
+/**
+ * Estado da marcação na agenda própria do profissional
+ */
 enum AppointmentStatus {
   SCHEDULED
   COMPLETED
   CANCELLED
 }
 
-/** Origem do agendamento (voz e sync Google nas fases seguintes) */
+/**
+ * Origem do agendamento (voz e sync Google nas fases seguintes)
+ */
 enum AppointmentSource {
   MANUAL
   VOICE
+  OCR
   GOOGLE_SYNC
 }
 
-/** Estado do processamento híbrido da Nova Evolução. */
+/**
+ * Estado do processamento híbrido da Nova Evolução.
+ */
 enum EvolutionProcessingJobStatus {
   QUEUED
   PROCESSING
@@ -46,54 +55,111 @@ enum EvolutionProcessingJobStatus {
   FAILED
 }
 
+/**
+ * Compra pontual ou pacote de sessões ligada ao catálogo do profissional.
+ */
+enum PatientServicePurchaseType {
+  SINGLE
+  PACKAGE
+}
+
+enum PatientServiceSessionStatus {
+  PENDING
+  CONSUMED
+  WAIVED
+  CANCELLED
+}
+
+enum FinancialTransactionKind {
+  INCOME
+  EXPENSE
+}
+
+enum FinancialTransactionMethod {
+  CASH
+  PIX
+  CARD
+  TRANSFER
+  OTHER
+}
+
+/**
+ * Origem do consumo automático/manual de sessão no pacote.
+ */
+enum SessionConsumptionSource {
+  APPOINTMENT_COMPLETED
+  EVOLUTION_RECORDED
+  MANUAL
+}
+
 model User {
-  id            String   @id @default(cuid())
-  authUserId    String?  @unique @map("auth_user_id") // UUID do Supabase Auth; usado por RLS/PostgREST quando habilitado
+  id            String    @id @default(cuid())
+  authUserId    String?   @unique @map("auth_user_id") // UUID do Supabase Auth; usado por RLS/PostgREST quando habilitado
   name          String?
-  email         String?    @unique
+  email         String?   @unique
   emailVerified DateTime?
   image         String?
-  role          Role     @default(USER)  // Sistema de cargos: USER ou ADMIN
-  isBlocked     Boolean  @default(false) // Controle de acesso: usuário bloqueado não pode acessar
-  /** Acesso PRO via parceria (marketing); sem Stripe; definido só pelo ADMIN */
-  isInfluencer  Boolean  @default(false) @map("is_influencer")
+  role          Role      @default(USER) // Sistema de cargos: USER ou ADMIN
+  isBlocked     Boolean   @default(false) // Controle de acesso: usuário bloqueado não pode acessar
+  /**
+   * Acesso PRO via parceria (marketing); sem Stripe; definido só pelo ADMIN
+   */
+  isInfluencer  Boolean   @default(false) @map("is_influencer")
 
- // --- Campos de Perfil (Todos Opcionais no Banco para suportar Google Auth) ---
-  avatarUrl     String?   // (Opcional, caso queira uma foto diferente do Google)
+  // --- Campos de Perfil (Todos Opcionais no Banco para suportar Google Auth) ---
+  avatarUrl     String? // (Opcional, caso queira uma foto diferente do Google)
   phone         String?
-  profession    String?   // <--- Opcional no banco, Obrigatório no front
-  councilType   String?   // <--- Opcional no banco, Obrigatório no front
-  councilNumber String?   // <--- Opcional (Regra do Estudante)
+  profession    String? // <--- Opcional no banco, Obrigatório no front
+  councilType   String? // <--- Opcional no banco, Obrigatório no front
+  councilNumber String? // <--- Opcional (Regra do Estudante)
   officeAddress String?
   clinicLogoUrl String?
 
   // --- Campos de Billing (Stripe) ---
-  stripeCustomerId    String?   @unique @map("stripe_customer_id")
-  stripeSubscriptionId String?  @unique @map("stripe_subscription_id")
-  stripePriceId       String?   @map("stripe_price_id")
-  currentPeriodEnd    DateTime? @map("current_period_end")
-  plan                String    @default("FREE") // "FREE", "STARTER", "PRO"
-  planInterval        String?   @map("plan_interval") // "MONTHLY" ou "ANNUAL"
+  stripeCustomerId      String?   @unique @map("stripe_customer_id")
+  stripeSubscriptionId  String?   @unique @map("stripe_subscription_id")
+  stripePriceId         String?   @map("stripe_price_id")
+  currentPeriodEnd      DateTime? @map("current_period_end")
+  plan                  String    @default("FREE") // "FREE", "STARTER", "PRO"
+  planInterval          String?   @map("plan_interval") // "MONTHLY" ou "ANNUAL"
   // Controle de cupom: cada usuário pode resgatar no máximo 1 cupom no ciclo de vida.
-  couponRedemptionCode String?  @map("coupon_redemption_code")
-  couponRedeemedAt     DateTime? @map("coupon_redeemed_at")
-  evolutionCount      Int       @default(0) // Contador mensal (resetar por ciclo)
+  couponRedemptionCode  String?   @map("coupon_redemption_code")
+  couponRedeemedAt      DateTime? @map("coupon_redeemed_at")
+  evolutionCount        Int       @default(0) // Contador mensal (resetar por ciclo)
   evolutionCountResetAt DateTime? @map("evolution_count_reset_at") // Data do último reset mensal
-  patientCount        Int       @default(0) // Contador absoluto
+  patientCount          Int       @default(0) // Contador absoluto
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  patients      Patient[]
-  goals         UserGoal[]
-  /** Rótulos curtos memorizados por CID-10 para o Perfil Clínico (1–2 palavras por código). */
-  cidProfileLabels UserCidProfileLabel[]
-  /** Modelos de documento enviados pelo utilizador (referência para geração com IA) */
-  documentTemplates UserDocumentTemplate[]
-  appointments    Appointment[]
-  evolutionProcessingJobs EvolutionProcessingJob[]
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  patients                Patient[]
+  goals                   UserGoal[]
+  /**
+   * Rótulos curtos memorizados por CID-10 para o Perfil Clínico (1–2 palavras por código).
+   */
+  cidProfileLabels        UserCidProfileLabel[]
+  /**
+   * Modelos de documento enviados pelo utilizador (referência para geração com IA)
+   */
+  documentTemplates       UserDocumentTemplate[]
+  appointments            Appointment[]
+  evolutionProcessingJobs    EvolutionProcessingJob[]
+  /** Jobs IA para extração financeira (áudio longo → segundo plano). */
+  officeFinanceExtractionJobs OfficeFinanceExtractionJob[]
+  /**
+   * Catálogo de serviços e preços (consultório).
+   */
+  professionalServices    ProfessionalService[]
+  /**
+   * Pacotes/avulsos vendidos aos pacientes.
+   */
+  patientServicePurchases PatientServicePurchase[]
+  /**
+   * Livro-caixa do consultório.
+   */
+  financialTransactions   FinancialTransaction[]
 
-  accounts      Account[]
-  sessions      Session[]
+  accounts Account[]
+  sessions Session[]
 }
 
 model Account {
@@ -132,24 +198,28 @@ model VerificationToken {
 }
 
 model Patient {
-  id              String      @id @default(uuid())
-  userId          String?
-  name            String
-  age             String?
-  diagnosis       String?
-  history         String?     @db.Text
-  clinicalSummary String?     @db.Text  // Resumo clínico atualizado gerado pela IA
-  /** Tópicos sucintos do caso ({ v, bullets }) — gerados com o resumo (updatePatientSummary). */
-  clinicalCaseHighlights Json? @map("clinical_case_highlights")
-  metrics         Json?                  // Métricas numéricas históricas (EVA, peso, amplitude, etc)
-  lastVisit       DateTime?              // Data da última evolução (facilita ordenação)
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-  user            User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  evolutions      Evolution[]
-  visualMetrics  PatientMetric[] // Nova: métricas clínicas estruturadas para "Evolução Visual"
-  exams           PatientExam[] // Pasta de Exames (PRO): imagens/PDFs de exames e fichas
-  appointments    Appointment[]
+  id                      String                   @id @default(uuid())
+  userId                  String?
+  name                    String
+  age                     String?
+  diagnosis               String?
+  history                 String?                  @db.Text
+  clinicalSummary         String?                  @db.Text // Resumo clínico atualizado gerado pela IA
+  /**
+   * Tópicos sucintos do caso ({ v, bullets }) — gerados com o resumo (updatePatientSummary).
+   */
+  clinicalCaseHighlights  Json?                    @map("clinical_case_highlights")
+  metrics                 Json? // Métricas numéricas históricas (EVA, peso, amplitude, etc)
+  lastVisit               DateTime? // Data da última evolução (facilita ordenação)
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  user                    User?                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  evolutions              Evolution[]
+  visualMetrics           PatientMetric[] // Nova: métricas clínicas estruturadas para "Evolução Visual"
+  exams                   PatientExam[] // Pasta de Exames (PRO): imagens/PDFs de exames e fichas
+  appointments            Appointment[]
+  patientServicePurchases PatientServicePurchase[]
+  financialTransactions   FinancialTransaction[]
 
   @@index([userId])
   @@index([name])
@@ -158,23 +228,29 @@ model Patient {
 
 // Métricas clínicas estruturadas para a "Evolução Visual" do paciente
 model PatientMetric {
-  id              String    @id @default(uuid())
+  id              String   @id @default(uuid())
   patientId       String
-  name            String    // Ex: "Nível de Dor", "Mobilidade", "Força"
-  value           Float     // Escala numérica (ex: 0 a 10)
-  date            DateTime  // Data associada ao marco (ex: data da evolução ou do atendimento)
-  isAutoGenerated Boolean   @default(false) // true = extraído automaticamente pela IA
-  /** Unidade ou escala informada pela IA (ex: EVA, graus, kg). */
+  name            String // Ex: "Nível de Dor", "Mobilidade", "Força"
+  value           Float // Escala numérica (ex: 0 a 10)
+  date            DateTime // Data associada ao marco (ex: data da evolução ou do atendimento)
+  isAutoGenerated Boolean  @default(false) // true = extraído automaticamente pela IA
+  /**
+   * Unidade ou escala informada pela IA (ex: EVA, graus, kg).
+   */
   unit            String?
-  /** Justificativa curta da extração (skill Evolução Visual). */
-  reasoning       String?   @db.Text
-  /** Quando a métrica veio de análise de exame/ficheiro na Pasta de Exames. */
+  /**
+   * Justificativa curta da extração (skill Evolução Visual).
+   */
+  reasoning       String?  @db.Text
+  /**
+   * Quando a métrica veio de análise de exame/ficheiro na Pasta de Exames.
+   */
   patientExamId   String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  patient         Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  patientExam     PatientExam? @relation(fields: [patientExamId], references: [id], onDelete: SetNull)
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patientExam PatientExam? @relation(fields: [patientExamId], references: [id], onDelete: SetNull)
 
   @@index([patientId, date])
   @@index([name])
@@ -190,30 +266,34 @@ model PatientExam {
   fileType     String
   aiSummary    String?           @db.Text
   source       PatientExamSource @default(MANUAL_UPLOAD)
-  /** Tipo lógico quando source = AI_GENERATED (ex.: PEDIDO_EXAMES) */
+  /**
+   * Tipo lógico quando source = AI_GENERATED (ex.: PEDIDO_EXAMES)
+   */
   documentType String?           @map("document_type")
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
-  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  metrics     PatientMetric[]
+  patient Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  metrics PatientMetric[]
 
   @@index([patientId])
   @@index([source])
 }
 
-/** Exemplos de documentos do utilizador por tipo (texto/prompt; ficheiro no Storage) */
+/**
+ * Exemplos de documentos do utilizador por tipo (texto/prompt; ficheiro no Storage)
+ */
 model UserDocumentTemplate {
-  id             String   @id @default(uuid())
-  userId         String   @map("user_id")
-  documentType   String   @map("document_type")
-  label          String?
-  fileUrl        String   @map("file_url")
-  fileType       String   @map("file_type")
-  extractedText  String?  @db.Text @map("extracted_text")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  documentType  String   @map("document_type")
+  label         String?
+  fileUrl       String   @map("file_url")
+  fileType      String   @map("file_type")
+  extractedText String?  @map("extracted_text") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([userId, documentType])
@@ -221,45 +301,71 @@ model UserDocumentTemplate {
 }
 
 model Evolution {
-  id           String   @id @default(uuid())
-  patientId    String
-  content      String?  @db.Text
-  rawData      String?  @db.Text
-  date         DateTime @default(now())
-  pdfUrl       String?
-  examFiles    String[]
-  tags         String[] // Tags para filtros rapidos e nuvem de tags (ex: ["Joelho", "LCA", "Fisioterapia"])
-  clinicalMeta Json?    // Metadados clinicos estruturados por profissao (ex: { anatomia, patologia, intervencao })
-  /** Ações sugeridas para o profissional (checklist / lembretes) — formato em src/lib/evolution-artifacts.ts */
-  professionalActions Json?
-  /** Pontos-chave e recomendações para o paciente (linguagem acessível) — distinto de professionalActions */
-  patientHandout      Json?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  patient      Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  id                       String                    @id @default(uuid())
+  patientId                String
+  content                  String?                   @db.Text
+  rawData                  String?                   @db.Text
+  date                     DateTime                  @default(now())
+  pdfUrl                   String?
+  examFiles                String[]
+  tags                     String[] // Tags para filtros rapidos e nuvem de tags (ex: ["Joelho", "LCA", "Fisioterapia"])
+  clinicalMeta             Json? // Metadados clinicos estruturados por profissao (ex: { anatomia, patologia, intervencao })
+  /**
+   * Ações sugeridas para o profissional (checklist / lembretes) — formato em src/lib/evolution-artifacts.ts
+   */
+  professionalActions      Json?
+  /**
+   * Pontos-chave e recomendações para o paciente (linguagem acessível) — distinto de professionalActions
+   */
+  patientHandout           Json?
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+  patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  sessionConsumptionEvents SessionConsumptionEvent[]
 
   @@index([patientId])
   @@index([date])
   @@index([tags])
 }
 
-/** Job assíncrono para áudios longos na rota /api/evolution. */
+/**
+ * Job assíncrono para áudios longos na rota /api/evolution.
+ */
 model EvolutionProcessingJob {
-  id           String                     @id @default(cuid())
-  userId       String                     @map("user_id")
+  id           String                       @id @default(cuid())
+  userId       String                       @map("user_id")
   status       EvolutionProcessingJobStatus @default(QUEUED)
-  requestData  Json                       @map("request_data")
-  resultData   Json?                      @map("result_data")
-  errorMessage String?                    @map("error_message") @db.Text
-  startedAt    DateTime?                  @map("started_at")
-  finishedAt   DateTime?                  @map("finished_at")
-  createdAt    DateTime                   @default(now()) @map("created_at")
-  updatedAt    DateTime                   @updatedAt @map("updated_at")
-  user         User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestData  Json                         @map("request_data")
+  resultData   Json?                        @map("result_data")
+  errorMessage String?                      @map("error_message") @db.Text
+  startedAt    DateTime?                    @map("started_at")
+  finishedAt   DateTime?                    @map("finished_at")
+  createdAt    DateTime                     @default(now()) @map("created_at")
+  updatedAt    DateTime                     @updatedAt @map("updated_at")
+  user         User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
   @@index([createdAt])
   @@map("EvolutionProcessingJob")
+}
+
+/** Job assíncrono quando o áudio de extração financeira excede o limiar (vide `shouldUseAsyncAudioMode`). */
+model OfficeFinanceExtractionJob {
+  id           String                       @id @default(cuid())
+  userId       String                       @map("user_id")
+  status       EvolutionProcessingJobStatus @default(QUEUED)
+  requestData  Json                         @map("request_data")
+  resultData   Json?                        @map("result_data")
+  errorMessage String?                     @map("error_message") @db.Text
+  startedAt    DateTime?                    @map("started_at")
+  finishedAt   DateTime?                   @map("finished_at")
+  createdAt    DateTime                    @default(now()) @map("created_at")
+  updatedAt    DateTime                    @updatedAt @map("updated_at")
+  user         User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([createdAt])
+  @@map("OfficeFinanceExtractionJob")
 }
 
 // Metas de volume (atendimentos) do usuário
@@ -268,17 +374,19 @@ model UserGoal {
   id        String   @id @default(cuid())
   userId    String
   type      String   @default("MONTHLY") // "MONTHLY" ou "WEEKLY"
-  target    Int      // Número alvo de atendimentos (ex: 50)
+  target    Int // Número alvo de atendimentos (ex: 50)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, type]) // Uma meta por tipo por usuário
   @@index([userId])
 }
 
-/** Mapa utilizador × código CID-10 → rótulo estável exibido no Perfil Clínico. */
+/**
+ * Mapa utilizador × código CID-10 → rótulo estável exibido no Perfil Clínico.
+ */
 model UserCidProfileLabel {
   id        String   @id @default(cuid())
   userId    String   @map("user_id")
@@ -295,35 +403,180 @@ model UserCidProfileLabel {
 
 // Contatos de ex-usuários para remarketing (admin) — não vinculados a usuário ativo
 model RemarketingContact {
-  id        String   @id @default(cuid())
-  email     String
-  name      String?
+  id         String   @id @default(cuid())
+  email      String
+  name       String?
   profession String?
-  phone     String?
-  deletedAt DateTime @default(now())
+  phone      String?
+  deletedAt  DateTime @default(now())
 
   @@index([email])
 }
 
-/** Consulta agendada na agenda do profissional (fonte de verdade interna). */
+/**
+ * Consulta agendada na agenda do profissional (fonte de verdade interna).
+ */
 model Appointment {
-  id                   String              @id @default(cuid())
-  professionalUserId   String              @map("professional_user_id")
-  patientId            String              @map("patient_id")
-  startAt              DateTime            @map("start_at") @db.Timestamptz(6)
-  endAt                DateTime            @map("end_at") @db.Timestamptz(6)
-  /** IANA no momento do agendamento (ex.: America/Sao_Paulo). */
-  timezoneAtBooking    String              @default("America/Sao_Paulo") @map("timezone_at_booking")
-  status               AppointmentStatus   @default(SCHEDULED)
-  source               AppointmentSource   @default(MANUAL)
-  title                String?
-  createdAt            DateTime            @default(now()) @map("created_at")
-  updatedAt            DateTime            @updatedAt @map("updated_at")
+  id                 String            @id @default(cuid())
+  professionalUserId String            @map("professional_user_id")
+  patientId          String            @map("patient_id")
+  startAt            DateTime          @map("start_at") @db.Timestamptz(6)
+  endAt              DateTime          @map("end_at") @db.Timestamptz(6)
+  /**
+   * IANA no momento do agendamento (ex.: America/Sao_Paulo).
+   */
+  timezoneAtBooking  String            @default("America/Sao_Paulo") @map("timezone_at_booking")
+  status             AppointmentStatus @default(SCHEDULED)
+  source             AppointmentSource @default(MANUAL)
+  title              String?
+  /** ID do evento no Google Calendar após push opcional (Fase F). */
+  googleCalendarEventId String?        @map("google_calendar_event_id")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
 
-  professional User   @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
-  patient      Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  professional             User                      @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  sessionConsumptionEvents SessionConsumptionEvent[]
 
   @@index([professionalUserId, startAt])
   @@index([patientId])
   @@map("Appointment")
+}
+
+/**
+ * Serviço cobrado no consultório (catálogo do profissional).
+ */
+model ProfessionalService {
+  id                String   @id @default(cuid())
+  userId            String   @map("user_id")
+  name              String
+  description       String?  @db.Text
+  /**
+   * Preço sugerido em centavos (BRL).
+   */
+  defaultPriceCents Int      @default(0) @map("default_price_cents")
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user      User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purchases PatientServicePurchase[]
+
+  @@index([userId])
+  @@index([userId, active])
+  @@map("ProfessionalService")
+}
+
+/**
+ * Registro comercial por paciente: consulta única ou pacote de N sessões.
+ */
+model PatientServicePurchase {
+  id                    String                     @id @default(cuid())
+  professionalUserId    String                     @map("professional_user_id")
+  patientId             String                     @map("patient_id")
+  professionalServiceId String                     @map("professional_service_id")
+  type                  PatientServicePurchaseType
+  /**
+   * TOTAL de sessões (1 = consulta única; ≥2 = pacote).
+   */
+  sessionCountTotal     Int                        @map("session_count_total")
+  agreedPriceCents      Int                        @map("agreed_price_cents")
+  purchasedAt           DateTime                   @default(now()) @map("purchased_at") @db.Timestamptz(6)
+  notes                 String?                    @db.Text
+  createdAt             DateTime                   @default(now()) @map("created_at")
+  updatedAt             DateTime                   @updatedAt @map("updated_at")
+
+  professional User                @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  patient      Patient             @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  service      ProfessionalService @relation(fields: [professionalServiceId], references: [id], onDelete: Restrict)
+
+  sessions     PatientServiceSession[]
+  transactions FinancialTransaction[]
+
+  @@index([professionalUserId, purchasedAt])
+  @@index([patientId])
+  @@map("PatientServicePurchase")
+}
+
+/**
+ * Instância de sessão dentro de uma compra (pendente até consumida).
+ */
+model PatientServiceSession {
+  id                  String                      @id @default(cuid())
+  purchaseId          String                      @map("purchase_id")
+  /**
+   * Ordem dentro do pacote (1..sessionCountTotal).
+   */
+  sequence            Int
+  status              PatientServiceSessionStatus @default(PENDING)
+  consumedAt          DateTime?                   @map("consumed_at") @db.Timestamptz(6)
+  /**
+   * Parte proporcional do preço combinado — para relatórios.
+   */
+  allocatedPriceCents Int                         @default(0) @map("allocated_price_cents")
+  createdAt           DateTime                    @default(now()) @map("created_at")
+  updatedAt           DateTime                    @updatedAt @map("updated_at")
+
+  purchase     PatientServicePurchase    @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  consumptions SessionConsumptionEvent[]
+  transactions FinancialTransaction[]
+
+  @@unique([purchaseId, sequence])
+  @@index([purchaseId, status])
+  @@map("PatientServiceSession")
+}
+
+/**
+ * Evento de consumo (idempotente por agenda/evolução).
+ */
+model SessionConsumptionEvent {
+  id                 String                   @id @default(cuid())
+  professionalUserId String                   @map("professional_user_id")
+  patientId          String                   @map("patient_id")
+  sessionId          String                   @map("session_id")
+  source             SessionConsumptionSource
+  /**
+   * Data efetiva usada pelo profissional (mesmo TZ da marcação/evolução).
+   */
+  consumedAtAnchor   DateTime                 @map("consumed_at_anchor") @db.Timestamptz(6)
+  /**
+   * Chave yyyy-LL-dd no fuso usado ao registrar — reconciliação de “mesmo dia”.
+   */
+  calendarDayLocal   String                   @map("calendar_day_local")
+  appointmentId      String?                  @unique @map("appointment_id")
+  evolutionId        String?                  @unique @map("evolution_id")
+  createdAt          DateTime                 @default(now()) @map("created_at")
+
+  session     PatientServiceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  appointment Appointment?          @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  evolution   Evolution?            @relation(fields: [evolutionId], references: [id], onDelete: SetNull)
+
+  @@index([professionalUserId, patientId, calendarDayLocal])
+  @@index([sessionId])
+  @@map("SessionConsumptionEvent")
+}
+
+/**
+ * Entrada ou saída no caixa do consultório (centavos BRL).
+ */
+model FinancialTransaction {
+  id                      String                     @id @default(cuid())
+  professionalUserId      String                     @map("professional_user_id")
+  kind                    FinancialTransactionKind
+  amountCents             Int                        @map("amount_cents")
+  occurredAt              DateTime                   @map("occurred_at") @db.Timestamptz(6)
+  method                  FinancialTransactionMethod
+  description             String?                    @db.Text
+  patientId               String?                    @map("patient_id")
+  purchaseId              String?                    @map("purchase_id")
+  patientServiceSessionId String?                    @unique @map("patient_service_session_id")
+
+  professional          User                    @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  patient               Patient?                @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  purchase              PatientServicePurchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
+  patientServiceSession PatientServiceSession?  @relation(fields: [patientServiceSessionId], references: [id], onDelete: SetNull)
+
+  @@index([professionalUserId, occurredAt])
+  @@index([patientId, occurredAt])
+  @@map("FinancialTransaction")
 }

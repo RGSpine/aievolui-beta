@@ -56,11 +56,11 @@ CSP, HSTS, X-Frame-Options, `object-src 'none'` e `upgrade-insecure-requests` j�
 
 ## 7. Rate Limiting
 
-Rotas de IA e pagamento devem usar `checkRateLimit()` de `@/lib/rate-limit`:
+Rotas de IA e pagamento devem usar `enforceRateLimit()` de `@/lib/rate-limit` (Upstash se `UPSTASH_REDIS_REST_*` definidas; senão memória):
 
 ```ts
-import { checkRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
-const rl = checkRateLimit(`feature:${authUser.email}`, AI_GENERATION_RATE_LIMIT);
+import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+const rl = await enforceRateLimit(`feature:${authUser.email}`, AI_GENERATION_RATE_LIMIT);
 if (!rl.allowed) return NextResponse.json({ error: `Tente em ${rl.resetIn}s.` }, { status: 429 });
 ```
 

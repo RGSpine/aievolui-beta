@@ -9,6 +9,11 @@ function configWarnings(): string[] {
   if (!process.env.GEMINI_API_KEY) {
     w.push("GEMINI_API_KEY ausente — IA e Evolução Visual automática falham.");
   }
+  if (!process.env.DEEPSEEK_API_KEY?.trim()) {
+    w.push(
+      "DEEPSEEK_API_KEY ausente — sem fallback de texto quando o Gemini estiver sobrecarregado.",
+    );
+  }
   if (!process.env.STRIPE_SECRET_KEY) {
     w.push("STRIPE_SECRET_KEY ausente — checkout/porta Stripe falham.");
   }

@@ -3,6 +3,8 @@
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import {
+  canAnalyzeImages,
+  canUseVisionInDocumentMerge,
   getPlanLimits,
   isPlatformOwnerEmail,
   resolveSessionEmail,
@@ -104,6 +106,8 @@ export interface GetMyPlanLimitsResult {
   success: boolean;
   limits?: PlanLimits;
   plan?: PlanType;
+  /** STARTER+/PRO/influenciador — pode anexar imagem/PDF no extrator financeiro. */
+  officeFinanceAllowsImageUpload?: boolean;
   error?: string;
 }
 
@@ -228,7 +232,14 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
             ? "STARTER"
             : "FREE";
     const limits = getPlanLimits(dbUser.plan, dbUser.email, dbUser.isInfluencer);
-    return { success: true, limits, plan };
+    return {
+      success: true,
+      limits,
+      plan,
+      officeFinanceAllowsImageUpload:
+        canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer) ||
+        canUseVisionInDocumentMerge(dbUser.plan, dbUser.email, dbUser.isInfluencer),
+    };
   } catch (error) {
     console.error("[getMyPlanLimits]", error);
     return { success: false, error: "Erro ao carregar limites." };

@@ -44,23 +44,30 @@ Resolver **no servidor** com relógio de referência = **agora no timezone do pr
 | Linguagem natural | Comportamento esperado |
 |-------------------|------------------------|
 | Amanhã / hoje / depois de amanhã | Dia civil local |
-| Semana que vem | Intervalo [dom–sab] ou [seg–dom] — **definir uma convenção** no código e documentar na UI |
-| Próxima segunda / próxima quinta | Primeira ocorrência **estritamente posterior** ao hoje local; se hoje for quinta, “próxima quinta” = +7 dias (convenção comum) |
-| Quinta dia 30 de abril | Resolver ano: ano corrente se ainda futuro; senão pedir clarificação ou ano seguinte conforme política |
+| **Essa terça** / **esta quinta** / **nesta sexta** | Weekday **ainda por vir** (`essaWeekdayOccurrence`): domingo + "essa terça" → terça iminente; se hoje já é terça → hoje |
+| **Terça** (só o nome, sem "próxima") | Igual a "essa terça" |
+| Semana que vem | Segunda da semana seguinte até domingo (semana começa segunda) |
+| Próxima segunda / próxima quinta | Ocorrência **estritamente posterior**; se hoje for esse weekday → +7 dias |
+| 26/05, 26/05/2026, dia 26, 30 de abril | Data numérica; ano corrente se ainda futuro |
+| Quinta dia 30 de abril | Validar weekday vs calendário; ambíguo se não bater |
 | “Às 14” | Interpretar como 14:00 local; ambiguidade manhã/tarde → pedir confirmação |
 
 A LLM pode **pre-parse** para JSON; o servidor **re-parse** com biblioteca e rejeita ambiguidades críticas.
 
 ## Pipeline áudio → marcação (resumo)
 
+**UX (alinhada à Nova Evolução):** `AgendaAudioRecorder` — botão circular azul para gravar; ao parar (quadrado vermelho) envia automaticamente para a API (sem «Processar áudio»). Durante a gravação: pausar, continuar, interromper/descartar, marcador de tempo (`RecordingDurationMarker`). Foto: `AgendaMediaUploadButton` («Tirar foto / subir arquivo»).
+
+**Vários pacientes no mesmo áudio:** o prompt em `scheduling-ai-extract.ts` inclui exemplo explícito (Caio/Victor/Viviane amanhã 08:30/09:30/10:30) → array `appointments` com um objeto por slot; até 8 itens.
+
 ```
-[Cliente] gravação áudio + contexto (patientId opcional)
-    -> POST /api/... (Zod, rate limit, MIME/tamanho)
+[Cliente] gravação áudio — parar dispara POST automaticamente
+    -> POST /api/agenda/intake (Zod, rate limit, MIME/tamanho)
 
 [Servidor] transcrição / extract intent (Gemini ou ASR existente)
     -> JSON: { action, patientRef, dateHints, timeHints, durationMinutes? }
 
-[Servidor] resolve paciente (ID ou busca nome scoped ao profissional)
+[Servidor] resolve paciente (match na lista OU `resolveOrCreatePatientForBooking` cria ficha mínima)
     -> resolve instantes UTC
     -> query overlap Appointments
     -> create OU erro + suggestedSlots (código)
@@ -98,7 +105,10 @@ Persistir **áudio bruto** só se política de retenção o permitir; preferir *
 | Resolução temporal | `src/lib/schedule-temporal-parse.ts` (entrada: texto + `now` + timezone) |
 | Conflitos / slots | `src/lib/appointment-availability.ts` |
 | Prompts IA agendamento | `src/app/actions/ai.ts` ou módulo dedicado `src/lib/ai-scheduling-prompt.ts` |
-| UI calendário | `src/app/dashboard/...` — componente semana/mês |
+| UI calendário | `src/app/dashboard/agenda/page.tsx` |
+| Gravação áudio agenda | `src/components/dashboard/AgendaAudioRecorder.tsx` |
+| Upload foto agenda | `src/components/dashboard/AgendaMediaUploadButton.tsx` |
+| Painéis intake/relatório | `AgendaIntakePanel.tsx`, `AgendaReportsPanel.tsx` |
 | Skill | `.cursor/skills/agenda-profissional-brasil-google/SKILL.md` (este ficheiro) |
 
 Ajustar caminhos reais quando a feature for mergeada.

@@ -1,0 +1,189 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { AppointmentSource } from "@prisma/client";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import { prisma } from "@/lib/prisma";
+import { logger } from "@/lib/logger";
+import {
+  ALLOWED_AUDIO_MIME,
+  ALLOWED_EXAM_MIME,
+  MAX_AUDIO_BYTES,
+  MAX_EXAM_BYTES,
+  resolveAudioMime,
+} from "@/lib/evolution-hybrid";
+import { extractSchedulingIntent } from "@/lib/scheduling-ai-extract";
+import { bookAppointmentsFromItems } from "@/lib/scheduling-booking";
+import { tryPushAppointmentToGoogleCalendar } from "@/lib/google-calendar-sync";
+
+export const maxDuration = 300;
+
+const IntakeFormSchema = z.object({
+  mode: z.enum(["audio", "image"]),
+});
+
+export async function POST(request: NextRequest) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.email) {
+      return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
+    }
+
+    const rl = await enforceRateLimit(`agenda-intake:${authUser.email}`, AI_GENERATION_RATE_LIMIT);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Muitas requisições. Tente em ${rl.resetIn}s.` },
+        { status: 429 },
+      );
+    }
+
+    const dbUser = await prisma.user.findFirst({
+      where: {
+        OR: [{ authUserId: authUser.id }, { email: authUser.email }],
+      },
+      select: { id: true },
+    });
+    if (!dbUser) {
+      return NextResponse.json({ error: "Utilizador não encontrado." }, { status: 403 });
+    }
+
+    const formData = await request.formData();
+    const parsedForm = IntakeFormSchema.safeParse({
+      mode: formData.get("mode"),
+    });
+    if (!parsedForm.success) {
+      return NextResponse.json(
+        { error: parsedForm.error.issues.map((i) => i.message).join("; ") },
+        { status: 400 },
+      );
+    }
+
+    const { mode } = parsedForm.data;
+    let audio: { base64: string; mimeType: string } | undefined;
+    const images: Array<{ base64: string; mimeType: string }> = [];
+
+    if (mode === "audio") {
+      const audioFile = formData.get("audio");
+      if (!(audioFile instanceof File) || audioFile.size === 0) {
+        return NextResponse.json({ error: "Áudio não enviado." }, { status: 400 });
+      }
+      if (audioFile.size > MAX_AUDIO_BYTES) {
+        return NextResponse.json({ error: "Áudio excede 40 MB." }, { status: 400 });
+      }
+      const mime = resolveAudioMime(audioFile);
+      if (!ALLOWED_AUDIO_MIME.has(mime)) {
+        return NextResponse.json({ error: `Tipo de áudio não permitido: ${mime}` }, { status: 400 });
+      }
+      const buf = Buffer.from(await audioFile.arrayBuffer());
+      audio = { base64: buf.toString("base64"), mimeType: mime };
+    } else {
+      const imageFile = formData.get("image");
+      if (!(imageFile instanceof File) || imageFile.size === 0) {
+        return NextResponse.json({ error: "Imagem não enviada." }, { status: 400 });
+      }
+      if (imageFile.size > MAX_EXAM_BYTES) {
+        return NextResponse.json({ error: "Imagem excede 4 MB." }, { status: 400 });
+      }
+      let mime = (imageFile.type || "").split(";")[0].trim().toLowerCase();
+      if (mime === "image/jpg") mime = "image/jpeg";
+      if (!mime || mime === "application/octet-stream") {
+        const lower = imageFile.name.toLowerCase();
+        if (lower.endsWith(".pdf")) mime = "application/pdf";
+        else if (lower.endsWith(".png")) mime = "image/png";
+        else mime = "image/jpeg";
+      }
+      if (!ALLOWED_EXAM_MIME.has(mime)) {
+        return NextResponse.json({ error: `Tipo de ficheiro não permitido: ${mime}` }, { status: 400 });
+      }
+      const buf = Buffer.from(await imageFile.arrayBuffer());
+      images.push({ base64: buf.toString("base64"), mimeType: mime });
+    }
+
+    const patients = await prisma.patient.findMany({
+      where: { userId: dbUser.id },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    });
+
+    const extracted = await extractSchedulingIntent({
+      patients,
+      audio,
+      images,
+    });
+    if (!extracted.ok) {
+      return NextResponse.json({ error: extracted.error }, { status: 502 });
+    }
+
+    const model = extracted.data;
+    if (model.action === "none") {
+      return NextResponse.json({
+        ok: true,
+        created: [],
+        errors: [],
+        summary: model.transcriptOrSummary ?? "Nenhum agendamento identificado.",
+        confidenceOverall: model.confidenceOverall,
+      });
+    }
+
+    const bookable = model.appointments.filter(
+      (a) =>
+        Boolean(a.patientNameGuess?.trim()) &&
+        Boolean(a.dateExpression?.trim()) &&
+        Boolean(a.timeExpression?.trim()),
+    );
+
+    if (model.action === "ambiguous" || bookable.length === 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Não foi possível identificar marcação com paciente, data e horário. Ex.: agendar Karina hoje às 16h.",
+          summary: model.transcriptOrSummary,
+          confidenceOverall: model.confidenceOverall,
+        },
+        { status: 422 },
+      );
+    }
+
+    const source =
+      mode === "audio" ? AppointmentSource.VOICE : AppointmentSource.OCR;
+
+    const booked = await bookAppointmentsFromItems({
+      professionalUserId: dbUser.id,
+      patients,
+      items: bookable,
+      source,
+    });
+
+    for (const row of booked.created) {
+      void tryPushAppointmentToGoogleCalendar(dbUser.id, row.id).catch((err) =>
+        logger.warn("Google Calendar push falhou", { appointmentId: row.id, err }),
+      );
+    }
+
+    return NextResponse.json({
+      ok: booked.created.length > 0 || booked.errors.length === 0,
+      created: booked.created,
+      errors: booked.errors,
+      newPatientNames: booked.newPatientNames,
+      issues: booked.issues.map((issue) => ({
+        message: issue.message,
+        suggestedSlots: issue.suggestedSlots?.map((s) => ({
+          startUtc: s.startUtc.toISOString(),
+          endUtc: s.endUtc.toISOString(),
+          label: s.label,
+        })),
+      })),
+      summary: model.transcriptOrSummary,
+      confidenceOverall: model.confidenceOverall,
+    });
+  } catch (err) {
+    logger.error("API agenda/intake falhou", { err });
+    return NextResponse.json({ error: "Erro interno ao processar agendamento." }, { status: 500 });
+  }
+}

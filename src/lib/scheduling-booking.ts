@@ -1,0 +1,315 @@
+import { DateTime } from "luxon";
+import { AppointmentSource } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { sanitizeText } from "@/lib/sanitize";
+import { findAppointmentOverlap } from "@/lib/appointment-availability";
+import {
+  formatSuggestedSlotsMessage,
+  suggestAlternativeSlots,
+  type SuggestedSlot,
+} from "@/lib/appointment-suggested-slots";
+import {
+  DEFAULT_SCHEDULE_TIMEZONE,
+  resolveAppointmentWindow,
+} from "@/lib/schedule-temporal-parse";
+import type { SchedulingIntentItem } from "@/lib/scheduling-intent-schema";
+
+export type PatientRef = { id: string; name: string };
+
+export function normalizePatientName(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Resolve paciente pela lista ou cria ficha mínima (agendamento por voz/OCR).
+ * Atualiza `patients` em memória para reutilizar no mesmo lote.
+ */
+export async function resolveOrCreatePatientForBooking(params: {
+  professionalUserId: string;
+  nameGuess: string | null | undefined;
+  patients: PatientRef[];
+}): Promise<
+  { ok: true; patient: PatientRef; createdNew: boolean } | { ok: false; error: string }
+> {
+  const matched = resolvePatientFromGuess(params.nameGuess, params.patients);
+  if (matched) {
+    return { ok: true, patient: matched, createdNew: false };
+  }
+
+  const raw = params.nameGuess?.trim();
+  if (!raw || raw.length < 2) {
+    return { ok: false, error: "Nome do paciente não identificado no pedido." };
+  }
+
+  const name = sanitizeText(raw);
+  if (name.length < 2) {
+    return { ok: false, error: "Nome do paciente inválido." };
+  }
+
+  const existing = await prisma.patient.findFirst({
+    where: {
+      userId: params.professionalUserId,
+      name: { equals: name, mode: "insensitive" },
+    },
+    select: { id: true, name: true },
+  });
+
+  if (existing) {
+    const ref = { id: existing.id, name: existing.name };
+    if (!params.patients.some((p) => p.id === ref.id)) {
+      params.patients.push(ref);
+    }
+    return { ok: true, patient: ref, createdNew: false };
+  }
+
+  const created = await prisma.patient.create({
+    data: { name, userId: params.professionalUserId },
+    select: { id: true, name: true },
+  });
+  const ref = { id: created.id, name: created.name };
+  params.patients.push(ref);
+  return { ok: true, patient: ref, createdNew: true };
+}
+
+export function resolvePatientFromGuess(
+  guess: string | null | undefined,
+  patients: PatientRef[],
+): PatientRef | null {
+  if (!guess || patients.length === 0) return null;
+  const g = normalizePatientName(guess);
+  if (!g) return null;
+  for (const p of patients) {
+    const n = normalizePatientName(p.name);
+    if (n === g || n.includes(g) || g.includes(n)) {
+      return p;
+    }
+  }
+  const tokens = g.split(" ").filter((t) => t.length > 2);
+  let best: (PatientRef & { score: number }) | null = null;
+  for (const p of patients) {
+    const n = normalizePatientName(p.name);
+    let score = 0;
+    for (const t of tokens) {
+      if (n.includes(t)) score += t.length;
+    }
+    if (score > 0 && (!best || score > best.score)) {
+      best = { ...p, score };
+    }
+  }
+  return best ? { id: best.id, name: best.name } : null;
+}
+
+function normalizeTimeExpression(expr: string): string {
+  return expr
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, "");
+}
+
+/**
+ * Interpreta hora falada/escrita (16h, às 16, 16:30). Sem fallback silencioso para 09:00.
+ */
+export function resolveTimeOnDay(
+  dayStart: DateTime,
+  timeExpression?: string | null,
+): { ok: true; at: DateTime } | { ok: false; error: string } {
+  if (!timeExpression?.trim()) {
+    return { ok: false, error: "Horário não informado (ex.: 16h, 16:00, às 15)." };
+  }
+
+  let t = normalizeTimeExpression(timeExpression);
+  t = t.replace(/horas?$/g, "").replace(/^as/, "");
+
+  const hm = /^(\d{1,2}):(\d{2})$/.exec(t);
+  if (hm) {
+    const h = Math.min(23, parseInt(hm[1]!, 10));
+    const m = Math.min(59, parseInt(hm[2]!, 10));
+    return {
+      ok: true,
+      at: dayStart.set({ hour: h, minute: m, second: 0, millisecond: 0 }),
+    };
+  }
+
+  const hmAlt = /^(\d{1,2})h(\d{2})$/.exec(t);
+  if (hmAlt) {
+    const h = Math.min(23, parseInt(hmAlt[1]!, 10));
+    const m = Math.min(59, parseInt(hmAlt[2]!, 10));
+    return {
+      ok: true,
+      at: dayStart.set({ hour: h, minute: m, second: 0, millisecond: 0 }),
+    };
+  }
+
+  const hOnly = /^(\d{1,2})h?$/.exec(t);
+  if (hOnly) {
+    const h = Math.min(23, parseInt(hOnly[1]!, 10));
+    return {
+      ok: true,
+      at: dayStart.set({ hour: h, minute: 0, second: 0, millisecond: 0 }),
+    };
+  }
+
+  return {
+    ok: false,
+    error: `Horário não reconhecido: "${timeExpression.trim()}". Use ex.: 16h ou 16:00.`,
+  };
+}
+
+export type ResolvedSlot = {
+  startUtc: Date;
+  endUtc: Date;
+  label: string;
+};
+
+export function resolveSlotFromIntentItem(
+  item: SchedulingIntentItem,
+  now: Date,
+  tz: string = DEFAULT_SCHEDULE_TIMEZONE,
+  options?: { requireExplicitTime?: boolean },
+): { ok: true; slot: ResolvedSlot } | { ok: false; error: string } {
+  const dateExpr = item.dateExpression?.trim();
+  if (!dateExpr) {
+    return { ok: false, error: "Data não identificada (ex.: amanhã, próxima quinta)." };
+  }
+
+  if (options?.requireExplicitTime && !item.timeExpression?.trim()) {
+    return {
+      ok: false,
+      error: "Horário obrigatório no áudio (ex.: às 16h). O formulário manual não influencia esta marcação.",
+    };
+  }
+
+  const window = resolveAppointmentWindow(dateExpr, now, tz);
+  if (!window.ok) {
+    return { ok: false, error: window.message };
+  }
+
+  const dayLocal = DateTime.fromJSDate(window.startUtc, { zone: "utc" }).setZone(tz).startOf("day");
+  const timeRes = resolveTimeOnDay(dayLocal, item.timeExpression);
+  if (!timeRes.ok) {
+    return { ok: false, error: timeRes.error };
+  }
+  const startLocal = timeRes.at;
+  const minutes = item.durationMinutes && item.durationMinutes > 0 ? item.durationMinutes : 60;
+  const endLocal = startLocal.plus({ minutes });
+
+  return {
+    ok: true,
+    slot: {
+      startUtc: startLocal.toUTC().toJSDate(),
+      endUtc: endLocal.toUTC().toJSDate(),
+      label: `${startLocal.toFormat("dd/LL/yyyy HH:mm")} (${minutes} min)`,
+    },
+  };
+}
+
+export type BookedAppointment = {
+  id: string;
+  patientName: string;
+  startAt: Date;
+  endAt: Date;
+};
+
+export type BookingIssue = {
+  message: string;
+  suggestedSlots?: SuggestedSlot[];
+};
+
+export async function bookAppointmentsFromItems(params: {
+  professionalUserId: string;
+  patients: PatientRef[];
+  items: SchedulingIntentItem[];
+  source: AppointmentSource;
+  timezoneAtBooking?: string;
+}): Promise<{
+  created: BookedAppointment[];
+  errors: string[];
+  issues: BookingIssue[];
+  newPatientNames: string[];
+}> {
+  const tz = params.timezoneAtBooking ?? DEFAULT_SCHEDULE_TIMEZONE;
+  const now = new Date();
+  const created: BookedAppointment[] = [];
+  const errors: string[] = [];
+  const issues: BookingIssue[] = [];
+  const newPatientNames: string[] = [];
+
+  for (const item of params.items) {
+    const patientRes = await resolveOrCreatePatientForBooking({
+      professionalUserId: params.professionalUserId,
+      nameGuess: item.patientNameGuess,
+      patients: params.patients,
+    });
+    if (!patientRes.ok) {
+      errors.push(patientRes.error);
+      continue;
+    }
+    const patient = patientRes.patient;
+    if (patientRes.createdNew) {
+      newPatientNames.push(patient.name);
+    }
+
+    const requireExplicitTime =
+      params.source === AppointmentSource.VOICE || params.source === AppointmentSource.OCR;
+    const slotRes = resolveSlotFromIntentItem(item, now, tz, { requireExplicitTime });
+    if (!slotRes.ok) {
+      errors.push(slotRes.error);
+      continue;
+    }
+
+    const overlap = await findAppointmentOverlap(
+      params.professionalUserId,
+      slotRes.slot.startUtc,
+      slotRes.slot.endUtc,
+    );
+    if (overlap.overlapping) {
+      const minutes =
+        item.durationMinutes && item.durationMinutes > 0 ? item.durationMinutes : 60;
+      const suggestions = await suggestAlternativeSlots({
+        professionalUserId: params.professionalUserId,
+        preferredStartUtc: slotRes.slot.startUtc,
+        durationMinutes: minutes,
+        timezone: tz,
+      });
+      const base = `Horário indisponível para ${patient.name} (${slotRes.slot.label}) — conflito com outra marcação.`;
+      const msg = base + formatSuggestedSlotsMessage(suggestions);
+      errors.push(msg);
+      issues.push({ message: base, suggestedSlots: suggestions });
+      continue;
+    }
+
+    const row = await prisma.appointment.create({
+      data: {
+        professionalUserId: params.professionalUserId,
+        patientId: patient.id,
+        startAt: slotRes.slot.startUtc,
+        endAt: slotRes.slot.endUtc,
+        timezoneAtBooking: tz,
+        source: params.source,
+        title: item.title ? sanitizeText(item.title) : null,
+      },
+      select: {
+        id: true,
+        startAt: true,
+        endAt: true,
+        patient: { select: { name: true } },
+      },
+    });
+
+    created.push({
+      id: row.id,
+      patientName: row.patient.name,
+      startAt: row.startAt,
+      endAt: row.endAt,
+    });
+  }
+
+  return { created, errors, issues, newPatientNames };
+}

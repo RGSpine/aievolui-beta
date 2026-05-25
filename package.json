@@ -13,9 +13,10 @@
     "set-free-plan": "npx tsx scripts/set-users-free-plan.ts",
     "apply-influencers": "npx tsx scripts/apply-influencers.ts",
     "db:sync": "prisma db push && prisma generate",
+    "diagnose:ai": "tsx scripts/diagnose-gemini.ts",
     "test:audio-starter-max": "tsx scripts/test-starter-audio-max-integrity.ts",
     "test:audio-15-starter": "tsx scripts/test-starter-audio-max-integrity.ts",
-    "test:appointment-libs": "tsx --test src/lib/brazil-national-holidays.test.ts src/lib/schedule-temporal-parse.test.ts src/lib/appointment-availability.test.ts",
+    "test:appointment-libs": "tsx --test src/lib/brazil-national-holidays.test.ts src/lib/schedule-temporal-parse.test.ts src/lib/appointment-availability.test.ts src/lib/agenda-reports.test.ts src/lib/appointment-suggested-slots.test.ts src/lib/scheduling-booking.test.ts",
     "db:migrate:local": "bash scripts/prisma-local-migrate-dev.sh appointment"
   },
   "dependencies": {
@@ -30,6 +31,8 @@
     "@supabase/supabase-js": "^2.90.1",
     "@types/dompurify": "^3.0.5",
     "@types/pg": "^8.16.0",
+    "@upstash/ratelimit": "^2.0.8",
+    "@upstash/redis": "^1.38.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "googleapis": "^171.4.0",

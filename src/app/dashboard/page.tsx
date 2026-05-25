@@ -6,7 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, MessageSquareText, FileStack, CalendarDays, Lightbulb, Check, Zap, Crown } from "lucide-react";
+import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, MessageSquareText, FileStack, CalendarDays, Lightbulb, Check, Zap, Crown, Wallet } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
@@ -387,6 +387,25 @@ function DashboardContent() {
               <Link href="/dashboard/agenda">
                 <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
                   Abrir agenda
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+                <Wallet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                Consultório financeiro
+              </CardTitle>
+              <CardDescription className="text-slate-600 dark:text-slate-400">
+                Catálogo, vendas, sessões consumidas pela agenda/evoluções e livro-caixa
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Link href="/dashboard/finances">
+                <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+                  Abrir finanças
                 </Button>
               </Link>
             </CardContent>

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
 import {
@@ -16,6 +17,7 @@ import {
   buildClinicalCaseHighlightsFromBullets,
   parseClinicalCaseHighlightsStored,
 } from "@/lib/clinical-case-highlights";
+import { onEvolutionRecorded } from "@/lib/finance/reconcile-session";
 
 // Lazy-loaded: pesados para cold-start serverless; carregados só quando necessários
 async function lazyGemini() {
@@ -604,6 +606,14 @@ export async function saveEvolution(
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${patient.id}`);
+    revalidatePath("/dashboard/finances");
+
+    void onEvolutionRecorded({
+      professionalUserId: dbUser.id,
+      patientId: patient.id,
+      evolutionDate: evolution.date,
+      evolutionId: evolution.id,
+    }).catch((err) => console.error("[saveEvolution] consumo de sessão (financeiro):", err));
 
     return {
       success: true,
@@ -822,9 +832,14 @@ export interface UpdatePatientSummaryResult {
  */
 export async function updatePatientSummary(patientId: string): Promise<UpdatePatientSummaryResult> {
   try {
-    // Buscar paciente com suas evoluções e dados do profissional
-    const patient = await prisma.patient.findUnique({
-      where: { id: patientId },
+    const dbUserId = await getAuthenticatedDbUserId();
+    if (!dbUserId) {
+      return { success: false, error: "Usuário não autenticado." };
+    }
+
+    // Buscar paciente com suas evoluções e dados do profissional (só do tenant logado)
+    const patient = await prisma.patient.findFirst({
+      where: { id: patientId, userId: dbUserId },
       select: {
         id: true,
         name: true,
@@ -844,7 +859,7 @@ export async function updatePatientSummary(patientId: string): Promise<UpdatePat
     });
 
     if (!patient) {
-      return { success: false, error: "Paciente não encontrado" };
+      return { success: false, error: "Paciente não encontrado ou acesso negado" };
     }
 
     // Se não houver evoluções, não gerar resumo

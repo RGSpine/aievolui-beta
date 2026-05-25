@@ -17,6 +17,7 @@ import {
   MessageSquareText,
   Sparkles,
   Lightbulb,
+  Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { logoutAction } from "@/app/actions/auth";
@@ -37,6 +38,7 @@ const NAV_ICONS: Record<
   mic: Mic,
   users: Users,
   calendar: CalendarDays,
+  wallet: Wallet,
   fileStack: FileStack,
   activity: Activity,
   user: User,

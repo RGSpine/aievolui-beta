@@ -85,6 +85,35 @@ export function nextWeekdayOccurrence(nowLux: DateTime, targetWeekday: number): 
 }
 
 /**
+ * "Essa/esta terça", "terça" (sem próxima): o weekday **ainda por vir** na linha do tempo
+ * (hoje = esse weekday → hoje; domingo pedindo "essa terça" → terça desta semana civil à frente).
+ */
+export function essaWeekdayOccurrence(nowLux: DateTime, targetWeekday: number): DateTime {
+  const today = nowLux.startOf("day");
+  if (today.weekday === targetWeekday) {
+    return today;
+  }
+  const daysUntil = (targetWeekday - today.weekday + 7) % 7;
+  return today.plus({ days: daysUntil === 0 ? 7 : daysUntil });
+}
+
+const WEEKDAY_NAME_PATTERN =
+  "(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira| feira)?";
+
+function resolveWeekdayByName(
+  nowLux: DateTime,
+  wdName: string,
+  labelPrefix: string,
+): TemporalResolveResult {
+  const wd = WEEKDAY_TO_NUM[wdName];
+  if (!wd) {
+    return { ok: false, code: "UNKNOWN", message: "Dia da semana não reconhecido." };
+  }
+  const day = essaWeekdayOccurrence(nowLux, wd);
+  return okDay(day.startOf("day"), day.endOf("day"), `${labelPrefix}${wdName}`);
+}
+
+/**
  * Semana civil **seguinte** à que contém `now`: segunda 00:00 → domingo fim do dia (America/Sao_Paulo ou `tz`).
  */
 export function nextCalendarWeekRange(nowLux: DateTime): { start: DateTime; end: DateTime } {
@@ -100,7 +129,9 @@ export function nextCalendarWeekRange(nowLux: DateTime): { start: DateTime; end:
  * Convenções:
  * - **semana que vem**: segunda da semana seguinte à atual até domingo 23:59:59.999 (semana começa segunda).
  * - **próxima segunda** (etc.): primeira ocorrência desse weekday **estritamente** no sentido do skill (hoje = esse weekday → +7 dias).
- * - **dia 30 de abril** / **30 de abril**: ano corrente se a data local ainda não passou hoje; senão ano seguinte.
+ * - **essa terça** / **esta quinta** / **nesta sexta**: weekday ainda por vir (hoje = esse dia → hoje; domingo + "essa terça" → terça iminente).
+ * - **terça** (só o nome): mesmo que "essa terça" (não confundir com "próxima terça").
+ * - **dia 30 de abril** / **30 de abril** / **26/05** / **26/05/2026**: ano corrente se a data local ainda não passou hoje; senão ano seguinte.
  */
 export function resolveAppointmentWindow(
   expression: string,
@@ -140,12 +171,80 @@ export function resolveAppointmentWindow(
   }
 
   const proxima = n.match(
-    /^proxima\s+(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira| feira)?$/
+    new RegExp(`^proxima\\s+${WEEKDAY_NAME_PATTERN}$`),
   );
   if (proxima) {
     const wd = WEEKDAY_TO_NUM[proxima[1]];
     const day = nextWeekdayOccurrence(nowLux, wd);
     return okDay(day.startOf("day"), day.endOf("day"), `próxima ${proxima[1]}`);
+  }
+
+  const essa = n.match(
+    new RegExp(`^(essa|esta|nesta)\\s+${WEEKDAY_NAME_PATTERN}$`),
+  );
+  if (essa) {
+    return resolveWeekdayByName(nowLux, essa[2], `${essa[1]} `);
+  }
+
+  const bareWeekday = n.match(new RegExp(`^${WEEKDAY_NAME_PATTERN}$`));
+  if (bareWeekday) {
+    return resolveWeekdayByName(nowLux, bareWeekday[1], "");
+  }
+
+  const slashDate = n.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/);
+  if (slashDate) {
+    const dNum = parseInt(slashDate[1], 10);
+    const month = parseInt(slashDate[2], 10);
+    const yearExplicit = slashDate[3] ? parseInt(slashDate[3], 10) : undefined;
+    if (month < 1 || month > 12 || dNum < 1 || dNum > 31) {
+      return { ok: false, code: "UNKNOWN", message: "Data não reconhecida." };
+    }
+    let year = yearExplicit ?? nowLux.year;
+    let candidate = DateTime.fromObject({ year, month, day: dNum }, { zone: tz });
+    if (!candidate.isValid) {
+      return { ok: false, code: "UNKNOWN", message: "Data inválida no calendário." };
+    }
+    if (!yearExplicit) {
+      const todayStart = nowLux.startOf("day");
+      if (candidate.startOf("day") < todayStart) {
+        year += 1;
+        candidate = DateTime.fromObject({ year, month, day: dNum }, { zone: tz });
+        if (!candidate.isValid) {
+          return { ok: false, code: "UNKNOWN", message: "Data inválida no ano seguinte." };
+        }
+      }
+    }
+    return okDay(
+      candidate.startOf("day"),
+      candidate.endOf("day"),
+      `${String(dNum).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`,
+    );
+  }
+
+  const dayOnly = n.match(/^dia\s+(\d{1,2})$/);
+  if (dayOnly) {
+    const dNum = parseInt(dayOnly[1], 10);
+    const month = nowLux.month;
+    let year = nowLux.year;
+    let candidate = DateTime.fromObject({ year, month, day: dNum }, { zone: tz });
+    if (!candidate.isValid) {
+      return { ok: false, code: "UNKNOWN", message: "Data inválida no calendário." };
+    }
+    const todayStart = nowLux.startOf("day");
+    if (candidate.startOf("day") < todayStart) {
+      const nextMonth = nowLux.plus({ months: 1 });
+      year = nextMonth.year;
+      const m = nextMonth.month;
+      candidate = DateTime.fromObject({ year, month: m, day: dNum }, { zone: tz });
+      if (!candidate.isValid) {
+        return { ok: false, code: "UNKNOWN", message: "Data inválida no mês seguinte." };
+      }
+    }
+    return okDay(
+      candidate.startOf("day"),
+      candidate.endOf("day"),
+      `dia ${dNum}/${candidate.month}/${candidate.year}`,
+    );
   }
 
   const monthDayYear = n.match(
@@ -219,7 +318,7 @@ export function resolveAppointmentWindow(
     return okDay(candidate.startOf("day"), candidate.endOf("day"), `${wdName} ${dNum}/${month}/${year}`);
   }
 
-  if (/\bas\s+\d{1,2}\b/.test(n) && !/(amanha|hoje|semana|proxima|de\s+janeiro)/.test(n)) {
+  if (/\bas\s+\d{1,2}\b/.test(n) && !/(amanha|hoje|semana|proxima|essa|esta|nesta|de\s+janeiro)/.test(n)) {
     return {
       ok: false,
       code: "AMBIGUOUS",

@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { failStaleEvolutionProcessingJobs } from "@/lib/evolution-job-stale";
+import {
+  failStaleEvolutionProcessingJobs,
+  failStaleOfficeFinanceExtractionJobs,
+} from "@/lib/evolution-job-stale";
 import { logger } from "@/lib/logger";
 import {
   claimNextEvolutionProcessingJob,
   processEvolutionJobById,
 } from "@/lib/evolution-job-worker";
+import {
+  claimNextOfficeFinanceExtractionJob,
+  processOfficeFinanceJobById,
+} from "@/lib/office-finance-job-worker";
 
 /**
  * Segment config do Next precisa de literal estático.
@@ -29,13 +36,25 @@ export async function GET(request: NextRequest) {
   }
 
   let staleFailed = 0;
+  let staleOfficeFinanceFailed = 0;
   try {
     staleFailed = await failStaleEvolutionProcessingJobs();
+    staleOfficeFinanceFailed = await failStaleOfficeFinanceExtractionJobs();
     if (staleFailed > 0) {
       logger.warn("Cron evolution-jobs: jobs PROCESSING obsoletos marcados como FAILED", {
         feature: "api/cron/evolution-jobs",
         count: staleFailed,
       });
+    }
+    if (staleOfficeFinanceFailed > 0) {
+      logger.warn(
+        "Cron evolution-jobs: jobs financeiros PROCESSING obsoletos marcados como FAILED",
+        {
+          feature: "api/cron/evolution-jobs",
+          kind: "office-finance",
+          count: staleOfficeFinanceFailed,
+        },
+      );
     }
   } catch (e) {
     logger.error("Cron evolution-jobs: falha ao limpar jobs obsoletos", {
@@ -44,11 +63,36 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const jobId = await claimNextEvolutionProcessingJob();
-  if (!jobId) {
-    return NextResponse.json({ ok: true, processed: 0, staleFailed });
+  const evolutionJobId = await claimNextEvolutionProcessingJob();
+  if (evolutionJobId) {
+    await processEvolutionJobById(evolutionJobId);
+    return NextResponse.json({
+      ok: true,
+      processed: 1,
+      kind: "evolution",
+      jobId: evolutionJobId,
+      staleFailed,
+      staleOfficeFinanceFailed,
+    });
   }
 
-  await processEvolutionJobById(jobId);
-  return NextResponse.json({ ok: true, processed: 1, jobId, staleFailed });
+  const financeJobId = await claimNextOfficeFinanceExtractionJob();
+  if (financeJobId) {
+    await processOfficeFinanceJobById(financeJobId);
+    return NextResponse.json({
+      ok: true,
+      processed: 1,
+      kind: "office-finance",
+      jobId: financeJobId,
+      staleFailed,
+      staleOfficeFinanceFailed,
+    });
+  }
+
+  return NextResponse.json({
+    ok: true,
+    processed: 0,
+    staleFailed,
+    staleOfficeFinanceFailed,
+  });
 }

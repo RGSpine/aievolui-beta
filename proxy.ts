@@ -4,6 +4,23 @@ import { NextResponse, type NextRequest } from "next/server";
 // Rotas que requerem autenticação
 const PROTECTED_ROUTES = ["/dashboard", "/admin"];
 
+const SENSITIVE_API_PREFIXES = [
+  "/api/evolution",
+  "/api/stripe",
+  "/api/agenda",
+  "/api/office-finance",
+  "/api/metrics",
+  "/api/patients",
+  "/api/admin",
+] as const;
+
+function isSensitivePath(pathname: string): boolean {
+  if (PROTECTED_ROUTES.some((route) => pathname.startsWith(route))) return true;
+  if (pathname.startsWith("/auth/")) return true;
+  if (pathname === "/login" || pathname === "/register") return true;
+  return SENSITIVE_API_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -12,12 +29,29 @@ export async function proxy(request: NextRequest) {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+  const pathname = request.nextUrl.pathname;
+
   if (!supabaseUrl || !supabaseAnonKey) {
+    if (process.env.NODE_ENV === "production" && isSensitivePath(pathname)) {
+      console.error(
+        JSON.stringify({
+          event: "security.misconfig_supabase",
+          path: pathname,
+        }),
+      );
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json(
+          { error: "Serviço indisponível. Configuração de autenticação ausente." },
+          { status: 503 },
+        );
+      }
+      const url = new URL("/login", request.url);
+      url.searchParams.set("error", "config");
+      return NextResponse.redirect(url);
+    }
     console.warn("[Proxy] Supabase não configurado - variáveis de ambiente ausentes");
     return supabaseResponse;
   }
-
-  const pathname = request.nextUrl.pathname;
 
   // Rotas que precisam de refresh de sessão Supabase (evita timeout em estáticas)
   const needsAuthCheck =

@@ -16,6 +16,7 @@ export type DashboardNavIcon =
   | "mic"
   | "users"
   | "calendar"
+  | "wallet"
   | "fileStack"
   | "activity"
   | "user"
@@ -54,6 +55,12 @@ export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
     title: "Agenda semanal",
     description: "Semana, feriados e marcações manuais",
     icon: "calendar",
+  },
+  {
+    href: "/dashboard/finances",
+    title: "Consultório financeiro",
+    description: "Serviços, vendas, sessões e caixa",
+    icon: "wallet",
   },
   {
     href: "/dashboard/generate-document",

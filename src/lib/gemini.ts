@@ -1,7 +1,7 @@
 /**
  * Configuração central do Google Gemini para todo o sistema EvoluAI.
  *
- * MODELO PADRÃO (Pro): gemini-3.1-pro-preview
+ * MODELO PADRÃO (Pro): gemini-2.5-pro
  * MODELO RÁPIDO (Flash): gemini-2.5-flash
  *
  * Para sobrescrever sem alterar código, defina no .env:
@@ -37,7 +37,8 @@ import {
 /** Tentativas máximas quando a API devolve 429/503 (sobrecarga / indisponibilidade). */
 const OVERLOAD_MAX_ATTEMPTS = 5;
 
-function isRetryableOverloadError(err: unknown): boolean {
+/** Erro 429/503 ou equivalente — candidato a próximo modelo na cadeia multimodal. */
+export function isRetryableOverloadError(err: unknown): boolean {
   if (err instanceof GoogleGenerativeAIFetchError) {
     const s = err.status;
     if (s === 429 || s === 503) return true;
@@ -77,9 +78,9 @@ function normalizeUserContentPartsToParts(content: string | Part[]): Part[] {
   return out;
 }
 
-/** Modelo padrão (Pro) do sistema. */
+/** Modelo padrão (Pro) do sistema — estável em produção (evitar preview só em env explícito). */
 export const GEMINI_MODEL: string =
-  process.env.GEMINI_MODEL?.trim() || "gemini-3.1-pro-preview";
+  process.env.GEMINI_MODEL?.trim() || "gemini-2.5-pro";
 
 /** Modelo rápido (Flash) para tarefas leves — revisão de texto, resumos. */
 export const GEMINI_FAST_MODEL: string =
@@ -112,6 +113,13 @@ export function getGeminiFastModel(params?: Omit<ModelParams, "model">): Generat
   return genAI.getGenerativeModel({ model: GEMINI_FAST_MODEL, ...params });
 }
 
+/** IDs que a API Google já não expõe (404) — removidos de qualquer cadeia, mesmo vindo do .env. */
+const DEPRECATED_GEMINI_MODEL_IDS = new Set(["gemini-2.0-flash", "gemini-2.0-flash-exp"]);
+
+function filterKnownBadGeminiModelIds(ids: string[]): string[] {
+  return ids.filter((id) => !DEPRECATED_GEMINI_MODEL_IDS.has(id));
+}
+
 /**
  * Ordem de modelos para pedidos multimodais (imagem/PDF/áudio).
  * Útil quando GEMINI_MODEL é um preview indisponível para a chave ou região.
@@ -122,7 +130,7 @@ export function getMultimodalModelCandidateIds(): string[] {
     process.env.GEMINI_MULTIMODAL_FALLBACKS?.split(/[,;\s]+/)
       .map((s) => s.trim())
       .filter((s) => s.length > 0) ?? [];
-  const builtIn = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"];
+  const builtIn = ["gemini-2.5-pro", "gemini-2.5-flash"];
   const ordered = [GEMINI_MODEL, ...fromEnv, ...builtIn];
   const seen = new Set<string>();
   const out: string[] = [];
@@ -132,7 +140,29 @@ export function getMultimodalModelCandidateIds(): string[] {
       out.push(id);
     }
   }
-  return out;
+  return filterKnownBadGeminiModelIds(out);
+}
+
+/**
+ * Áudio na evolução: Flash primeiro (menos 503 em demo; Pro só depois).
+ */
+export function getAudioMultimodalModelIds(): string[] {
+  const flashFirst = [GEMINI_FAST_MODEL, "gemini-2.5-flash", "gemini-2.5-pro", GEMINI_MODEL];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of flashFirst) {
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  for (const id of getMultimodalModelCandidateIds()) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return filterKnownBadGeminiModelIds(out);
 }
 
 /**
@@ -150,9 +180,10 @@ export function getDocumentMergeVisionModelIds(): string[] {
       out.push(id);
     }
   }
-  return out;
+  return filterKnownBadGeminiModelIds(out);
 }
 
+/** 404/400 de modelo inválido ou endpoint errado — tentar próximo ID na cadeia multimodal. */
 function isLikelyWrongModelOrEndpointError(err: unknown): boolean {
   if (err instanceof GoogleGenerativeAIFetchError) {
     if (err.status === 404) return true;
@@ -214,7 +245,9 @@ export async function generateContentSafeWithModelFallback(
       lastError = err;
       const tryNext =
         i < ids.length - 1 &&
-        (isLikelyWrongModelOrEndpointError(err) || isTimeoutLikeError(err));
+        (isLikelyWrongModelOrEndpointError(err) ||
+          isTimeoutLikeError(err) ||
+          isRetryableOverloadError(err));
       if (tryNext) {
         console.warn(
           `[Gemini] Modelo "${modelId}" falhou no multimodal; a tentar próximo:`,

@@ -212,20 +212,24 @@ export default function ResetPasswordPage() {
           <div className="relative">
             <Input
               id="password"
-              type={showPassword ? "text" : "password"}
               placeholder="Digite sua nova senha"
+              autoComplete="new-password"
               className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
               {...register("password")}
+              type={showPassword ? "text" : "password"}
             />
             <button
               type="button"
-              onClick={() => setShowPassword(!showPassword)}
+              tabIndex={-1}
+              aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((prev) => !prev)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
             >
               {showPassword ? (
-                <EyeOff className="h-5 w-5" />
+                <EyeOff className="h-5 w-5" aria-hidden />
               ) : (
-                <Eye className="h-5 w-5" />
+                <Eye className="h-5 w-5" aria-hidden />
               )}
             </button>
           </div>
@@ -241,20 +245,28 @@ export default function ResetPasswordPage() {
           <div className="relative">
             <Input
               id="confirmPassword"
-              type={showConfirmPassword ? "text" : "password"}
               placeholder="Repita sua nova senha"
+              autoComplete="new-password"
               className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
               {...register("confirmPassword")}
+              type={showConfirmPassword ? "text" : "password"}
             />
             <button
               type="button"
-              onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+              tabIndex={-1}
+              aria-label={
+                showConfirmPassword
+                  ? "Ocultar confirmação de senha"
+                  : "Mostrar confirmação de senha"
+              }
+              aria-pressed={showConfirmPassword}
+              onClick={() => setShowConfirmPassword((prev) => !prev)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
             >
               {showConfirmPassword ? (
-                <EyeOff className="h-5 w-5" />
+                <EyeOff className="h-5 w-5" aria-hidden />
               ) : (
-                <Eye className="h-5 w-5" />
+                <Eye className="h-5 w-5" aria-hidden />
               )}
             </button>
           </div>

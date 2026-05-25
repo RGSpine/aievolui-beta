@@ -2,7 +2,7 @@
 
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
-import { checkRateLimit, LOGIN_RATE_LIMIT, SIGNUP_RATE_LIMIT } from "@/lib/rate-limit";
+import { enforceRateLimit, LOGIN_RATE_LIMIT, SIGNUP_RATE_LIMIT } from "@/lib/rate-limit";
 import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 
 export interface SignupActionResult {
@@ -67,39 +67,35 @@ export async function resendConfirmationAction(email: string): Promise<ResendCon
     
     console.log(`[resendConfirmation] Tentando reenviar para: ${email}`);
 
-    // Primeiro, verificar se o usuário existe e não está confirmado
-    const { data: userData, error: userError } = await supabaseAdmin.auth.admin.listUsers();
-    
-    if (userError) {
-      console.error("[resendConfirmation] Erro ao listar usuários:", userError);
-      return { success: false, error: "Erro ao verificar usuário." };
-    }
+    const normalizedEmail = email.trim().toLowerCase();
 
-    const user = userData.users.find(u => u.email?.toLowerCase() === email.toLowerCase());
-    
-    if (!user) {
-      console.log("[resendConfirmation] Usuário não encontrado");
-      // Não revelar se o email existe ou não por segurança
-      return { success: true }; // Retorna sucesso mesmo assim
-    }
-
-    if (user.email_confirmed_at) {
-      console.log("[resendConfirmation] Email já confirmado");
-      return { success: false, error: "Este e-mail já foi confirmado. Tente fazer login." };
-    }
-
-    // Gerar novo link de confirmação usando magiclink (confirma o email automaticamente)
     const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-      type: 'magiclink',
-      email: email,
+      type: "magiclink",
+      email: normalizedEmail,
       options: {
-        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.aievolui.com.br'}/dashboard`,
+        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "https://www.aievolui.com.br"}/dashboard`,
       },
     });
 
     if (linkError) {
+      const msg = linkError.message?.toLowerCase() ?? "";
+      const userNotFound =
+        msg.includes("not found") ||
+        msg.includes("não encontrado") ||
+        msg.includes("user not found");
+      if (userNotFound) {
+        return { success: true };
+      }
       console.error("[resendConfirmation] Erro ao gerar link:", linkError);
       return { success: false, error: "Erro ao gerar link de confirmação." };
+    }
+
+    const user = linkData?.user;
+    if (user?.email_confirmed_at) {
+      return {
+        success: false,
+        error: "Este e-mail já foi confirmado. Tente fazer login.",
+      };
     }
 
     if (!linkData?.properties?.action_link) {
@@ -114,7 +110,7 @@ export async function resendConfirmationAction(email: string): Promise<ResendCon
     const emailResult = await sendConfirmationEmail(
       email,
       linkData.properties.action_link,
-      user.user_metadata?.name || email.split('@')[0]
+      user?.user_metadata?.name || email.split("@")[0]
     );
 
     if (!emailResult.success) {
@@ -155,7 +151,7 @@ export async function logoutAction(): Promise<{ success: boolean; error?: string
 
 export async function loginAction(email: string, password: string): Promise<LoginActionResult> {
   try {
-    const rateCheck = checkRateLimit(`login:${email.toLowerCase()}`, LOGIN_RATE_LIMIT);
+    const rateCheck = await enforceRateLimit(`login:${email.toLowerCase()}`, LOGIN_RATE_LIMIT);
     if (!rateCheck.allowed) {
       return {
         success: false,
@@ -313,7 +309,7 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
   try {
     const signupEmail = formData.get("email") as string;
     if (signupEmail) {
-      const rateCheck = checkRateLimit(`signup:${signupEmail.toLowerCase()}`, SIGNUP_RATE_LIMIT);
+      const rateCheck = await enforceRateLimit(`signup:${signupEmail.toLowerCase()}`, SIGNUP_RATE_LIMIT);
       if (!rateCheck.allowed) {
         return { success: false, error: "Muitas tentativas de cadastro. Tente novamente mais tarde." };
       }

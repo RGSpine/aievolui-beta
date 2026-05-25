@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { RouteJobIdSchema } from "@/lib/api-schemas";
+import { enforceRateLimit, JOB_POLL_RATE_LIMIT } from "@/lib/rate-limit";
 
 type RouteParams = {
   params: Promise<{ jobId: string }>;
@@ -9,7 +11,13 @@ type RouteParams = {
 /** Somente leitura de estado/resultado; o processamento corre no worker `/api/cron/evolution-jobs`. */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
-    const { jobId } = await params;
+    const { jobId: rawJobId } = await params;
+    const paramsParsed = RouteJobIdSchema.safeParse({ jobId: rawJobId });
+    if (!paramsParsed.success) {
+      return NextResponse.json({ error: "ID de job inválido." }, { status: 400 });
+    }
+    const { jobId } = paramsParsed.data;
+
     const supabase = await createSupabaseServerClient();
     const {
       data: { user: authUser },
@@ -26,6 +34,14 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     });
     if (!dbUser?.id) {
       return NextResponse.json({ error: "Utilizador não encontrado." }, { status: 404 });
+    }
+
+    const rl = await enforceRateLimit(`job-poll:${authUser.email}`, JOB_POLL_RATE_LIMIT);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Muitas consultas. Tente em ${rl.resetIn}s.` },
+        { status: 429 },
+      );
     }
 
     const row = await prisma.evolutionProcessingJob.findFirst({

@@ -1,8 +1,10 @@
 /**
- * Rate Limiter em memória para proteção de API routes.
- * Em ambientes serverless (ex.: Vercel) o Map não é partilhado entre instâncias:
- * o limite é “melhor que nada” por instância; para produção exigente use Redis/Upstash.
+ * Rate limiting: Upstash Redis quando UPSTASH_REDIS_REST_* estão definidas;
+ * fallback em memória por instância (serverless).
  */
+
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
 
 interface RateLimitEntry {
   count: number;
@@ -12,6 +14,8 @@ interface RateLimitEntry {
 const rateLimitStore = new Map<string, RateLimitEntry>();
 let lastCleanup = Date.now();
 
+const upstashLimiters = new Map<string, Ratelimit>();
+
 function cleanupExpired() {
   const now = Date.now();
   if (now - lastCleanup < 60000) return;
@@ -20,6 +24,30 @@ function cleanupExpired() {
   for (const [key, entry] of entries) {
     if (now > entry.resetTime) rateLimitStore.delete(key);
   }
+}
+
+function hasUpstashEnv(): boolean {
+  return Boolean(
+    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
+      process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
+  );
+}
+
+function getUpstashLimiter(config: RateLimitConfig): Ratelimit {
+  const cacheKey = `${config.maxRequests}:${config.windowSeconds}`;
+  let limiter = upstashLimiters.get(cacheKey);
+  if (!limiter) {
+    limiter = new Ratelimit({
+      redis: Redis.fromEnv(),
+      limiter: Ratelimit.slidingWindow(
+        config.maxRequests,
+        `${config.windowSeconds} s`,
+      ),
+      prefix: `aievolui:rl:${cacheKey}`,
+    });
+    upstashLimiters.set(cacheKey, limiter);
+  }
+  return limiter;
 }
 
 export interface RateLimitConfig {
@@ -33,9 +61,10 @@ export interface RateLimitResult {
   resetIn: number;
 }
 
+/** Fallback síncrono em memória (por instância). */
 export function checkRateLimit(
   identifier: string,
-  config: RateLimitConfig
+  config: RateLimitConfig,
 ): RateLimitResult {
   cleanupExpired();
   const now = Date.now();
@@ -44,7 +73,11 @@ export function checkRateLimit(
 
   if (!entry || now > entry.resetTime) {
     rateLimitStore.set(identifier, { count: 1, resetTime: now + windowMs });
-    return { allowed: true, remaining: config.maxRequests - 1, resetIn: config.windowSeconds };
+    return {
+      allowed: true,
+      remaining: config.maxRequests - 1,
+      resetIn: config.windowSeconds,
+    };
   }
 
   entry.count++;
@@ -61,9 +94,42 @@ export function checkRateLimit(
   };
 }
 
+/**
+ * Rate limit distribuído (Upstash) com fallback em memória.
+ * Use em rotas de IA, pagamento e auth.
+ */
+export async function enforceRateLimit(
+  identifier: string,
+  config: RateLimitConfig,
+): Promise<RateLimitResult> {
+  if (hasUpstashEnv()) {
+    try {
+      const limiter = getUpstashLimiter(config);
+      const { success, remaining, reset } = await limiter.limit(identifier);
+      const resetIn = Math.max(0, Math.ceil((reset - Date.now()) / 1000));
+      return {
+        allowed: success,
+        remaining: success ? remaining : 0,
+        resetIn,
+      };
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          event: "security.rate_limit_upstash_fallback",
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    }
+  }
+  return checkRateLimit(identifier, config);
+}
+
 export const LOGIN_RATE_LIMIT: RateLimitConfig = { maxRequests: 5, windowSeconds: 60 };
 export const SIGNUP_RATE_LIMIT: RateLimitConfig = { maxRequests: 3, windowSeconds: 3600 };
-export const AI_GENERATION_RATE_LIMIT: RateLimitConfig = { maxRequests: 10, windowSeconds: 60 };
+export const AI_GENERATION_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 10,
+  windowSeconds: 60,
+};
 
 /** Geração de documentos clínicos (PDF por IA) — por utilizador. */
 export const DOCUMENT_GENERATION_RATE_LIMIT: RateLimitConfig = {
@@ -71,7 +137,7 @@ export const DOCUMENT_GENERATION_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 60,
 };
 
-/** GET /api/document-share — por IP (mitigação em serverless sem Redis). */
+/** GET /api/document-share — por IP. */
 export const DOCUMENT_SHARE_REDIRECT_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 45,
   windowSeconds: 60,
@@ -81,4 +147,16 @@ export const DOCUMENT_SHARE_REDIRECT_RATE_LIMIT: RateLimitConfig = {
 export const PROFILE_LOGO_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 15,
   windowSeconds: 3600,
+};
+
+/** Polling de jobs async (evolução / finanças) — por utilizador. */
+export const JOB_POLL_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 120,
+  windowSeconds: 60,
+};
+
+/** Portal Stripe — por utilizador. */
+export const STRIPE_PORTAL_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 10,
+  windowSeconds: 60,
 };

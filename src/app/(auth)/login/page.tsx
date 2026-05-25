@@ -41,7 +41,10 @@ export default function LoginPage() {
     try {
       const savedData = localStorage.getItem(STORAGE_KEY);
       if (savedData) {
-        const { email, password } = JSON.parse(savedData);
+        const { email, password } = JSON.parse(savedData) as {
+          email?: string;
+          password?: string;
+        };
         setRememberMe(Boolean(email));
         if (email) {
           setValue("email", email);
@@ -49,6 +52,7 @@ export default function LoginPage() {
         if (password) {
           setValue("password", password);
         }
+        setShowPassword(false);
       } else {
         setRememberMe(false);
       }
@@ -77,10 +81,10 @@ export default function LoginPage() {
 
       // Salvar ou limpar dados do localStorage conforme a opção "Lembrar-me"
       if (rememberMe) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ 
-          email: data.email, 
-          password: data.password 
-        }));
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({ email: data.email, password: data.password }),
+        );
       } else {
         localStorage.removeItem(STORAGE_KEY);
       }
@@ -142,20 +146,24 @@ export default function LoginPage() {
           <div className="relative">
             <Input
               id="password"
-              type={showPassword ? "text" : "password"}
               placeholder="Digite sua senha"
+              autoComplete="current-password"
               className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
               {...register("password")}
+              type={showPassword ? "text" : "password"}
             />
             <button
               type="button"
-              onClick={() => setShowPassword(!showPassword)}
+              tabIndex={-1}
+              aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((prev) => !prev)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-500 dark:text-white hover:text-blue-600 dark:hover:text-slate-300 transition-colors"
             >
               {showPassword ? (
-                <EyeOff className="h-5 w-5" />
+                <EyeOff className="h-5 w-5" aria-hidden />
               ) : (
-                <Eye className="h-5 w-5" />
+                <Eye className="h-5 w-5" aria-hidden />
               )}
             </button>
           </div>

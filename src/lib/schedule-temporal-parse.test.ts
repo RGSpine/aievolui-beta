@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_SCHEDULE_TIMEZONE,
+  essaWeekdayOccurrence,
   nextCalendarWeekRange,
   normalizePtExpression,
   resolveAppointmentWindow,
@@ -94,4 +95,62 @@ test("nextCalendarWeekRange: domingo civil = segunda + 6 dias", () => {
   const { start, end } = nextCalendarWeekRange(nowLux);
   const endStart = end.setZone(DEFAULT_SCHEDULE_TIMEZONE).startOf("day");
   assert.equal(endStart.diff(start, "days").days, 6);
+});
+
+test("essa terça com hoje domingo → terça iminente (26/05/2026)", () => {
+  const sun = DateTime.fromObject(
+    { year: 2026, month: 5, day: 24, hour: 10, minute: 0 },
+    { zone: DEFAULT_SCHEDULE_TIMEZONE },
+  ).toJSDate();
+  const r = resolveAppointmentWindow("essa terça", sun, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const s = DateTime.fromJSDate(r.startUtc, { zone: "utc" }).setZone(DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(s.toISODate(), "2026-05-26");
+  assert.equal(s.weekday, 2);
+});
+
+test("essa quinta com hoje domingo → quinta iminente", () => {
+  const sun = DateTime.fromObject(
+    { year: 2026, month: 5, day: 24, hour: 10, minute: 0 },
+    { zone: DEFAULT_SCHEDULE_TIMEZONE },
+  ).toJSDate();
+  const r = resolveAppointmentWindow("essa quinta", sun, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const s = DateTime.fromJSDate(r.startUtc, { zone: "utc" }).setZone(DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(s.toISODate(), "2026-05-28");
+});
+
+test("essa terça quando hoje é terça → hoje", () => {
+  const tue = DateTime.fromObject(
+    { year: 2026, month: 5, day: 26, hour: 9, minute: 0 },
+    { zone: DEFAULT_SCHEDULE_TIMEZONE },
+  ).toJSDate();
+  const r = resolveAppointmentWindow("essa terça", tue, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const s = DateTime.fromJSDate(r.startUtc, { zone: "utc" }).setZone(DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(s.toISODate(), "2026-05-26");
+});
+
+test("26/05 resolve para 26 de maio", () => {
+  const sun = DateTime.fromObject(
+    { year: 2026, month: 5, day: 24, hour: 10, minute: 0 },
+    { zone: DEFAULT_SCHEDULE_TIMEZONE },
+  ).toJSDate();
+  const r = resolveAppointmentWindow("26/05", sun, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const s = DateTime.fromJSDate(r.startUtc, { zone: "utc" }).setZone(DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(s.toISODate(), "2026-05-26");
+});
+
+test("essaWeekdayOccurrence domingo→terça = +2 dias", () => {
+  const sun = DateTime.fromObject(
+    { year: 2026, month: 5, day: 24 },
+    { zone: DEFAULT_SCHEDULE_TIMEZONE },
+  );
+  const tue = essaWeekdayOccurrence(sun, 2);
+  assert.equal(tue.toISODate(), "2026-05-26");
 });

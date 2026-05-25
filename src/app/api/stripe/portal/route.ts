@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { enforceRateLimit, STRIPE_PORTAL_RATE_LIMIT } from "@/lib/rate-limit";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 
@@ -49,6 +50,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Usuário não encontrado. Faça login novamente." },
         { status: 404 }
+      );
+    }
+
+    const rl = await enforceRateLimit(
+      `stripe-portal:${authUser.email}`,
+      STRIPE_PORTAL_RATE_LIMIT,
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Muitas tentativas. Tente em ${rl.resetIn}s.` },
+        { status: 429 },
       );
     }
 
