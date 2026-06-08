@@ -29,7 +29,7 @@ const registerSchema = z
     couponCode: z.string().optional().or(z.literal("")),
     clinicLogo: z.any().optional(),
     acceptTerms: z.boolean().refine((val) => val === true, {
-      message: "Você deve aceitar os termos e condições para continuar.",
+      message: "Você deve aceitar os Termos de Uso e a Política de Privacidade para continuar.",
     }),
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -450,7 +450,18 @@ export default function RegisterPage() {
                   saveFormData();
                 }}
               >
-                termos e condições
+                Termos de Uso
+              </Link>{" "}
+              e a{" "}
+              <Link
+                href="/privacidade"
+                className="text-blue-500 hover:text-blue-400 underline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  saveFormData();
+                }}
+              >
+                Política de Privacidade
               </Link>
             </span>
           </label>

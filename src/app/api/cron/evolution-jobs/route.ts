@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   failStaleEvolutionProcessingJobs,
+  failStaleFinanceAgentJobs,
   failStaleOfficeFinanceExtractionJobs,
 } from "@/lib/evolution-job-stale";
 import { logger } from "@/lib/logger";
@@ -12,6 +13,10 @@ import {
   claimNextOfficeFinanceExtractionJob,
   processOfficeFinanceJobById,
 } from "@/lib/office-finance-job-worker";
+import {
+  claimNextFinanceAgentJob,
+  processFinanceAgentJobById,
+} from "@/lib/finance-agent-job-worker";
 
 /**
  * Segment config do Next precisa de literal estático.
@@ -37,9 +42,11 @@ export async function GET(request: NextRequest) {
 
   let staleFailed = 0;
   let staleOfficeFinanceFailed = 0;
+  let staleFinanceAgentFailed = 0;
   try {
     staleFailed = await failStaleEvolutionProcessingJobs();
     staleOfficeFinanceFailed = await failStaleOfficeFinanceExtractionJobs();
+    staleFinanceAgentFailed = await failStaleFinanceAgentJobs();
     if (staleFailed > 0) {
       logger.warn("Cron evolution-jobs: jobs PROCESSING obsoletos marcados como FAILED", {
         feature: "api/cron/evolution-jobs",
@@ -53,6 +60,16 @@ export async function GET(request: NextRequest) {
           feature: "api/cron/evolution-jobs",
           kind: "office-finance",
           count: staleOfficeFinanceFailed,
+        },
+      );
+    }
+    if (staleFinanceAgentFailed > 0) {
+      logger.warn(
+        "Cron evolution-jobs: jobs do agente financeiro PROCESSING obsoletos marcados como FAILED",
+        {
+          feature: "api/cron/evolution-jobs",
+          kind: "finance-agent",
+          count: staleFinanceAgentFailed,
         },
       );
     }
@@ -73,6 +90,7 @@ export async function GET(request: NextRequest) {
       jobId: evolutionJobId,
       staleFailed,
       staleOfficeFinanceFailed,
+      staleFinanceAgentFailed,
     });
   }
 
@@ -86,6 +104,21 @@ export async function GET(request: NextRequest) {
       jobId: financeJobId,
       staleFailed,
       staleOfficeFinanceFailed,
+      staleFinanceAgentFailed,
+    });
+  }
+
+  const financeAgentJobId = await claimNextFinanceAgentJob();
+  if (financeAgentJobId) {
+    await processFinanceAgentJobById(financeAgentJobId);
+    return NextResponse.json({
+      ok: true,
+      processed: 1,
+      kind: "finance-agent",
+      jobId: financeAgentJobId,
+      staleFailed,
+      staleOfficeFinanceFailed,
+      staleFinanceAgentFailed,
     });
   }
 
@@ -94,5 +127,6 @@ export async function GET(request: NextRequest) {
     processed: 0,
     staleFailed,
     staleOfficeFinanceFailed,
+    staleFinanceAgentFailed,
   });
 }

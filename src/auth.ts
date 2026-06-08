@@ -1,18 +1,24 @@
 import NextAuth from "next-auth"
 import { PrismaAdapter } from "@auth/prisma-adapter"
 import Google from "next-auth/providers/google"
-import { prisma } from "@/lib/prisma" 
+import { prisma } from "@/lib/prisma"
 import { authConfig } from "./auth.config"
+import {
+  consumeGoogleOAuthLinkCookie,
+  linkGoogleAccountToPrismaUser,
+} from "@/lib/google-oauth-link"
 // Tipos estendidos em: src/types/next-auth.d.ts
 
 export const { auth, handlers, signIn, signOut } = NextAuth({
   ...authConfig,
+  trustHost: true,
   adapter: PrismaAdapter(prisma),
   session: { strategy: "jwt" },
   providers: [
     Google({
       clientId: process.env.AUTH_GOOGLE_ID,
       clientSecret: process.env.AUTH_GOOGLE_SECRET,
+      allowDangerousEmailAccountLinking: true,
       authorization: {
         params: {
           scope:
@@ -23,6 +29,36 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
       },
     }),
   ],
+  events: {
+    async signIn({ user, account }) {
+      if (account?.provider !== "google" || !account.providerAccountId || !user.id) {
+        return;
+      }
+
+      const targetUserId = await consumeGoogleOAuthLinkCookie();
+      if (!targetUserId || targetUserId === user.id) {
+        return;
+      }
+
+      try {
+        await linkGoogleAccountToPrismaUser({
+          targetUserId,
+          oauthUserId: user.id,
+          providerAccountId: account.providerAccountId,
+          tokens: {
+            access_token: account.access_token,
+            refresh_token: account.refresh_token,
+            expires_at: account.expires_at ?? undefined,
+            scope: account.scope,
+            token_type: account.token_type,
+            id_token: account.id_token,
+          },
+        });
+      } catch (err) {
+        console.error("[auth] Falha ao vincular conta Google ao utilizador Supabase:", err);
+      }
+    },
+  },
   callbacks: {
     // Callback para controlar redirecionamento após login
     async signIn({ user, account, profile }) {

@@ -129,20 +129,20 @@ export default function PatientsPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 mb-2 flex items-center gap-3">
-              <Users className="h-8 w-8 text-blue-500" />
-              Meus Pacientes
+        {/* Header — mobile: texto em largura total, botão abaixo */}
+        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900 dark:text-slate-100 sm:gap-3 sm:text-3xl">
+              <Users className="h-7 w-7 shrink-0 text-blue-500 sm:h-8 sm:w-8" aria-hidden />
+              <span className="min-w-0">Meus Pacientes</span>
             </h1>
-            <p className="text-slate-600 dark:text-slate-400">
+            <p className="mt-2 text-pretty text-slate-600 dark:text-slate-400">
               Visualize e gerencie as evoluções dos seus pacientes
             </p>
           </div>
-          <Link href="/dashboard/new-evolution">
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white gap-2">
-              <Plus className="h-4 w-4" />
+          <Link href="/dashboard/new-evolution" className="w-full shrink-0 sm:w-auto">
+            <Button className="w-full gap-2 bg-blue-600 text-white hover:bg-blue-700 sm:w-auto">
+              <Plus className="h-4 w-4 shrink-0" aria-hidden />
               Nova Evolução
             </Button>
           </Link>

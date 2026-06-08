@@ -5,6 +5,10 @@
     {
       "path": "/api/cron/evolution-jobs",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/google-calendar-sync",
+      "schedule": "0 2 * * *"
     }
   ]
 }

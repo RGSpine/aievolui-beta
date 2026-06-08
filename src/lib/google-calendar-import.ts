@@ -1,0 +1,264 @@
+import { AppointmentSource, AppointmentStatus } from "@prisma/client";
+import { DateTime } from "luxon";
+import type { calendar_v3 } from "googleapis";
+import { prisma } from "@/lib/prisma";
+import { sanitizeText } from "@/lib/sanitize";
+import { findAppointmentOverlap } from "@/lib/appointment-availability";
+import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
+import {
+  getAuthorizedGoogleCalendarClient,
+  getGoogleCalendarConnectionStatus,
+  parseGoogleEventUpdated,
+  PRIMARY_CALENDAR_ID,
+} from "@/lib/google-calendar-sync";
+
+export const GOOGLE_IMPORT_FALLBACK_PATIENT_NAME = "Compromisso (Google Agenda)";
+
+const DEFAULT_DAYS_BACK = 7;
+const DEFAULT_DAYS_FORWARD = 90;
+
+export type GoogleCalendarImportResult = {
+  imported: number;
+  updated: number;
+  skipped: number;
+  cancelled: number;
+  errors: string[];
+};
+
+export function parsePatientNameFromGoogleSummary(summary?: string | null): string | null {
+  if (!summary?.trim()) return null;
+  const trimmed = summary.trim();
+  const consultaMatch = /^Consulta\s*[—–-]\s*(.+)$/i.exec(trimmed);
+  if (consultaMatch?.[1]?.trim()) {
+    return consultaMatch[1].trim();
+  }
+  return trimmed.length >= 2 ? trimmed : null;
+}
+
+function eventTimesToUtc(
+  event: calendar_v3.Schema$Event,
+  fallbackTz: string,
+): { startAt: Date; endAt: Date; tz: string } | null {
+  const start = event.start?.dateTime;
+  const end = event.end?.dateTime;
+  if (!start || !end) {
+    return null;
+  }
+  const tz = event.start?.timeZone || fallbackTz;
+  const startDt = DateTime.fromISO(start, { setZone: true });
+  const endDt = DateTime.fromISO(end, { setZone: true });
+  if (!startDt.isValid || !endDt.isValid || endDt <= startDt) {
+    return null;
+  }
+  return {
+    startAt: startDt.toUTC().toJSDate(),
+    endAt: endDt.toUTC().toJSDate(),
+    tz,
+  };
+}
+
+async function resolvePatientForGoogleEvent(
+  professionalUserId: string,
+  summary?: string | null,
+): Promise<string> {
+  const guessed = parsePatientNameFromGoogleSummary(summary);
+  const name = guessed ? sanitizeText(guessed) : GOOGLE_IMPORT_FALLBACK_PATIENT_NAME;
+
+  const existing = await prisma.patient.findFirst({
+    where: {
+      userId: professionalUserId,
+      name: { equals: name, mode: "insensitive" },
+    },
+    select: { id: true },
+  });
+  if (existing) return existing.id;
+
+  const created = await prisma.patient.create({
+    data: { name, userId: professionalUserId },
+    select: { id: true },
+  });
+  return created.id;
+}
+
+async function listGoogleEventsInRange(
+  calendar: Awaited<ReturnType<typeof getAuthorizedGoogleCalendarClient>>,
+  timeMin: Date,
+  timeMax: Date,
+): Promise<calendar_v3.Schema$Event[]> {
+  if (!calendar) return [];
+
+  const items: calendar_v3.Schema$Event[] = [];
+  let pageToken: string | undefined;
+
+  do {
+    const res = await calendar.events.list({
+      calendarId: PRIMARY_CALENDAR_ID,
+      timeMin: timeMin.toISOString(),
+      timeMax: timeMax.toISOString(),
+      singleEvents: true,
+      orderBy: "startTime",
+      maxResults: 250,
+      pageToken,
+    });
+    items.push(...(res.data.items ?? []));
+    pageToken = res.data.nextPageToken ?? undefined;
+  } while (pageToken);
+
+  return items;
+}
+
+/**
+ * Importa eventos do Google Calendar para o AI.Evolui.
+ * Não sobrescreve marcações MANUAL/VOICE/OCR — apenas GOOGLE_SYNC ou cria novas.
+ */
+export async function importEventsFromGoogleCalendar(
+  userId: string,
+  options?: { daysBack?: number; daysForward?: number },
+): Promise<GoogleCalendarImportResult> {
+  const result: GoogleCalendarImportResult = {
+    imported: 0,
+    updated: 0,
+    skipped: 0,
+    cancelled: 0,
+    errors: [],
+  };
+
+  const conn = await getGoogleCalendarConnectionStatus(userId);
+  if (!conn.connected || !conn.hasCalendarScope) {
+    result.errors.push(conn.message);
+    return result;
+  }
+
+  const calendar = await getAuthorizedGoogleCalendarClient(userId);
+  if (!calendar) {
+    result.errors.push("Sem tokens Google válidos.");
+    return result;
+  }
+
+  const daysBack = options?.daysBack ?? DEFAULT_DAYS_BACK;
+  const daysForward = options?.daysForward ?? DEFAULT_DAYS_FORWARD;
+  const now = DateTime.now().setZone(DEFAULT_SCHEDULE_TIMEZONE);
+  const timeMin = now.minus({ days: daysBack }).startOf("day").toUTC().toJSDate();
+  const timeMax = now.plus({ days: daysForward }).endOf("day").toUTC().toJSDate();
+
+  let events: calendar_v3.Schema$Event[];
+  try {
+    events = await listGoogleEventsInRange(calendar, timeMin, timeMax);
+  } catch (e) {
+    result.errors.push(e instanceof Error ? e.message : "Falha ao listar eventos Google.");
+    return result;
+  }
+
+  const seenEventIds = new Set<string>();
+
+  for (const event of events) {
+    const eventId = event.id;
+    if (!eventId) continue;
+    seenEventIds.add(eventId);
+
+    const googleUpdated = parseGoogleEventUpdated(event.updated);
+
+    if (event.status === "cancelled") {
+      const local = await prisma.appointment.findFirst({
+        where: { professionalUserId: userId, googleCalendarEventId: eventId },
+      });
+      if (local && local.source === AppointmentSource.GOOGLE_SYNC) {
+        if (local.status !== AppointmentStatus.CANCELLED) {
+          await prisma.appointment.update({
+            where: { id: local.id },
+            data: {
+              status: AppointmentStatus.CANCELLED,
+              googleCalendarUpdatedAt: googleUpdated,
+            },
+          });
+          result.cancelled += 1;
+        }
+      }
+      continue;
+    }
+
+    const times = eventTimesToUtc(event, DEFAULT_SCHEDULE_TIMEZONE);
+    if (!times) {
+      result.skipped += 1;
+      continue;
+    }
+
+    const existing = await prisma.appointment.findFirst({
+      where: { professionalUserId: userId, googleCalendarEventId: eventId },
+    });
+
+    if (existing) {
+      if (existing.source !== AppointmentSource.GOOGLE_SYNC) {
+        result.skipped += 1;
+        continue;
+      }
+      if (
+        googleUpdated &&
+        existing.googleCalendarUpdatedAt &&
+        googleUpdated.getTime() <= existing.googleCalendarUpdatedAt.getTime()
+      ) {
+        result.skipped += 1;
+        continue;
+      }
+
+      const overlap = await findAppointmentOverlap(userId, times.startAt, times.endAt, {
+        excludeAppointmentId: existing.id,
+      });
+      if (overlap.overlapping) {
+        result.skipped += 1;
+        continue;
+      }
+
+      const title = event.summary?.trim() ? sanitizeText(event.summary.trim()) : null;
+      await prisma.appointment.update({
+        where: { id: existing.id },
+        data: {
+          startAt: times.startAt,
+          endAt: times.endAt,
+          timezoneAtBooking: times.tz,
+          title,
+          googleCalendarUpdatedAt: googleUpdated,
+          status:
+            existing.status === AppointmentStatus.CANCELLED
+              ? AppointmentStatus.SCHEDULED
+              : existing.status,
+        },
+      });
+      result.updated += 1;
+      continue;
+    }
+
+    const overlap = await findAppointmentOverlap(userId, times.startAt, times.endAt);
+    if (overlap.overlapping) {
+      result.skipped += 1;
+      continue;
+    }
+
+    try {
+      const patientId = await resolvePatientForGoogleEvent(userId, event.summary);
+      const title = event.summary?.trim() ? sanitizeText(event.summary.trim()) : null;
+
+      await prisma.appointment.create({
+        data: {
+          professionalUserId: userId,
+          patientId,
+          startAt: times.startAt,
+          endAt: times.endAt,
+          timezoneAtBooking: times.tz,
+          source: AppointmentSource.GOOGLE_SYNC,
+          status: AppointmentStatus.SCHEDULED,
+          title,
+          googleCalendarEventId: eventId,
+          googleCalendarUpdatedAt: googleUpdated,
+        },
+      });
+      result.imported += 1;
+    } catch (e) {
+      result.errors.push(
+        e instanceof Error ? `Evento ${eventId}: ${e.message}` : `Evento ${eventId}: erro.`,
+      );
+    }
+  }
+
+  return result;
+}

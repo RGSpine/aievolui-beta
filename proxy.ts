@@ -9,6 +9,7 @@ const SENSITIVE_API_PREFIXES = [
   "/api/stripe",
   "/api/agenda",
   "/api/office-finance",
+  "/api/finance-agent",
   "/api/metrics",
   "/api/patients",
   "/api/admin",
@@ -58,6 +59,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/dashboard') ||
     pathname.startsWith('/api/stripe') ||
     pathname.startsWith('/api/evolution') ||
+    pathname.startsWith('/api/integrations') ||
     pathname.startsWith('/auth/') ||
     pathname === '/login' ||
     pathname === '/register';

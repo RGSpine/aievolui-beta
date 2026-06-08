@@ -18,10 +18,17 @@ export default function TermsPage() {
           </Link>
           
           <h1 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">
-            Termos de Uso e Política de Privacidade
+            Termos de Uso
           </h1>
           <p className="text-slate-600 dark:text-slate-400">
-            Última atualização: 25 de Janeiro de 2026
+            Última atualização: 28 de maio de 2026
+          </p>
+          <p className="text-sm text-slate-500 dark:text-slate-500 mt-3">
+            O tratamento de dados pessoais está descrito na{" "}
+            <Link href="/privacidade" className="text-blue-500 hover:underline">
+              Política de Privacidade
+            </Link>
+            , incluindo a integração opcional com Google Agenda e Google Drive.
           </p>
         </div>
 
@@ -35,9 +42,11 @@ export default function TermsPage() {
             </h2>
             <p className="mb-3">
               Ao acessar e utilizar a plataforma AI.Evolui (&quot;Plataforma&quot;), você
-              (&quot;Usuário&quot; ou &quot;Profissional de Saúde&quot;) concorda integralmente com estes Termos
-              de Uso e Política de Privacidade. Caso não concorde com qualquer disposição aqui apresentada, você
-              não deverá utilizar nossos serviços.
+              (&quot;Usuário&quot; ou &quot;Profissional de Saúde&quot;) concorda com estes Termos de Uso e com a{" "}
+              <Link href="/privacidade" className="text-blue-500 hover:underline">
+                Política de Privacidade
+              </Link>
+              . Caso não concorde, não deverá utilizar nossos serviços.
             </p>
             <p>
               A AI.Evolui é uma plataforma de Software como Serviço (SaaS) destinada a profissionais de saúde 
@@ -60,10 +69,26 @@ export default function TermsPage() {
             </ul>
           </section>
 
-          {/* 3. Proteção de Dados dos Pacientes */}
+          {/* 3. Integrações opcionais (Google) */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              3. Proteção de Dados dos Pacientes (LGPD)
+              3. Integrações opcionais (Google)
+            </h2>
+            <p className="mb-3">
+              Funcionalidades de sincronização com Google Agenda e armazenamento de PDFs no Google Drive são{" "}
+              <strong>opcionais</strong> e só são ativadas quando o profissional clica em &quot;Conectar Google&quot;.
+              O detalhe dos dados tratados, escopos OAuth, revogação e conformidade com a política Google está na{" "}
+              <Link href="/privacidade#integracao-google" className="text-blue-500 hover:underline">
+                seção Integração Google da Política de Privacidade
+              </Link>
+              .
+            </p>
+          </section>
+
+          {/* 4. Proteção de Dados dos Pacientes */}
+          <section>
+            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+              4. Proteção de Dados dos Pacientes (LGPD)
             </h2>
             <p className="mb-3">
               A AI.Evolui está comprometida com a proteção de dados pessoais em conformidade com a 
@@ -87,10 +112,10 @@ export default function TermsPage() {
             </p>
           </section>
 
-          {/* 4. Dados do Profissional */}
+          {/* 5. Dados do Profissional */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              4. Coleta e Uso de Dados do Profissional
+              5. Coleta e Uso de Dados do Profissional
             </h2>
             <p className="mb-3">
               Ao se cadastrar na plataforma, o Usuário fornece dados pessoais e profissionais que serão utilizados para:
@@ -104,10 +129,10 @@ export default function TermsPage() {
             </ul>
           </section>
 
-          {/* 5. Comunicações e Marketing */}
+          {/* 6. Comunicações e Marketing */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              5. Comunicações e Marketing
+              6. Comunicações e Marketing
             </h2>
             <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 mb-3">
               <p className="text-blue-400 font-medium mb-2">Consentimento para Comunicações:</p>
@@ -133,10 +158,10 @@ export default function TermsPage() {
             </p>
           </section>
 
-          {/* 6. Compartilhamento de Dados */}
+          {/* 7. Compartilhamento de Dados */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              6. Compartilhamento de Dados
+              7. Compartilhamento de Dados
             </h2>
             <p className="mb-3">
               Os dados pessoais do Usuário (profissional de saúde) poderão ser compartilhados com:
@@ -154,10 +179,10 @@ export default function TermsPage() {
             </p>
           </section>
 
-          {/* 7. Segurança */}
+          {/* 8. Segurança */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              7. Segurança dos Dados
+              8. Segurança dos Dados
             </h2>
             <p className="mb-3">
               A AI.Evolui implementa medidas técnicas e organizacionais adequadas para proteger os dados pessoais, 
@@ -172,33 +197,25 @@ export default function TermsPage() {
             </ul>
           </section>
 
-          {/* 8. Direitos do Titular */}
+          {/* 9. Direitos do Titular */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              8. Direitos do Titular dos Dados
+              9. Direitos do Titular dos Dados
             </h2>
             <p className="mb-3">
-              Conforme a LGPD, o Usuário possui os seguintes direitos em relação aos seus dados pessoais:
-            </p>
-            <ul className="list-disc list-inside space-y-2 ml-2 mb-3">
-              <li>Confirmação da existência de tratamento;</li>
-              <li>Acesso aos dados;</li>
-              <li>Correção de dados incompletos, inexatos ou desatualizados;</li>
-              <li>Anonimização, bloqueio ou eliminação de dados desnecessários;</li>
-              <li>Portabilidade dos dados;</li>
-              <li>Eliminação dos dados tratados com consentimento;</li>
-              <li>Revogação do consentimento.</li>
-            </ul>
-            <p>
-              Para exercer seus direitos, entre em contato através do e-mail: 
-              <span className="text-blue-400"> privacidade@aievolui.com.br</span>
+              Conforme a LGPD, o Usuário possui direitos em relação aos seus dados pessoais. Detalhes e contato
+              para exercício:{" "}
+              <Link href="/privacidade" className="text-blue-500 hover:underline">
+                Política de Privacidade
+              </Link>
+              .
             </p>
           </section>
 
-          {/* 9. Responsabilidades do Usuário */}
+          {/* 10. Responsabilidades do Usuário */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              9. Responsabilidades do Usuário
+              10. Responsabilidades do Usuário
             </h2>
             <ul className="list-disc list-inside space-y-2 ml-2">
               <li>Fornecer informações verdadeiras e atualizadas no cadastro;</li>
@@ -209,10 +226,10 @@ export default function TermsPage() {
             </ul>
           </section>
 
-          {/* 10. Limitação de Responsabilidade */}
+          {/* 11. Limitação de Responsabilidade */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              10. Limitação de Responsabilidade
+              11. Limitação de Responsabilidade
             </h2>
             <p className="mb-3">
               A AI.Evolui é uma ferramenta de auxílio à documentação clínica. O conteúdo gerado pela inteligência 
@@ -224,10 +241,10 @@ export default function TermsPage() {
             </p>
           </section>
 
-          {/* 11. Alterações nos Termos */}
+          {/* 12. Alterações nos Termos */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              11. Alterações nos Termos
+              12. Alterações nos Termos
             </h2>
             <p>
               A AI.Evolui reserva-se o direito de modificar estes Termos a qualquer momento. 
@@ -236,10 +253,10 @@ export default function TermsPage() {
             </p>
           </section>
 
-          {/* 12. Contato */}
+          {/* 13. Contato */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              12. Contato
+              13. Contato
             </h2>
             <p className="mb-3">
               Para dúvidas, sugestões ou exercício de direitos relacionados a estes Termos ou à 
@@ -252,10 +269,10 @@ export default function TermsPage() {
             </ul>
           </section>
 
-          {/* 13. Foro */}
+          {/* 14. Foro */}
           <section>
             <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
-              13. Foro
+              14. Foro
             </h2>
             <p>
               Fica eleito o foro da Comarca de São Paulo, Estado de São Paulo, para dirimir quaisquer 
@@ -266,8 +283,13 @@ export default function TermsPage() {
 
         </div>
 
-        {/* Footer */}
-        <div className="mt-8 text-center">
+        <div className="mt-8 flex flex-wrap gap-4 justify-center">
+          <Link
+            href="/privacidade"
+            className="inline-flex items-center gap-2 border border-slate-300 dark:border-slate-600 px-6 py-3 rounded-lg font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            Política de Privacidade
+          </Link>
           <Link
             href="/register"
             className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium transition-colors"

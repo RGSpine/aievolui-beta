@@ -259,17 +259,12 @@ export default function AgendaPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="container mx-auto px-4 py-8 max-w-6xl">
-        <div className="mb-6 flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold">Agenda semanal</h1>
-            <p className="text-slate-600 dark:text-slate-400">
-              Calendário com feriados nacionais, marcação manual ou por áudio/foto, relatórios curtos
-              por voz e ligação opcional ao Google Agenda.
-            </p>
-          </div>
-          <Badge variant="secondary" className="h-fit">
-            {TZ}
-          </Badge>
+        <div className="mb-6">
+          <h1 className="text-3xl font-bold">Agenda semanal</h1>
+          <p className="mt-2 max-w-3xl text-slate-600 dark:text-slate-400 text-pretty">
+            Calendário com feriados nacionais, marcação manual ou por áudio/foto, relatórios curtos
+            por voz e ligação opcional ao Google Agenda.
+          </p>
         </div>
 
         <div className="mb-6 grid gap-6 lg:grid-cols-2">

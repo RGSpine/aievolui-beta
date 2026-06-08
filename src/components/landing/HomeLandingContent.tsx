@@ -598,6 +598,14 @@ export function HomeLandingContent() {
 
       <footer className="border-t border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
         <p>© {new Date().getFullYear()} AI.Evolui. Todos os direitos reservados.</p>
+        <p className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <Link href="/terms" className="hover:text-slate-700 dark:hover:text-slate-200 underline-offset-2 hover:underline">
+            Termos de Uso
+          </Link>
+          <Link href="/privacidade" className="hover:text-slate-700 dark:hover:text-slate-200 underline-offset-2 hover:underline">
+            Política de Privacidade
+          </Link>
+        </p>
       </footer>
     </div>
   );

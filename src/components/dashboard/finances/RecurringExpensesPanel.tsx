@@ -1,0 +1,255 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import {
+  listRecurringExpenses,
+  upsertRecurringExpense,
+  setRecurringExpenseActive,
+} from "@/app/actions/clinic-finances";
+import type { FinancialTransactionMethod, RecurringExpenseFrequency } from "@prisma/client";
+import { formatBrlFromCents, rawMoneyToCents, METHOD_PT } from "./finance-format";
+
+type RecurringRow = {
+  id: string;
+  name: string;
+  amountCents: number;
+  category: string | null;
+  method: FinancialTransactionMethod;
+  frequency: RecurringExpenseFrequency;
+  anchorDay: number;
+  active: boolean;
+  notes: string | null;
+};
+
+const FREQUENCY_PT: Record<RecurringExpenseFrequency, string> = {
+  WEEKLY: "Semanal",
+  MONTHLY: "Mensal",
+  YEARLY: "Anual",
+};
+
+export function RecurringExpensesPanel({ onChanged }: { onChanged?: () => void }) {
+  const [rows, setRows] = useState<RecurringRow[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const [name, setName] = useState("");
+  const [amountRaw, setAmountRaw] = useState("");
+  const [category, setCategory] = useState("");
+  const [frequency, setFrequency] = useState<RecurringExpenseFrequency>("MONTHLY");
+  const [anchorDay, setAnchorDay] = useState("1");
+  const [method, setMethod] = useState<FinancialTransactionMethod>("OTHER");
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await listRecurringExpenses();
+    if (res.success && res.data) setRows(res.data);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function resetForm() {
+    setEditingId(null);
+    setName("");
+    setAmountRaw("");
+    setCategory("");
+    setFrequency("MONTHLY");
+    setAnchorDay("1");
+    setMethod("OTHER");
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const cents = rawMoneyToCents(amountRaw);
+    if (cents === null || cents <= 0) {
+      toast.error("Valor da despesa inválido.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await upsertRecurringExpense({
+        ...(editingId ? { id: editingId } : {}),
+        name,
+        amountCents: cents,
+        category: category || undefined,
+        frequency,
+        anchorDay: Number(anchorDay) || 1,
+        method,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(editingId ? "Despesa fixa atualizada." : "Despesa fixa salva.");
+      resetForm();
+      await load();
+      onChanged?.();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEdit(row: RecurringRow) {
+    setEditingId(row.id);
+    setName(row.name);
+    setAmountRaw((row.amountCents / 100).toFixed(2).replace(".", ","));
+    setCategory(row.category ?? "");
+    setFrequency(row.frequency);
+    setAnchorDay(String(row.anchorDay));
+    setMethod(row.method);
+  }
+
+  async function toggleActive(row: RecurringRow) {
+    setBusy(true);
+    try {
+      const res = await setRecurringExpenseActive({ id: row.id, active: !row.active });
+      if (!res.success) toast.error(res.error);
+      else {
+        toast.success(row.active ? "Despesa fixa desativada." : "Despesa fixa reativada.");
+        await load();
+        onChanged?.();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const anchorLabel = frequency === "WEEKLY" ? "Dia da semana (1=seg … 7=dom)" : "Dia do mês (1–28)";
+
+  return (
+    <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <CardHeader>
+        <CardTitle>Gastos fixos</CardTitle>
+        <CardDescription>
+          Despesas recorrentes (aluguel, software, contador…). São lançadas automaticamente em cada
+          período e descontadas do bruto para compor o líquido.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <Label htmlFor="rec-name">Nome</Label>
+            <Input id="rec-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Aluguel da sala" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="rec-amount">Valor (R$)</Label>
+              <Input
+                id="rec-amount"
+                inputMode="decimal"
+                value={amountRaw}
+                onChange={(e) => setAmountRaw(e.target.value)}
+                placeholder="1.200,00"
+              />
+            </div>
+            <div>
+              <Label htmlFor="rec-cat">Categoria</Label>
+              <Input id="rec-cat" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="aluguel" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="rec-freq">Frequência</Label>
+              <select
+                id="rec-freq"
+                className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                value={frequency}
+                onChange={(e) => setFrequency(e.target.value as RecurringExpenseFrequency)}
+              >
+                {(Object.entries(FREQUENCY_PT) as Array<[RecurringExpenseFrequency, string]>).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="rec-anchor">{anchorLabel}</Label>
+              <Input
+                id="rec-anchor"
+                type="number"
+                min={1}
+                max={frequency === "WEEKLY" ? 7 : 28}
+                value={anchorDay}
+                onChange={(e) => setAnchorDay(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="rec-method">Forma de pagamento</Label>
+            <select
+              id="rec-method"
+              className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+              value={method}
+              onChange={(e) => setMethod(e.target.value as FinancialTransactionMethod)}
+            >
+              {(Object.entries(METHOD_PT) as Array<[FinancialTransactionMethod, string]>).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>
+              {editingId ? "Salvar alterações" : "Salvar gasto fixo"}
+            </Button>
+            {editingId && (
+              <Button type="button" variant="ghost" onClick={resetForm}>
+                Cancelar
+              </Button>
+            )}
+          </div>
+        </form>
+
+        <ul className="space-y-2">
+          {rows.length === 0 ? (
+            <li className="text-sm text-slate-500">Nenhum gasto fixo salvo.</li>
+          ) : (
+            rows.map((row) => (
+              <li
+                key={row.id}
+                className={cn(
+                  "flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between",
+                  row.active
+                    ? "border-slate-200 dark:border-slate-700"
+                    : "border-slate-300 bg-slate-100 opacity-75 dark:border-slate-700 dark:bg-slate-900/70",
+                )}
+              >
+                <div>
+                  <p className="font-medium">
+                    {row.name}{" "}
+                    {!row.active && (
+                      <Badge variant="secondary" className="ml-2">
+                        Inativo
+                      </Badge>
+                    )}
+                  </p>
+                  <p className="text-sm text-amber-700 dark:text-amber-400">
+                    {formatBrlFromCents(row.amountCents)} · {FREQUENCY_PT[row.frequency]}
+                    {row.category ? ` · ${row.category}` : ""}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => startEdit(row)}>
+                    Editar
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => toggleActive(row)}>
+                    {row.active ? "Desativar" : "Reativar"}
+                  </Button>
+                </div>
+              </li>
+            ))
+          )}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}

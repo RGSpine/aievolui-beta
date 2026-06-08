@@ -14,7 +14,7 @@ import {
 } from "@/lib/evolution-hybrid";
 import { extractSchedulingIntent } from "@/lib/scheduling-ai-extract";
 import { bookAppointmentsFromItems } from "@/lib/scheduling-booking";
-import { tryPushAppointmentToGoogleCalendar } from "@/lib/google-calendar-sync";
+import { syncAppointmentWithGoogleCalendar } from "@/lib/google-calendar-sync";
 
 export const maxDuration = 300;
 
@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
     });
 
     for (const row of booked.created) {
-      void tryPushAppointmentToGoogleCalendar(dbUser.id, row.id).catch((err) =>
+      void syncAppointmentWithGoogleCalendar(dbUser.id, row.id).catch((err) =>
         logger.warn("Google Calendar push falhou", { appointmentId: row.id, err }),
       );
     }

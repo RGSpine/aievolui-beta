@@ -1,12 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
-import { getAgendaGoogleCalendarStatus } from "@/app/actions/google-calendar";
+import {
+  getAgendaGoogleCalendarStatus,
+  importGoogleCalendarToAgenda,
+  runFullGoogleCalendarSync,
+} from "@/app/actions/google-calendar";
 import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
 import { AgendaMediaUploadButton } from "@/components/dashboard/AgendaMediaUploadButton";
 
@@ -31,25 +36,88 @@ type Props = {
 };
 
 export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
+  const searchParams = useSearchParams();
   const [processing, setProcessing] = useState(false);
 
   const [gcalConnected, setGcalConnected] = useState(false);
   const [gcalScope, setGcalScope] = useState(false);
+  const [gcalOAuthConfigured, setGcalOAuthConfigured] = useState(true);
   const [gcalMessage, setGcalMessage] = useState("");
-  const [connectPath, setConnectPath] = useState("/api/auth/signin/google");
+  const [gcalLastSynced, setGcalLastSynced] = useState<string | null>(null);
+  const [gcalSyncing, setGcalSyncing] = useState(false);
+  const [connectPath, setConnectPath] = useState("/api/integrations/google/connect");
 
   const loadGcal = useCallback(async () => {
     const res = await getAgendaGoogleCalendarStatus();
     if (!res.success) return;
+    setGcalOAuthConfigured(res.oauthConfigured !== false);
     setGcalConnected(!!res.connected);
     setGcalScope(!!res.hasCalendarScope);
     setGcalMessage(res.message ?? "");
+    setGcalLastSynced(res.lastSyncedAt ?? null);
     if (res.connectPath) setConnectPath(res.connectPath);
   }, []);
+
+  async function handleImportGoogle() {
+    setGcalSyncing(true);
+    try {
+      const res = await importGoogleCalendarToAgenda();
+      if (!res.success) {
+        toast.error(res.error ?? "Falha ao importar.");
+        return;
+      }
+      const parts = [
+        res.imported ? `${res.imported} importada(s)` : null,
+        res.updated ? `${res.updated} atualizada(s)` : null,
+        res.skipped ? `${res.skipped} ignorada(s)` : null,
+      ].filter(Boolean);
+      toast.success(parts.length > 0 ? `Google Agenda: ${parts.join(", ")}.` : "Nada novo para importar.");
+      if (res.errors?.length) {
+        toast.message(res.errors.slice(0, 3).join(" · "), { duration: 10_000 });
+      }
+      onBooked();
+      void loadGcal();
+    } finally {
+      setGcalSyncing(false);
+    }
+  }
+
+  async function handleFullSync() {
+    setGcalSyncing(true);
+    try {
+      const res = await runFullGoogleCalendarSync();
+      if (!res.success) {
+        toast.error(res.error ?? "Falha na sincronização.");
+        return;
+      }
+      toast.success(
+        `Sync concluída: ${res.imported ?? 0} import., ${res.updated ?? 0} atual., ${res.pushed ?? 0} enviada(s) ao Google.`,
+      );
+      if (res.errors?.length) {
+        toast.message(res.errors.slice(0, 3).join(" · "), { duration: 10_000 });
+      }
+      onBooked();
+      void loadGcal();
+    } finally {
+      setGcalSyncing(false);
+    }
+  }
 
   useEffect(() => {
     void loadGcal();
   }, [loadGcal]);
+
+  useEffect(() => {
+    const google = searchParams.get("google");
+    if (!google) return;
+    if (google === "connected") {
+      toast.success("Conta Google ligada. Novas marcações podem ser enviadas ao Google Agenda.");
+    } else if (google === "unconfigured") {
+      toast.error("Integração Google não está configurada no servidor.");
+    } else if (google === "no_user") {
+      toast.error("Utilizador não encontrado. Tente iniciar sessão novamente.");
+    }
+  }, [searchParams]);
 
   async function submitIntake(formData: FormData) {
     setProcessing(true);
@@ -131,14 +199,53 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
         <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
           <p className="text-sm font-medium">Google Agenda (opcional)</p>
           <p className="text-xs text-slate-500">{gcalMessage}</p>
+          {gcalLastSynced && (
+            <p className="text-xs text-slate-400">
+              Última sync automática:{" "}
+              {new Date(gcalLastSynced).toLocaleString("pt-BR", {
+                day: "2-digit",
+                month: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2 items-center">
             <Badge variant={gcalConnected && gcalScope ? "default" : "outline"}>
-              {gcalConnected && gcalScope ? "Ligado" : "Não ligado"}
+              {!gcalOAuthConfigured
+                ? "Indisponível"
+                : gcalConnected && gcalScope
+                  ? "Ligado"
+                  : "Não ligado"}
             </Badge>
-            {(!gcalConnected || !gcalScope) && (
+            {gcalOAuthConfigured && (!gcalConnected || !gcalScope) && (
               <Button variant="outline" size="sm" className={outlineBtnClass} asChild>
                 <a href={connectPath}>Conectar Google</a>
               </Button>
+            )}
+            {gcalOAuthConfigured && gcalConnected && gcalScope && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={outlineBtnClass}
+                  disabled={gcalSyncing || processing}
+                  onClick={() => void handleImportGoogle()}
+                >
+                  Importar do Google
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={outlineBtnClass}
+                  disabled={gcalSyncing || processing}
+                  onClick={() => void handleFullSync()}
+                >
+                  Sincronizar tudo
+                </Button>
+              </>
             )}
           </div>
         </div>

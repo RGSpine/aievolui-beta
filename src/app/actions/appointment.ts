@@ -9,7 +9,7 @@ import { sanitizeText } from "@/lib/sanitize";
 import { findAppointmentOverlap } from "@/lib/appointment-availability";
 import { onAppointmentMarkedCompleted } from "@/lib/finance/reconcile-session";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
-import { tryPushAppointmentToGoogleCalendar } from "@/lib/google-calendar-sync";
+import { syncAppointmentWithGoogleCalendar } from "@/lib/google-calendar-sync";
 import {
   formatSuggestedSlotsMessage,
   suggestAlternativeSlots,
@@ -201,8 +201,8 @@ export async function createAppointment(
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/agenda");
 
-  void tryPushAppointmentToGoogleCalendar(userId, row.id).catch((err) =>
-    console.error("[appointment] Google Calendar push:", err),
+  void syncAppointmentWithGoogleCalendar(userId, row.id).catch((err) =>
+    console.error("[appointment] Google Calendar sync:", err),
   );
 
   return { success: true, data: { id: row.id } };
@@ -323,6 +323,11 @@ export async function updateAppointment(
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/agenda");
+
+  void syncAppointmentWithGoogleCalendar(userId, appointmentId).catch((err) =>
+    console.error("[appointment] Google Calendar sync (update):", err),
+  );
+
   return { success: true, data: { id: appointmentId } };
 }
 
@@ -356,6 +361,11 @@ export async function cancelAppointment(
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/agenda");
+
+  void syncAppointmentWithGoogleCalendar(userId, appointmentId).catch((err) =>
+    console.error("[appointment] Google Calendar sync (cancel):", err),
+  );
+
   return { success: true, data: { id: appointmentId } };
 }
 

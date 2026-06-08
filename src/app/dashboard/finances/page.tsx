@@ -27,6 +27,9 @@ import { getMyPlanLimits } from "@/app/actions/billing";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 import { pollOfficeFinanceExtractionUntilDone } from "@/lib/office-finance-async-client";
 import type { FinancialTransactionKind, FinancialTransactionMethod } from "@prisma/client";
+import { FinanceAgentBox } from "@/components/dashboard/finances/FinanceAgentBox";
+import { FinancePeriodReport } from "@/components/dashboard/finances/FinancePeriodReport";
+import { RecurringExpensesPanel } from "@/components/dashboard/finances/RecurringExpensesPanel";
 
 const MAX_FINANCE_AI_ATTACHMENTS = 5;
 
@@ -158,6 +161,7 @@ export default function FinancesPage() {
   const financeSecAtStopRef = useRef(0);
 
   const [purchaseHistory, setPurchaseHistory] = useState<PatientPurchasesPayload | null>(null);
+  const [reportReloadKey, setReportReloadKey] = useState(0);
 
   const loadCatalog = useCallback(async () => {
     const res = await listProfessionalServices();
@@ -754,9 +758,22 @@ export default function FinancesPage() {
         )}
 
         <div className="grid gap-6 lg:grid-cols-2">
+          <FinanceAgentBox
+            patients={patients}
+            services={services}
+            allowImageUpload={financePlan?.officeFinanceAllowsImageUpload ?? false}
+            maxAudioMinutes={financePlan?.maxAudioMinutes ?? 120}
+            onChanged={() => {
+              setReportReloadKey((k) => k + 1);
+              void loadPeriod();
+              void loadPatientPurchasesPanel(purchasePatientId);
+            }}
+            onPatientCreated={() => void loadPatients()}
+          />
+
           <Card className="border-indigo-200/80 bg-gradient-to-b from-indigo-50/80 to-white shadow-sm dark:border-indigo-500/30 dark:from-indigo-950/40 dark:to-slate-900 lg:col-span-2">
             <CardHeader>
-              <CardTitle>Cadastro com áudio ou comprovante (IA)</CardTitle>
+              <CardTitle>Venda/pacote com áudio ou comprovante (IA)</CardTitle>
               <CardDescription>
                 Descreva a venda ou leitura do comprovante em voz alta, ou envie foto/PDF. A IA sugere valores nos
                 formulários abaixo para você revisar antes de registar. Acima do limiar da Nova Evolução (≈3 min ou ~6
@@ -872,10 +889,12 @@ export default function FinancesPage() {
             </CardContent>
           </Card>
 
+          <FinancePeriodReport reloadKey={reportReloadKey} />
+
           <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
             <CardHeader>
-              <CardTitle>Resumo e lançamentos</CardTitle>
-              <CardDescription>Receitas e despesas registradas neste período</CardDescription>
+              <CardTitle>Lançamentos por intervalo personalizado</CardTitle>
+              <CardDescription>Lista detalhada de receitas e despesas entre duas datas</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-3">
@@ -1054,6 +1073,13 @@ export default function FinancesPage() {
               </ul>
             </CardContent>
           </Card>
+
+          <RecurringExpensesPanel
+            onChanged={() => {
+              setReportReloadKey((k) => k + 1);
+              void loadPeriod();
+            }}
+          />
 
           <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <CardHeader>

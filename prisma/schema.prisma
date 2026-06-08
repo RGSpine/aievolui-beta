@@ -92,6 +92,35 @@ enum SessionConsumptionSource {
   MANUAL
 }
 
+/**
+ * Natureza da despesa: fixa (recorrente, salva) ou variável (flutuante).
+ * Só se aplica a transações EXPENSE; receitas ficam null.
+ */
+enum ExpenseNature {
+  FIXED
+  VARIABLE
+}
+
+/**
+ * Proveniência de um lançamento financeiro (auditoria do Agente Financeiro).
+ */
+enum FinancialEntrySource {
+  MANUAL
+  AUDIO
+  PHOTO
+  AGENT
+  RECURRING
+}
+
+/**
+ * Frequência de uma despesa fixa recorrente.
+ */
+enum RecurringExpenseFrequency {
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
 model User {
   id            String    @id @default(cuid())
   authUserId    String?   @unique @map("auth_user_id") // UUID do Supabase Auth; usado por RLS/PostgREST quando habilitado
@@ -129,34 +158,49 @@ model User {
   evolutionCountResetAt DateTime? @map("evolution_count_reset_at") // Data do último reset mensal
   patientCount          Int       @default(0) // Contador absoluto
 
-  createdAt               DateTime                 @default(now())
-  updatedAt               DateTime                 @updatedAt
-  patients                Patient[]
-  goals                   UserGoal[]
+  /**
+   * Última sync automática Google Agenda ↔ AI.Evolui (cron).
+   */
+  googleCalendarLastSyncedAt DateTime? @map("google_calendar_last_synced_at") @db.Timestamptz(6)
+
+  createdAt                   DateTime                     @default(now())
+  updatedAt                   DateTime                     @updatedAt
+  patients                    Patient[]
+  goals                       UserGoal[]
   /**
    * Rótulos curtos memorizados por CID-10 para o Perfil Clínico (1–2 palavras por código).
    */
-  cidProfileLabels        UserCidProfileLabel[]
+  cidProfileLabels            UserCidProfileLabel[]
   /**
    * Modelos de documento enviados pelo utilizador (referência para geração com IA)
    */
-  documentTemplates       UserDocumentTemplate[]
-  appointments            Appointment[]
-  evolutionProcessingJobs    EvolutionProcessingJob[]
-  /** Jobs IA para extração financeira (áudio longo → segundo plano). */
+  documentTemplates           UserDocumentTemplate[]
+  appointments                Appointment[]
+  evolutionProcessingJobs     EvolutionProcessingJob[]
+  /**
+   * Jobs IA para extração financeira (áudio longo → segundo plano).
+   */
   officeFinanceExtractionJobs OfficeFinanceExtractionJob[]
+  /**
+   * Jobs do Agente Financeiro (áudio longo → segundo plano).
+   */
+  financeAgentJobs            FinanceAgentJob[]
   /**
    * Catálogo de serviços e preços (consultório).
    */
-  professionalServices    ProfessionalService[]
+  professionalServices        ProfessionalService[]
   /**
    * Pacotes/avulsos vendidos aos pacientes.
    */
-  patientServicePurchases PatientServicePurchase[]
+  patientServicePurchases     PatientServicePurchase[]
   /**
    * Livro-caixa do consultório.
    */
-  financialTransactions   FinancialTransaction[]
+  financialTransactions       FinancialTransaction[]
+  /**
+   * Despesas fixas recorrentes do consultório.
+   */
+  recurringExpenses           RecurringExpense[]
 
   accounts Account[]
   sessions Session[]
@@ -349,23 +393,46 @@ model EvolutionProcessingJob {
   @@map("EvolutionProcessingJob")
 }
 
-/** Job assíncrono quando o áudio de extração financeira excede o limiar (vide `shouldUseAsyncAudioMode`). */
+/**
+ * Job assíncrono quando o áudio de extração financeira excede o limiar (vide `shouldUseAsyncAudioMode`).
+ */
 model OfficeFinanceExtractionJob {
   id           String                       @id @default(cuid())
   userId       String                       @map("user_id")
   status       EvolutionProcessingJobStatus @default(QUEUED)
   requestData  Json                         @map("request_data")
   resultData   Json?                        @map("result_data")
-  errorMessage String?                     @map("error_message") @db.Text
+  errorMessage String?                      @map("error_message") @db.Text
   startedAt    DateTime?                    @map("started_at")
-  finishedAt   DateTime?                   @map("finished_at")
-  createdAt    DateTime                    @default(now()) @map("created_at")
-  updatedAt    DateTime                    @updatedAt @map("updated_at")
+  finishedAt   DateTime?                    @map("finished_at")
+  createdAt    DateTime                     @default(now()) @map("created_at")
+  updatedAt    DateTime                     @updatedAt @map("updated_at")
   user         User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
   @@index([createdAt])
   @@map("OfficeFinanceExtractionJob")
+}
+
+/**
+ * Job assíncrono quando o áudio do Agente Financeiro excede o limiar (`shouldUseAsyncAudioMode`).
+ */
+model FinanceAgentJob {
+  id           String                       @id @default(cuid())
+  userId       String                       @map("user_id")
+  status       EvolutionProcessingJobStatus @default(QUEUED)
+  requestData  Json                         @map("request_data")
+  resultData   Json?                        @map("result_data")
+  errorMessage String?                      @map("error_message") @db.Text
+  startedAt    DateTime?                    @map("started_at")
+  finishedAt   DateTime?                    @map("finished_at")
+  createdAt    DateTime                     @default(now()) @map("created_at")
+  updatedAt    DateTime                     @updatedAt @map("updated_at")
+  user         User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([createdAt])
+  @@map("FinanceAgentJob")
 }
 
 // Metas de volume (atendimentos) do usuário
@@ -417,22 +484,28 @@ model RemarketingContact {
  * Consulta agendada na agenda do profissional (fonte de verdade interna).
  */
 model Appointment {
-  id                 String            @id @default(cuid())
-  professionalUserId String            @map("professional_user_id")
-  patientId          String            @map("patient_id")
-  startAt            DateTime          @map("start_at") @db.Timestamptz(6)
-  endAt              DateTime          @map("end_at") @db.Timestamptz(6)
+  id                      String            @id @default(cuid())
+  professionalUserId      String            @map("professional_user_id")
+  patientId               String            @map("patient_id")
+  startAt                 DateTime          @map("start_at") @db.Timestamptz(6)
+  endAt                   DateTime          @map("end_at") @db.Timestamptz(6)
   /**
    * IANA no momento do agendamento (ex.: America/Sao_Paulo).
    */
-  timezoneAtBooking  String            @default("America/Sao_Paulo") @map("timezone_at_booking")
-  status             AppointmentStatus @default(SCHEDULED)
-  source             AppointmentSource @default(MANUAL)
-  title              String?
-  /** ID do evento no Google Calendar após push opcional (Fase F). */
-  googleCalendarEventId String?        @map("google_calendar_event_id")
-  createdAt          DateTime          @default(now()) @map("created_at")
-  updatedAt          DateTime          @updatedAt @map("updated_at")
+  timezoneAtBooking       String            @default("America/Sao_Paulo") @map("timezone_at_booking")
+  status                  AppointmentStatus @default(SCHEDULED)
+  source                  AppointmentSource @default(MANUAL)
+  title                   String?
+  /**
+   * ID do evento no Google Calendar após push opcional (Fase F).
+   */
+  googleCalendarEventId   String?           @map("google_calendar_event_id")
+  /**
+   * `updated` do evento Google (resolução de conflitos na importação).
+   */
+  googleCalendarUpdatedAt DateTime?         @map("google_calendar_updated_at") @db.Timestamptz(6)
+  createdAt               DateTime          @default(now()) @map("created_at")
+  updatedAt               DateTime          @updatedAt @map("updated_at")
 
   professional             User                      @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
   patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
@@ -570,13 +643,67 @@ model FinancialTransaction {
   patientId               String?                    @map("patient_id")
   purchaseId              String?                    @map("purchase_id")
   patientServiceSessionId String?                    @unique @map("patient_service_session_id")
+  /**
+   * Natureza (só EXPENSE): FIXED para despesa fixa recorrente, VARIABLE para flutuante.
+   */
+  expenseNature           ExpenseNature?             @map("expense_nature")
+  /**
+   * Categoria livre para relatórios (ex.: aluguel, materiais, impostos).
+   */
+  category                String?
+  /**
+   * Proveniência do lançamento (manual, áudio, foto, agente, recorrente).
+   */
+  source                  FinancialEntrySource       @default(MANUAL)
+  /**
+   * Quando gerado a partir de uma despesa fixa: template de origem.
+   */
+  recurringExpenseId      String?                    @map("recurring_expense_id")
+  /**
+   * Chave do período de materialização da despesa fixa (ex.: "2026-06" mensal,
+   * "2026-W23" semanal, "2026" anual). Garante idempotência com recurringExpenseId.
+   */
+  periodKey               String?                    @map("period_key")
 
   professional          User                    @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
   patient               Patient?                @relation(fields: [patientId], references: [id], onDelete: SetNull)
   purchase              PatientServicePurchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
   patientServiceSession PatientServiceSession?  @relation(fields: [patientServiceSessionId], references: [id], onDelete: SetNull)
+  recurringExpense      RecurringExpense?       @relation(fields: [recurringExpenseId], references: [id], onDelete: SetNull)
 
+  @@unique([recurringExpenseId, periodKey])
   @@index([professionalUserId, occurredAt])
   @@index([patientId, occurredAt])
+  @@index([professionalUserId, kind, occurredAt])
   @@map("FinancialTransaction")
+}
+
+/**
+ * Despesa fixa recorrente do consultório (salva pelo profissional/agente).
+ * Materializada como FinancialTransaction (source=RECURRING) por período, de forma idempotente.
+ */
+model RecurringExpense {
+  id                 String                     @id @default(cuid())
+  professionalUserId String                     @map("professional_user_id")
+  name               String
+  amountCents        Int                        @map("amount_cents")
+  category           String?
+  method             FinancialTransactionMethod @default(OTHER)
+  frequency          RecurringExpenseFrequency  @default(MONTHLY)
+  /**
+   * Âncora dentro do ciclo: dia do mês (1-28) para MONTHLY/YEARLY; dia da semana (1-7) para WEEKLY.
+   */
+  anchorDay          Int                        @default(1) @map("anchor_day")
+  active             Boolean                    @default(true)
+  startedAt          DateTime                   @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt            DateTime?                  @map("ended_at") @db.Timestamptz(6)
+  notes              String?                    @db.Text
+  createdAt          DateTime                   @default(now()) @map("created_at")
+  updatedAt          DateTime                   @updatedAt @map("updated_at")
+
+  professional User                   @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  transactions FinancialTransaction[]
+
+  @@index([professionalUserId, active])
+  @@map("RecurringExpense")
 }

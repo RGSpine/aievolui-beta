@@ -1,8 +1,19 @@
-import { google } from "googleapis";
+import { google, type calendar_v3 } from "googleapis";
+import { AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DateTime } from "luxon";
 
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const PRIMARY_CALENDAR_ID = "primary";
+
+export type GoogleCalendarSyncAction = "insert" | "update" | "delete" | "skip";
+
+export type GoogleCalendarSyncResult = {
+  synced: boolean;
+  action?: GoogleCalendarSyncAction;
+  eventId?: string;
+  reason?: string;
+};
 
 function getOAuthClient() {
   const clientId = process.env.AUTH_GOOGLE_ID;
@@ -25,7 +36,7 @@ async function getGoogleAccountForUser(userId: string) {
   });
 }
 
-async function getAuthorizedClient(userId: string) {
+export async function getAuthorizedGoogleCalendarClient(userId: string) {
   const account = await getGoogleAccountForUser(userId);
   if (!account?.refresh_token && !account?.access_token) {
     return null;
@@ -50,7 +61,7 @@ async function getAuthorizedClient(userId: string) {
     });
   });
 
-  return oauth2;
+  return google.calendar({ version: "v3", auth: oauth2 });
 }
 
 export async function getGoogleCalendarConnectionStatus(userId: string): Promise<{
@@ -72,18 +83,66 @@ export async function getGoogleCalendarConnectionStatus(userId: string): Promise
     connected: true,
     hasCalendarScope,
     message: hasCalendarScope
-      ? "Google Agenda ligado — novas marcações podem ser enviadas."
+      ? "Google Agenda ligado — marcações sincronizam com o calendário."
       : "Conta Google ligada, mas falta permissão de Calendar. Reconecte.",
   };
 }
 
-export async function tryPushAppointmentToGoogleCalendar(
+export function parseGoogleEventUpdated(updated?: string | null): Date | null {
+  if (!updated) return null;
+  const d = new Date(updated);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+type AppointmentRow = {
+  id: string;
+  status: AppointmentStatus;
+  startAt: Date;
+  endAt: Date;
+  timezoneAtBooking: string;
+  title: string | null;
+  googleCalendarEventId: string | null;
+  patient: { name: string };
+};
+
+function buildEventRequestBody(appointment: AppointmentRow): calendar_v3.Schema$Event {
+  const tz = appointment.timezoneAtBooking || "America/Sao_Paulo";
+  const start = DateTime.fromJSDate(appointment.startAt, { zone: "utc" }).setZone(tz);
+  const end = DateTime.fromJSDate(appointment.endAt, { zone: "utc" }).setZone(tz);
+  const summary =
+    appointment.title?.trim() || `Consulta — ${appointment.patient.name}`;
+  const statusNote =
+    appointment.status === AppointmentStatus.COMPLETED
+      ? " (concluída no AI.Evolui)"
+      : appointment.status === AppointmentStatus.CANCELLED
+        ? " (cancelada no AI.Evolui)"
+        : "";
+
+  return {
+    summary,
+    description: `AI.Evolui${statusNote}`,
+    start: { dateTime: start.toISO({ suppressMilliseconds: true }) ?? undefined, timeZone: tz },
+    end: { dateTime: end.toISO({ suppressMilliseconds: true }) ?? undefined, timeZone: tz },
+  };
+}
+
+function isGoogleNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = (err as { code?: number }).code;
+  const status = (err as { response?: { status?: number } }).response?.status;
+  return code === 404 || status === 404 || status === 410;
+}
+
+/**
+ * Sincroniza uma marcação com o Google Calendar (criar, atualizar ou apagar).
+ */
+export async function syncAppointmentWithGoogleCalendar(
   userId: string,
   appointmentId: string,
-): Promise<{ pushed: boolean; eventId?: string; reason?: string }> {
+): Promise<GoogleCalendarSyncResult> {
   const status = await getGoogleCalendarConnectionStatus(userId);
   if (!status.connected || !status.hasCalendarScope) {
-    return { pushed: false, reason: status.message };
+    return { synced: false, reason: status.message };
   }
 
   const appointment = await prisma.appointment.findFirst({
@@ -91,49 +150,100 @@ export async function tryPushAppointmentToGoogleCalendar(
     include: { patient: { select: { name: true } } },
   });
   if (!appointment) {
-    return { pushed: false, reason: "Marcação não encontrada." };
+    return { synced: false, reason: "Marcação não encontrada." };
   }
+
+  const calendar = await getAuthorizedGoogleCalendarClient(userId);
+  if (!calendar) {
+    return { synced: false, reason: "Sem tokens Google válidos." };
+  }
+
+  if (appointment.status === AppointmentStatus.CANCELLED) {
+    if (!appointment.googleCalendarEventId) {
+      return { synced: true, action: "skip", reason: "Sem evento Google." };
+    }
+    try {
+      await calendar.events.delete({
+        calendarId: PRIMARY_CALENDAR_ID,
+        eventId: appointment.googleCalendarEventId,
+      });
+    } catch (err) {
+      if (!isGoogleNotFoundError(err)) {
+        throw err;
+      }
+    }
+    await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { googleCalendarEventId: null, googleCalendarUpdatedAt: null },
+    });
+    return { synced: true, action: "delete" };
+  }
+
+  const body = buildEventRequestBody(appointment);
+
   if (appointment.googleCalendarEventId) {
-    return { pushed: true, eventId: appointment.googleCalendarEventId, reason: "Já sincronizado." };
+    try {
+      const res = await calendar.events.update({
+        calendarId: PRIMARY_CALENDAR_ID,
+        eventId: appointment.googleCalendarEventId,
+        requestBody: body,
+      });
+      const googleUpdated = parseGoogleEventUpdated(res.data.updated);
+      await prisma.appointment.update({
+        where: { id: appointmentId },
+        data: { googleCalendarUpdatedAt: googleUpdated ?? undefined },
+      });
+      return {
+        synced: true,
+        action: "update",
+        eventId: appointment.googleCalendarEventId,
+      };
+    } catch (err) {
+      if (!isGoogleNotFoundError(err)) {
+        throw err;
+      }
+      await prisma.appointment.update({
+        where: { id: appointmentId },
+        data: { googleCalendarEventId: null, googleCalendarUpdatedAt: null },
+      });
+    }
   }
-
-  const auth = await getAuthorizedClient(userId);
-  if (!auth) {
-    return { pushed: false, reason: "Sem tokens Google válidos." };
-  }
-
-  const tz = appointment.timezoneAtBooking || "America/Sao_Paulo";
-  const start = DateTime.fromJSDate(appointment.startAt, { zone: "utc" }).setZone(tz);
-  const end = DateTime.fromJSDate(appointment.endAt, { zone: "utc" }).setZone(tz);
-
-  const calendar = google.calendar({ version: "v3", auth });
-  const title =
-    appointment.title?.trim() ||
-    `Consulta — ${appointment.patient.name}`;
 
   const res = await calendar.events.insert({
-    calendarId: "primary",
-    requestBody: {
-      summary: title,
-      description: "Criado via AI.Evolui",
-      start: { dateTime: start.toISO({ suppressMilliseconds: true }), timeZone: tz },
-      end: { dateTime: end.toISO({ suppressMilliseconds: true }), timeZone: tz },
-    },
+    calendarId: PRIMARY_CALENDAR_ID,
+    requestBody: body,
   });
 
   const eventId = res.data.id;
+  const googleUpdated = parseGoogleEventUpdated(res.data.updated);
   if (eventId) {
     await prisma.appointment.update({
       where: { id: appointmentId },
-      data: { googleCalendarEventId: eventId },
+      data: {
+        googleCalendarEventId: eventId,
+        googleCalendarUpdatedAt: googleUpdated ?? undefined,
+      },
     });
   }
 
-  return { pushed: true, eventId: eventId ?? undefined };
+  return { synced: true, action: "insert", eventId: eventId ?? undefined };
+}
+
+/** @deprecated Use syncAppointmentWithGoogleCalendar */
+export async function tryPushAppointmentToGoogleCalendar(
+  userId: string,
+  appointmentId: string,
+): Promise<{ pushed: boolean; eventId?: string; reason?: string }> {
+  const result = await syncAppointmentWithGoogleCalendar(userId, appointmentId);
+  return {
+    pushed: result.synced && result.action !== "skip",
+    eventId: result.eventId,
+    reason: result.reason,
+  };
 }
 
 export function getGoogleCalendarConnectPath(): string {
-  return `/api/auth/signin/google?callbackUrl=${encodeURIComponent("/dashboard/agenda")}`;
+  return "/api/integrations/google/connect";
 }
 
-export { CALENDAR_SCOPE };
+export { CALENDAR_SCOPE, PRIMARY_CALENDAR_ID };

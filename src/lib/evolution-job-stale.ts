@@ -32,6 +32,31 @@ export async function failStaleOfficeFinanceExtractionJobs(): Promise<number> {
 }
 
 /**
+ * Jobs do Agente Financeiro: PROCESSING obsoletos → FAILED.
+ */
+export async function failStaleFinanceAgentJobs(): Promise<number> {
+  const staleMinutes = getEvolutionJobStaleAfterMinutes();
+  const cutoff = new Date(Date.now() - staleMinutes * 60 * 1000);
+
+  const result = await prisma.financeAgentJob.updateMany({
+    where: {
+      status: "PROCESSING",
+      OR: [
+        { startedAt: { lt: cutoff } },
+        { startedAt: null, updatedAt: { lt: cutoff } },
+      ],
+    },
+    data: {
+      status: "FAILED",
+      errorMessage: STALE_FAILURE_MESSAGE,
+      finishedAt: new Date(),
+    },
+  });
+
+  return result.count;
+}
+
+/**
  * Marca como FAILED jobs da Nova Evolução que ficaram em PROCESSING além do limiar.
  *
  * @returns número de linhas atualizadas

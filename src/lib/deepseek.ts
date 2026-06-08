@@ -36,6 +36,10 @@ export type DeepSeekChatOptions = {
   timeoutMs?: number;
   maxTokens?: number;
   temperature?: number;
+  /** "high" | "max" ativam o modo de raciocínio do V4; omitir = modo rápido (não-thinking). */
+  reasoningEffort?: "high" | "max";
+  /** Força resposta JSON estrita (response_format json_object). */
+  jsonMode?: boolean;
 };
 
 /**
@@ -59,18 +63,27 @@ export async function generateTextWithDeepSeek(
     }
     messages.push({ role: "user", content: options.userPrompt });
 
+    const requestBody: Record<string, unknown> = {
+      model: getDeepSeekModel(),
+      messages,
+      max_tokens: options.maxTokens ?? 8192,
+      temperature: options.temperature ?? 0.2,
+    };
+    if (options.jsonMode) {
+      requestBody.response_format = { type: "json_object" };
+    }
+    if (options.reasoningEffort) {
+      // V4: parâmetro OpenAI-compatível para ativar modos de raciocínio.
+      requestBody.reasoning_effort = options.reasoningEffort;
+    }
+
     const res = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model: getDeepSeekModel(),
-        messages,
-        max_tokens: options.maxTokens ?? 8192,
-        temperature: options.temperature ?? 0.2,
-      }),
+      body: JSON.stringify(requestBody),
       signal: controller.signal,
     });
 
