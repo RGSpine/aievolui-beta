@@ -160,3 +160,15 @@ export const STRIPE_PORTAL_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 10,
   windowSeconds: 60,
 };
+
+/** Leituras autenticadas em /api/v1/* — por utilizador. */
+export const API_V1_READ_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 120,
+  windowSeconds: 60,
+};
+
+/** Escritas autenticadas em /api/v1/* (agenda, etc.) — por utilizador. */
+export const API_V1_WRITE_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 60,
+  windowSeconds: 60,
+};

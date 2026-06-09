@@ -1,0 +1,119 @@
+import { createClient } from "@supabase/supabase-js";
+import type { NextRequest } from "next/server";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import {
+  resolveDbUserFromSupabaseAuth,
+  type AuthenticatedContext,
+} from "@/lib/auth/session-user";
+
+export type AuthFailureReason =
+  | "missing_credentials"
+  | "invalid_token"
+  | "user_not_found"
+  | "account_blocked";
+
+export type AuthResult =
+  | { ok: true; ctx: AuthenticatedContext; method: "bearer" | "cookie" }
+  | { ok: false; reason: AuthFailureReason };
+
+function getSupabaseEnv(): { url: string; anonKey: string } | null {
+  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey =
+    process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+  return { url, anonKey };
+}
+
+/** Extrai JWT do header Authorization (Bearer). Exportado para testes. */
+export function extractBearerToken(request: NextRequest): string | null {
+  const header = request.headers.get("authorization");
+  if (!header) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  if (!match?.[1]) return null;
+  const token = match[1].trim();
+  return token.length > 0 ? token : null;
+}
+
+async function getSupabaseUserFromBearer(token: string) {
+  const env = getSupabaseEnv();
+  if (!env) {
+    throw new Error("Supabase não configurado para validação Bearer.");
+  }
+
+  const supabase = createClient(env.url, env.anonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) {
+    return null;
+  }
+  return data.user;
+}
+
+async function getSupabaseUserFromCookies() {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    return null;
+  }
+  return data.user;
+}
+
+/**
+ * Autentica requisições HTTP com Bearer (mobile/desktop) ou cookie (web).
+ * Não altera o fluxo web existente — é opt-in nas rotas /api/v1.
+ */
+export async function authenticateRequest(
+  request: NextRequest,
+): Promise<AuthResult> {
+  const bearer = extractBearerToken(request);
+
+  let authUser = bearer ? await getSupabaseUserFromBearer(bearer) : null;
+  let method: "bearer" | "cookie" = "bearer";
+
+  if (!authUser) {
+    authUser = await getSupabaseUserFromCookies();
+    method = "cookie";
+  }
+
+  if (!authUser) {
+    return {
+      ok: false,
+      reason: bearer ? "invalid_token" : "missing_credentials",
+    };
+  }
+
+  const ctx = await resolveDbUserFromSupabaseAuth(authUser);
+  if (!ctx) {
+    return { ok: false, reason: "user_not_found" };
+  }
+
+  if (ctx.dbUser.isBlocked) {
+    return { ok: false, reason: "account_blocked" };
+  }
+
+  return { ok: true, ctx, method };
+}
+
+/** Atalho para Server Actions — mantém cookie-only (comportamento web atual). */
+export async function authenticateServerAction(): Promise<AuthResult> {
+  const authUser = await getSupabaseUserFromCookies();
+  if (!authUser) {
+    return { ok: false, reason: "missing_credentials" };
+  }
+
+  const ctx = await resolveDbUserFromSupabaseAuth(authUser);
+  if (!ctx) {
+    return { ok: false, reason: "user_not_found" };
+  }
+
+  if (ctx.dbUser.isBlocked) {
+    return { ok: false, reason: "account_blocked" };
+  }
+
+  return { ok: true, ctx, method: "cookie" };
+}

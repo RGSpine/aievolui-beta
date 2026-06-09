@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { prisma } from "@/lib/prisma";
-import { RouteJobIdSchema } from "@/lib/api-schemas";
 import { enforceRateLimit, JOB_POLL_RATE_LIMIT } from "@/lib/rate-limit";
+import { prisma } from "@/lib/prisma";
+import { getEvolutionJobForUser } from "@/server/services/evolution-jobs";
 
 type RouteParams = {
   params: Promise<{ jobId: string }>;
@@ -11,12 +11,7 @@ type RouteParams = {
 /** Somente leitura de estado/resultado; o processamento corre no worker `/api/cron/evolution-jobs`. */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
-    const { jobId: rawJobId } = await params;
-    const paramsParsed = RouteJobIdSchema.safeParse({ jobId: rawJobId });
-    if (!paramsParsed.success) {
-      return NextResponse.json({ error: "ID de job inválido." }, { status: 400 });
-    }
-    const { jobId } = paramsParsed.data;
+    const { jobId } = await params;
 
     const supabase = await createSupabaseServerClient();
     const {
@@ -44,43 +39,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const row = await prisma.evolutionProcessingJob.findFirst({
-      where: { id: jobId, userId: dbUser.id },
-      select: {
-        status: true,
-        resultData: true,
-        errorMessage: true,
-        finishedAt: true,
-        startedAt: true,
-        createdAt: true,
-      },
-    });
-
-    if (!row) {
-      return NextResponse.json({ error: "Job não encontrado." }, { status: 404 });
+    const job = await getEvolutionJobForUser(jobId, dbUser.id);
+    if (!job.ok) {
+      const status = job.reason === "invalid_id" ? 400 : 404;
+      return NextResponse.json({ error: job.message }, { status });
     }
 
-    if (row.status === "SUCCEEDED") {
-      return NextResponse.json({
-        status: row.status,
-        result: row.resultData,
-        finishedAt: row.finishedAt,
-      });
-    }
-
-    if (row.status === "FAILED") {
-      return NextResponse.json({
-        status: row.status,
-        error: row.errorMessage || "Falha ao processar áudio.",
-        finishedAt: row.finishedAt,
-      });
-    }
-
-    return NextResponse.json({
-      status: row.status,
-      startedAt: row.startedAt,
-      createdAt: row.createdAt,
-    });
+    return NextResponse.json(job.payload);
   } catch (error) {
     return NextResponse.json(
       {

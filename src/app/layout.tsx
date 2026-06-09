@@ -17,6 +17,13 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://www.aievolui.com.br"),
   title: "AI.Evolui - Evoluções Clínicas Inteligentes",
   description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
+  applicationName: "AI.Evolui",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "AI.Evolui",
+    statusBarStyle: "default",
+  },
   openGraph: {
     title: "AI.Evolui - Evoluções Clínicas Inteligentes",
     description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",

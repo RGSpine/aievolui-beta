@@ -8,7 +8,6 @@ import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
 import {
-  countProfessionalActionItems,
   patientHandoutStoredSchema,
   professionalActionsStoredSchema,
 } from "@/lib/evolution-artifacts";
@@ -18,6 +17,12 @@ import {
   parseClinicalCaseHighlightsStored,
 } from "@/lib/clinical-case-highlights";
 import { onEvolutionRecorded } from "@/lib/finance/reconcile-session";
+import {
+  listPatientsForUser,
+  type PatientWithLastEvolution,
+} from "@/server/services/patients";
+
+export type { PatientWithLastEvolution };
 
 // Lazy-loaded: pesados para cold-start serverless; carregados só quando necessários
 async function lazyGemini() {
@@ -27,20 +32,6 @@ async function lazyGemini() {
 async function lazyTaxonomy() {
   const mod = await import("@/lib/clinical-taxonomy");
   return { extractTagFromMeta: mod.extractTagFromMeta, normalizeToUmbrella: mod.normalizeToUmbrella };
-}
-
-// Interface para paciente com última evolução
-export interface PatientWithLastEvolution {
-  id: string;
-  name: string;
-  age: string | null;
-  diagnosis: string | null;
-  clinicalSummary: string | null;  // Resumo clínico gerado pela IA
-  firstEvolutionDate: Date | null; // Data da primeira evolução (início do tratamento)
-  lastEvolutionDate: Date | null;  // Data da última evolução
-  evolutionCount: number;
-  /** Itens de ação do profissional na última evolução (para badge no card). */
-  pendingProfessionalActionsCount: number;
 }
 
 // Interface para evolução
@@ -119,65 +110,11 @@ export async function getMyPatients(): Promise<GetPatientsResult> {
       };
     }
 
-    // Select explícito: evita SELECT * em Patient (coluna nova pode ainda não existir na BD após deploy).
-    const patients = await prisma.patient.findMany({
-      where: { userId: dbUser.id },
-      select: {
-        id: true,
-        name: true,
-        age: true,
-        diagnosis: true,
-        clinicalSummary: true,
-        lastVisit: true,
-        evolutions: {
-          orderBy: { date: "asc" },
-          select: { date: true },
-        },
-        _count: {
-          select: { evolutions: true },
-        },
-      },
-      orderBy: [{ lastVisit: "desc" }, { updatedAt: "desc" }],
-    });
-
-    const patientIds = patients.map((p) => p.id);
-    const evolutionsForActions =
-      patientIds.length === 0
-        ? []
-        : await prisma.evolution.findMany({
-            where: { patientId: { in: patientIds } },
-            select: { patientId: true, date: true, professionalActions: true },
-            orderBy: { date: "desc" },
-          });
-    const latestProfessionalJsonByPatient = new Map<string, unknown>();
-    for (const ev of evolutionsForActions) {
-      if (!latestProfessionalJsonByPatient.has(ev.patientId)) {
-        latestProfessionalJsonByPatient.set(ev.patientId, ev.professionalActions);
-      }
-    }
-
-    const patientsWithEvolutions: PatientWithLastEvolution[] = patients.map((p) => {
-      const evolutionDates = p.evolutions.map(e => e.date);
-      const firstDate = evolutionDates.length > 0 ? evolutionDates[0] : null;
-      const lastDate = evolutionDates.length > 0 ? evolutionDates[evolutionDates.length - 1] : null;
-      const profJson = latestProfessionalJsonByPatient.get(p.id);
-      
-      return {
-        id: p.id,
-        name: p.name,
-        age: p.age,
-        diagnosis: p.diagnosis,
-        clinicalSummary: p.clinicalSummary,
-        firstEvolutionDate: firstDate,
-        lastEvolutionDate: lastDate || p.lastVisit || null,
-        evolutionCount: p._count.evolutions,
-        pendingProfessionalActionsCount: countProfessionalActionItems(profJson),
-      };
-    });
+    const patients = await listPatientsForUser(dbUser.id);
 
     return {
       success: true,
-      patients: patientsWithEvolutions,
+      patients,
     };
   } catch (error) {
     const detail =

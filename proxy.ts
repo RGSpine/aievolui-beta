@@ -12,6 +12,7 @@ const SENSITIVE_API_PREFIXES = [
   "/api/finance-agent",
   "/api/metrics",
   "/api/patients",
+  "/api/v1",
   "/api/admin",
 ] as const;
 

@@ -1,0 +1,117 @@
+import { NextRequest, NextResponse } from "next/server";
+import { authenticateRequest, type AuthFailureReason } from "@/lib/auth/request-auth";
+import type { AuthenticatedContext } from "@/lib/auth/session-user";
+import { enforceRateLimit, type RateLimitConfig } from "@/lib/rate-limit";
+import { logger } from "@/lib/logger";
+
+export const API_V1_VERSION = "1.0.0";
+
+type ApiErrorBody = {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+  };
+  meta: {
+    apiVersion: typeof API_V1_VERSION;
+  };
+};
+
+type ApiSuccessBody<T> = {
+  ok: true;
+  data: T;
+  meta: {
+    apiVersion: typeof API_V1_VERSION;
+  };
+};
+
+const AUTH_MESSAGES: Record<AuthFailureReason, { code: string; message: string; status: number }> =
+  {
+    missing_credentials: {
+      code: "UNAUTHORIZED",
+      message: "Não autenticado. Faça login para continuar.",
+      status: 401,
+    },
+    invalid_token: {
+      code: "INVALID_TOKEN",
+      message: "Token inválido ou expirado.",
+      status: 401,
+    },
+    user_not_found: {
+      code: "USER_NOT_FOUND",
+      message: "Conta não encontrada.",
+      status: 401,
+    },
+    account_blocked: {
+      code: "ACCOUNT_BLOCKED",
+      message: "Conta bloqueada. Entre em contato com o suporte.",
+      status: 403,
+    },
+  };
+
+export function apiV1Ok<T>(data: T, init?: ResponseInit): NextResponse<ApiSuccessBody<T>> {
+  return NextResponse.json(
+    {
+      ok: true as const,
+      data,
+      meta: { apiVersion: API_V1_VERSION },
+    },
+    init,
+  );
+}
+
+export function apiV1Error(
+  code: string,
+  message: string,
+  status = 400,
+): NextResponse<ApiErrorBody> {
+  return NextResponse.json(
+    {
+      ok: false as const,
+      error: { code, message },
+      meta: { apiVersion: API_V1_VERSION },
+    },
+    { status },
+  );
+}
+
+export function apiV1AuthError(reason: AuthFailureReason): NextResponse<ApiErrorBody> {
+  const mapped = AUTH_MESSAGES[reason];
+  logger.warn("API v1: autenticação recusada", {
+    feature: "api/v1",
+    reason,
+  });
+  return apiV1Error(mapped.code, mapped.message, mapped.status);
+}
+
+export async function requireApiV1Auth(
+  request: NextRequest,
+  rateLimit: RateLimitConfig,
+  feature: string,
+): Promise<
+  | { ok: true; ctx: AuthenticatedContext }
+  | { ok: false; response: NextResponse<ApiErrorBody> }
+> {
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) {
+    return { ok: false, response: apiV1AuthError(auth.reason) };
+  }
+
+  const rateKey = auth.ctx.email
+    ? `${feature}:${auth.ctx.email}`
+    : `${feature}:${auth.ctx.dbUser.id}`;
+
+  const rl = await enforceRateLimit(rateKey, rateLimit);
+  if (!rl.allowed) {
+    return {
+      ok: false,
+      response: apiV1Error(
+        "RATE_LIMITED",
+        `Muitas requisições. Tente novamente em ${rl.resetIn}s.`,
+        429,
+      ),
+    };
+  }
+
+  return { ok: true, ctx: auth.ctx };
+}
