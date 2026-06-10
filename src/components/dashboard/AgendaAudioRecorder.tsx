@@ -1,13 +1,19 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Loader2, Mic, Pause, Play, Square } from "lucide-react";
+import { Loader2, Mic, Pause, Play, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
 import {
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
+import {
+  isMediaRecorderPauseSupported,
+  releaseMediaStream,
+  startMediaRecorder,
+  stopMediaRecorderSafely,
+} from "@/lib/media-recorder-safe";
 import { cn } from "@/lib/utils";
 
 export type AgendaAudioRecorderProps = {
@@ -15,6 +21,7 @@ export type AgendaAudioRecorderProps = {
   disabled?: boolean;
   processing?: boolean;
   processingLabel?: string;
+  onProcessingCancel?: () => void;
   exampleText?: string;
   onAudioReady: (blob: Blob, durationSec: number) => void | Promise<void>;
 };
@@ -28,12 +35,14 @@ export function AgendaAudioRecorder({
   disabled = false,
   processing = false,
   processingLabel = "Processando…",
+  onProcessingCancel,
   exampleText,
   onAudioReady,
 }: AgendaAudioRecorderProps) {
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [pauseSupported, setPauseSupported] = useState(false);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -50,6 +59,18 @@ export function AgendaAudioRecorder({
     }
   }
 
+  function resetRecordingUi() {
+    clearTimer();
+    recorderRef.current = null;
+    releaseMediaStream(streamRef.current);
+    streamRef.current = null;
+    chunksRef.current = [];
+    elapsedRef.current = 0;
+    setElapsed(0);
+    setRecording(false);
+    setPaused(false);
+  }
+
   function startTimer(recorder: MediaRecorder) {
     clearTimer();
     timerRef.current = setInterval(() => {
@@ -59,18 +80,20 @@ export function AgendaAudioRecorder({
         toast.warning("Limite de gravação atingido", {
           description: `Máximo de ${Math.floor(maxSeconds / 60)} minuto(s) por gravação.`,
         });
-        finishRecording(recorder);
+        void finishRecording(recorder);
       }
     }, 1000);
   }
 
-  function finishRecording(recorder: MediaRecorder) {
+  async function finishRecording(recorder: MediaRecorder) {
     clearTimer();
     setPaused(false);
-    try {
-      if (recorder.state !== "inactive") recorder.stop();
-    } catch {
-      /* ignore */
+    const stopped = await stopMediaRecorderSafely(recorder);
+    if (!stopped) {
+      resetRecordingUi();
+      toast.error("Não foi possível finalizar a gravação.", {
+        description: "Tente gravar de novo.",
+      });
     }
   }
 
@@ -87,15 +110,16 @@ export function AgendaAudioRecorder({
       streamRef.current = stream;
       const opts = getSupportedRecorderMimeOptions();
       const recorder = opts ? new MediaRecorder(stream, opts) : new MediaRecorder(stream);
+      setPauseSupported(isMediaRecorderPauseSupported(recorder));
 
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
 
       recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
         clearTimer();
         recorderRef.current = null;
+        releaseMediaStream(streamRef.current);
         streamRef.current = null;
         setRecording(false);
         setPaused(false);
@@ -126,11 +150,12 @@ export function AgendaAudioRecorder({
         void Promise.resolve(onAudioReady(blob, duration));
       };
 
-      recorder.start();
+      startMediaRecorder(recorder);
       recorderRef.current = recorder;
       setRecording(true);
       startTimer(recorder);
     } catch {
+      resetRecordingUi();
       toast.error("Não foi possível aceder ao microfone.");
     }
   }
@@ -138,14 +163,14 @@ export function AgendaAudioRecorder({
   function stopAndProcess() {
     const rec = recorderRef.current;
     if (!rec) return;
-    finishRecording(rec);
+    void finishRecording(rec);
   }
 
   function pauseRecording() {
     const rec = recorderRef.current;
     if (!rec || rec.state !== "recording") return;
-    if (typeof rec.pause !== "function") {
-      toast.error("Pausa não é suportada neste navegador.", {
+    if (!isMediaRecorderPauseSupported(rec)) {
+      toast.error("Pausa não é suportada neste dispositivo.", {
         description: "Use o botão vermelho para finalizar ou interrompa a gravação.",
       });
       return;
@@ -176,22 +201,19 @@ export function AgendaAudioRecorder({
     startTimer(rec);
   }
 
-  function discardRecording() {
+  async function discardRecording() {
     discardRef.current = true;
     clearTimer();
     setPaused(false);
     const rec = recorderRef.current;
     if (rec && rec.state !== "inactive") {
-      try {
-        rec.stop();
-      } catch {
-        /* ignore */
+      const stopped = await stopMediaRecorderSafely(rec);
+      if (!stopped) {
+        discardRef.current = false;
+        resetRecordingUi();
       }
     } else {
-      setRecording(false);
-      chunksRef.current = [];
-      elapsedRef.current = 0;
-      setElapsed(0);
+      resetRecordingUi();
     }
     toast.info("Gravação interrompida", {
       description: "O áudio foi descartado. Pode gravar de novo quando quiser.",
@@ -212,6 +234,18 @@ export function AgendaAudioRecorder({
             <Loader2 className="h-10 w-10 animate-spin text-white" aria-hidden />
           </div>
           <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{processingLabel}</p>
+          {onProcessingCancel ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onProcessingCancel}
+              className="gap-1.5"
+            >
+              <X className="h-4 w-4 shrink-0" aria-hidden />
+              Cancelar processamento
+            </Button>
+          ) : null}
         </div>
       ) : !recording ? (
         <Button
@@ -263,7 +297,7 @@ export function AgendaAudioRecorder({
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {paused ? (
+            {pauseSupported && paused ? (
               <>
                 <Button
                   type="button"
@@ -279,13 +313,13 @@ export function AgendaAudioRecorder({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={discardRecording}
+                  onClick={() => void discardRecording()}
                   className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 dark:bg-white dark:text-black dark:hover:bg-slate-100"
                 >
                   Descartar o que foi gravado
                 </Button>
               </>
-            ) : (
+            ) : pauseSupported ? (
               <>
                 <Button
                   type="button"
@@ -301,12 +335,22 @@ export function AgendaAudioRecorder({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={discardRecording}
+                  onClick={() => void discardRecording()}
                   className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 dark:bg-white dark:text-black dark:hover:bg-slate-100"
                 >
                   Interromper gravação
                 </Button>
               </>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void discardRecording()}
+                className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 dark:bg-white dark:text-black dark:hover:bg-slate-100"
+              >
+                Interromper gravação
+              </Button>
             )}
           </div>
         </div>

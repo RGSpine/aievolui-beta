@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ type Props = {
 export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
   const searchParams = useSearchParams();
   const [processing, setProcessing] = useState(false);
+  const intakeAbortRef = useRef<AbortController | null>(null);
 
   const [gcalConnected, setGcalConnected] = useState(false);
   const [gcalScope, setGcalScope] = useState(false);
@@ -120,11 +121,15 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
   }, [searchParams]);
 
   async function submitIntake(formData: FormData) {
+    intakeAbortRef.current?.abort();
+    const abortController = new AbortController();
+    intakeAbortRef.current = abortController;
     setProcessing(true);
     try {
       const res = await fetch("/api/agenda/intake", {
         method: "POST",
         body: formData,
+        signal: abortController.signal,
       });
       const data = (await res.json()) as IntakeResponse;
       if (!res.ok) {
@@ -164,11 +169,24 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
         toast.message(data.summary);
       }
       void loadGcal();
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
       toast.error("Erro de rede ao enviar agendamento.");
     } finally {
+      if (intakeAbortRef.current === abortController) {
+        intakeAbortRef.current = null;
+      }
       setProcessing(false);
     }
+  }
+
+  function cancelProcessing() {
+    intakeAbortRef.current?.abort();
+    intakeAbortRef.current = null;
+    setProcessing(false);
+    toast.info("Processamento cancelado");
   }
 
   async function handleAudioReady(blob: Blob) {
@@ -257,6 +275,7 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
             disabled={processing}
             processing={processing}
             processingLabel="A processar agendamento…"
+            onProcessingCancel={cancelProcessing}
             exampleText='Ex.: "Agende o Michel para a próxima segunda às 14h"'
             onAudioReady={handleAudioReady}
           />

@@ -33,6 +33,11 @@ import {
   fileExtensionForAudioBlob,
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
+import {
+  isMediaRecorderPauseSupported,
+  startMediaRecorder,
+  stopMediaRecorderSafely,
+} from "@/lib/media-recorder-safe";
 import { cn } from "@/lib/utils";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
@@ -289,6 +294,7 @@ function NewEvolutionPage() {
   const maxAudioSecondsRef = useRef(FREE_AUDIO_DEFAULT_SECONDS);
   /** Quando true, o próximo `onstop` do MediaRecorder principal só limpa o stream e volta à tela inicial — sem `processAudio`. */
   const discardMainRecordingRef = useRef(false);
+  const processAbortRef = useRef<AbortController | null>(null);
   /** Idem para o gravador de áudio adicional no formulário (merge). */
   const discardAdditionalRecordingRef = useRef(false);
   /** Permite retentativas da Web Speech só enquanto a gravação principal está ativa. */
@@ -574,7 +580,9 @@ function NewEvolutionPage() {
         : new MediaRecorder(stream);
       const chunks: Blob[] = [];
 
-      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
       recorder.onstop = () => {
         recorder.stream.getTracks().forEach((track) => track.stop());
         if (discardMainRecordingRef.current) {
@@ -592,10 +600,16 @@ function NewEvolutionPage() {
           (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
           "audio/webm";
         const audioBlob = new Blob(chunks, { type: baseMime || "audio/webm" });
-        processAudio(audioBlob, lastMainRecordingDurationSecRef.current || undefined);
+        if (audioBlob.size === 0) {
+          toast.error("Nenhum áudio captado. Tente gravar de novo.");
+          setIsProcessing(false);
+          setState("initial");
+          return;
+        }
+        void processAudio(audioBlob, lastMainRecordingDurationSecRef.current || undefined);
       };
 
-      recorder.start();
+      startMediaRecorder(recorder);
       setMediaRecorder(recorder);
 
       // Timer de gravação com auto-stop no limite do plano
@@ -636,26 +650,38 @@ function NewEvolutionPage() {
     }
   };
 
-  const stopRecording = () => {
+  const stopRecording = async () => {
     allowMainLiveSpeechRef.current = false;
     lastMainRecordingDurationSecRef.current = recordingSecondsRef.current;
     setMainRecordingPaused(false);
     clearRecordingTimer();
-    if (mediaRecorder) {
-      mediaRecorder.stop();
-    }
     if (recognition) {
-      recognition.stop();
+      try {
+        recognition.stop();
+      } catch {
+        /* já parado */
+      }
     }
+    const rec = mediaRecorder;
+    if (!rec) return;
     setIsProcessing(true);
     setState("processing");
+    const stopped = await stopMediaRecorderSafely(rec);
+    if (!stopped) {
+      setMediaRecorder(null);
+      setIsProcessing(false);
+      setState("initial");
+      toast.error("Não foi possível finalizar a gravação.", {
+        description: "Tente gravar de novo.",
+      });
+    }
   };
 
   const pauseMainRecording = () => {
     const rec = mediaRecorder;
     if (!rec || rec.state !== "recording") return;
-    if (typeof rec.pause !== "function") {
-      toast.error("Pausa não é suportada neste navegador.", {
+    if (!isMediaRecorderPauseSupported(rec)) {
+      toast.error("Pausa não é suportada neste dispositivo.", {
         description: "Use o botão vermelho para finalizar ou descarte a gravação.",
       });
       return;
@@ -727,7 +753,7 @@ function NewEvolutionPage() {
   };
 
   /** Para e descarta o áudio em andamento; volta à tela inicial de gravação (sem enviar à API). */
-  const discardMainRecording = () => {
+  const discardMainRecording = async () => {
     allowMainLiveSpeechRef.current = false;
     clearRecordingTimer();
     if (recognition) {
@@ -756,14 +782,38 @@ function NewEvolutionPage() {
       return;
     }
     discardMainRecordingRef.current = true;
-    rec.stop();
+    const stopped = await stopMediaRecorderSafely(rec);
+    if (!stopped) {
+      discardMainRecordingRef.current = false;
+      setMediaRecorder(null);
+      setMainRecordingPaused(false);
+      setRawTranscription("");
+      finalTranscriptRef.current = "";
+      setState("initial");
+      setIsProcessing(false);
+    }
     toast.info("Gravação interrompida", {
       description: "O áudio foi descartado. Você pode gravar de novo quando quiser.",
     });
   };
 
+  const cancelProcessing = () => {
+    processAbortRef.current?.abort();
+    processAbortRef.current = null;
+    setIsProcessing(false);
+    setIsExamsOnlyMode(false);
+    setState("initial");
+    toast.info("Processamento cancelado", {
+      description: "Você pode gravar de novo quando quiser.",
+    });
+  };
+
   const processAudio = async (audioBlob: Blob, audioDurationSec?: number) => {
-    setIsExamsOnlyMode(false); // Marcar que estamos processando áudio
+    setIsExamsOnlyMode(false);
+    processAbortRef.current?.abort();
+    const abortController = new AbortController();
+    processAbortRef.current = abortController;
+    const { signal } = abortController;
     try {
       // Criar FormData para enviar áudio e arquivos de exame
       const formData = new FormData();
@@ -782,7 +832,10 @@ function NewEvolutionPage() {
       const response = await fetch('/api/evolution', {
         method: 'POST',
         body: formData,
+        signal,
       });
+
+      if (signal.aborted) return;
 
       if (response.status === 202) {
         const queued = await response.json();
@@ -793,7 +846,8 @@ function NewEvolutionPage() {
         toast.info("Áudio longo enviado", {
           description: "Processando em segundo plano. Aguarde alguns instantes.",
         });
-        const asyncResult = (await pollEvolutionJobUntilDone(jobId)) as EvolutionApiSuccess;
+        const asyncResult = (await pollEvolutionJobUntilDone(jobId, signal)) as EvolutionApiSuccess;
+        if (signal.aborted) return;
         const data = asyncResult;
 
         setPatientData(prev => ({
@@ -879,6 +933,9 @@ function NewEvolutionPage() {
       const nomeFinal = (cameFromPatientPage.current && patientData.nome) ? patientData.nome : (data.nome || patientData.nome);
       checkSimilarPatients(nomeFinal);
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
       console.error(error);
       const msg =
         error instanceof Error ? error.message : "Erro ao processar áudio.";
@@ -889,6 +946,10 @@ function NewEvolutionPage() {
       });
       setIsProcessing(false);
       setState("initial");
+    } finally {
+      if (processAbortRef.current === abortController) {
+        processAbortRef.current = null;
+      }
     }
   };
   
@@ -1008,7 +1069,9 @@ function NewEvolutionPage() {
         : new MediaRecorder(stream);
       const chunks: Blob[] = [];
 
-      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
       recorder.onstop = () => {
         recorder.stream.getTracks().forEach((track) => track.stop());
         if (discardAdditionalRecordingRef.current) {
@@ -1027,10 +1090,16 @@ function NewEvolutionPage() {
           (recorderOpts?.mimeType && recorderOpts.mimeType.split(";")[0]?.trim()) ||
           "audio/webm";
         const audioBlob = new Blob(chunks, { type: baseMime || "audio/webm" });
-        processAdditionalAudio(audioBlob, lastAdditionalRecordingDurationSecRef.current || undefined);
+        if (audioBlob.size === 0) {
+          toast.error("Nenhum áudio captado. Tente gravar de novo.");
+          setIsAddingAudio(false);
+          setIsProcessingAdditional(false);
+          return;
+        }
+        void processAdditionalAudio(audioBlob, lastAdditionalRecordingDurationSecRef.current || undefined);
       };
 
-      recorder.start();
+      startMediaRecorder(recorder);
       setAdditionalAudioRecorder(recorder);
 
       // Timer com auto-stop no limite do plano
@@ -1117,26 +1186,37 @@ function NewEvolutionPage() {
     }
   };
 
-  const stopAdditionalRecording = () => {
+  const stopAdditionalRecording = async () => {
     allowAdditionalLiveSpeechRef.current = false;
     lastAdditionalRecordingDurationSecRef.current = recordingSecondsRef.current;
     setAdditionalRecordingPaused(false);
     clearRecordingTimer();
-    if (additionalAudioRecorder) {
-      additionalAudioRecorder.stop();
-    }
     if (additionalRecognition) {
-      additionalRecognition.stop();
+      try {
+        additionalRecognition.stop();
+      } catch {
+        /* já parado */
+      }
     }
+    const rec = additionalAudioRecorder;
+    if (!rec) return;
     setIsAddingAudio(false);
     setIsProcessingAdditional(true);
+    const stopped = await stopMediaRecorderSafely(rec);
+    if (!stopped) {
+      setAdditionalAudioRecorder(null);
+      setIsProcessingAdditional(false);
+      toast.error("Não foi possível finalizar a gravação.", {
+        description: "Tente gravar de novo.",
+      });
+    }
   };
 
   const pauseAdditionalRecording = () => {
     const rec = additionalAudioRecorder;
     if (!rec || rec.state !== "recording") return;
-    if (typeof rec.pause !== "function") {
-      toast.error("Pausa não é suportada neste navegador.", {
+    if (!isMediaRecorderPauseSupported(rec)) {
+      toast.error("Pausa não é suportada neste dispositivo.", {
         description: "Use «Parar gravação» para enviar à IA ou descarte o trecho.",
       });
       return;
@@ -1199,7 +1279,7 @@ function NewEvolutionPage() {
     setAdditionalRecordingPaused(false);
   };
 
-  const discardAdditionalRecording = () => {
+  const discardAdditionalRecording = async () => {
     allowAdditionalLiveSpeechRef.current = false;
     clearRecordingTimer();
     if (additionalRecognition) {
@@ -1229,7 +1309,17 @@ function NewEvolutionPage() {
       return;
     }
     discardAdditionalRecordingRef.current = true;
-    rec.stop();
+    const stopped = await stopMediaRecorderSafely(rec);
+    if (!stopped) {
+      discardAdditionalRecordingRef.current = false;
+      setAdditionalAudioRecorder(null);
+      setAdditionalRecognition(null);
+      setAdditionalRecordingPaused(false);
+      setAdditionalRawTranscription("");
+      additionalFinalTranscriptRef.current = "";
+      setIsAddingAudio(false);
+      setIsProcessingAdditional(false);
+    }
     toast.info("Gravação interrompida", {
       description: "O áudio adicional foi descartado.",
     });
@@ -1891,7 +1981,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   className={`flex flex-col items-center ${mainRecordingPaused ? "" : "animate-pulse"}`}
                 >
                   <Button
-                    onClick={stopRecording}
+                    onClick={() => void stopRecording()}
                     size="lg"
                     className="w-32 h-32 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-2xl transition-all"
                   >
@@ -1913,7 +2003,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       maxSeconds={maxAudioSeconds}
                     />
                     <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
-                      {mainRecordingPaused ? (
+                      {isMediaRecorderPauseSupported(mediaRecorder) && mainRecordingPaused ? (
                         <>
                           <Button
                             type="button"
@@ -1929,13 +2019,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             type="button"
                             variant="secondary"
                             size="sm"
-                            onClick={discardMainRecording}
+                            onClick={() => void discardMainRecording()}
                             className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black"
                           >
                             Descartar o que foi gravado
                           </Button>
                         </>
-                      ) : (
+                      ) : isMediaRecorderPauseSupported(mediaRecorder) ? (
                         <>
                           <Button
                             type="button"
@@ -1951,12 +2041,22 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             type="button"
                             variant="secondary"
                             size="sm"
-                            onClick={discardMainRecording}
+                            onClick={() => void discardMainRecording()}
                             className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black"
                           >
                             Interromper gravação
                           </Button>
                         </>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void discardMainRecording()}
+                          className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black"
+                        >
+                          Interromper gravação
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -1991,6 +2091,16 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       : "A IA está analisando o áudio e organizando as informações"}
                   </p>
                 </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={cancelProcessing}
+                  className="gap-1.5"
+                >
+                  <X className="h-4 w-4 shrink-0" aria-hidden />
+                  Cancelar processamento
+                </Button>
               </div>
             )}
 

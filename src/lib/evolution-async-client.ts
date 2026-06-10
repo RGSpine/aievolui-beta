@@ -20,10 +20,17 @@ function readPollMaxAttempts(): number {
  */
 export const EVOLUTION_ASYNC_POLL_MAX_ATTEMPTS = readPollMaxAttempts();
 
-export async function pollEvolutionJobUntilDone(jobId: string): Promise<unknown> {
+export async function pollEvolutionJobUntilDone(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
   for (let attempt = 0; attempt < EVOLUTION_ASYNC_POLL_MAX_ATTEMPTS; attempt++) {
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
     const statusResponse = await fetch(`/api/evolution/jobs/${jobId}`, {
       method: "GET",
+      signal,
     });
     const statusData: Record<string, unknown> = await statusResponse.json().catch(() => ({}));
     if (!statusResponse.ok) {
@@ -42,6 +49,9 @@ export async function pollEvolutionJobUntilDone(jobId: string): Promise<unknown>
           ? statusData.error
           : "Falha no processamento assíncrono.",
       );
+    }
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
     }
     await new Promise((resolve) => setTimeout(resolve, EVOLUTION_ASYNC_POLL_INTERVAL_MS));
   }

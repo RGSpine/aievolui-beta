@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { BarChart3 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -32,13 +32,18 @@ type Props = {
 export function AgendaReportsPanel({ outlineBtnClass }: Props) {
   const [processing, setProcessing] = useState(false);
   const [lastAnswer, setLastAnswer] = useState<string | null>(null);
+  const reportAbortRef = useRef<AbortController | null>(null);
 
   const submitReport = useCallback(async (formData: FormData) => {
+    reportAbortRef.current?.abort();
+    const abortController = new AbortController();
+    reportAbortRef.current = abortController;
     setProcessing(true);
     try {
       const res = await fetch("/api/agenda/report", {
         method: "POST",
         body: formData,
+        signal: abortController.signal,
       });
       const data = (await res.json()) as ReportResponse;
       if (!res.ok) {
@@ -55,12 +60,25 @@ export function AgendaReportsPanel({ outlineBtnClass }: Props) {
       } else if (data.error) {
         toast.error(data.error);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return;
+      }
       toast.error("Erro de rede ao pedir relatório.");
     } finally {
+      if (reportAbortRef.current === abortController) {
+        reportAbortRef.current = null;
+      }
       setProcessing(false);
     }
   }, []);
+
+  function cancelProcessing() {
+    reportAbortRef.current?.abort();
+    reportAbortRef.current = null;
+    setProcessing(false);
+    toast.info("Processamento cancelado");
+  }
 
   async function runTextReport(text: string) {
     const fd = new FormData();
@@ -122,6 +140,7 @@ export function AgendaReportsPanel({ outlineBtnClass }: Props) {
             disabled={processing}
             processing={processing}
             processingLabel="A consultar agenda…"
+            onProcessingCancel={cancelProcessing}
             exampleText='Ex.: "Quantos pacientes tenho amanhã?"'
             onAudioReady={handleAudioReady}
           />

@@ -20,6 +20,10 @@ import { Button } from "@/components/ui/button";
 import { professionOptions } from "@/lib/profession-options";
 import { cn } from "@/lib/utils";
 
+/** Altura e padding unificados dos CTAs do hero (referência: botão «Fazer Login»). */
+const HERO_CTA_CLASS =
+  "flex h-[4.75rem] w-full items-center justify-center px-6 text-center text-xl font-semibold leading-tight shadow-xl transition-all hover:scale-105 hover:shadow-2xl sm:px-8 sm:text-2xl whitespace-normal";
+
 function NavAnchor({
   href,
   children,
@@ -259,7 +263,10 @@ export function HomeLandingContent() {
             <Link href="/login" className="w-full">
               <Button
                 size="lg"
-                className="w-full bg-white px-8 py-6 text-xl font-semibold text-blue-600 shadow-xl transition-all hover:scale-105 hover:bg-slate-100 hover:shadow-2xl dark:bg-white dark:text-blue-600 dark:hover:bg-slate-100"
+                className={cn(
+                  HERO_CTA_CLASS,
+                  "bg-white text-blue-600 hover:bg-slate-100 dark:bg-white dark:text-blue-600 dark:hover:bg-slate-100",
+                )}
               >
                 Fazer Login
               </Button>
@@ -267,7 +274,10 @@ export function HomeLandingContent() {
             <Link href="/register" className="w-full">
               <Button
                 size="lg"
-                className="h-auto min-h-12 w-full whitespace-normal bg-blue-600 px-4 py-5 text-base font-semibold leading-snug text-white shadow-xl transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-2xl sm:px-8 sm:py-6 sm:text-lg"
+                className={cn(
+                  HERO_CTA_CLASS,
+                  "bg-blue-600 text-white hover:bg-blue-700",
+                )}
               >
                 Cadastre-se e aproveite 14 dias grátis
               </Button>
@@ -275,11 +285,36 @@ export function HomeLandingContent() {
             <Button
               size="lg"
               variant="outline"
-              className="w-full border-slate-300 bg-white px-8 py-6 text-lg font-semibold text-slate-900 shadow-xl transition-all hover:scale-105 hover:bg-slate-50 hover:shadow-2xl dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
+              className={cn(
+                HERO_CTA_CLASS,
+                "border-slate-300 bg-white text-blue-600 hover:bg-slate-50 dark:border-slate-600 dark:bg-white dark:text-blue-600 dark:hover:bg-slate-100",
+              )}
               asChild
             >
               <a href="#como-funciona">Ver a plataforma</a>
             </Button>
+            <Link href="/planos" className="w-full">
+              <Button
+                size="lg"
+                className={cn(
+                  HERO_CTA_CLASS,
+                  "bg-blue-600 text-white hover:bg-blue-700",
+                )}
+              >
+                Ver planos e preços
+              </Button>
+            </Link>
+            <Link href="/como-baixar-app" className="w-full">
+              <Button
+                size="lg"
+                className={cn(
+                  HERO_CTA_CLASS,
+                  "bg-white text-blue-600 hover:bg-slate-100 dark:bg-white dark:text-blue-600 dark:hover:bg-slate-100",
+                )}
+              >
+                Veja como baixar o app
+              </Button>
+            </Link>
           </div>
         </div>
       </section>

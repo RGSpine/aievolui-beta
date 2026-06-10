@@ -1,12 +1,16 @@
+import { isAppleMobileSafari } from "@/lib/media-recorder-safe";
+
 /** MIME real do MediaRecorder — evita WebM com rótulo audio/wav no Gemini. */
 export function getSupportedRecorderMimeOptions(): { mimeType: string } | undefined {
   if (typeof MediaRecorder === "undefined") return undefined;
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/mp4",
-    "audio/ogg;codecs=opus",
-  ];
+  const candidates = isAppleMobileSafari()
+    ? ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"]
+    : [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+      ];
   for (const mimeType of candidates) {
     try {
       if (MediaRecorder.isTypeSupported(mimeType)) {
