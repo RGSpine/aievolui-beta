@@ -181,6 +181,45 @@ export function canUsePatientExamFolder(
   return userPlan === "PRO";
 }
 
+/**
+ * Agenda por voz/foto e relatórios de agenda por áudio: apenas PRO.
+ */
+export function canUseVoiceAgenda(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  if (isInfluencer) return true;
+  return userPlan === "PRO";
+}
+
+/**
+ * Agente financeiro (texto/áudio/comprovante com IA): apenas PRO.
+ */
+export function canUseFinanceAssistant(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  if (isInfluencer) return true;
+  return userPlan === "PRO";
+}
+
+/**
+ * Suporte prioritário (WhatsApp direto): apenas PRO.
+ */
+export function canUsePrioritySupport(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  if (isInfluencer) return true;
+  return userPlan === "PRO";
+}
+
 /** Aba Exames/Documentos (listar e ver PDFs gerados): FREE, STARTER e PRO. */
 export function canAccessPatientDocumentsTab(
   userPlan: string | null | undefined,

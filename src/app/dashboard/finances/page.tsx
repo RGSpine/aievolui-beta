@@ -30,6 +30,7 @@ import type { FinancialTransactionKind, FinancialTransactionMethod } from "@pris
 import { FinanceAgentBox } from "@/components/dashboard/finances/FinanceAgentBox";
 import { FinancePeriodReport } from "@/components/dashboard/finances/FinancePeriodReport";
 import { RecurringExpensesPanel } from "@/components/dashboard/finances/RecurringExpensesPanel";
+import { ProFeatureGate } from "@/components/ProFeatureGate";
 
 const MAX_FINANCE_AI_ATTACHMENTS = 5;
 
@@ -144,6 +145,7 @@ export default function FinancesPage() {
   const [financePlan, setFinancePlan] = useState<{
     maxAudioMinutes: number;
     officeFinanceAllowsImageUpload: boolean;
+    canUseFinanceAssistant: boolean;
   } | null>(null);
   const [aiImageFiles, setAiImageFiles] = useState<File[]>([]);
   const [financeImageInputKey, setFinanceImageInputKey] = useState(0);
@@ -260,6 +262,7 @@ export default function FinancesPage() {
       setFinancePlan({
         maxAudioMinutes: r.limits.maxAudioMinutes,
         officeFinanceAllowsImageUpload: r.officeFinanceAllowsImageUpload ?? false,
+        canUseFinanceAssistant: r.canUseFinanceAssistant === true,
       });
     });
   }, []);
@@ -758,18 +761,25 @@ export default function FinancesPage() {
         )}
 
         <div className="grid gap-6 lg:grid-cols-2">
-          <FinanceAgentBox
-            patients={patients}
-            services={services}
-            allowImageUpload={financePlan?.officeFinanceAllowsImageUpload ?? false}
-            maxAudioMinutes={financePlan?.maxAudioMinutes ?? 120}
-            onChanged={() => {
-              setReportReloadKey((k) => k + 1);
-              void loadPeriod();
-              void loadPatientPurchasesPanel(purchasePatientId);
-            }}
-            onPatientCreated={() => void loadPatients()}
-          />
+          <ProFeatureGate
+            allowed={financePlan?.canUseFinanceAssistant === true}
+            title="Assistente financeiro"
+            description="Registre entradas, despesas e vendas por texto, áudio ou comprovante com IA."
+            upsellMessage="O assistente financeiro com IA está disponível no plano PRO. Os formulários manuais e relatórios abaixo continuam acessíveis em todos os planos."
+          >
+            <FinanceAgentBox
+              patients={patients}
+              services={services}
+              allowImageUpload={financePlan?.officeFinanceAllowsImageUpload ?? false}
+              maxAudioMinutes={financePlan?.maxAudioMinutes ?? 120}
+              onChanged={() => {
+                setReportReloadKey((k) => k + 1);
+                void loadPeriod();
+                void loadPatientPurchasesPanel(purchasePatientId);
+              }}
+              onPatientCreated={() => void loadPatients()}
+            />
+          </ProFeatureGate>
 
           <Card className="border-indigo-200/80 bg-gradient-to-b from-indigo-50/80 to-white shadow-sm dark:border-indigo-500/30 dark:from-indigo-950/40 dark:to-slate-900 lg:col-span-2">
             <CardHeader>

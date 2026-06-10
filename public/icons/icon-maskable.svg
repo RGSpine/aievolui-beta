@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AI.Evolui">
+  <!-- Safe zone ~80% for maskable icons -->
+  <rect width="512" height="512" fill="#0f172a"/>
+  <rect x="51" y="51" width="410" height="410" rx="88" fill="#1d4ed8"/>
+  <path d="M168 188h56v136h-56z" fill="#ffffff"/>
+  <path d="M224 188h34c48 0 78 30 78 68s-30 68-78 68h-34V188zm34 112c26 0 42-16 42-44s-16-44-42-44h-10v88h10z" fill="#ffffff"/>
+</svg>

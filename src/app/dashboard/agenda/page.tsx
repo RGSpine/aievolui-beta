@@ -25,6 +25,8 @@ import { cn } from "@/lib/utils";
 import { AgendaEditAppointmentModal } from "@/components/dashboard/AgendaEditAppointmentModal";
 import { AgendaIntakePanel } from "@/components/dashboard/AgendaIntakePanel";
 import { AgendaReportsPanel } from "@/components/dashboard/AgendaReportsPanel";
+import { ProFeatureGate } from "@/components/ProFeatureGate";
+import { getMyPlanLimits } from "@/app/actions/billing";
 
 type PatientOption = { id: string; name: string };
 type WeekAppointment = {
@@ -92,7 +94,18 @@ export default function AgendaPage() {
   const [dateExpression, setDateExpression] = useState("");
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [editingAppointment, setEditingAppointment] = useState<WeekAppointment | null>(null);
+  const [canUseVoiceAgenda, setCanUseVoiceAgenda] = useState<boolean | null>(null);
   const weekDateInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void getMyPlanLimits().then((r) => {
+      if (!r.success) {
+        setCanUseVoiceAgenda(false);
+        return;
+      }
+      setCanUseVoiceAgenda(r.canUseVoiceAgenda === true);
+    });
+  }, []);
 
   const weekDays = useMemo(
     () => Array.from({ length: 7 }, (_, idx) => weekStart.plus({ days: idx })),
@@ -268,11 +281,25 @@ export default function AgendaPage() {
         </div>
 
         <div className="mb-6 grid gap-6 lg:grid-cols-2">
-          <AgendaIntakePanel
-            outlineBtnClass={agendaOutlineBtnDark}
-            onBooked={() => void loadWeekData(weekStart)}
-          />
-          <AgendaReportsPanel outlineBtnClass={agendaOutlineBtnDark} />
+          <ProFeatureGate
+            allowed={canUseVoiceAgenda === true}
+            title="Agendar por voz ou foto"
+            description="Marcações por áudio, foto e sincronização com Google Agenda."
+            upsellMessage="A agenda integrada controlada por voz está disponível no plano PRO. O calendário manual abaixo continua acessível em todos os planos."
+          >
+            <AgendaIntakePanel
+              outlineBtnClass={agendaOutlineBtnDark}
+              onBooked={() => void loadWeekData(weekStart)}
+            />
+          </ProFeatureGate>
+          <ProFeatureGate
+            allowed={canUseVoiceAgenda === true}
+            title="Relatórios da agenda"
+            description="Perguntas curtas por voz ou texto sobre a sua semana."
+            upsellMessage="Relatórios de agenda por áudio fazem parte do plano PRO."
+          >
+            <AgendaReportsPanel outlineBtnClass={agendaOutlineBtnDark} />
+          </ProFeatureGate>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[1fr_360px]">

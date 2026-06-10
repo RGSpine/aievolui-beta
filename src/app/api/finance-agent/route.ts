@@ -13,7 +13,11 @@ import {
   shouldUseAsyncAudioMode,
   type EvolutionExamPayload,
 } from "@/lib/evolution-hybrid";
-import { effectivePlanForFeatures, getPlanLimits } from "@/lib/plan-limits";
+import {
+  canUseFinanceAssistant,
+  effectivePlanForFeatures,
+  getPlanLimits,
+} from "@/lib/plan-limits";
 import { logger } from "@/lib/logger";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { runFinanceAgentRequest } from "@/lib/finance/run-finance-agent-request";
@@ -63,6 +67,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: "Usuário não encontrado na base da aplicação." },
         { status: 400 },
+      );
+    }
+    if (!canUseFinanceAssistant(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "O assistente financeiro está disponível no plano PRO. Faça upgrade para continuar.",
+        },
+        { status: 403 },
       );
     }
 

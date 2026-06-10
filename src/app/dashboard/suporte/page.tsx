@@ -1,14 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Send, Loader2, CheckCircle2, MessageSquareText, Bug, HelpCircle, AlertCircle, Lightbulb } from "lucide-react";
+import {
+  Send,
+  Loader2,
+  CheckCircle2,
+  MessageSquareText,
+  Bug,
+  HelpCircle,
+  AlertCircle,
+  Lightbulb,
+  Crown,
+  MessageCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { sendFeedbackAction } from "@/app/actions/support";
+import { getMyPlanLimits } from "@/app/actions/billing";
+import {
+  buildProSupportWhatsAppUrl,
+  PRO_PRIORITY_SUPPORT_SLA_LABEL,
+} from "@/lib/pro-priority-support";
 
 const CATEGORIES = [
   { value: "feedback", label: "Feedback geral", icon: MessageSquareText, color: "text-blue-500" },
@@ -24,6 +41,30 @@ export default function SuportePage() {
   const [message, setMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [planLoading, setPlanLoading] = useState(true);
+  const [canUsePrioritySupport, setCanUsePrioritySupport] = useState(false);
+  const [userName, setUserName] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getMyPlanLimits().then((r) => {
+      if (r.success) {
+        setCanUsePrioritySupport(r.canUsePrioritySupport === true);
+        setUserName(r.userName ?? null);
+        setUserEmail(r.userEmail ?? null);
+      }
+      setPlanLoading(false);
+    });
+  }, []);
+
+  const whatsappUrl = useMemo(
+    () =>
+      buildProSupportWhatsAppUrl({
+        userName,
+        userEmail,
+      }),
+    [userName, userEmail],
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,9 +101,60 @@ export default function SuportePage() {
             Suporte & Feedback
           </h1>
           <p className="text-slate-600 dark:text-slate-400">
-            Envie sua mensagem — dúvidas, sugestões, problemas ou elogios. Responderemos por e-mail.
+            {canUsePrioritySupport
+              ? "Como assinante PRO, você tem atendimento prioritário via WhatsApp. Também pode enviar mensagem por e-mail."
+              : "Envie sua mensagem — dúvidas, sugestões, problemas ou elogios. Responderemos por e-mail."}
           </p>
         </div>
+
+        {!planLoading && canUsePrioritySupport ? (
+          <Card className="mb-6 border-2 border-green-600/40 bg-gradient-to-b from-green-50/80 to-white shadow-sm dark:border-green-500/35 dark:from-green-950/40 dark:to-slate-900">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-slate-900 dark:text-slate-100">
+                <Crown className="h-5 w-5 text-green-600 dark:text-green-400" aria-hidden />
+                Suporte prioritário PRO
+                <Badge className="border-green-500/30 bg-green-500/15 text-green-800 dark:text-green-300">
+                  WhatsApp
+                </Badge>
+              </CardTitle>
+              <CardDescription>
+                Canal direto com a equipe. Compromisso de resposta {PRO_PRIORITY_SUPPORT_SLA_LABEL}.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="mb-4 text-sm text-slate-600 dark:text-slate-400">
+                Toque no botão abaixo para abrir o WhatsApp com uma mensagem pré-preenchida. Ideal para
+                dúvidas urgentes, bugs em produção ou orientação personalizada.
+              </p>
+              <Button
+                asChild
+                className="w-full bg-[#25D366] text-white hover:bg-[#1ebe57] sm:w-auto"
+              >
+                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+                  <MessageCircle className="mr-2 h-4 w-4" aria-hidden />
+                  Falar no WhatsApp (suporte PRO)
+                </a>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {!planLoading && !canUsePrioritySupport ? (
+          <Card className="mb-6 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <CardContent className="py-5">
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                <Badge className="mr-2 border-green-500/30 bg-green-500/15 text-green-800 dark:text-green-300">
+                  PRO
+                </Badge>
+                Assinantes PRO têm suporte prioritário via WhatsApp com resposta{" "}
+                {PRO_PRIORITY_SUPPORT_SLA_LABEL}.{" "}
+                <Link href="/dashboard/planos" className="font-medium text-green-700 underline dark:text-green-400">
+                  Ver planos
+                </Link>
+              </p>
+            </CardContent>
+          </Card>
+        ) : null}
 
         {sent ? (
           <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
@@ -73,6 +165,9 @@ export default function SuportePage() {
               </h2>
               <p className="text-slate-600 dark:text-slate-400 max-w-md mx-auto">
                 Recebemos sua mensagem e responderemos o mais breve possível no seu e-mail.
+                {canUsePrioritySupport
+                  ? " Para assuntos urgentes, use também o WhatsApp prioritário acima."
+                  : null}
               </p>
               <div className="flex gap-3 justify-center pt-4">
                 <Button
@@ -94,15 +189,16 @@ export default function SuportePage() {
           <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <CardHeader>
               <CardTitle className="text-slate-900 dark:text-slate-100">
-                Como podemos ajudar?
+                {canUsePrioritySupport ? "Enviar por e-mail" : "Como podemos ajudar?"}
               </CardTitle>
               <CardDescription className="text-slate-600 dark:text-slate-400">
-                Selecione a categoria e descreva sua mensagem
+                {canUsePrioritySupport
+                  ? "Alternativa ao WhatsApp para registros formais ou anexos longos"
+                  : "Selecione a categoria e descreva sua mensagem"}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSubmit} className="space-y-6">
-                {/* Categorias */}
                 <div className="space-y-2">
                   <Label className="text-slate-700 dark:text-slate-300">Categoria</Label>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -128,7 +224,6 @@ export default function SuportePage() {
                   </div>
                 </div>
 
-                {/* Assunto */}
                 <div className="space-y-2">
                   <Label htmlFor="subject" className="text-slate-700 dark:text-slate-300">
                     Assunto *
@@ -144,7 +239,6 @@ export default function SuportePage() {
                   />
                 </div>
 
-                {/* Mensagem */}
                 <div className="space-y-2">
                   <Label htmlFor="message" className="text-slate-700 dark:text-slate-300">
                     Mensagem *
@@ -164,7 +258,6 @@ export default function SuportePage() {
                   </p>
                 </div>
 
-                {/* Botão */}
                 <Button
                   type="submit"
                   disabled={isSending || !subject.trim() || message.trim().length < 10}

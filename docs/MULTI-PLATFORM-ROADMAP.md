@@ -83,8 +83,8 @@ curl -sf -b cookies.txt http://localhost:3000/api/v1/me | jq
 ## Fase 1 — PWA
 
 - [x] `public/manifest.webmanifest` + metadata no layout
-- [ ] Service worker online-first (cache só de assets estáticos)
-- [ ] Ícones dedicados 192/512 (substituir placeholder `/og-image.png`)
+- [x] Service worker online-first (`public/sw.js` — cache só assets estáticos, nunca `/api/*`)
+- [x] Ícones dedicados 192/512/maskable/apple (`public/icons/`)
 - [ ] Testes de instalação Android + Safari iOS
 - [ ] Ajustes de UX mobile (gravação de áudio, touch targets)
 

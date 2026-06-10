@@ -15,6 +15,7 @@ import {
 import { extractSchedulingIntent } from "@/lib/scheduling-ai-extract";
 import { bookAppointmentsFromItems } from "@/lib/scheduling-booking";
 import { syncAppointmentWithGoogleCalendar } from "@/lib/google-calendar-sync";
+import { canUseVoiceAgenda } from "@/lib/plan-limits";
 
 export const maxDuration = 300;
 
@@ -46,10 +47,16 @@ export async function POST(request: NextRequest) {
       where: {
         OR: [{ authUserId: authUser.id }, { email: authUser.email }],
       },
-      select: { id: true },
+      select: { id: true, plan: true, email: true, isInfluencer: true },
     });
     if (!dbUser) {
       return NextResponse.json({ error: "Utilizador não encontrado." }, { status: 403 });
+    }
+    if (!canUseVoiceAgenda(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+      return NextResponse.json(
+        { error: "Agenda por voz está disponível no plano PRO. Faça upgrade para continuar." },
+        { status: 403 },
+      );
     }
 
     const formData = await request.formData();

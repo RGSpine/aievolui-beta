@@ -13,6 +13,7 @@ import {
   type PlanLimits,
   FREE_AI_DOCUMENTS_PER_MONTH,
 } from "@/lib/plan-limits";
+import { PRO_PRIORITY_SUPPORT_SLA_LABEL } from "@/lib/pro-priority-support";
 import { Check, Loader2, Zap, Crown } from "lucide-react";
 
 function formatRenewalDate(date: Date | null | undefined): string {
@@ -58,22 +59,16 @@ function starterPlanFeatures(limits: PlanLimits): string[] {
 }
 
 function proPlanFeatures(limits: PlanLimits): string[] {
-  const items: string[] = [
+  return [
     `Até ${limits.maxAudioMinutes} min de áudio por evolução`,
     `${formatLimit(limits.maxEvolutions)} evoluções/mês`,
     `${formatLimit(limits.maxPatients)} pacientes`,
     "Tudo do plano Starter (inclui Evolução Visual, metas e alertas)",
     "Upload manual na Pasta de Exames (PDF/imagem por paciente), além dos documentos por IA",
+    "Agenda integrada controlada por voz",
+    "Assistente financeiro",
+    `Suporte prioritário via WhatsApp (resposta ${PRO_PRIORITY_SUPPORT_SLA_LABEL})`,
   ];
-  if (limits.canAnalyzeImages) {
-    items.push("Leitura e interpretação de imagens de exames (IA)");
-  }
-  items.push(
-    "Insights baseados em revisões sistemáticas",
-    "Agente de WhatsApp e agenda integrados",
-    "Suporte prioritário"
-  );
-  return items;
 }
 
 const PRICING = {

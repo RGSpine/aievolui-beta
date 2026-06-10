@@ -4,7 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import {
   canAnalyzeImages,
+  canUseFinanceAssistant,
+  canUsePrioritySupport,
   canUseVisionInDocumentMerge,
+  canUseVoiceAgenda,
   getPlanLimits,
   isPlatformOwnerEmail,
   resolveSessionEmail,
@@ -108,6 +111,14 @@ export interface GetMyPlanLimitsResult {
   plan?: PlanType;
   /** STARTER+/PRO/influenciador — pode anexar imagem/PDF no extrator financeiro. */
   officeFinanceAllowsImageUpload?: boolean;
+  /** PRO — agenda por voz/foto e relatórios por áudio. */
+  canUseVoiceAgenda?: boolean;
+  /** PRO — agente financeiro com IA. */
+  canUseFinanceAssistant?: boolean;
+  /** PRO — suporte prioritário via WhatsApp. */
+  canUsePrioritySupport?: boolean;
+  userName?: string | null;
+  userEmail?: string | null;
   error?: string;
 }
 
@@ -216,7 +227,7 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
     }
     const dbUser = await prisma.user.findFirst({
       where: { OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }] },
-      select: { plan: true, email: true, isInfluencer: true },
+      select: { plan: true, email: true, isInfluencer: true, name: true },
     });
     if (!dbUser) {
       return { success: false, error: "Usuário não encontrado." };
@@ -239,6 +250,19 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
       officeFinanceAllowsImageUpload:
         canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer) ||
         canUseVisionInDocumentMerge(dbUser.plan, dbUser.email, dbUser.isInfluencer),
+      canUseVoiceAgenda: canUseVoiceAgenda(dbUser.plan, dbUser.email, dbUser.isInfluencer),
+      canUseFinanceAssistant: canUseFinanceAssistant(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer,
+      ),
+      canUsePrioritySupport: canUsePrioritySupport(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer,
+      ),
+      userName: dbUser.name,
+      userEmail: sessionEmail ?? dbUser.email,
     };
   } catch (error) {
     console.error("[getMyPlanLimits]", error);
