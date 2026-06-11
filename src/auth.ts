@@ -36,7 +36,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
       }
 
       const targetUserId = await consumeGoogleOAuthLinkCookie();
-      if (!targetUserId || targetUserId === user.id) {
+      if (!targetUserId) {
         return;
       }
 

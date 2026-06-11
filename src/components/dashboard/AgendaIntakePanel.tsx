@@ -142,6 +142,7 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
     if (!google) return;
     if (google === "connected") {
       toast.success("Conta Google ligada. Novas marcações podem ser enviadas ao Google Agenda.");
+      void loadGcal();
     } else if (google === "unconfigured") {
       toast.error("Integração Google não está configurada no servidor.");
     } else if (google === "no_user") {

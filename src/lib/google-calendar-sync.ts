@@ -4,6 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { DateTime } from "luxon";
 import { isGoogleCalendarIntegrationEnabledForUser } from "@/lib/google-calendar-access";
 import {
+  GOOGLE_OAUTH_REQUESTED_SCOPES,
+  scopeIncludesGoogleCalendar,
+} from "@/lib/google-oauth-link";
+import {
   GOOGLE_OAUTH_REVOKED_MESSAGE,
   handleGoogleOAuthRevoked,
   invalidateGoogleOAuthAccount,
@@ -92,7 +96,7 @@ function getStoredGoogleCalendarConnectionStatus(account: {
     };
   }
   const scope = account.scope ?? "";
-  const hasCalendarScope = scope.includes("calendar");
+  const hasCalendarScope = scopeIncludesGoogleCalendar(scope);
   return {
     connected: true,
     hasCalendarScope,
@@ -113,8 +117,7 @@ export async function getGoogleCalendarConnectionStatus(
 /** Valida tokens com a API Google; limpa tokens se o utilizador revogou o acesso. */
 export async function verifyGoogleCalendarTokensActive(userId: string): Promise<boolean> {
   const account = await getGoogleAccountForUser(userId);
-  const stored = getStoredGoogleCalendarConnectionStatus(account);
-  if (!stored.connected || !stored.hasCalendarScope) return false;
+  if (!account?.refresh_token && !account?.access_token) return false;
 
   const calendar = await getAuthorizedGoogleCalendarClient(userId);
   if (!calendar) {
@@ -137,15 +140,49 @@ export async function verifyGoogleCalendarTokensActive(userId: string): Promise<
   }
 }
 
+async function persistGoogleCalendarScope(userId: string): Promise<void> {
+  await prisma.account.updateMany({
+    where: { userId, provider: "google" },
+    data: { scope: GOOGLE_OAUTH_REQUESTED_SCOPES },
+  });
+}
+
 /** Estado persistido + verificação em tempo real (revogação em myaccount.google.com). */
 export async function resolveGoogleCalendarConnectionStatus(
   userId: string,
 ): Promise<GoogleCalendarConnectionStatus> {
-  const stored = await getGoogleCalendarConnectionStatus(userId);
-  if (!stored.connected || !stored.hasCalendarScope) return stored;
+  const account = await getGoogleAccountForUser(userId);
+  const stored = getStoredGoogleCalendarConnectionStatus(account);
 
-  const valid = await verifyGoogleCalendarTokensActive(userId);
-  if (valid) return stored;
+  if (!stored.connected) return stored;
+
+  // Tokens existem — confirmar com a API (scope pode estar vazio após reconnect Auth.js).
+  try {
+    const valid = await verifyGoogleCalendarTokensActive(userId);
+    if (valid) {
+      if (!scopeIncludesGoogleCalendar(account?.scope)) {
+        await persistGoogleCalendarScope(userId);
+      }
+      return {
+        connected: true,
+        hasCalendarScope: true,
+        needsReconnect: false,
+        message: "Google Agenda ligado — marcações sincronizam com o calendário.",
+      };
+    }
+  } catch {
+    // Falha transitória — confiar no scope guardado se existir.
+    if (stored.hasCalendarScope) return stored;
+  }
+
+  if (!stored.hasCalendarScope) {
+    return {
+      connected: true,
+      hasCalendarScope: false,
+      needsReconnect: false,
+      message: "Conta Google ligada, mas falta permissão de Calendar. Reconecte.",
+    };
+  }
 
   return {
     connected: false,

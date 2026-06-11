@@ -3,6 +3,14 @@ import { prisma } from "@/lib/prisma";
 
 export const GOOGLE_OAUTH_LINK_COOKIE = "google_oauth_link_uid";
 
+/** Escopos pedidos no OAuth — usados quando o Google/Auth.js não devolve scope no reconnect. */
+export const GOOGLE_OAUTH_REQUESTED_SCOPES =
+  "openid email profile https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar.events";
+
+export function scopeIncludesGoogleCalendar(scope: string | null | undefined): boolean {
+  return Boolean(scope?.includes("calendar"));
+}
+
 export type GoogleOAuthEnvDiagnostics = {
   configured: boolean;
   hasGoogleClientId: boolean;
@@ -103,8 +111,15 @@ export async function linkGoogleAccountToPrismaUser(params: {
       where: { id: existing.id },
       data: {
         userId: targetUserId,
-        ...tokenData,
+        access_token: tokenData.access_token ?? existing.access_token ?? undefined,
         refresh_token: tokenData.refresh_token ?? existing.refresh_token ?? undefined,
+        expires_at: tokenData.expires_at ?? existing.expires_at ?? undefined,
+        scope:
+          (tokens.scope?.trim() ? tokens.scope : null) ??
+          existing.scope ??
+          GOOGLE_OAUTH_REQUESTED_SCOPES,
+        token_type: tokenData.token_type ?? existing.token_type ?? undefined,
+        id_token: tokenData.id_token ?? existing.id_token ?? undefined,
       },
     });
   } else {
@@ -115,6 +130,7 @@ export async function linkGoogleAccountToPrismaUser(params: {
         provider: "google",
         providerAccountId,
         ...tokenData,
+        scope: tokens.scope?.trim() ? tokens.scope : GOOGLE_OAUTH_REQUESTED_SCOPES,
       },
     });
   }
