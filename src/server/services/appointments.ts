@@ -5,7 +5,7 @@ import { sanitizeText } from "@/lib/sanitize";
 import { findAppointmentOverlap } from "@/lib/appointment-availability";
 import { onAppointmentMarkedCompleted } from "@/lib/finance/reconcile-session";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
-import { syncAppointmentWithGoogleCalendar } from "@/lib/google-calendar-sync";
+import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
 import {
   formatSuggestedSlotsMessage,
   suggestAlternativeSlots,
@@ -180,14 +180,7 @@ export async function createAppointmentForUser(
     select: { id: true },
   });
 
-  try {
-    const syncResult = await syncAppointmentWithGoogleCalendar(userId, row.id);
-    if (!syncResult.synced && syncResult.action !== "skip") {
-      console.error("[appointment] Google Calendar sync (create):", syncResult.reason ?? "falhou");
-    }
-  } catch (err) {
-    console.error("[appointment] Google Calendar sync (create):", err);
-  }
+  scheduleGoogleCalendarPush(userId, row.id);
 
   return { success: true, data: { id: row.id }, createdPatient };
 }
@@ -301,14 +294,7 @@ export async function updateAppointmentForUser(
     }).catch((err) => console.error("[appointment] consumo de sessão (financeiro):", err));
   }
 
-  try {
-    const syncResult = await syncAppointmentWithGoogleCalendar(userId, appointmentId);
-    if (!syncResult.synced && syncResult.action !== "skip") {
-      console.error("[appointment] Google Calendar sync (update):", syncResult.reason ?? "falhou");
-    }
-  } catch (err) {
-    console.error("[appointment] Google Calendar sync (update):", err);
-  }
+  scheduleGoogleCalendarPush(userId, appointmentId);
 
   return {
     success: true,
@@ -340,14 +326,7 @@ export async function cancelAppointmentForUser(
     data: { status: AppointmentStatus.CANCELLED },
   });
 
-  try {
-    const syncResult = await syncAppointmentWithGoogleCalendar(userId, appointmentId);
-    if (!syncResult.synced && syncResult.action !== "skip") {
-      console.error("[appointment] Google Calendar sync (cancel):", syncResult.reason ?? "falhou");
-    }
-  } catch (err) {
-    console.error("[appointment] Google Calendar sync (cancel):", err);
-  }
+  scheduleGoogleCalendarPush(userId, appointmentId);
 
   return { success: true, data: { id: appointmentId } };
 }

@@ -14,7 +14,6 @@ import {
 } from "@/lib/evolution-hybrid";
 import { extractSchedulingIntent } from "@/lib/scheduling-ai-extract";
 import { bookAppointmentsFromItems } from "@/lib/scheduling-booking";
-import { syncAppointmentWithGoogleCalendar } from "@/lib/google-calendar-sync";
 import { canUseVoiceAgenda } from "@/lib/plan-limits";
 
 export const maxDuration = 300;
@@ -166,20 +165,6 @@ export async function POST(request: NextRequest) {
       items: bookable,
       source,
     });
-
-    for (const row of booked.created) {
-      try {
-        const syncResult = await syncAppointmentWithGoogleCalendar(dbUser.id, row.id);
-        if (!syncResult.synced && syncResult.action !== "skip") {
-          logger.warn("Google Calendar push falhou", {
-            appointmentId: row.id,
-            reason: syncResult.reason,
-          });
-        }
-      } catch (err) {
-        logger.warn("Google Calendar push falhou", { appointmentId: row.id, err });
-      }
-    }
 
     return NextResponse.json({
       ok: booked.created.length > 0 || booked.errors.length === 0,

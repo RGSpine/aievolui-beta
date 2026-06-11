@@ -11,7 +11,6 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
   cancelAppointment,
-  createAppointment,
   listAppointmentPatients,
   listAppointmentsInRange,
   updateAppointment,
@@ -237,24 +236,35 @@ export default function AgendaPage() {
 
     setSubmitting(true);
     try {
-      const result = await createAppointment({
+      const payload = {
         ...(patientPickMode === "existing"
           ? { patientId }
           : { newPatientName: newPatientName.trim() }),
-        startAt: startUtc,
-        endAt: endUtc,
+        startAt: startUtc.toISOString(),
+        endAt: endUtc.toISOString(),
         title: title.trim() || undefined,
-        source: "MANUAL",
+        source: "MANUAL" as const,
         timezoneAtBooking: TZ,
-      });
+      };
 
-      if (!result.success) {
-        toast.error(result.error);
+      const res = await fetch("/api/agenda/appointments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        error?: string;
+        createdPatient?: boolean;
+      };
+
+      if (!res.ok) {
+        toast.error(data.error ?? "Falha ao criar marcação.");
         return;
       }
 
       toast.success(
-        patientPickMode === "new"
+        data.createdPatient
           ? "Marcação criada. O paciente foi registado na sua lista."
           : "Marcação criada com sucesso.",
       );

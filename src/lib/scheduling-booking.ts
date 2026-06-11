@@ -3,6 +3,7 @@ import { AppointmentSource } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { findAppointmentOverlap } from "@/lib/appointment-availability";
+import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
 import {
   formatSuggestedSlotsMessage,
   suggestAlternativeSlots,
@@ -309,6 +310,8 @@ export async function bookAppointmentsFromItems(params: {
       startAt: row.startAt,
       endAt: row.endAt,
     });
+
+    scheduleGoogleCalendarPush(params.professionalUserId, row.id);
   }
 
   return { created, errors, issues, newPatientNames };

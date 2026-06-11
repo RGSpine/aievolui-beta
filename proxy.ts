@@ -58,6 +58,7 @@ export async function proxy(request: NextRequest) {
   // Rotas que precisam de refresh de sessão Supabase (evita timeout em estáticas)
   const needsAuthCheck =
     pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/api/agenda') ||
     pathname.startsWith('/api/stripe') ||
     pathname.startsWith('/api/evolution') ||
     pathname.startsWith('/api/integrations') ||
