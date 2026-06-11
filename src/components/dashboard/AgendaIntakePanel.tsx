@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
 import {
+  disconnectGoogleCalendar,
   getAgendaGoogleCalendarStatus,
   importGoogleCalendarToAgenda,
   runFullGoogleCalendarSync,
@@ -42,6 +43,7 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
 
   const [gcalConnected, setGcalConnected] = useState(false);
   const [gcalScope, setGcalScope] = useState(false);
+  const [gcalNeedsReconnect, setGcalNeedsReconnect] = useState(false);
   const [gcalOAuthConfigured, setGcalOAuthConfigured] = useState(true);
   const [gcalIntegrationEnabled, setGcalIntegrationEnabled] = useState(false);
   const [gcalMessage, setGcalMessage] = useState("");
@@ -56,6 +58,7 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
     setGcalIntegrationEnabled(res.integrationEnabled !== false);
     setGcalConnected(!!res.connected);
     setGcalScope(!!res.hasCalendarScope);
+    setGcalNeedsReconnect(!!res.needsReconnect);
     setGcalMessage(res.message ?? "");
     setGcalLastSynced(res.lastSyncedAt ?? null);
     if (res.connectPath) setConnectPath(res.connectPath);
@@ -76,7 +79,9 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
       ].filter(Boolean);
       toast.success(parts.length > 0 ? `Google Agenda: ${parts.join(", ")}.` : "Nada novo para importar.");
       if (res.errors?.length) {
-        toast.message(res.errors.slice(0, 3).join(" · "), { duration: 10_000 });
+        const msg = res.errors.slice(0, 3).join(" · ");
+        toast.message(msg, { duration: 10_000 });
+        if (msg.toLowerCase().includes("reconectar")) void loadGcal();
       }
       onBooked();
       void loadGcal();
@@ -97,7 +102,14 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
         `Sync concluída: ${res.imported ?? 0} import., ${res.updated ?? 0} atual., ${res.pushed ?? 0} enviada(s) ao Google.`,
       );
       if (res.errors?.length) {
-        toast.message(res.errors.slice(0, 3).join(" · "), { duration: 10_000 });
+        const msg = res.errors.slice(0, 3).join(" · ");
+        toast.message(msg, { duration: 10_000 });
+        if (
+          msg.toLowerCase().includes("reconectar") ||
+          msg.toLowerCase().includes("invalid authentication")
+        ) {
+          void loadGcal();
+        }
       }
       onBooked();
       void loadGcal();
@@ -105,6 +117,21 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
       setGcalSyncing(false);
     }
   }
+
+  async function handleDisconnectGoogle() {
+    const res = await disconnectGoogleCalendar();
+    if (!res.success) {
+      toast.error(res.error ?? "Não foi possível desligar o Google Agenda.");
+      return;
+    }
+    toast.success("Google Agenda desligado. Clique em Conectar Google para autorizar de novo.");
+    void loadGcal();
+  }
+
+  const showGoogleConnect =
+    gcalOAuthConfigured && (!gcalConnected || !gcalScope || gcalNeedsReconnect);
+  const showGoogleSync =
+    gcalOAuthConfigured && gcalConnected && gcalScope && !gcalNeedsReconnect;
 
   useEffect(() => {
     void loadGcal();
@@ -238,19 +265,26 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
                 </p>
               )}
               <div className="flex flex-wrap gap-2 items-center">
-                <Badge variant={gcalConnected && gcalScope ? "default" : "outline"}>
+                <Badge
+                  variant={showGoogleSync ? "default" : "outline"}
+                  className={gcalNeedsReconnect ? "border-amber-500 text-amber-800" : undefined}
+                >
                   {!gcalOAuthConfigured
                     ? "Indisponível"
-                    : gcalConnected && gcalScope
+                    : showGoogleSync
                       ? "Ligado"
-                      : "Não ligado"}
+                      : gcalNeedsReconnect
+                        ? "Reconectar"
+                        : "Não ligado"}
                 </Badge>
-                {gcalOAuthConfigured && (!gcalConnected || !gcalScope) && (
+                {showGoogleConnect && (
                   <Button variant="outline" size="sm" className={outlineBtnClass} asChild>
-                    <a href={connectPath}>Conectar Google</a>
+                    <a href={connectPath}>
+                      {gcalNeedsReconnect ? "Reconectar Google" : "Conectar Google"}
+                    </a>
                   </Button>
                 )}
-                {gcalOAuthConfigured && gcalConnected && gcalScope && (
+                {showGoogleSync && (
                   <>
                     <Button
                       type="button"
@@ -271,6 +305,16 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
                       onClick={() => void handleFullSync()}
                     >
                       Sincronizar tudo
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-xs text-slate-500"
+                      disabled={gcalSyncing || processing}
+                      onClick={() => void handleDisconnectGoogle()}
+                    >
+                      Desligar
                     </Button>
                   </>
                 )}

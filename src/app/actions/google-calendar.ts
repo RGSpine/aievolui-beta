@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import {
-  getGoogleCalendarConnectionStatus,
   getGoogleCalendarConnectPath,
+  resolveGoogleCalendarConnectionStatus,
   syncAppointmentWithGoogleCalendar,
 } from "@/lib/google-calendar-sync";
+import { GOOGLE_OAUTH_REVOKED_MESSAGE, invalidateGoogleOAuthAccount } from "@/lib/google-oauth-tokens";
 import { importEventsFromGoogleCalendar } from "@/lib/google-calendar-import";
 import { runGoogleCalendarBidirectionalSync } from "@/lib/google-calendar-bidirectional";
 import { getGoogleOAuthEnvDiagnostics, isGoogleOAuthConfigured } from "@/lib/google-oauth-link";
@@ -36,6 +37,7 @@ export async function getAgendaGoogleCalendarStatus(): Promise<{
   success: boolean;
   connected?: boolean;
   hasCalendarScope?: boolean;
+  needsReconnect?: boolean;
   oauthConfigured?: boolean;
   integrationEnabled?: boolean;
   lastSyncedAt?: string | null;
@@ -75,7 +77,7 @@ export async function getAgendaGoogleCalendarStatus(): Promise<{
     };
   }
 
-  const status = await getGoogleCalendarConnectionStatus(dbUser.id);
+  const status = await resolveGoogleCalendarConnectionStatus(dbUser.id);
   const user = await prisma.user.findUnique({
     where: { id: dbUser.id },
     select: { googleCalendarLastSyncedAt: true },
@@ -87,9 +89,31 @@ export async function getAgendaGoogleCalendarStatus(): Promise<{
     integrationEnabled: true,
     connected: status.connected,
     hasCalendarScope: status.hasCalendarScope,
+    needsReconnect: status.needsReconnect,
     lastSyncedAt: user?.googleCalendarLastSyncedAt?.toISOString() ?? null,
     message: status.message,
     connectPath: getGoogleCalendarConnectPath(),
+  };
+}
+
+/** Desliga Google Agenda (limpa tokens) — útil antes de gravar demo ou após revogar no Google. */
+export async function disconnectGoogleCalendar(): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  const dbUser = await getProfessionalUser();
+  if (!dbUser) {
+    return { success: false, error: "Não autenticado." };
+  }
+  if (!canUseGoogleCalendarIntegration(dbUser.email)) {
+    return { success: false, error: GOOGLE_CALENDAR_INTEGRATION_ROLLOUT_MESSAGE };
+  }
+
+  await invalidateGoogleOAuthAccount(dbUser.id);
+  revalidatePath("/dashboard/agenda");
+
+  return {
+    success: true,
   };
 }
 
@@ -190,6 +214,9 @@ export async function runFullGoogleCalendarSync(): Promise<{
           : undefined,
     };
   } catch (e) {
+    if (e instanceof Error && e.message.includes(GOOGLE_OAUTH_REVOKED_MESSAGE)) {
+      revalidatePath("/dashboard/agenda");
+    }
     return {
       success: false,
       error: e instanceof Error ? e.message : "Erro na sincronização com Google Agenda.",

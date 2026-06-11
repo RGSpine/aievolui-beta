@@ -12,6 +12,10 @@ import {
   PRIMARY_CALENDAR_ID,
 } from "@/lib/google-calendar-sync";
 import { isGoogleCalendarIntegrationEnabledForUser } from "@/lib/google-calendar-access";
+import {
+  GOOGLE_OAUTH_REVOKED_MESSAGE,
+  handleGoogleOAuthRevoked,
+} from "@/lib/google-oauth-tokens";
 
 export const GOOGLE_IMPORT_FALLBACK_PATIENT_NAME = "Compromisso (Google Agenda)";
 
@@ -151,6 +155,10 @@ export async function importEventsFromGoogleCalendar(
   try {
     events = await listGoogleEventsInRange(calendar, timeMin, timeMax);
   } catch (e) {
+    if (await handleGoogleOAuthRevoked(userId, e)) {
+      result.errors.push(GOOGLE_OAUTH_REVOKED_MESSAGE);
+      return result;
+    }
     result.errors.push(e instanceof Error ? e.message : "Falha ao listar eventos Google.");
     return result;
   }

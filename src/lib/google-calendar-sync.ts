@@ -3,6 +3,12 @@ import { AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DateTime } from "luxon";
 import { isGoogleCalendarIntegrationEnabledForUser } from "@/lib/google-calendar-access";
+import {
+  GOOGLE_OAUTH_REVOKED_MESSAGE,
+  handleGoogleOAuthRevoked,
+  invalidateGoogleOAuthAccount,
+  isGoogleOAuthRevokedError,
+} from "@/lib/google-oauth-tokens";
 
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 const PRIMARY_CALENDAR_ID = "primary";
@@ -65,16 +71,23 @@ export async function getAuthorizedGoogleCalendarClient(userId: string) {
   return google.calendar({ version: "v3", auth: oauth2 });
 }
 
-export async function getGoogleCalendarConnectionStatus(userId: string): Promise<{
+export type GoogleCalendarConnectionStatus = {
   connected: boolean;
   hasCalendarScope: boolean;
+  needsReconnect: boolean;
   message: string;
-}> {
-  const account = await getGoogleAccountForUser(userId);
+};
+
+function getStoredGoogleCalendarConnectionStatus(account: {
+  access_token: string | null;
+  refresh_token: string | null;
+  scope: string | null;
+} | null): GoogleCalendarConnectionStatus {
   if (!account?.refresh_token && !account?.access_token) {
     return {
       connected: false,
       hasCalendarScope: false,
+      needsReconnect: false,
       message: "Conecte a conta Google para sincronizar a agenda.",
     };
   }
@@ -83,9 +96,62 @@ export async function getGoogleCalendarConnectionStatus(userId: string): Promise
   return {
     connected: true,
     hasCalendarScope,
+    needsReconnect: false,
     message: hasCalendarScope
       ? "Google Agenda ligado — marcações sincronizam com o calendário."
       : "Conta Google ligada, mas falta permissão de Calendar. Reconecte.",
+  };
+}
+
+export async function getGoogleCalendarConnectionStatus(
+  userId: string,
+): Promise<GoogleCalendarConnectionStatus> {
+  const account = await getGoogleAccountForUser(userId);
+  return getStoredGoogleCalendarConnectionStatus(account);
+}
+
+/** Valida tokens com a API Google; limpa tokens se o utilizador revogou o acesso. */
+export async function verifyGoogleCalendarTokensActive(userId: string): Promise<boolean> {
+  const account = await getGoogleAccountForUser(userId);
+  const stored = getStoredGoogleCalendarConnectionStatus(account);
+  if (!stored.connected || !stored.hasCalendarScope) return false;
+
+  const calendar = await getAuthorizedGoogleCalendarClient(userId);
+  if (!calendar) {
+    await invalidateGoogleOAuthAccount(userId);
+    return false;
+  }
+
+  try {
+    await calendar.events.list({
+      calendarId: PRIMARY_CALENDAR_ID,
+      maxResults: 1,
+      timeMin: new Date().toISOString(),
+      singleEvents: true,
+    });
+    return true;
+  } catch (err) {
+    if (await handleGoogleOAuthRevoked(userId, err)) return false;
+    if (isGoogleOAuthRevokedError(err)) return false;
+    throw err;
+  }
+}
+
+/** Estado persistido + verificação em tempo real (revogação em myaccount.google.com). */
+export async function resolveGoogleCalendarConnectionStatus(
+  userId: string,
+): Promise<GoogleCalendarConnectionStatus> {
+  const stored = await getGoogleCalendarConnectionStatus(userId);
+  if (!stored.connected || !stored.hasCalendarScope) return stored;
+
+  const valid = await verifyGoogleCalendarTokensActive(userId);
+  if (valid) return stored;
+
+  return {
+    connected: false,
+    hasCalendarScope: false,
+    needsReconnect: true,
+    message: GOOGLE_OAUTH_REVOKED_MESSAGE,
   };
 }
 
@@ -162,9 +228,10 @@ export async function syncAppointmentWithGoogleCalendar(
 
   const calendar = await getAuthorizedGoogleCalendarClient(userId);
   if (!calendar) {
-    return { synced: false, reason: "Sem tokens Google válidos." };
+    return { synced: false, reason: GOOGLE_OAUTH_REVOKED_MESSAGE };
   }
 
+  try {
   if (appointment.status === AppointmentStatus.CANCELLED) {
     if (!appointment.googleCalendarEventId) {
       return { synced: true, action: "skip", reason: "Sem evento Google." };
@@ -234,6 +301,12 @@ export async function syncAppointmentWithGoogleCalendar(
   }
 
   return { synced: true, action: "insert", eventId: eventId ?? undefined };
+  } catch (err) {
+    if (await handleGoogleOAuthRevoked(userId, err)) {
+      return { synced: false, reason: GOOGLE_OAUTH_REVOKED_MESSAGE };
+    }
+    throw err;
+  }
 }
 
 /** @deprecated Use syncAppointmentWithGoogleCalendar */
