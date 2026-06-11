@@ -119,11 +119,13 @@ function buildEventRequestBody(appointment: AppointmentRow): calendar_v3.Schema$
         ? " (cancelada no AI.Evolui)"
         : "";
 
+  // Google Calendar: dateTime local + timeZone (sem offset no string evita ambiguidade).
+  const dateTimeFmt = "yyyy-MM-dd'T'HH:mm:ss";
   return {
     summary,
     description: `AI.Evolui${statusNote}`,
-    start: { dateTime: start.toISO({ suppressMilliseconds: true }) ?? undefined, timeZone: tz },
-    end: { dateTime: end.toISO({ suppressMilliseconds: true }) ?? undefined, timeZone: tz },
+    start: { dateTime: start.toFormat(dateTimeFmt), timeZone: tz },
+    end: { dateTime: end.toFormat(dateTimeFmt), timeZone: tz },
   };
 }
 

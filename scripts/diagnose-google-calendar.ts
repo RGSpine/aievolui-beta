@@ -74,6 +74,47 @@ async function main() {
       console.log(
         `\nResumo amostra: ${withCalendar}/${googleAccounts.length} com escopo calendar, ${withRefresh}/${googleAccounts.length} com refresh_token.`,
       );
+
+      const linkedUserIds = [
+        ...new Set(
+          googleAccounts
+            .filter((a) => (a.scope ?? "").includes("calendar") && a.refresh_token)
+            .map((a) => a.userId),
+        ),
+      ];
+
+      if (linkedUserIds.length > 0) {
+        const unsynced = await prisma.appointment.findMany({
+          where: {
+            professionalUserId: { in: linkedUserIds },
+            status: { not: "CANCELLED" },
+            googleCalendarEventId: null,
+            startAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+          },
+          select: {
+            id: true,
+            startAt: true,
+            professionalUserId: true,
+            patient: { select: { name: true } },
+          },
+          take: 15,
+          orderBy: { startAt: "asc" },
+        });
+
+        console.log(`\n=== Marcações recentes SEM googleCalendarEventId (últimos 7 dias) ===`);
+        if (unsynced.length === 0) {
+          console.log("Nenhuma — todas as marcações recentes têm ID Google ou não há marcações.");
+        } else {
+          for (const ap of unsynced) {
+            console.log(
+              `- id=${ap.id} start=${ap.startAt.toISOString()} paciente=${ap.patient.name}`,
+            );
+          }
+          console.log(
+            "\nSe existirem aqui após criar marcação: push imediato falhou — use Sincronizar tudo ou redeploy com await no sync.",
+          );
+        }
+      }
     } catch (dbErr) {
       console.log(
         "\nPrisma: não foi possível consultar a base (rede ou DATABASE_URL).",

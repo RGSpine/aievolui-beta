@@ -180,9 +180,14 @@ export async function createAppointmentForUser(
     select: { id: true },
   });
 
-  void syncAppointmentWithGoogleCalendar(userId, row.id).catch((err) =>
-    console.error("[appointment] Google Calendar sync:", err),
-  );
+  try {
+    const syncResult = await syncAppointmentWithGoogleCalendar(userId, row.id);
+    if (!syncResult.synced && syncResult.action !== "skip") {
+      console.error("[appointment] Google Calendar sync (create):", syncResult.reason ?? "falhou");
+    }
+  } catch (err) {
+    console.error("[appointment] Google Calendar sync (create):", err);
+  }
 
   return { success: true, data: { id: row.id }, createdPatient };
 }
@@ -296,9 +301,14 @@ export async function updateAppointmentForUser(
     }).catch((err) => console.error("[appointment] consumo de sessão (financeiro):", err));
   }
 
-  void syncAppointmentWithGoogleCalendar(userId, appointmentId).catch((err) =>
-    console.error("[appointment] Google Calendar sync (update):", err),
-  );
+  try {
+    const syncResult = await syncAppointmentWithGoogleCalendar(userId, appointmentId);
+    if (!syncResult.synced && syncResult.action !== "skip") {
+      console.error("[appointment] Google Calendar sync (update):", syncResult.reason ?? "falhou");
+    }
+  } catch (err) {
+    console.error("[appointment] Google Calendar sync (update):", err);
+  }
 
   return {
     success: true,
@@ -330,9 +340,14 @@ export async function cancelAppointmentForUser(
     data: { status: AppointmentStatus.CANCELLED },
   });
 
-  void syncAppointmentWithGoogleCalendar(userId, appointmentId).catch((err) =>
-    console.error("[appointment] Google Calendar sync (cancel):", err),
-  );
+  try {
+    const syncResult = await syncAppointmentWithGoogleCalendar(userId, appointmentId);
+    if (!syncResult.synced && syncResult.action !== "skip") {
+      console.error("[appointment] Google Calendar sync (cancel):", syncResult.reason ?? "falhou");
+    }
+  } catch (err) {
+    console.error("[appointment] Google Calendar sync (cancel):", err);
+  }
 
   return { success: true, data: { id: appointmentId } };
 }

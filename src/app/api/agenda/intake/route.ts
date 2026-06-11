@@ -168,9 +168,17 @@ export async function POST(request: NextRequest) {
     });
 
     for (const row of booked.created) {
-      void syncAppointmentWithGoogleCalendar(dbUser.id, row.id).catch((err) =>
-        logger.warn("Google Calendar push falhou", { appointmentId: row.id, err }),
-      );
+      try {
+        const syncResult = await syncAppointmentWithGoogleCalendar(dbUser.id, row.id);
+        if (!syncResult.synced && syncResult.action !== "skip") {
+          logger.warn("Google Calendar push falhou", {
+            appointmentId: row.id,
+            reason: syncResult.reason,
+          });
+        }
+      } catch (err) {
+        logger.warn("Google Calendar push falhou", { appointmentId: row.id, err });
+      }
     }
 
     return NextResponse.json({
