@@ -7,6 +7,7 @@ import {
   isGoogleOAuthConfigured,
   setGoogleOAuthLinkCookie,
 } from "@/lib/google-oauth-link";
+import { canUseGoogleCalendarIntegration } from "@/lib/google-calendar-access";
 
 function agendaUrl(request: NextRequest, query?: Record<string, string>): URL {
   const url = new URL("/dashboard/agenda", request.url);
@@ -52,11 +53,15 @@ export async function GET(request: NextRequest) {
     where: {
       OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
     },
-    select: { id: true },
+    select: { id: true, email: true },
   });
 
   if (!dbUser) {
     return NextResponse.redirect(agendaUrl(request, { google: "no_user" }));
+  }
+
+  if (!canUseGoogleCalendarIntegration(dbUser.email)) {
+    return NextResponse.redirect(agendaUrl(request, { google: "integration_disabled" }));
   }
 
   await setGoogleOAuthLinkCookie(dbUser.id);

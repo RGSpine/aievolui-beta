@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 export interface GeneratePDFResult {
   success: boolean;
   pdfBase64?: string;
+  pdfUrl?: string;
   fileName?: string;
   emailSent?: boolean;
   evolutionSaved?: boolean;
@@ -420,6 +421,7 @@ export async function generatePDF(
     return {
       success: true,
       pdfBase64,
+      pdfUrl,
       fileName,
       emailSent,
       evolutionSaved,

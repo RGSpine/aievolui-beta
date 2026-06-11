@@ -31,9 +31,10 @@ const PRIORITIES = [
 ] as const;
 
 function normalizeProfessionalActions(stored: ProfessionalActionsStored): ProfessionalActionsStored {
+  const items = stored.items ?? [];
   return {
     v: EVOLUTION_ARTIFACTS_VERSION,
-    items: stored.items.slice(0, 20).map((i) => ({
+    items: items.slice(0, 20).map((i) => ({
       label: i.label.slice(0, 500),
       type: i.type?.slice(0, 80) || undefined,
       rationale: i.rationale?.slice(0, 2000) || undefined,
@@ -48,7 +49,7 @@ function normalizeProfessionalActions(stored: ProfessionalActionsStored): Profes
 }
 
 function normalizePatientHandout(stored: PatientHandoutStored): PatientHandoutStored {
-  const bullets = stored.bullets
+  const bullets = (stored.bullets ?? [])
     .map((b) => b.trim())
     .filter(Boolean)
     .slice(0, 30)
@@ -95,24 +96,26 @@ export function EvolutionArtifactsReviewEditor({
   onProfessionalActionsChange,
   onPatientHandoutChange,
 }: EvolutionArtifactsReviewEditorProps) {
+  const items = professionalActions.items ?? [];
+
   const updateItem = (index: number, patch: Partial<ProfessionalActionItem>) => {
-    const items = professionalActions.items.map((it, i) =>
+    const nextItems = items.map((it, i) =>
       i === index ? { ...it, ...patch } : it
     );
     onProfessionalActionsChange(
       normalizeProfessionalActions({
         v: EVOLUTION_ARTIFACTS_VERSION,
-        items,
+        items: nextItems,
       })
     );
   };
 
   const addItem = () => {
-    if (professionalActions.items.length >= 20) return;
+    if (items.length >= 20) return;
     onProfessionalActionsChange({
       v: EVOLUTION_ARTIFACTS_VERSION,
       items: [
-        ...professionalActions.items,
+        ...items,
         {
           label: "",
           type: undefined,
@@ -127,11 +130,11 @@ export function EvolutionArtifactsReviewEditor({
   const removeItem = (index: number) => {
     onProfessionalActionsChange({
       v: EVOLUTION_ARTIFACTS_VERSION,
-      items: professionalActions.items.filter((_, i) => i !== index),
+      items: items.filter((_, i) => i !== index),
     });
   };
 
-  const bulletsText = patientHandout.bullets.join("\n");
+  const bulletsText = (patientHandout.bullets ?? []).join("\n");
 
   return (
     <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
@@ -157,19 +160,19 @@ export function EvolutionArtifactsReviewEditor({
               size="sm"
               className="gap-1 text-black dark:text-black disabled:text-black/50 dark:disabled:text-black/50"
               onClick={addItem}
-              disabled={professionalActions.items.length >= 20}
+              disabled={items.length >= 20}
             >
               <Plus className="h-3.5 w-3.5" />
               Adicionar
             </Button>
           </div>
-          {professionalActions.items.length === 0 ? (
+          {items.length === 0 ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">
               Nenhum item. Adicione manualmente ou aguarde a IA ao processar áudio/exames.
             </p>
           ) : (
             <ul className="space-y-4">
-              {professionalActions.items.map((item, idx) => (
+              {items.map((item, idx) => (
                 <li
                   key={idx}
                   className="rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 p-3 space-y-2"

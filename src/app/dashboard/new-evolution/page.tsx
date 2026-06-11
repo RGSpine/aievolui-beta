@@ -26,9 +26,12 @@ import { EvolutionEnrichmentTools } from "@/components/dashboard/EvolutionEnrich
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
 import {
   EVOLUTION_ARTIFACTS_VERSION,
+  coercePatientHandoutForReview,
+  coerceProfessionalActionsForReview,
   type PatientHandoutStored,
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
+import { arrayBufferToBase64, downloadPdfFromBase64, isIOSOrSafariPwa } from "@/lib/pdf-client";
 import {
   fileExtensionForAudioBlob,
   getSupportedRecorderMimeOptions,
@@ -63,13 +66,18 @@ type EvolutionApiSuccess = {
 /** Pré-carregamento do cronómetro antes de `getMyPlanLimits()` — alinhado ao FREE em `plan-limits`. */
 const FREE_AUDIO_DEFAULT_SECONDS = 2 * 60;
 
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]!);
-  }
-  return btoa(binary);
+function applyEvolutionArtifactsFromApi(data: {
+  clinicalMeta?: Record<string, string | undefined>;
+  professionalActions?: unknown;
+  patientHandout?: unknown;
+}) {
+  const professionalActions = coerceProfessionalActionsForReview(data.professionalActions);
+  const patientHandout = coercePatientHandoutForReview(data.patientHandout);
+  return {
+    clinicalMeta: data.clinicalMeta,
+    professionalActions,
+    patientHandout,
+  };
 }
 
 function isoToPtBrDate(isoDate: string): string {
@@ -861,17 +869,9 @@ function NewEvolutionPage() {
         }));
         setTranscription(data.technicalTranscription || data.transcricao_corrigida || "");
         setExamsText(data.examsAnalysis || "");
-        evolutionExtrasRef.current = {
-          clinicalMeta: data.clinicalMeta as Record<string, string | undefined> | undefined,
-          professionalActions: data.professionalActions,
-          patientHandout: data.patientHandout,
-        };
-        setReviewProfessionalActions(
-          data.professionalActions ?? { v: EVOLUTION_ARTIFACTS_VERSION, items: [] }
-        );
-        setReviewPatientHandout(
-          data.patientHandout ?? { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] }
-        );
+        evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
+        setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+        setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
         setIsProcessing(false);
         setState("review");
         setStep('form');
@@ -913,17 +913,9 @@ function NewEvolutionPage() {
       // Preencher análise de exames (separado)
       setExamsText(data.examsAnalysis || "");
 
-      evolutionExtrasRef.current = {
-        clinicalMeta: data.clinicalMeta as Record<string, string | undefined> | undefined,
-        professionalActions: data.professionalActions,
-        patientHandout: data.patientHandout,
-      };
-      setReviewProfessionalActions(
-        data.professionalActions ?? { v: EVOLUTION_ARTIFACTS_VERSION, items: [] }
-      );
-      setReviewPatientHandout(
-        data.patientHandout ?? { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] }
-      );
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
+      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
       
       setIsProcessing(false);
       setState("review");
@@ -1017,17 +1009,9 @@ function NewEvolutionPage() {
       // Preencher análise de exames (separado)
       setExamsText(data.examsAnalysis || "");
 
-      evolutionExtrasRef.current = {
-        clinicalMeta: data.clinicalMeta as Record<string, string | undefined> | undefined,
-        professionalActions: data.professionalActions,
-        patientHandout: data.patientHandout,
-      };
-      setReviewProfessionalActions(
-        data.professionalActions ?? { v: EVOLUTION_ARTIFACTS_VERSION, items: [] }
-      );
-      setReviewPatientHandout(
-        data.patientHandout ?? { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] }
-      );
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
+      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
       
       setIsProcessing(false);
       setState("review");
@@ -1374,24 +1358,13 @@ function NewEvolutionPage() {
             return `${prev}\n\n--- Informações adicionais (áudio) ---\n\n${newTranscription}`;
           });
         }
-        evolutionExtrasRef.current = {
-          ...evolutionExtrasRef.current,
+        evolutionExtrasRef.current = applyEvolutionArtifactsFromApi({
           clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
           professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
           patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
-        };
-        setReviewProfessionalActions(
-          evolutionExtrasRef.current.professionalActions ?? {
-            v: EVOLUTION_ARTIFACTS_VERSION,
-            items: [],
-          }
-        );
-        setReviewPatientHandout(
-          evolutionExtrasRef.current.patientHandout ?? {
-            v: EVOLUTION_ARTIFACTS_VERSION,
-            bullets: [],
-          }
-        );
+        });
+        setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+        setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
         setAdditionalRawTranscription("");
         toast.success("Áudio processado!", {
           description: "As informações foram adicionadas à evolução.",
@@ -1432,24 +1405,13 @@ function NewEvolutionPage() {
         });
       }
 
-      evolutionExtrasRef.current = {
-        ...evolutionExtrasRef.current,
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi({
         clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
         professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
         patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
-      };
-      setReviewProfessionalActions(
-        evolutionExtrasRef.current.professionalActions ?? {
-          v: EVOLUTION_ARTIFACTS_VERSION,
-          items: [],
-        }
-      );
-      setReviewPatientHandout(
-        evolutionExtrasRef.current.patientHandout ?? {
-          v: EVOLUTION_ARTIFACTS_VERSION,
-          bullets: [],
-        }
-      );
+      });
+      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
       
       setAdditionalRawTranscription("");
       toast.success("Áudio processado!", {
@@ -1548,24 +1510,13 @@ function NewEvolutionPage() {
         });
       }
 
-      evolutionExtrasRef.current = {
-        ...evolutionExtrasRef.current,
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi({
         clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
         professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
         patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
-      };
-      setReviewProfessionalActions(
-        evolutionExtrasRef.current.professionalActions ?? {
-          v: EVOLUTION_ARTIFACTS_VERSION,
-          items: [],
-        }
-      );
-      setReviewPatientHandout(
-        evolutionExtrasRef.current.patientHandout ?? {
-          v: EVOLUTION_ARTIFACTS_VERSION,
-          bullets: [],
-        }
-      );
+      });
+      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
       
       setAdditionalExamFiles([]);
       toast.success("Exames processados!", {
@@ -1719,13 +1670,8 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         return;
       }
 
-      // Criar link temporário para download automático
-      const link = document.createElement('a');
-      link.href = `data:application/pdf;base64,${result.pdfBase64}`;
-      link.download = result.fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      // Download compatível com iOS (Blob/URL em vez de data: URI)
+      downloadPdfFromBase64(result.pdfBase64, result.fileName, result.pdfUrl);
 
       // Mostrar toast de sucesso
       if (result.emailSent && professionalData.email) {
@@ -1733,12 +1679,16 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           description: `O PDF foi baixado e enviado para ${professionalData.email}`,
         });
       } else if (professionalData.email) {
-        toast.success("Download iniciado!", {
-          description: "O PDF foi gerado. O email será enviado em breve.",
+        toast.success("PDF gerado!", {
+          description: isIOSOrSafariPwa()
+            ? "Abra o PDF na nova aba para guardar ou partilhar."
+            : "O PDF foi gerado. O email será enviado em breve.",
         });
       } else {
-        toast.success("Download iniciado!", {
-          description: "O PDF foi gerado e o download começou automaticamente.",
+        toast.success("PDF gerado!", {
+          description: isIOSOrSafariPwa()
+            ? "Abra o PDF na nova aba para guardar ou partilhar."
+            : "O PDF foi gerado e o download começou automaticamente.",
         });
       }
 

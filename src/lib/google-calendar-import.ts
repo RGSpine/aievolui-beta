@@ -11,6 +11,7 @@ import {
   parseGoogleEventUpdated,
   PRIMARY_CALENDAR_ID,
 } from "@/lib/google-calendar-sync";
+import { isGoogleCalendarIntegrationEnabledForUser } from "@/lib/google-calendar-access";
 
 export const GOOGLE_IMPORT_FALLBACK_PATIENT_NAME = "Compromisso (Google Agenda)";
 
@@ -122,6 +123,11 @@ export async function importEventsFromGoogleCalendar(
     cancelled: 0,
     errors: [],
   };
+
+  if (!(await isGoogleCalendarIntegrationEnabledForUser(userId))) {
+    result.errors.push("Integração Google Agenda indisponível para esta conta.");
+    return result;
+  }
 
   const conn = await getGoogleCalendarConnectionStatus(userId);
   if (!conn.connected || !conn.hasCalendarScope) {

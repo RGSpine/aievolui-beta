@@ -43,6 +43,7 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
   const [gcalConnected, setGcalConnected] = useState(false);
   const [gcalScope, setGcalScope] = useState(false);
   const [gcalOAuthConfigured, setGcalOAuthConfigured] = useState(true);
+  const [gcalIntegrationEnabled, setGcalIntegrationEnabled] = useState(false);
   const [gcalMessage, setGcalMessage] = useState("");
   const [gcalLastSynced, setGcalLastSynced] = useState<string | null>(null);
   const [gcalSyncing, setGcalSyncing] = useState(false);
@@ -52,6 +53,7 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
     const res = await getAgendaGoogleCalendarStatus();
     if (!res.success) return;
     setGcalOAuthConfigured(res.oauthConfigured !== false);
+    setGcalIntegrationEnabled(res.integrationEnabled !== false);
     setGcalConnected(!!res.connected);
     setGcalScope(!!res.hasCalendarScope);
     setGcalMessage(res.message ?? "");
@@ -117,6 +119,11 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
       toast.error("Integração Google não está configurada no servidor.");
     } else if (google === "no_user") {
       toast.error("Utilizador não encontrado. Tente iniciar sessão novamente.");
+    } else if (google === "integration_disabled") {
+      toast.message(
+        "A ligação com o Google Agenda ainda está em fase de testes internos. Em breve estará disponível.",
+        { duration: 8000 },
+      );
     }
   }, [searchParams]);
 
@@ -216,56 +223,68 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
       <CardContent className="space-y-5">
         <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
           <p className="text-sm font-medium">Google Agenda (opcional)</p>
-          <p className="text-xs text-slate-500">{gcalMessage}</p>
-          {gcalLastSynced && (
-            <p className="text-xs text-slate-400">
-              Última sync automática:{" "}
-              {new Date(gcalLastSynced).toLocaleString("pt-BR", {
-                day: "2-digit",
-                month: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </p>
+          {gcalIntegrationEnabled ? (
+            <>
+              <p className="text-xs text-slate-500">{gcalMessage}</p>
+              {gcalLastSynced && (
+                <p className="text-xs text-slate-400">
+                  Última sync automática:{" "}
+                  {new Date(gcalLastSynced).toLocaleString("pt-BR", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 items-center">
+                <Badge variant={gcalConnected && gcalScope ? "default" : "outline"}>
+                  {!gcalOAuthConfigured
+                    ? "Indisponível"
+                    : gcalConnected && gcalScope
+                      ? "Ligado"
+                      : "Não ligado"}
+                </Badge>
+                {gcalOAuthConfigured && (!gcalConnected || !gcalScope) && (
+                  <Button variant="outline" size="sm" className={outlineBtnClass} asChild>
+                    <a href={connectPath}>Conectar Google</a>
+                  </Button>
+                )}
+                {gcalOAuthConfigured && gcalConnected && gcalScope && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className={outlineBtnClass}
+                      disabled={gcalSyncing || processing}
+                      onClick={() => void handleImportGoogle()}
+                    >
+                      Importar do Google
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className={outlineBtnClass}
+                      disabled={gcalSyncing || processing}
+                      onClick={() => void handleFullSync()}
+                    >
+                      Sincronizar tudo
+                    </Button>
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <div
+              role="status"
+              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-100"
+            >
+              <p className="font-medium">Em breve</p>
+              <p className="mt-1 text-amber-800 dark:text-amber-200/90">{gcalMessage}</p>
+            </div>
           )}
-          <div className="flex flex-wrap gap-2 items-center">
-            <Badge variant={gcalConnected && gcalScope ? "default" : "outline"}>
-              {!gcalOAuthConfigured
-                ? "Indisponível"
-                : gcalConnected && gcalScope
-                  ? "Ligado"
-                  : "Não ligado"}
-            </Badge>
-            {gcalOAuthConfigured && (!gcalConnected || !gcalScope) && (
-              <Button variant="outline" size="sm" className={outlineBtnClass} asChild>
-                <a href={connectPath}>Conectar Google</a>
-              </Button>
-            )}
-            {gcalOAuthConfigured && gcalConnected && gcalScope && (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className={outlineBtnClass}
-                  disabled={gcalSyncing || processing}
-                  onClick={() => void handleImportGoogle()}
-                >
-                  Importar do Google
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className={outlineBtnClass}
-                  disabled={gcalSyncing || processing}
-                  onClick={() => void handleFullSync()}
-                >
-                  Sincronizar tudo
-                </Button>
-              </>
-            )}
-          </div>
         </div>
 
         <div className="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-4">

@@ -121,6 +121,26 @@ export function parseAndSanitizeEvolutionArtifacts(
   return { professionalActions, patientHandout };
 }
 
+/** Garante shape mínimo para UI de revisão (evita crash se a IA devolver JSON parcial). */
+export function coerceProfessionalActionsForReview(raw: unknown): ProfessionalActionsStored {
+  const parsed = professionalActionsStoredSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  if (raw && typeof raw === "object" && Array.isArray((raw as ProfessionalActionsStored).items)) {
+    const checked = professionalActionsStoredSchema.safeParse({
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      items: (raw as ProfessionalActionsStored).items,
+    });
+    if (checked.success) return checked.data;
+  }
+  return { v: EVOLUTION_ARTIFACTS_VERSION, items: [] };
+}
+
+export function coercePatientHandoutForReview(raw: unknown): PatientHandoutStored {
+  const parsed = patientHandoutStoredSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  return { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] };
+}
+
 /** Conta itens de ação ainda pendentes (completed !== true) para badge na lista de pacientes. */
 export function countProfessionalActionItems(stored: unknown): number {
   const parsed = professionalActionsStoredSchema.safeParse(stored);

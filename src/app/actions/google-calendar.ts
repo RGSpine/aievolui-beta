@@ -11,8 +11,12 @@ import {
 import { importEventsFromGoogleCalendar } from "@/lib/google-calendar-import";
 import { runGoogleCalendarBidirectionalSync } from "@/lib/google-calendar-bidirectional";
 import { getGoogleOAuthEnvDiagnostics, isGoogleOAuthConfigured } from "@/lib/google-oauth-link";
+import {
+  canUseGoogleCalendarIntegration,
+  GOOGLE_CALENDAR_INTEGRATION_ROLLOUT_MESSAGE,
+} from "@/lib/google-calendar-access";
 
-async function getProfessionalUserId(): Promise<string | null> {
+async function getProfessionalUser(): Promise<{ id: string; email: string | null } | null> {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user: authUser },
@@ -23,9 +27,9 @@ async function getProfessionalUserId(): Promise<string | null> {
     where: {
       OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
     },
-    select: { id: true },
+    select: { id: true, email: true },
   });
-  return dbUser?.id ?? null;
+  return dbUser ?? null;
 }
 
 export async function getAgendaGoogleCalendarStatus(): Promise<{
@@ -33,6 +37,7 @@ export async function getAgendaGoogleCalendarStatus(): Promise<{
   connected?: boolean;
   hasCalendarScope?: boolean;
   oauthConfigured?: boolean;
+  integrationEnabled?: boolean;
   lastSyncedAt?: string | null;
   message?: string;
   connectPath?: string;
@@ -43,6 +48,7 @@ export async function getAgendaGoogleCalendarStatus(): Promise<{
     return {
       success: true,
       oauthConfigured: false,
+      integrationEnabled: false,
       connected: false,
       hasCalendarScope: false,
       message:
@@ -51,19 +57,34 @@ export async function getAgendaGoogleCalendarStatus(): Promise<{
     };
   }
 
-  const userId = await getProfessionalUserId();
-  if (!userId) {
+  const dbUser = await getProfessionalUser();
+  if (!dbUser) {
     return { success: false, error: "Não autenticado." };
   }
-  const status = await getGoogleCalendarConnectionStatus(userId);
+
+  const integrationEnabled = canUseGoogleCalendarIntegration(dbUser.email);
+  if (!integrationEnabled) {
+    return {
+      success: true,
+      oauthConfigured: true,
+      integrationEnabled: false,
+      connected: false,
+      hasCalendarScope: false,
+      lastSyncedAt: null,
+      message: GOOGLE_CALENDAR_INTEGRATION_ROLLOUT_MESSAGE,
+    };
+  }
+
+  const status = await getGoogleCalendarConnectionStatus(dbUser.id);
   const user = await prisma.user.findUnique({
-    where: { id: userId },
+    where: { id: dbUser.id },
     select: { googleCalendarLastSyncedAt: true },
   });
 
   return {
     success: true,
     oauthConfigured: true,
+    integrationEnabled: true,
     connected: status.connected,
     hasCalendarScope: status.hasCalendarScope,
     lastSyncedAt: user?.googleCalendarLastSyncedAt?.toISOString() ?? null,
@@ -77,12 +98,15 @@ export async function syncAppointmentToGoogleCalendar(appointmentId: string): Pr
   eventId?: string;
   error?: string;
 }> {
-  const userId = await getProfessionalUserId();
-  if (!userId) {
+  const dbUser = await getProfessionalUser();
+  if (!dbUser) {
     return { success: false, error: "Não autenticado." };
   }
+  if (!canUseGoogleCalendarIntegration(dbUser.email)) {
+    return { success: false, error: GOOGLE_CALENDAR_INTEGRATION_ROLLOUT_MESSAGE };
+  }
   try {
-    const result = await syncAppointmentWithGoogleCalendar(userId, appointmentId);
+    const result = await syncAppointmentWithGoogleCalendar(dbUser.id, appointmentId);
     if (!result.synced || result.action === "skip") {
       return { success: false, error: result.reason ?? "Não foi possível sincronizar." };
     }
@@ -104,12 +128,15 @@ export async function importGoogleCalendarToAgenda(): Promise<{
   errors?: string[];
   error?: string;
 }> {
-  const userId = await getProfessionalUserId();
-  if (!userId) {
+  const dbUser = await getProfessionalUser();
+  if (!dbUser) {
     return { success: false, error: "Não autenticado." };
   }
+  if (!canUseGoogleCalendarIntegration(dbUser.email)) {
+    return { success: false, error: GOOGLE_CALENDAR_INTEGRATION_ROLLOUT_MESSAGE };
+  }
   try {
-    const result = await importEventsFromGoogleCalendar(userId);
+    const result = await importEventsFromGoogleCalendar(dbUser.id);
     revalidatePath("/dashboard/agenda");
     return {
       success: true,
@@ -136,12 +163,15 @@ export async function runFullGoogleCalendarSync(): Promise<{
   errors?: string[];
   error?: string;
 }> {
-  const userId = await getProfessionalUserId();
-  if (!userId) {
+  const dbUser = await getProfessionalUser();
+  if (!dbUser) {
     return { success: false, error: "Não autenticado." };
   }
+  if (!canUseGoogleCalendarIntegration(dbUser.email)) {
+    return { success: false, error: GOOGLE_CALENDAR_INTEGRATION_ROLLOUT_MESSAGE };
+  }
   try {
-    const result = await runGoogleCalendarBidirectionalSync(userId);
+    const result = await runGoogleCalendarBidirectionalSync(dbUser.id);
     revalidatePath("/dashboard/agenda");
     return {
       success: true,

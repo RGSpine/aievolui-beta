@@ -7,6 +7,10 @@ import {
   getGoogleCalendarConnectionStatus,
   syncAppointmentWithGoogleCalendar,
 } from "@/lib/google-calendar-sync";
+import {
+  canUseGoogleCalendarIntegration,
+  isGoogleCalendarIntegrationEnabledForUser,
+} from "@/lib/google-calendar-access";
 
 export type BidirectionalSyncResult = {
   userId: string;
@@ -26,6 +30,17 @@ const SYNC_DAYS_FORWARD = 90;
 export async function runGoogleCalendarBidirectionalSync(
   userId: string,
 ): Promise<BidirectionalSyncResult> {
+  if (!(await isGoogleCalendarIntegrationEnabledForUser(userId))) {
+    return {
+      userId,
+      import: { imported: 0, updated: 0, skipped: 0, cancelled: 0, errors: [] },
+      pushed: 0,
+      pushFailed: 0,
+      skipped: true,
+      reason: "Integração Google Agenda indisponível para esta conta.",
+    };
+  }
+
   const conn = await getGoogleCalendarConnectionStatus(userId);
   if (!conn.connected || !conn.hasCalendarScope) {
     return {
@@ -103,12 +118,22 @@ export async function listUsersWithGoogleCalendarLinked(): Promise<string[]> {
       provider: "google",
       OR: [{ refresh_token: { not: null } }, { access_token: { not: null } }],
     },
-    select: { userId: true, scope: true },
+    select: {
+      userId: true,
+      scope: true,
+      user: { select: { email: true } },
+    },
   });
 
   return [
     ...new Set(
-      accounts.filter((a) => (a.scope ?? "").includes("calendar")).map((a) => a.userId),
+      accounts
+        .filter(
+          (a) =>
+            (a.scope ?? "").includes("calendar") &&
+            canUseGoogleCalendarIntegration(a.user.email),
+        )
+        .map((a) => a.userId),
     ),
   ];
 }

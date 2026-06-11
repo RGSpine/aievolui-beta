@@ -2,6 +2,7 @@ import { google, type calendar_v3 } from "googleapis";
 import { AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DateTime } from "luxon";
+import { isGoogleCalendarIntegrationEnabledForUser } from "@/lib/google-calendar-access";
 
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 const PRIMARY_CALENDAR_ID = "primary";
@@ -140,6 +141,10 @@ export async function syncAppointmentWithGoogleCalendar(
   userId: string,
   appointmentId: string,
 ): Promise<GoogleCalendarSyncResult> {
+  if (!(await isGoogleCalendarIntegrationEnabledForUser(userId))) {
+    return { synced: false, action: "skip", reason: "Integração Google Agenda indisponível para esta conta." };
+  }
+
   const status = await getGoogleCalendarConnectionStatus(userId);
   if (!status.connected || !status.hasCalendarScope) {
     return { synced: false, reason: status.message };
