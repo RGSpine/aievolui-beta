@@ -1953,7 +1953,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       elapsedSeconds={recordingSeconds}
                       maxSeconds={maxAudioSeconds}
                     />
-                    <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                    <div className="touch-controls-comfortable mt-1 flex flex-wrap items-center justify-center gap-2">
                       {isMediaRecorderPauseSupported(mediaRecorder) && mainRecordingPaused ? (
                         <>
                           <Button
@@ -2047,7 +2047,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   variant="outline"
                   size="sm"
                   onClick={cancelProcessing}
-                  className="gap-1.5"
+                  className="min-touch-inline gap-1.5"
                 >
                   <X className="h-4 w-4 shrink-0" aria-hidden />
                   Cancelar processamento

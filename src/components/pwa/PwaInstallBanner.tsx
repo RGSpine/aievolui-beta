@@ -87,7 +87,7 @@ export function PwaInstallBanner() {
               <button
                 type="button"
                 onClick={dismiss}
-                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="min-touch flex shrink-0 items-center justify-center rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 aria-label="Fechar aviso de instalação"
               >
                 <X className="h-4 w-4" />
@@ -100,7 +100,7 @@ export function PwaInstallBanner() {
                 size="sm"
                 disabled={installing}
                 onClick={() => void install()}
-                className="gap-1.5 bg-blue-600 font-semibold text-white hover:bg-blue-700"
+                className="min-touch-inline gap-1.5 bg-blue-600 font-semibold text-white hover:bg-blue-700"
               >
                 {installing ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -110,7 +110,13 @@ export function PwaInstallBanner() {
                 Baixar app
               </Button>
               {!canNativePrompt ? (
-                <Button type="button" size="sm" variant="outline" className="border-slate-300" asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-touch-inline border-slate-300"
+                  asChild
+                >
                   <Link href={tutorialHref}>Como instalar</Link>
                 </Button>
               ) : null}

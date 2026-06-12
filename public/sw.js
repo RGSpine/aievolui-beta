@@ -2,7 +2,7 @@
  * Service Worker AI.Evolui — online-first (Fase 1 PWA).
  * Cacheia apenas assets estáticos; nunca cacheia /api/* nem dados clínicos.
  */
-const CACHE_STATIC = "aievolui-static-v3";
+const CACHE_STATIC = "aievolui-static-v4";
 
 const PRECACHE_URLS = [
   "/manifest.webmanifest",
@@ -13,6 +13,9 @@ const PRECACHE_URLS = [
   "/icons/icon-512.png",
   "/icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png",
+  "/icons/screenshots/narrow-recording.png",
+  "/icons/screenshots/narrow-dashboard.png",
+  "/icons/screenshots/wide-patient.png",
 ];
 
 function isStaticAsset(url) {

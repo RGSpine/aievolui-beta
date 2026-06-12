@@ -26,3 +26,21 @@ body {
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
 
+/* Alvos de toque confortáveis (≥44px) em telas touch — WCAG / iOS HIG */
+@layer utilities {
+  @media (pointer: coarse) {
+    .min-touch {
+      min-height: 2.75rem;
+      min-width: 2.75rem;
+    }
+
+    .min-touch-inline {
+      min-height: 2.75rem;
+    }
+
+    .touch-controls-comfortable [data-slot="button"] {
+      min-height: 2.75rem;
+    }
+  }
+}
+

@@ -85,8 +85,20 @@ curl -sf -b cookies.txt http://localhost:3000/api/v1/me | jq
 - [x] `public/manifest.webmanifest` + metadata no layout
 - [x] Service worker online-first (`public/sw.js` — cache só assets estáticos, nunca `/api/*`)
 - [x] Ícones dedicados 192/512/maskable/apple (`public/icons/`)
-- [ ] Testes de instalação Android + Safari iOS
-- [ ] Ajustes de UX mobile (gravação de áudio, touch targets)
+- [x] Banner de instalação (`PwaInstallBanner` — Android prompt nativo, iOS guia modal)
+- [x] Tutoriais `/como-baixar-app` (Android, iOS, desktop)
+- [x] Fixes mobile iOS: gravação (`media-recorder-safe`), MIME áudio, PDF via Blob
+- [x] Screenshots no manifest (`public/icons/screenshots/` — `npm run pwa:screenshots`)
+- [x] Touch targets ≥44px em banner e controles críticos de gravação
+- [ ] Smoke test final assinado em produção — ver [`docs/PWA-SMOKE-TEST.md`](./PWA-SMOKE-TEST.md)
+
+**Comandos úteis**
+
+```bash
+npm run pwa:icons
+npm run pwa:screenshots
+npm run pwa:test   # build local + :3001 com banner/SW
+```
 
 ## Fase 2 — Mobile nativo (lojas)
 

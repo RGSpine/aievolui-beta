@@ -41,5 +41,28 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "screenshots": [
+    {
+      "src": "/icons/screenshots/narrow-recording.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Gravação de evolução por áudio"
+    },
+    {
+      "src": "/icons/screenshots/narrow-dashboard.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Dashboard clínico"
+    },
+    {
+      "src": "/icons/screenshots/wide-patient.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Ficha do paciente"
+    }
   ]
 }

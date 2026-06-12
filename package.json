@@ -24,6 +24,7 @@
     "test:auth-libs": "tsx --test src/lib/auth/request-auth.test.ts",
     "test:api-v1-local": "bash scripts/test-api-v1-local.sh",
     "pwa:icons": "bash scripts/generate-pwa-icons.sh",
+    "pwa:screenshots": "bash scripts/generate-pwa-screenshots.sh",
     "db:migrate:local": "bash scripts/prisma-local-migrate-dev.sh appointment"
   },
   "dependencies": {
