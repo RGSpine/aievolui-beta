@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
+import {
+  planIntervalFromStripePriceId,
+  planTierFromStripePriceId,
+} from "@/lib/stripe-price-map";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -178,14 +182,25 @@ export async function POST(request: NextRequest) {
           const periodEnd = periodEndUnix
             ? new Date(periodEndUnix * 1000)
             : null;
-          const planType = subscription.metadata?.planType === "STARTER" ? "STARTER" : "PRO";
+          const planFromPrice = planTierFromStripePriceId(priceId);
+          const intervalFromPrice = planIntervalFromStripePriceId(priceId);
+          const planType =
+            planFromPrice !== "FREE"
+              ? planFromPrice
+              : subscription.metadata?.planType === "STARTER"
+                ? "STARTER"
+                : "PRO";
           const planInterval =
-            subscription.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY";
+            intervalFromPrice ??
+            (subscription.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY");
 
           const active =
             subscription.status === "active" || subscription.status === "trialing";
-          const nextPlan =
-            active ? planType : user.isInfluencer ? "PRO" : "FREE";
+          const nextPlan = active
+            ? planType
+            : user.isInfluencer
+              ? "PRO"
+              : "FREE";
 
           await prisma.user.update({
             where: { id: user.id },
@@ -193,7 +208,7 @@ export async function POST(request: NextRequest) {
               stripePriceId: priceId,
               currentPeriodEnd: periodEnd,
               plan: nextPlan,
-              planInterval: active ? planInterval : null,
+              planInterval: active && nextPlan !== "FREE" ? planInterval : null,
             },
           });
           console.log(

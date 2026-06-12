@@ -12,7 +12,11 @@ import {
   resolveAudioMime,
   shouldUseAsyncAudioMode,
 } from "@/lib/evolution-hybrid";
-import { effectivePlanForFeatures, getPlanLimits } from "@/lib/plan-limits";
+import {
+  effectivePlanForFeatures,
+  formatAudioLimitPhrase,
+  getPlanLimits,
+} from "@/lib/plan-limits";
 import { logger } from "@/lib/logger";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import type { EvolutionExamPayload } from "@/lib/evolution-hybrid";
@@ -142,7 +146,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: `Gravação excede o limite do seu plano (${limits.maxAudioMinutes} minutos por envio).`,
+            error: `Gravação excede o limite do seu plano (${formatAudioLimitPhrase(limits.maxAudioMinutes)} por envio).`,
           },
           { status: 400 },
         );

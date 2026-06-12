@@ -15,20 +15,27 @@ import {
   isAndroidDevice,
   isInstallBannerDismissed,
   isIOSDevice,
+  isLocalDevHost,
+  isPwaInstallSupportedEnvironment,
   isPwaStandalone,
   type PwaInstallPlatform,
 } from "@/lib/pwa-install";
 import { PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
+import {
+  PwaInstallGuideModal,
+  type PwaInstallGuideKind,
+} from "@/components/pwa/PwaInstallGuideModal";
 
 type PwaInstallContextValue = {
   visible: boolean;
   platform: PwaInstallPlatform;
   canNativePrompt: boolean;
-  iosGuideOpen: boolean;
+  guideKind: PwaInstallGuideKind | null;
   installing: boolean;
+  localDevHint: boolean;
   install: () => Promise<void>;
   dismiss: () => void;
-  closeIosGuide: () => void;
+  closeGuide: () => void;
 };
 
 const PwaInstallContext = createContext<PwaInstallContextValue | null>(null);
@@ -37,22 +44,32 @@ export function usePwaInstall(): PwaInstallContextValue | null {
   return useContext(PwaInstallContext);
 }
 
+function guideKindForPlatform(): PwaInstallGuideKind {
+  if (isIOSDevice()) return "ios";
+  if (isAndroidDevice()) return "android";
+  return "desktop";
+}
+
 export function PwaInstallProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [visible, setVisible] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [iosGuideOpen, setIosGuideOpen] = useState(false);
+  const [guideKind, setGuideKind] = useState<PwaInstallGuideKind | null>(null);
   const [installing, setInstalling] = useState(false);
   const [platform, setPlatform] = useState<PwaInstallPlatform>("unknown");
+  const [localDevHint, setLocalDevHint] = useState(false);
+
+  const installEnvOk = isPwaInstallSupportedEnvironment();
 
   useEffect(() => {
     setPlatform(detectPwaInstallPlatform());
+    setLocalDevHint(isLocalDevHost());
     setReady(true);
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !installEnvOk) return;
     if (isPwaStandalone() || isInstallBannerDismissed()) return;
 
     const onBeforeInstall = (event: BeforeInstallPromptEvent) => {
@@ -63,20 +80,18 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
-  }, [ready]);
+  }, [ready, installEnvOk]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !installEnvOk) return;
     if (isPwaStandalone() || isInstallBannerDismissed()) return;
     if (deferredPrompt) return;
 
-    // iOS não dispara beforeinstallprompt — oferecer banner após breve delay.
     if (isIOSDevice()) {
       const timer = window.setTimeout(() => setVisible(true), 1200);
       return () => window.clearTimeout(timer);
     }
 
-    // Android sem evento ainda: tentar mostrar após SW + critérios PWA (Chrome pode demorar).
     if (isAndroidDevice()) {
       const timer = window.setTimeout(() => {
         if (!isPwaStandalone() && !isInstallBannerDismissed()) {
@@ -85,13 +100,21 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
       }, 2500);
       return () => window.clearTimeout(timer);
     }
-  }, [ready, deferredPrompt]);
+
+    // Desktop: só após critérios PWA (SW + manifest) — evita banner inútil no dev.
+    const timer = window.setTimeout(() => {
+      if (!isPwaStandalone() && !isInstallBannerDismissed()) {
+        setVisible(true);
+      }
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [ready, installEnvOk, deferredPrompt]);
 
   useEffect(() => {
     const onInstalled = () => {
       setVisible(false);
       setDeferredPrompt(null);
-      setIosGuideOpen(false);
+      setGuideKind(null);
     };
     window.addEventListener("appinstalled", onInstalled);
     return () => window.removeEventListener("appinstalled", onInstalled);
@@ -100,11 +123,11 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback(() => {
     dismissInstallBanner();
     setVisible(false);
-    setIosGuideOpen(false);
+    setGuideKind(null);
   }, []);
 
-  const closeIosGuide = useCallback(() => {
-    setIosGuideOpen(false);
+  const closeGuide = useCallback(() => {
+    setGuideKind(null);
   }, []);
 
   const install = useCallback(async () => {
@@ -115,44 +138,45 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
         const choice = await deferredPrompt.userChoice;
         if (choice.outcome === "accepted") {
           setVisible(false);
+        } else {
+          setGuideKind(guideKindForPlatform());
         }
         setDeferredPrompt(null);
       } catch {
-        /* prompt cancelado ou indisponível */
+        setGuideKind(guideKindForPlatform());
+        setDeferredPrompt(null);
       } finally {
         setInstalling(false);
       }
       return;
     }
 
-    if (isIOSDevice()) {
-      setIosGuideOpen(true);
-      return;
-    }
-
-    window.location.assign("/como-baixar-app");
+    setGuideKind(guideKindForPlatform());
   }, [deferredPrompt]);
 
   const value = useMemo<PwaInstallContextValue>(
     () => ({
-      visible,
+      visible: installEnvOk && visible,
       platform,
       canNativePrompt: Boolean(deferredPrompt),
-      iosGuideOpen,
+      guideKind,
       installing,
+      localDevHint,
       install,
       dismiss,
-      closeIosGuide,
+      closeGuide,
     }),
     [
+      installEnvOk,
       visible,
       platform,
       deferredPrompt,
-      iosGuideOpen,
+      guideKind,
       installing,
+      localDevHint,
       install,
       dismiss,
-      closeIosGuide,
+      closeGuide,
     ],
   );
 
@@ -160,6 +184,12 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
     <PwaInstallContext.Provider value={value}>
       {children}
       <PwaInstallBanner />
+      <PwaInstallGuideModal
+        kind={guideKind}
+        open={guideKind !== null}
+        onClose={closeGuide}
+        localDevHint={localDevHint}
+      />
     </PwaInstallContext.Provider>
   );
 }

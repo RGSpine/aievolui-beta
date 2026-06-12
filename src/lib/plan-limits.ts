@@ -41,17 +41,44 @@ export interface PlanLimits {
   canAnalyzeImages: boolean;
 }
 
+/** Segundos máximos de áudio por gravação (a partir do limite em minutos). */
+export function maxAudioSecondsFromLimit(maxAudioMinutes: number): number {
+  if (!Number.isFinite(maxAudioMinutes)) return Number.POSITIVE_INFINITY;
+  return Math.max(1, Math.round(maxAudioMinutes * 60));
+}
+
+/** Rótulo curto para cards (ex.: "30 seg", "4 min"). */
+export function formatAudioLimitLabel(maxAudioMinutes: number): string {
+  if (!Number.isFinite(maxAudioMinutes)) return "Ilimitado";
+  const sec = Math.round(maxAudioMinutes * 60);
+  if (sec < 60) return `${sec} seg`;
+  return `${Math.floor(maxAudioMinutes)} min`;
+}
+
+/** Frase para toasts e mensagens (ex.: "30 segundos", "4 minutos"). */
+export function formatAudioLimitPhrase(maxAudioMinutes: number): string {
+  if (!Number.isFinite(maxAudioMinutes)) return "tempo ilimitado";
+  const sec = Math.round(maxAudioMinutes * 60);
+  if (sec < 60) return sec === 1 ? "1 segundo" : `${sec} segundos`;
+  const m = Math.floor(maxAudioMinutes);
+  return m === 1 ? "1 minuto" : `${m} minutos`;
+}
+
+export function formatAudioLimitPhraseFromSeconds(maxAudioSeconds: number): string {
+  return formatAudioLimitPhrase(maxAudioSeconds / 60);
+}
+
 const LIMITS: Record<PlanType, PlanLimits> = {
   FREE: {
-    maxEvolutions: 40,
-    maxPatients: 20,
-    maxAudioMinutes: 2,
+    maxEvolutions: 20,
+    maxPatients: 10,
+    maxAudioMinutes: 0.5,
     canAnalyzeImages: false,
   },
   STARTER: {
-    maxEvolutions: 200,
-    maxPatients: Infinity,
-    maxAudioMinutes: 4,
+    maxEvolutions: 80,
+    maxPatients: 100,
+    maxAudioMinutes: 3,
     canAnalyzeImages: false,
   },
   PRO: {

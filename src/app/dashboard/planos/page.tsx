@@ -1,13 +1,14 @@
 "use client";
 
 import { Suspense, useState, useEffect } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { UpgradeButton } from "@/components/stripe/UpgradeButton";
-import { ManageSubscriptionButton } from "@/components/stripe/ManageSubscriptionButton";
 import { getCurrentPlan, type GetCurrentPlanResult } from "@/app/actions/billing";
+import { validateCouponForDisplay } from "@/app/actions/coupon";
+import { PlanCardActions } from "@/components/planos/PlanCardActions";
+import { PlanPriceDisplay } from "@/components/planos/PlanPriceDisplay";
+import { ManageMySubscriptionButton } from "@/components/planos/ManageMySubscriptionButton";
+import { canUseCheckoutCoupon } from "@/lib/coupon-eligibility";
 import { getPlanLimits } from "@/lib/plan-limits";
 import {
   PRICING,
@@ -47,6 +48,8 @@ function PlanosContent() {
   const [isAnnual, setIsAnnual] = useState(false);
   const [couponCode, setCouponCode] = useState("");
   const [couponErrorMessage, setCouponErrorMessage] = useState("");
+  const [couponDiscountPercent, setCouponDiscountPercent] = useState<number | null>(null);
+  const [couponValidating, setCouponValidating] = useState(false);
 
   useEffect(() => {
     const couponFromQuery = (searchParams.get("coupon") ?? "").trim().toUpperCase();
@@ -56,16 +59,54 @@ function PlanosContent() {
     }
   }, [searchParams]);
 
+  const plan = result?.plan ?? "FREE";
+  const couponEligible = canUseCheckoutCoupon(plan, fromSignup);
+
+  useEffect(() => {
+    const normalized = couponCode.trim().toUpperCase();
+    if (!couponEligible || !normalized) {
+      setCouponDiscountPercent(null);
+      if (!couponEligible) setCouponErrorMessage("");
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setCouponValidating(true);
+      void validateCouponForDisplay(normalized)
+        .then((result) => {
+          if (result.success) {
+            if (result.alreadyRedeemed) {
+              setCouponDiscountPercent(null);
+              setCouponErrorMessage("Você já usou seu cupom único.");
+              return;
+            }
+            setCouponDiscountPercent(result.percentOff);
+            setCouponErrorMessage("");
+            return;
+          }
+          setCouponDiscountPercent(null);
+          setCouponErrorMessage(result.error);
+        })
+        .catch(() => {
+          setCouponDiscountPercent(null);
+          setCouponErrorMessage("Não foi possível validar o cupom.");
+        })
+        .finally(() => setCouponValidating(false));
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [couponCode, couponEligible]);
+
   useEffect(() => {
     getCurrentPlan()
       .then(setResult)
       .catch(() => setResult({ success: false, plan: "FREE" }));
   }, []);
-
-  const plan = result?.plan ?? "FREE";
   const planInterval = result?.planInterval;
   const isInfluencer = result?.isInfluencer === true;
   const isOwnerLifetimePro = result?.isOwnerLifetimePro === true;
+  const hasStripeSubscription = result?.hasStripeSubscription === true;
+  const currentPeriodEnd = result?.currentPeriodEnd ?? null;
   const isLoading = result === null;
   const interval = isAnnual ? "ANNUAL" : "MONTHLY";
 
@@ -119,47 +160,70 @@ function PlanosContent() {
             {fromSignup && (
               <Card className="mb-6 bg-blue-500/10 dark:bg-blue-500/20 border-blue-500/30">
                 <CardContent className="py-4 text-sm text-blue-700 dark:text-blue-300">
-                  <strong>Cadastro realizado!</strong> Escolha seu plano abaixo — você pode assinar agora ou usar o plano gratuito.
+                  <strong>Cadastro realizado!</strong> Escolha seu plano abaixo e comece!!
                 </CardContent>
               </Card>
             )}
-            {/* Card Seu plano atual (resumo) */}
-            {(plan === "STARTER" || plan === "PRO") && (
-              <Card className="mb-8 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-                <CardContent className="py-4 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
-                      Seu plano atual:
-                    </span>
-                    <span className="inline-flex items-center gap-2 rounded-lg border border-green-600/40 bg-green-100 px-3 py-1.5 font-semibold text-green-900 dark:border-green-500/35 dark:bg-green-500/20 dark:text-green-300">
-                      {plan === "PRO" ? <Crown className="w-4 h-4" /> : <Zap className="w-4 h-4" />}
-                      {plan}
-                      {planInterval && (
-                        <span className="text-xs font-normal opacity-90">
-                          ({planInterval === "ANNUAL" ? "Anual" : "Mensal"})
-                        </span>
-                      )}
-                    </span>
-                    {result?.currentPeriodEnd && !isInfluencer && !isOwnerLifetimePro && (
-                      <span className="text-sm text-slate-500 dark:text-slate-400">
-                        Renovação em {formatRenewalDate(result.currentPeriodEnd)}
+            {couponEligible &&
+            couponCode.trim() &&
+            couponDiscountPercent != null &&
+            !couponErrorMessage ? (
+              <Card className="mb-6 border-green-500/30 bg-green-50/80 dark:border-green-500/35 dark:bg-green-950/30">
+                <CardContent className="py-3 text-sm text-green-800 dark:text-green-300">
+                  Cupom <strong>{couponCode.trim().toUpperCase()}</strong> válido —{" "}
+                  <strong>{couponDiscountPercent}%</strong> de desconto nos planos pagos.
+                </CardContent>
+              </Card>
+            ) : null}
+            {couponEligible && couponValidating ? (
+              <p className="mb-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                Validando cupom na Stripe…
+              </p>
+            ) : null}
+            <Card className="mb-8 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+              <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                    Seu plano atual:
+                  </span>
+                  <span className="inline-flex items-center gap-2 rounded-lg border border-green-600/40 bg-green-100 px-3 py-1.5 font-semibold text-green-900 dark:border-green-500/35 dark:bg-green-500/20 dark:text-green-300">
+                    {plan === "PRO" ? (
+                      <Crown className="h-4 w-4" />
+                    ) : plan === "STARTER" ? (
+                      <Zap className="h-4 w-4" />
+                    ) : (
+                      <Check className="h-4 w-4" />
+                    )}
+                    {plan}
+                    {planInterval && (
+                      <span className="text-xs font-normal opacity-90">
+                        ({planInterval === "ANNUAL" ? "Anual" : "Mensal"})
                       </span>
                     )}
-                  </div>
-                  {isInfluencer ? (
-                    <p className="text-right text-sm font-medium text-emerald-900 dark:text-emerald-400 max-w-xs sm:max-w-md">
-                      Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
-                    </p>
-                  ) : isOwnerLifetimePro ? (
-                    <p className="text-right text-sm font-medium text-green-900 dark:text-green-300 max-w-xs sm:max-w-md">
-                      Plano PRO vitalício (dono da plataforma). Sem assinatura Stripe.
-                    </p>
-                  ) : (
-                    <ManageSubscriptionButton className="w-auto shrink-0 bg-white text-black border-slate-300 hover:bg-slate-100 hover:text-black dark:bg-white dark:text-black dark:border-slate-300 dark:hover:bg-slate-100" />
+                  </span>
+                  {currentPeriodEnd && !isInfluencer && !isOwnerLifetimePro && (
+                    <span className="text-sm text-slate-500 dark:text-slate-400">
+                      Renovação em {formatRenewalDate(currentPeriodEnd)}
+                    </span>
                   )}
-                </CardContent>
-              </Card>
-            )}
+                </div>
+                {isInfluencer ? (
+                  <p className="max-w-xs text-right text-sm font-medium text-emerald-900 dark:text-emerald-400 sm:max-w-md">
+                    Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
+                  </p>
+                ) : isOwnerLifetimePro ? (
+                  <p className="max-w-xs text-right text-sm font-medium text-green-900 dark:text-green-300 sm:max-w-md">
+                    Plano PRO vitalício (dono da plataforma). Sem assinatura Stripe.
+                  </p>
+                ) : (
+                  <ManageMySubscriptionButton
+                    currentPlan={plan}
+                    hasStripeSubscription={hasStripeSubscription}
+                    className="w-auto shrink-0"
+                  />
+                )}
+              </CardContent>
+            </Card>
 
             {/* Pricing cards */}
             <div className="grid md:grid-cols-3 gap-6">
@@ -190,27 +254,22 @@ function PlanosContent() {
                     ))}
                   </ul>
                   <div className="mt-auto pt-4">
-                    {plan === "FREE" && fromSignup ? (
-                      <Button
-                        variant="outline"
-                        className="w-full dark:text-slate-900 dark:hover:text-slate-900"
-                        asChild
-                      >
-                        <Link href="/dashboard">Escolher Free</Link>
-                      </Button>
-                    ) : plan === "FREE" ? (
-                      <div className="py-2 text-center text-sm text-slate-500 dark:text-slate-400">
-                        Plano atual
-                      </div>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        className="w-full bg-white text-black border-slate-300 dark:bg-white dark:text-black dark:border-slate-300 disabled:opacity-100 disabled:text-black"
-                        disabled
-                      >
-                        Plano atual
-                      </Button>
-                    )}
+                    <PlanCardActions
+                      cardPlan="FREE"
+                      currentPlan={plan}
+                      fromSignup={fromSignup}
+                      isInfluencer={isInfluencer}
+                      isOwnerLifetimePro={isOwnerLifetimePro}
+                      hasStripeSubscription={hasStripeSubscription}
+                      currentPeriodEnd={currentPeriodEnd}
+                      interval={interval}
+                      couponCode={couponCode}
+                      couponErrorMessage={couponErrorMessage}
+                      onCouponChange={setCouponCode}
+                      onCouponAlreadyUsed={() =>
+                        setCouponErrorMessage("Você já usou seu cupom único.")
+                      }
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -225,26 +284,14 @@ function PlanosContent() {
                   <CardDescription className="text-slate-600 dark:text-slate-400">
                     Tração e engajamento na prática clínica
                   </CardDescription>
-                  <div className="mt-4">
-                    {isAnnual ? (
-                      <>
-                        <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                          R$ {PRICING.STARTER.annualPerMonth}
-                        </span>
-                        <span className="text-slate-500 dark:text-slate-400 text-sm ml-1">/mês</span>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                          Cobrado anualmente: R$ {PRICING.STARTER.annualTotal}
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                          R$ {PRICING.STARTER.monthly}
-                        </span>
-                        <span className="text-slate-500 dark:text-slate-400 text-sm ml-1">/mês</span>
-                      </>
-                    )}
-                  </div>
+                  <PlanPriceDisplay
+                    perMonthPrice={
+                      isAnnual ? PRICING.STARTER.annualPerMonth : PRICING.STARTER.monthly
+                    }
+                    annualTotalPrice={isAnnual ? PRICING.STARTER.annualTotal : undefined}
+                    isAnnual={isAnnual}
+                    discountPercent={couponEligible ? couponDiscountPercent : null}
+                  />
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
                   <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
@@ -256,46 +303,22 @@ function PlanosContent() {
                     ))}
                   </ul>
                   <div className="mt-auto pt-4">
-                    {plan === "STARTER" ? (
-                      <ManageSubscriptionButton />
-                    ) : plan === "FREE" ? (
-                      <div className="space-y-2">
-                        <input
-                          type="text"
-                          value={couponCode}
-                          onChange={(event) => {
-                            setCouponCode(event.target.value.toUpperCase());
-                            setCouponErrorMessage("");
-                          }}
-                          placeholder="Cupom (opcional)"
-                          className="w-full h-9 rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100 uppercase"
-                        />
-                        {couponErrorMessage ? (
-                          <p className="text-xs text-rose-500 dark:text-rose-400">
-                            {couponErrorMessage}
-                          </p>
-                        ) : null}
-                        <UpgradeButton
-                          planType="STARTER"
-                          interval={interval}
-                          couponCode={couponCode}
-                          onCouponAlreadyUsed={() =>
-                            setCouponErrorMessage("Você já usou seu cupom único.")
-                          }
-                          className="w-full bg-green-600 hover:bg-green-700 text-white"
-                        >
-                          Assinar Starter
-                        </UpgradeButton>
-                      </div>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        className="w-full bg-white text-black border-slate-300 dark:bg-white dark:text-black dark:border-slate-300 disabled:opacity-100 disabled:text-black"
-                        disabled
-                      >
-                        Upgrade para Pro
-                      </Button>
-                    )}
+                    <PlanCardActions
+                      cardPlan="STARTER"
+                      currentPlan={plan}
+                      fromSignup={fromSignup}
+                      isInfluencer={isInfluencer}
+                      isOwnerLifetimePro={isOwnerLifetimePro}
+                      hasStripeSubscription={hasStripeSubscription}
+                      currentPeriodEnd={currentPeriodEnd}
+                      interval={interval}
+                      couponCode={couponCode}
+                      couponErrorMessage={couponErrorMessage}
+                      onCouponChange={setCouponCode}
+                      onCouponAlreadyUsed={() =>
+                        setCouponErrorMessage("Você já usou seu cupom único.")
+                      }
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -313,26 +336,12 @@ function PlanosContent() {
                   <CardDescription className="text-slate-600 dark:text-slate-400">
                     Escala e clínica inteligente
                   </CardDescription>
-                  <div className="mt-4">
-                    {isAnnual ? (
-                      <>
-                        <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                          R$ {PRICING.PRO.annualPerMonth}
-                        </span>
-                        <span className="text-slate-500 dark:text-slate-400 text-sm ml-1">/mês</span>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                          Cobrado anualmente: R$ {PRICING.PRO.annualTotal}
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-                          R$ {PRICING.PRO.monthly}
-                        </span>
-                        <span className="text-slate-500 dark:text-slate-400 text-sm ml-1">/mês</span>
-                      </>
-                    )}
-                  </div>
+                  <PlanPriceDisplay
+                    perMonthPrice={isAnnual ? PRICING.PRO.annualPerMonth : PRICING.PRO.monthly}
+                    annualTotalPrice={isAnnual ? PRICING.PRO.annualTotal : undefined}
+                    isAnnual={isAnnual}
+                    discountPercent={couponEligible ? couponDiscountPercent : null}
+                  />
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
                   <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
@@ -344,44 +353,22 @@ function PlanosContent() {
                     ))}
                   </ul>
                   <div className="mt-auto pt-4">
-                    {plan === "PRO" ? (
-                      isInfluencer ? (
-                        <p className="text-center text-sm text-emerald-700 dark:text-emerald-400 py-2">
-                          Seu PRO é via parceria (Influencer).
-                        </p>
-                      ) : (
-                        <ManageSubscriptionButton />
-                      )
-                    ) : (
-                      <div className="space-y-2">
-                        <input
-                          type="text"
-                          value={couponCode}
-                          onChange={(event) => {
-                            setCouponCode(event.target.value.toUpperCase());
-                            setCouponErrorMessage("");
-                          }}
-                          placeholder="Cupom (opcional)"
-                          className="w-full h-9 rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100 uppercase"
-                        />
-                        {couponErrorMessage ? (
-                          <p className="text-xs text-rose-500 dark:text-rose-400">
-                            {couponErrorMessage}
-                          </p>
-                        ) : null}
-                        <UpgradeButton
-                          planType="PRO"
-                          interval={interval}
-                          couponCode={couponCode}
-                          onCouponAlreadyUsed={() =>
-                            setCouponErrorMessage("Você já usou seu cupom único.")
-                          }
-                          className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white"
-                        >
-                          Assinar Pro
-                        </UpgradeButton>
-                      </div>
-                    )}
+                    <PlanCardActions
+                      cardPlan="PRO"
+                      currentPlan={plan}
+                      fromSignup={fromSignup}
+                      isInfluencer={isInfluencer}
+                      isOwnerLifetimePro={isOwnerLifetimePro}
+                      hasStripeSubscription={hasStripeSubscription}
+                      currentPeriodEnd={currentPeriodEnd}
+                      interval={interval}
+                      couponCode={couponCode}
+                      couponErrorMessage={couponErrorMessage}
+                      onCouponChange={setCouponCode}
+                      onCouponAlreadyUsed={() =>
+                        setCouponErrorMessage("Você já usou seu cupom único.")
+                      }
+                    />
                   </div>
                 </CardContent>
               </Card>

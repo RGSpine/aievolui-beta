@@ -16,6 +16,7 @@ import {
 import {
   canUseFinanceAssistant,
   effectivePlanForFeatures,
+  formatAudioLimitPhrase,
   getPlanLimits,
 } from "@/lib/plan-limits";
 import { logger } from "@/lib/logger";
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: `Gravação excede o limite do seu plano (${limits.maxAudioMinutes} minutos por envio).`,
+            error: `Gravação excede o limite do seu plano (${formatAudioLimitPhrase(limits.maxAudioMinutes)} por envio).`,
           },
           { status: 400 },
         );

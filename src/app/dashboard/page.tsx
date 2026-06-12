@@ -25,7 +25,7 @@ function DashboardContent() {
   const [isLoadingStats, setIsLoadingStats] = useState(true);
   const [plan, setPlan] = useState<"FREE" | "STARTER" | "PRO" | null>(null);
   /** Minutos por gravação (servidor); default FREE até carregar. */
-  const [maxAudioMinutes, setMaxAudioMinutes] = useState(2);
+  const [maxAudioMinutes, setMaxAudioMinutes] = useState(0.5);
   const [isOwnerLifetimePro, setIsOwnerLifetimePro] = useState(false);
   /** Última imagem das dicas: zoom por clique até novo clique ou sair da área da figura. */
   const [recordingTipLastImagePinned, setRecordingTipLastImagePinned] =

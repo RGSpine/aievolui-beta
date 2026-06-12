@@ -25,6 +25,8 @@ export interface GetCurrentPlanResult {
   isInfluencer?: boolean;
   /** Dono da plataforma (ADMIN_EMAIL): PRO sem Stripe, sem cobrança */
   isOwnerLifetimePro?: boolean;
+  /** Assinatura Stripe ativa (downgrade / portal). */
+  hasStripeSubscription?: boolean;
   error?: string;
 }
 
@@ -50,6 +52,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         currentPeriodEnd: true,
         isInfluencer: true,
         email: true,
+        stripeSubscriptionId: true,
       },
     });
 
@@ -66,6 +69,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         currentPeriodEnd: null,
         isInfluencer: false,
         isOwnerLifetimePro: true,
+        hasStripeSubscription: false,
       };
     }
 
@@ -76,6 +80,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         planInterval: null,
         currentPeriodEnd: null,
         isInfluencer: true,
+        hasStripeSubscription: false,
       };
     }
 
@@ -95,6 +100,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       planInterval,
       currentPeriodEnd: dbUser.currentPeriodEnd ?? null,
       isInfluencer: false,
+      hasStripeSubscription: Boolean(dbUser.stripeSubscriptionId),
     };
   } catch (error) {
     console.error("[getCurrentPlan]", error);

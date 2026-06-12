@@ -97,3 +97,22 @@ export function pwaInstallTutorialHash(platform: PwaInstallPlatform): string {
   if (platform === "desktop") return "#windows";
   return "";
 }
+
+export function isLocalDevHost(hostname?: string): boolean {
+  const h =
+    hostname ??
+    (typeof window !== "undefined" ? window.location.hostname : "");
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
+}
+
+/**
+ * Instalação PWA só em produção (HTTPS) ou localhost com flag explícita (`pwa:test`).
+ * Em `next dev` sem SW o prompt quebra sessão/ícone — não exibir banner.
+ */
+export function isPwaInstallSupportedEnvironment(): boolean {
+  if (typeof window === "undefined") return false;
+  if (process.env.NEXT_PUBLIC_ENABLE_PWA_INSTALL_DEV === "1") return true;
+  if (process.env.NODE_ENV !== "production") return false;
+  if (isLocalDevHost()) return false;
+  return window.isSecureContext;
+}

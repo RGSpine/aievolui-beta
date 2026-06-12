@@ -1,4 +1,5 @@
 import {
+  formatAudioLimitLabel,
   getPlanLimits,
   type PlanLimits,
   FREE_AI_DOCUMENTS_PER_MONTH,
@@ -17,7 +18,7 @@ export function formatLimit(value: number): string {
 /** Benefícios exibidos nos cards (valores numéricos vêm de `plan-limits`). */
 export function freePlanFeatures(limits: PlanLimits): string[] {
   return [
-    `Até ${limits.maxAudioMinutes} min de áudio por evolução`,
+    `Até ${formatAudioLimitLabel(limits.maxAudioMinutes)} de áudio por evolução`,
     `${formatLimit(limits.maxEvolutions)} evoluções/mês`,
     `${formatLimit(limits.maxPatients)} pacientes`,
     "Áudio, texto e upload de exames/fotos na evolução",
@@ -31,7 +32,7 @@ export function freePlanFeatures(limits: PlanLimits): string[] {
 
 export function starterPlanFeatures(limits: PlanLimits): string[] {
   return [
-    `Até ${limits.maxAudioMinutes} min de áudio por evolução`,
+    `Até ${formatAudioLimitLabel(limits.maxAudioMinutes)} de áudio por evolução`,
     `${formatLimit(limits.maxEvolutions)} evoluções/mês`,
     `${formatLimit(limits.maxPatients)} pacientes`,
     "Áudio, texto e upload de exames/fotos na evolução",
@@ -45,7 +46,7 @@ export function starterPlanFeatures(limits: PlanLimits): string[] {
 
 export function proPlanFeatures(limits: PlanLimits): string[] {
   return [
-    `Até ${limits.maxAudioMinutes} min de áudio por evolução`,
+    `Até ${formatAudioLimitLabel(limits.maxAudioMinutes)} de áudio por evolução`,
     `${formatLimit(limits.maxEvolutions)} evoluções/mês`,
     `${formatLimit(limits.maxPatients)} pacientes`,
     "Tudo do plano Starter (inclui Evolução Visual, metas e alertas)",

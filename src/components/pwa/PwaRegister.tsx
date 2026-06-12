@@ -7,7 +7,10 @@ import { useEffect } from "react";
  */
 export function PwaRegister() {
   useEffect(() => {
-    if (process.env.NODE_ENV !== "production") return;
+    const allowDev =
+      process.env.NODE_ENV === "production" ||
+      process.env.NEXT_PUBLIC_ENABLE_PWA_INSTALL_DEV === "1";
+    if (!allowDev) return;
     if (!("serviceWorker" in navigator)) return;
 
     const register = async () => {

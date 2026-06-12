@@ -166,7 +166,7 @@ export default function RegisterPage() {
       }
 
       clearFormData();
-      toast.success("Cadastro realizado! Escolha seu plano abaixo.");
+      toast.success("Cadastro realizado! Escolha seu plano abaixo e comece!!");
       const target = normalizedCoupon
         ? `/dashboard/planos?from=signup&coupon=${encodeURIComponent(normalizedCoupon)}`
         : "/dashboard/planos?from=signup";

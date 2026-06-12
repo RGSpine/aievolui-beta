@@ -1,3 +1,5 @@
+import { formatAudioLimitPhrase } from "@/lib/plan-limits";
+
 /** Imagens e legendas do passo a passo de gravação (cartões do dashboard e bloco mobile na Nova Evolução). */
 
 const IMAGES = [
@@ -19,7 +21,8 @@ const IMAGES = [
  * @param maxAudioMinutes Limite do plano em minutos por gravação; se não for finito (ex.: admin), legendas sem número fixo.
  */
 export function buildRecordingTipSteps(maxAudioMinutes: number) {
-  const m = Number.isFinite(maxAudioMinutes) ? Math.floor(maxAudioMinutes) : null;
+  const trecho =
+    Number.isFinite(maxAudioMinutes) ? formatAudioLimitPhrase(maxAudioMinutes) : null;
 
   return [
     {
@@ -29,26 +32,25 @@ export function buildRecordingTipSteps(maxAudioMinutes: number) {
     {
       ...IMAGES[1],
       caption:
-        m != null
-          ? `Grave até ${m} minutos e finalize`
+        trecho != null
+          ? `Grave até ${trecho} e finalize`
           : "Grave o trecho e finalize quando quiser",
     },
     {
       ...IMAGES[2],
       caption:
-        m != null
-          ? `Se quiser acrescentar mais conteúdos com áudio basta clicar nesse botão e gravar até ${m} minutos, e repetir isso quantas vezes quiser`
+        trecho != null
+          ? `Se quiser acrescentar mais conteúdos com áudio basta clicar nesse botão e gravar até ${trecho}, e repetir isso quantas vezes quiser`
           : "Se quiser acrescentar mais conteúdos com áudio basta clicar nesse botão e gravar novo trecho, repetindo quantas vezes precisar.",
     },
   ] as const;
 }
 
-/** Texto do destaque do limite por plano (FREE/STARTER/PRO → 2 / 4 / 6 min por trecho). */
+/** Texto do destaque do limite por plano (FREE/STARTER/PRO). */
 export function recordingAudioLimitBulletText(maxAudioMinutes: number) {
   if (!Number.isFinite(maxAudioMinutes)) {
     return "Grave seus áudios em trechos; abaixo está o passo a passo para se precisar gravar um conteúdo que demanda mais tempo";
   }
-  const m = Math.floor(maxAudioMinutes);
-  const trecho = m === 1 ? "1 minuto" : `${m} minutos`;
+  const trecho = formatAudioLimitPhrase(maxAudioMinutes);
   return `Grave seus áudios em trechos de ${trecho}; abaixo está o passo a passo para se precisar gravar um conteúdo que demanda mais tempo`;
 }

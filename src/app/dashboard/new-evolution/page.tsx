@@ -43,6 +43,7 @@ import {
 } from "@/lib/media-recorder-safe";
 import { cn } from "@/lib/utils";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
+import { formatAudioLimitPhraseFromSeconds } from "@/lib/plan-limits";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
@@ -64,7 +65,7 @@ type EvolutionApiSuccess = {
 };
 
 /** Pré-carregamento do cronómetro antes de `getMyPlanLimits()` — alinhado ao FREE em `plan-limits`. */
-const FREE_AUDIO_DEFAULT_SECONDS = 2 * 60;
+const FREE_AUDIO_DEFAULT_SECONDS = 30;
 
 function applyEvolutionArtifactsFromApi(data: {
   clinicalMeta?: Record<string, string | undefined>;
@@ -637,7 +638,7 @@ function NewEvolutionPage() {
           setIsProcessing(true);
           setState("processing");
           toast.warning("Limite de gravação atingido", {
-            description: `Seu plano permite até ${Math.floor(maxAudioSecondsRef.current / 60)} minutos de áudio. Faça upgrade para gravar mais.`,
+            description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio. Faça upgrade para gravar mais.`,
           });
         }
       }, 1000);
@@ -744,7 +745,7 @@ function NewEvolutionPage() {
         setIsProcessing(true);
         setState("processing");
         toast.warning("Limite de gravação atingido", {
-          description: `Seu plano permite até ${Math.floor(maxAudioSecondsRef.current / 60)} minutos de áudio. Faça upgrade para gravar mais.`,
+          description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio. Faça upgrade para gravar mais.`,
         });
       }
     }, 1000);
@@ -1101,7 +1102,7 @@ function NewEvolutionPage() {
           setIsAddingAudio(false);
           setIsProcessingAdditional(true);
           toast.warning("Limite de gravação atingido", {
-            description: `Seu plano permite até ${Math.floor(maxAudioSecondsRef.current / 60)} minutos de áudio. Faça upgrade para gravar mais.`,
+            description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio. Faça upgrade para gravar mais.`,
           });
         }
       }, 1000);
@@ -1247,7 +1248,7 @@ function NewEvolutionPage() {
         setIsAddingAudio(false);
         setIsProcessingAdditional(true);
         toast.warning("Limite de gravação atingido", {
-          description: `Seu plano permite até ${Math.floor(maxAudioSecondsRef.current / 60)} minutos de áudio. Faça upgrade para gravar mais.`,
+          description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio. Faça upgrade para gravar mais.`,
         });
       }
     }, 1000);

@@ -4,6 +4,9 @@ import Stripe from "stripe";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { canUseCheckoutCoupon } from "@/lib/coupon-eligibility";
+import { resolveStripePromotionCode } from "@/lib/stripe-promotion-code";
+import type { PlanTier } from "@/lib/plan-tier";
 
 const CheckoutSchema = z.object({
   planType: z.enum(["STARTER", "PRO"], { error: "planType deve ser 'STARTER' ou 'PRO'" }),
@@ -18,8 +21,6 @@ const CheckoutSchema = z.object({
 
 // Limite conservador para checkout: 5 tentativas por 10 minutos por IP/email
 const CHECKOUT_RATE_LIMIT = { maxRequests: 5, windowSeconds: 600 };
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 
 const PRICE_KEYS = {
   STARTER_MONTHLY: "STRIPE_STARTER_MONTHLY_PRICE_ID",
@@ -133,6 +134,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const currentPlan: PlanTier =
+      dbUser.plan === "PRO" ? "PRO" : dbUser.plan === "STARTER" ? "STARTER" : "FREE";
+
+    if (couponCode && !canUseCheckoutCoupon(currentPlan)) {
+      return NextResponse.json(
+        {
+          error:
+            "Cupom disponível apenas no cadastro ou no primeiro upgrade a partir do plano Free.",
+        },
+        { status: 400 },
+      );
+    }
+
     if (couponCode && dbUser.couponRedeemedAt) {
       return NextResponse.json(
         {
@@ -145,19 +159,16 @@ export async function POST(request: NextRequest) {
 
     let promotionCodeId: string | null = null;
     if (couponCode) {
-      const promotionCodeResult = await stripe.promotionCodes.list({
-        code: couponCode,
-        active: true,
-        limit: 1,
-      });
-      const promotionCode = promotionCodeResult.data[0];
-      if (!promotionCode) {
+      const resolved = await resolveStripePromotionCode(couponCode);
+      if (!resolved) {
         return NextResponse.json({ error: "Cupom inválido ou inativo." }, { status: 400 });
       }
-      promotionCodeId = promotionCode.id;
+      promotionCodeId = resolved.promotionCodeId;
     }
 
     let stripeCustomerId = dbUser.stripeCustomerId;
+
+    const stripe = new Stripe(secretKey);
 
     // Se não tem Customer na Stripe, cria um
     if (!stripeCustomerId) {
