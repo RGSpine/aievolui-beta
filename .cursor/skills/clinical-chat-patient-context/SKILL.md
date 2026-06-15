@@ -38,7 +38,25 @@ Documentar o fluxo **pergunta do profissional → contexto interno + evidência 
   4. searchClinicalEvidence se cota OK (PubMed + Perplexity em modo hybrid)
   5. buildClinicalChatUserPrompt + getGeminiModel (gemini-2.5-pro) → resposta
   6. persist PatientChatMessage (user + assistant)
+  7. pruneClinicalChatMessages (retenção LGPD)
 ```
+
+## Persistência e retenção (LGPD)
+
+| Regra | Constante | Valor | Onde |
+|-------|-----------|-------|------|
+| Memória da IA por pergunta | `CHAT_HISTORY_MESSAGES` | 12 | Só as últimas N mensagens vão ao Gemini |
+| Teto de mensagens salvas | `CHAT_STORED_MESSAGES_MAX` | 100 | Por thread `userId + patientId` |
+| Idade máxima | `CHAT_RETENTION_MONTHS` | 6 | Mensagens mais antigas são apagadas |
+
+- Constantes centralizadas em [`constants.ts`](../../../src/lib/clinical-chat/constants.ts).
+- Prune automático em [`retention.ts`](../../../src/lib/clinical-chat/retention.ts): após cada resposta (`run-clinical-chat.ts`) e ao abrir a thread (`getClinicalChatSession`).
+- **Nova conversa:** `clearClinicalChatSession` apaga a sessão (cascade nas mensagens); botão na UI com confirmação.
+- Aviso na UI (`PatientChatInput`): IA usa últimas 12 mensagens; histórico completo visível até os limites de retenção.
+
+### Roadmap (fase 2 — não implementado)
+
+Quando a thread ultrapassar `CHAT_HISTORY_MESSAGES`, gerar **resumo compacto** das mensagens antigas (Gemini Flash) e injetar no prompt como «Memória da conversa anterior», para contexto além das 12 turns sem aumentar tokens linearmente.
 
 ## Contexto interno (sempre enviado ao Gemini Pro)
 
@@ -56,6 +74,8 @@ Montado em [`build-patient-context.ts`](../../../src/lib/clinical-chat/build-pat
 
 ### Limites (alterar em conjunto prompt + skill)
 
+Definidos em [`constants.ts`](../../../src/lib/clinical-chat/constants.ts):
+
 | Constante | Valor | Notas |
 |-----------|-------|-------|
 | `CHAT_MAX_EVOLUTION_ROWS` | 15 | Ordem `date desc` |
@@ -64,7 +84,9 @@ Montado em [`build-patient-context.ts`](../../../src/lib/clinical-chat/build-pat
 | `CHAT_MAX_CHARS_PER_EXAM` | 2500 | Só `aiSummary` sanitizado |
 | `CHAT_MAX_METRIC_ROWS` | 24 | `date desc` |
 | `CHAT_TOTAL_BUDGET` | 42 000 | Evoluções → exames → métricas (ordem de consumo) |
-| `CHAT_HISTORY_MESSAGES` | 12 | No `run-clinical-chat.ts` |
+| `CHAT_HISTORY_MESSAGES` | 12 | Histórico no prompt Gemini |
+| `CHAT_STORED_MESSAGES_MAX` | 100 | Retenção por thread |
+| `CHAT_RETENTION_MONTHS` | 6 | Retenção por idade |
 
 ### Exames sem `aiSummary`
 
@@ -106,16 +128,19 @@ Requer `canAnalyzeImages` (PRO). Não conta na cota Perplexity.
 ## Checklist ao alterar
 
 1. Novas fontes de contexto → `buildPatientContextForChat` + `buildClinicalChatUserPrompt` + regra 1 do system instruction.
-2. Novos limites → constantes no topo de `build-patient-context.ts` e tabela nesta skill.
-3. Perguntas que não devem gastar Perplexity → `analyze-question.ts` regra 2.
-4. Cota → `evidence-quota.ts` + `plan-limits.ts` + UI `PatientChatInput` (contador).
-5. Segurança: queries de literatura **sem PII**; dados clínicos só via Prisma autenticado (nunca Supabase REST no cliente).
+2. Novos limites → `constants.ts` e tabela nesta skill.
+3. Retenção / nova conversa → `retention.ts`, `clearClinicalChatSession`, UI thread + input.
+4. Perguntas que não devem gastar Perplexity → `analyze-question.ts` regra 2.
+5. Cota → `evidence-quota.ts` + `plan-limits.ts` + UI `PatientChatInput` (contador).
+6. Segurança: queries de literatura **sem PII**; dados clínicos só via Prisma autenticado (nunca Supabase REST no cliente).
 
 ## Ficheiros principais
 
 ```
 src/lib/clinical-chat/
+  constants.ts               # limites contexto + retenção
   build-patient-context.ts   # contexto interno
+  retention.ts               # prune LGPD
   run-clinical-chat.ts       # orquestração
   analyze-question.ts        # classificação literatura
   analyze-requested-exam.ts  # análise sob demanda de exame anexado

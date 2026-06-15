@@ -12,13 +12,17 @@ import {
   startMediaRecorder,
 } from "@/lib/media-recorder-safe";
 import { cn } from "@/lib/utils";
-import type { ClinicalChatEvidenceQuotaItem } from "@/app/actions/clinical-chat";
+import type {
+  ClinicalChatEvidenceQuotaItem,
+  ClinicalChatSessionMeta,
+} from "@/app/actions/clinical-chat";
 
 type PatientChatInputProps = {
   disabled?: boolean;
   sending?: boolean;
   maxAudioSeconds: number;
   evidenceQuota?: ClinicalChatEvidenceQuotaItem | null;
+  sessionMeta?: ClinicalChatSessionMeta | null;
   onSend: (payload: { text: string; audioBlob?: Blob; audioDurationSec?: number }) => void;
 };
 
@@ -27,6 +31,7 @@ export function PatientChatInput({
   sending = false,
   maxAudioSeconds,
   evidenceQuota = null,
+  sessionMeta = null,
   onSend,
 }: PatientChatInputProps) {
   const [text, setText] = useState("");
@@ -135,7 +140,7 @@ export function PatientChatInput({
   const canSend = !busy && (text.trim().length > 0 || !!audioBlob);
 
   return (
-    <div className="shrink-0 border-t border-slate-200/90 bg-white/90 px-4 py-4 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/90">
+    <div className="shrink-0 border-t border-slate-200/90 bg-white/90 px-3 py-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/90 sm:px-4 sm:py-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto max-w-3xl">
         {audioBlob && !recording ? (
           <div className="mb-2.5 flex items-center justify-between rounded-xl border border-emerald-200/70 bg-emerald-50/50 px-3 py-2 text-sm dark:border-emerald-900/40 dark:bg-emerald-950/20">
@@ -223,6 +228,13 @@ export function PatientChatInput({
         <p className="mt-2.5 text-center text-[11px] text-slate-400 dark:text-slate-500">
           Apoio à decisão clínica — não substitui seu julgamento profissional.
         </p>
+        {sessionMeta ? (
+          <p className="mt-1 text-center text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+            A IA usa as últimas {sessionMeta.aiContextMessageLimit} mensagens na conversa; o
+            histórico completo fica salvo para consulta (até {sessionMeta.storedMessageLimit}{" "}
+            mensagens ou {sessionMeta.retentionMonths} meses).
+          </p>
+        ) : null}
         {evidenceQuota && !evidenceQuota.unlimited && evidenceQuota.limitThisMonth != null ? (
           <p
             className={cn(

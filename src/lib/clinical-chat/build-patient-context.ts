@@ -4,14 +4,22 @@ import { parseClinicalCaseHighlightsStored } from "@/lib/clinical-case-highlight
 import { formatEvidenceBlockForPrompt } from "@/lib/clinical-chat/citations";
 import type { ClinicalChatCitation } from "@/lib/clinical-chat/citations";
 import type { OnDemandExamAnalysisBlock } from "@/lib/clinical-chat/analyze-requested-exam";
+import {
+  CHAT_HISTORY_MESSAGES,
+  CHAT_MAX_CHARS_PER_EXAM,
+  CHAT_MAX_CHARS_PER_ROW,
+  CHAT_MAX_EVOLUTION_ROWS,
+  CHAT_MAX_EXAM_ROWS,
+  CHAT_MAX_METRIC_ROWS,
+  CHAT_TOTAL_BUDGET,
+} from "@/lib/clinical-chat/constants";
 
-export const CHAT_MAX_EVOLUTION_ROWS = 15;
-export const CHAT_MAX_CHARS_PER_ROW = 3000;
-export const CHAT_MAX_EXAM_ROWS = 12;
-export const CHAT_MAX_CHARS_PER_EXAM = 2500;
-export const CHAT_MAX_METRIC_ROWS = 24;
-export const CHAT_TOTAL_BUDGET = 42_000;
-export const CHAT_HISTORY_MESSAGES = 12;
+export {
+  CHAT_HISTORY_MESSAGES,
+  CHAT_MAX_EVOLUTION_ROWS,
+  CHAT_MAX_CHARS_PER_ROW,
+  CHAT_TOTAL_BUDGET,
+} from "@/lib/clinical-chat/constants";
 
 export type PatientChatContext = {
   patientId: string;

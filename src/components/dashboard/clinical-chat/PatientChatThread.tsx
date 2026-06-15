@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Bot, FileText, Sparkles, User } from "lucide-react";
+import { Bot, FileText, MessageSquarePlus, Sparkles, User, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import type { ClinicalChatMessageItem } from "@/app/actions/clinical-chat";
 import { ChatCitationsList } from "@/components/dashboard/clinical-chat/ChatCitationsList";
 import { ChatAssistantMarkdown } from "@/components/dashboard/clinical-chat/ChatAssistantMarkdown";
@@ -12,6 +13,9 @@ type PatientChatThreadProps = {
   evolutionCount: number;
   messages: ClinicalChatMessageItem[];
   thinking?: boolean;
+  onOpenPatients?: () => void;
+  onNewConversation?: () => void;
+  clearing?: boolean;
 };
 
 function formatMessageTime(date: Date): string {
@@ -33,6 +37,9 @@ export function PatientChatThread({
   evolutionCount,
   messages,
   thinking = false,
+  onOpenPatients,
+  onNewConversation,
+  clearing = false,
 }: PatientChatThreadProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -42,8 +49,20 @@ export function PatientChatThread({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-gradient-to-b from-slate-50/80 via-white to-slate-50/50 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900/80">
-      <header className="shrink-0 border-b border-slate-200/80 bg-white/80 px-4 py-3.5 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-950/80">
-        <div className="mx-auto flex max-w-3xl items-center gap-3">
+      <header className="shrink-0 border-b border-slate-200/80 bg-white/80 px-3 py-3 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-950/80 sm:px-4 sm:py-3.5">
+        <div className="mx-auto flex max-w-3xl items-center gap-2 sm:gap-3">
+          {onOpenPatients ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9 shrink-0 rounded-lg md:hidden"
+              onClick={onOpenPatients}
+              aria-label="Abrir lista de pacientes"
+            >
+              <Users className="h-4 w-4" />
+            </Button>
+          ) : null}
           <div
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-green-700 text-sm font-bold text-white shadow-sm"
             aria-hidden
@@ -60,6 +79,20 @@ export function PatientChatThread({
               {evolutionCount === 1 ? "evolução" : "evoluções"} no prontuário
             </p>
           </div>
+          {onNewConversation && messages.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0 gap-1.5 rounded-lg text-xs sm:text-sm"
+              onClick={onNewConversation}
+              disabled={clearing || thinking}
+              aria-label="Iniciar nova conversa"
+            >
+              <MessageSquarePlus className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="hidden sm:inline">Nova conversa</span>
+            </Button>
+          ) : null}
         </div>
       </header>
 

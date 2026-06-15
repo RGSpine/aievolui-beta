@@ -19,6 +19,7 @@ import {
   type ChatHistoryMessage,
 } from "@/lib/clinical-chat/build-patient-context";
 import { canRunClinicalChatEvidenceSearch } from "@/lib/clinical-chat/evidence-quota";
+import { pruneClinicalChatMessages } from "@/lib/clinical-chat/retention";
 import { loadPatientExamCatalog } from "@/lib/clinical-chat/exam-catalog";
 import {
   detectRequestedExamAnalysis,
@@ -244,6 +245,8 @@ export async function runClinicalChatRequest(
       data: { updatedAt: new Date() },
     }),
   ]);
+
+  await pruneClinicalChatMessages(session.id);
 
   return {
     ok: true,

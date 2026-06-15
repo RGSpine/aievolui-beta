@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { Loader2, MessagesSquare } from "lucide-react";
+import { Loader2, MessagesSquare, Users } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { ProFeatureGate } from "@/components/ProFeatureGate";
 import { PatientChatSidebar } from "@/components/dashboard/clinical-chat/PatientChatSidebar";
 import { PatientChatThread } from "@/components/dashboard/clinical-chat/PatientChatThread";
@@ -14,13 +16,20 @@ import {
   getClinicalChatSession,
   listClinicalChatPatients,
   fetchClinicalChatEvidenceQuota,
+  clearClinicalChatSession,
   type ClinicalChatCitation,
   type ClinicalChatEvidenceQuotaItem,
   type ClinicalChatMessageItem,
   type ClinicalChatPatientItem,
+  type ClinicalChatSessionMeta,
 } from "@/app/actions/clinical-chat";
 import { fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
 import { maxAudioSecondsFromLimit } from "@/lib/plan-limits";
+import {
+  CHAT_HISTORY_MESSAGES,
+  CHAT_RETENTION_MONTHS,
+  CHAT_STORED_MESSAGES_MAX,
+} from "@/lib/clinical-chat/constants";
 
 export default function ClinicalChatPage() {
   return (
@@ -55,6 +64,17 @@ function ClinicalChatContent() {
   const [sessionLoading, setSessionLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [evidenceQuota, setEvidenceQuota] = useState<ClinicalChatEvidenceQuotaItem | null>(null);
+  const [sessionMeta, setSessionMeta] = useState<ClinicalChatSessionMeta | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => !deepLinkPatientId);
+
+  const sidebarProps = {
+    patients,
+    selectedPatientId,
+    searchQuery,
+    onSearchChange: setSearchQuery,
+    loading: patientsLoading,
+  } as const;
 
   const loadEvidenceQuota = useCallback(async () => {
     const res = await fetchClinicalChatEvidenceQuota();
@@ -103,6 +123,7 @@ function ClinicalChatContent() {
     }
     setPatientName(res.patient.name);
     setEvolutionCount(res.patient.evolutionCount);
+    setSessionMeta(res.meta);
     setMessages(
       res.messages.map((m) => ({
         ...m,
@@ -119,6 +140,7 @@ function ClinicalChatContent() {
     if (exists) {
       deepLinkHandled.current = true;
       setSelectedPatientId(deepLinkPatientId);
+      setSidebarOpen(false);
       void loadSession(deepLinkPatientId);
     } else if (!patientsLoading) {
       deepLinkHandled.current = true;
@@ -130,7 +152,38 @@ function ClinicalChatContent() {
 
   const handleSelectPatient = (id: string) => {
     setSelectedPatientId(id);
+    setSidebarOpen(false);
     void loadSession(id);
+  };
+
+  const handleNewConversation = async () => {
+    if (!selectedPatientId || clearing || sending) return;
+    const confirmed = window.confirm(
+      "Iniciar nova conversa? O histórico deste paciente será apagado e não poderá ser recuperado.",
+    );
+    if (!confirmed) return;
+
+    setClearing(true);
+    const res = await clearClinicalChatSession(selectedPatientId);
+    setClearing(false);
+
+    if (!res.success) {
+      toast.error(res.error ?? "Não foi possível iniciar nova conversa.");
+      return;
+    }
+
+    setMessages([]);
+    setSessionMeta((prev) =>
+      prev
+        ? { ...prev, messageCount: 0 }
+        : {
+            aiContextMessageLimit: CHAT_HISTORY_MESSAGES,
+            storedMessageLimit: CHAT_STORED_MESSAGES_MAX,
+            retentionMonths: CHAT_RETENTION_MONTHS,
+            messageCount: 0,
+          },
+    );
+    toast.success("Nova conversa iniciada.");
   };
 
   const handleSend = async (payload: {
@@ -244,15 +297,46 @@ function ClinicalChatContent() {
       description="Converse com IA sobre o histórico real de cada paciente, usando as evoluções do prontuário."
       upsellMessage="Disponível no plano PRO. Faça upgrade para discutir casos com contexto completo das evoluções."
     >
-      <div className="flex h-[calc(100dvh-3.5rem)] min-h-[480px] flex-col overflow-hidden bg-slate-100/80 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex-row">
-        <PatientChatSidebar
-          patients={patients}
-          selectedPatientId={selectedPatientId}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onSelectPatient={handleSelectPatient}
-          loading={patientsLoading}
-        />
+      <div className="relative flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col overflow-hidden bg-slate-100/80 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex-row">
+        {/* Desktop: coluna fixa */}
+        <div className="hidden h-full min-h-0 shrink-0 md:flex md:w-72 lg:w-80">
+          <PatientChatSidebar {...sidebarProps} onSelectPatient={handleSelectPatient} />
+        </div>
+
+        {/* Mobile: lista de pacientes — visível desde o início até escolher um paciente */}
+        {sidebarOpen || !selectedPatientId ? (
+          <>
+            {selectedPatientId ? (
+              <button
+                type="button"
+                className="fixed inset-0 z-40 bg-slate-950/30 backdrop-blur-[1px] dark:bg-black/50 md:hidden"
+                aria-label="Fechar lista de pacientes"
+                onClick={() => setSidebarOpen(false)}
+              />
+            ) : null}
+            <div
+              className={cn(
+                "fixed z-50 flex min-h-0 flex-col shadow-2xl md:hidden",
+                "top-[calc(3.5rem+env(safe-area-inset-top,0px))]",
+                "bottom-[max(0.75rem,env(safe-area-inset-bottom))]",
+                "overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900",
+                selectedPatientId
+                  ? "left-3 w-[min(calc(100vw-1.5rem),20rem)]"
+                  : "inset-x-3",
+              )}
+              role="dialog"
+              aria-modal={!!selectedPatientId}
+              aria-label="Lista de pacientes"
+            >
+              <PatientChatSidebar
+                {...sidebarProps}
+                onSelectPatient={handleSelectPatient}
+                onClose={selectedPatientId ? () => setSidebarOpen(false) : undefined}
+                className="h-full w-full border-0 bg-transparent dark:bg-transparent"
+              />
+            </div>
+          </>
+        ) : null}
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           {!selectedPatientId ? (
@@ -267,6 +351,14 @@ function ClinicalChatContent() {
                 Selecione um paciente na lista para conversar sobre o caso com base nas
                 evoluções, com referências quando relevante.
               </p>
+              <Button
+                type="button"
+                className="mt-6 gap-2 bg-green-600 hover:bg-green-700 md:hidden"
+                onClick={() => setSidebarOpen(true)}
+              >
+                <Users className="h-4 w-4" aria-hidden />
+                Escolher paciente
+              </Button>
             </div>
           ) : sessionLoading ? (
             <div className="flex flex-1 items-center justify-center">
@@ -279,12 +371,16 @@ function ClinicalChatContent() {
                 evolutionCount={evolutionCount}
                 messages={messages}
                 thinking={sending}
+                onOpenPatients={() => setSidebarOpen(true)}
+                onNewConversation={handleNewConversation}
+                clearing={clearing}
               />
               <PatientChatInput
                 disabled={sessionLoading}
                 sending={sending}
                 maxAudioSeconds={maxAudioSeconds}
                 evidenceQuota={evidenceQuota}
+                sessionMeta={sessionMeta}
                 onSend={handleSend}
               />
             </>

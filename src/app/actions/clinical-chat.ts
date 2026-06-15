@@ -8,6 +8,12 @@ import {
   type ClinicalChatCitation,
 } from "@/lib/clinical-chat/citations";
 import { getClinicalChatEvidenceQuota } from "@/lib/clinical-chat/evidence-quota";
+import {
+  CHAT_HISTORY_MESSAGES,
+  CHAT_RETENTION_MONTHS,
+  CHAT_STORED_MESSAGES_MAX,
+} from "@/lib/clinical-chat/constants";
+import { pruneClinicalChatMessages } from "@/lib/clinical-chat/retention";
 
 export type { ClinicalChatCitation };
 
@@ -48,8 +54,20 @@ export type GetClinicalChatSessionResult =
       patient: { id: string; name: string; evolutionCount: number };
       messages: ClinicalChatMessageItem[];
       sessionId: string | null;
+      meta: ClinicalChatSessionMeta;
     }
   | { success: false; error: string };
+
+export type ClearClinicalChatSessionResult =
+  | { success: true }
+  | { success: false; error: string };
+
+export type ClinicalChatSessionMeta = {
+  aiContextMessageLimit: number;
+  storedMessageLimit: number;
+  retentionMonths: number;
+  messageCount: number;
+};
 
 async function getAuthenticatedDbUser() {
   const supabase = await createSupabaseServerClient();
@@ -139,9 +157,16 @@ export async function getClinicalChatSession(
 
     const session = await prisma.patientChatSession.findUnique({
       where: { userId_patientId: { userId: dbUser.id, patientId } },
-      select: {
-        id: true,
-        messages: {
+      select: { id: true },
+    });
+
+    if (session?.id) {
+      await pruneClinicalChatMessages(session.id);
+    }
+
+    const storedMessages = session?.id
+      ? await prisma.patientChatMessage.findMany({
+          where: { sessionId: session.id },
           orderBy: { createdAt: "asc" },
           select: {
             id: true,
@@ -150,11 +175,10 @@ export async function getClinicalChatSession(
             createdAt: true,
             citations: true,
           },
-        },
-      },
-    });
+        })
+      : [];
 
-    const messages: ClinicalChatMessageItem[] = (session?.messages ?? []).map((m) => ({
+    const messages: ClinicalChatMessageItem[] = storedMessages.map((m) => ({
       id: m.id,
       role: m.role === "assistant" ? "assistant" : "user",
       content: m.content,
@@ -172,6 +196,12 @@ export async function getClinicalChatSession(
       },
       messages,
       sessionId: session?.id ?? null,
+      meta: {
+        aiContextMessageLimit: CHAT_HISTORY_MESSAGES,
+        storedMessageLimit: CHAT_STORED_MESSAGES_MAX,
+        retentionMonths: CHAT_RETENTION_MONTHS,
+        messageCount: messages.length,
+      },
     };
   } catch (error) {
     console.error("[getClinicalChatSession]", error);
@@ -198,5 +228,37 @@ export async function fetchClinicalChatEvidenceQuota(): Promise<GetClinicalChatE
   } catch (error) {
     console.error("[fetchClinicalChatEvidenceQuota]", error);
     return { success: false, error: "Erro ao carregar cota de evidências." };
+  }
+}
+
+/** Apaga a thread do chat com o paciente (nova conversa). */
+export async function clearClinicalChatSession(
+  patientId: string,
+): Promise<ClearClinicalChatSessionResult> {
+  try {
+    const dbUser = await getAuthenticatedDbUser();
+    if (!dbUser?.id) {
+      return { success: false, error: "Não autenticado." };
+    }
+    if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+      return { success: false, error: "Chat clínico disponível no plano PRO." };
+    }
+
+    const owned = await prisma.patient.findFirst({
+      where: { id: patientId, userId: dbUser.id },
+      select: { id: true },
+    });
+    if (!owned) {
+      return { success: false, error: "Paciente não encontrado." };
+    }
+
+    await prisma.patientChatSession.deleteMany({
+      where: { userId: dbUser.id, patientId },
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("[clearClinicalChatSession]", error);
+    return { success: false, error: "Erro ao iniciar nova conversa." };
   }
 }

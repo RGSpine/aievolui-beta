@@ -1,7 +1,8 @@
 "use client";
 
-import { MessageCircle, Search } from "lucide-react";
+import { MessageCircle, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CARD_ENTITY_NAME_CLASS } from "@/lib/card-entity-name";
 import type { ClinicalChatPatientItem } from "@/app/actions/clinical-chat";
@@ -13,6 +14,8 @@ type PatientChatSidebarProps = {
   onSearchChange: (q: string) => void;
   onSelectPatient: (id: string) => void;
   loading?: boolean;
+  className?: string;
+  onClose?: () => void;
 };
 
 function patientInitial(name: string): string {
@@ -27,6 +30,8 @@ export function PatientChatSidebar({
   onSearchChange,
   onSelectPatient,
   loading = false,
+  className,
+  onClose,
 }: PatientChatSidebarProps) {
   const q = searchQuery.trim().toLowerCase();
   const filtered = q
@@ -34,13 +39,32 @@ export function PatientChatSidebar({
     : patients;
 
   return (
-    <aside className="flex h-full w-full shrink-0 flex-col border-r border-slate-200/90 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/50 md:w-72 lg:w-80">
+    <aside
+      className={cn(
+        "flex h-full min-h-0 w-full shrink-0 flex-col border-r border-slate-200/90 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/50 md:w-72 lg:w-80",
+        className,
+      )}
+    >
       <div className="border-b border-slate-200/90 bg-white/60 p-3.5 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/60">
-        <div className="mb-3 flex items-center gap-2">
-          <MessageCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-            Pacientes evoluídos
-          </p>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <MessageCircle className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              Pacientes evoluídos
+            </p>
+          </div>
+          {onClose ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 shrink-0 md:hidden"
+              onClick={onClose}
+              aria-label="Fechar lista de pacientes"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          ) : null}
         </div>
         <div className="relative">
           <Search
