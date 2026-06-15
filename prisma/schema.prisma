@@ -201,6 +201,10 @@ model User {
    * Despesas fixas recorrentes do consultório.
    */
   recurringExpenses           RecurringExpense[]
+  /**
+   * Sessões do chat clínico por paciente (PRO).
+   */
+  patientChatSessions         PatientChatSession[]
 
   accounts Account[]
   sessions Session[]
@@ -245,6 +249,10 @@ model Patient {
   id                      String                   @id @default(uuid())
   userId                  String?
   name                    String
+  /**
+   * Placeholder interno da agenda Google — não aparece em listas clínicas (documentos, pacientes).
+   */
+  agendaOnly              Boolean                  @default(false) @map("agenda_only")
   age                     String?
   diagnosis               String?
   history                 String?                  @db.Text
@@ -264,10 +272,47 @@ model Patient {
   appointments            Appointment[]
   patientServicePurchases PatientServicePurchase[]
   financialTransactions   FinancialTransaction[]
+  chatSession             PatientChatSession?
 
   @@index([userId])
+  @@index([userId, agendaOnly])
   @@index([name])
   @@index([lastVisit])
+}
+
+/**
+ * Uma thread de chat clínico por profissional + paciente (PRO).
+ */
+model PatientChatSession {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  patientId String   @unique @map("patient_id")
+  title     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  patient  Patient              @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  messages PatientChatMessage[]
+
+  @@unique([userId, patientId])
+  @@index([userId, updatedAt])
+  @@map("patient_chat_session")
+}
+
+model PatientChatMessage {
+  id        String   @id @default(cuid())
+  sessionId String   @map("session_id")
+  role      String // "user" | "assistant"
+  content   String   @db.Text
+  citations Json?
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  session PatientChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("patient_chat_message")
 }
 
 // Métricas clínicas estruturadas para a "Evolução Visual" do paciente

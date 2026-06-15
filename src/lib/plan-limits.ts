@@ -235,6 +235,19 @@ export function canUseFinanceAssistant(
 }
 
 /**
+ * Chat clínico por paciente (contexto das evoluções + IA): apenas PRO.
+ */
+export function canUsePatientClinicalChat(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  if (isInfluencer) return true;
+  return userPlan === "PRO";
+}
+
+/**
  * Suporte prioritário (WhatsApp direto): apenas PRO.
  */
 export function canUsePrioritySupport(
@@ -261,6 +274,32 @@ export function canAccessPatientDocumentsTab(
 
 /** Limite mensal de documentos gerados por IA no plano FREE (mês civil UTC). */
 export const FREE_AI_DOCUMENTS_PER_MONTH = 5;
+
+/**
+ * Buscas de evidência externa (PubMed/Perplexity) no chat clínico PRO — mês civil UTC.
+ * Cada resposta do assistente que consultou literatura conta 1 (não cada chamada Perplexity).
+ */
+export const PRO_CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH = 40;
+
+/** Limite efetivo (env `CLINICAL_CHAT_EVIDENCE_MONTHLY_LIMIT` sobrescreve o padrão). */
+export function getClinicalChatEvidenceMonthlyLimit(): number {
+  const raw = process.env.CLINICAL_CHAT_EVIDENCE_MONTHLY_LIMIT?.trim();
+  if (raw) {
+    const n = parseInt(raw, 10);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return PRO_CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH;
+}
+
+/** Dono da plataforma e influenciadores: sem teto de buscas de evidência. */
+export function isClinicalChatEvidenceQuotaUnlimited(
+  email?: string | null,
+  isInfluencer?: boolean,
+): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  if (isInfluencer) return true;
+  return false;
+}
 
 export function isFreePlanForDocumentQuota(
   userPlan: string | null | undefined,

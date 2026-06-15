@@ -137,6 +137,12 @@ export const DOCUMENT_GENERATION_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 60,
 };
 
+/** Chat clínico por paciente — por utilizador. */
+export const CLINICAL_CHAT_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 8,
+  windowSeconds: 60,
+};
+
 /** GET /api/document-share — por IP. */
 export const DOCUMENT_SHARE_REDIRECT_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 45,

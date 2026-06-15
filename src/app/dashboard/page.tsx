@@ -6,7 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, MessageSquareText, FileStack, CalendarDays, Lightbulb, Check, Zap, Crown, Wallet } from "lucide-react";
+import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, MessageSquareText, FileStack, CalendarDays, Lightbulb, Check, Zap, Crown, Wallet, Bot } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
@@ -371,6 +371,27 @@ function DashboardContent() {
               </Link>
             </CardContent>
           </Card>
+
+          {plan === "PRO" ? (
+            <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+              <CardHeader className="text-center">
+                <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+                  <Bot className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  Chat clínico
+                </CardTitle>
+                <CardDescription className="text-slate-600 dark:text-slate-400">
+                  Converse com IA sobre cada paciente usando evoluções, resumo e exames da pasta
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Link href="/dashboard/clinical-chat">
+                  <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                    Abrir chat
+                  </Button>
+                </Link>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {/* Card Agenda */}
           <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">

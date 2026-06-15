@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import {
   canAnalyzeImages,
   canUseFinanceAssistant,
+  canUsePatientClinicalChat,
   canUsePrioritySupport,
   canUseVisionInDocumentMerge,
   canUseVoiceAgenda,
@@ -121,6 +122,8 @@ export interface GetMyPlanLimitsResult {
   canUseVoiceAgenda?: boolean;
   /** PRO — agente financeiro com IA. */
   canUseFinanceAssistant?: boolean;
+  /** PRO — chat clínico por paciente com contexto das evoluções. */
+  canUsePatientClinicalChat?: boolean;
   /** PRO — suporte prioritário via WhatsApp. */
   canUsePrioritySupport?: boolean;
   userName?: string | null;
@@ -258,6 +261,11 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
         canUseVisionInDocumentMerge(dbUser.plan, dbUser.email, dbUser.isInfluencer),
       canUseVoiceAgenda: canUseVoiceAgenda(dbUser.plan, dbUser.email, dbUser.isInfluencer),
       canUseFinanceAssistant: canUseFinanceAssistant(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer,
+      ),
+      canUsePatientClinicalChat: canUsePatientClinicalChat(
         dbUser.plan,
         dbUser.email,
         dbUser.isInfluencer,

@@ -15,6 +15,7 @@ import {
   Activity,
   User,
   MessageSquareText,
+  Bot,
   Sparkles,
   Lightbulb,
   Wallet,
@@ -43,6 +44,7 @@ const NAV_ICONS: Record<
   activity: Activity,
   user: User,
   message: MessageSquareText,
+  bot: Bot,
   sparkles: Sparkles,
   lightbulb: Lightbulb,
 };

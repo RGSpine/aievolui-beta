@@ -14,12 +14,20 @@ import {
   Trash2,
   Stethoscope,
   ListChecks,
+  Bot,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { getMyPlanLimits } from "@/app/actions/billing";
 import { getMyPatients, deletePatient, type PatientWithLastEvolution } from "@/app/actions/patient";
+import {
+  CARD_ENTITY_HEADER_ROW_CLASS,
+  CARD_ENTITY_NAME_CLASS,
+  CARD_ENTITY_TEXT_COLUMN_CLASS,
+} from "@/lib/card-entity-name";
 
 type SortOption = 'alphabetical' | 'oldest' | 'newest';
 
@@ -34,6 +42,15 @@ export default function PatientsPage() {
     patientName: "",
   });
   const [isDeleting, setIsDeleting] = useState(false);
+  const [canUseClinicalChat, setCanUseClinicalChat] = useState(false);
+
+  useEffect(() => {
+    void getMyPlanLimits().then((r) => {
+      if (r.success) {
+        setCanUseClinicalChat(r.canUsePatientClinicalChat === true);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const loadPatients = async () => {
@@ -140,12 +157,22 @@ export default function PatientsPage() {
               Visualize e gerencie as evoluções dos seus pacientes
             </p>
           </div>
-          <Link href="/dashboard/new-evolution" className="w-full shrink-0 sm:w-auto">
-            <Button className="w-full gap-2 bg-blue-600 text-white hover:bg-blue-700 sm:w-auto">
-              <Plus className="h-4 w-4 shrink-0" aria-hidden />
-              Nova Evolução
-            </Button>
-          </Link>
+          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+            <Link href="/dashboard/new-evolution" className="w-full sm:w-auto">
+              <Button className="w-full gap-2 bg-blue-600 text-white hover:bg-blue-700 sm:w-auto">
+                <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                Nova Evolução
+              </Button>
+            </Link>
+            {canUseClinicalChat ? (
+              <Link href="/dashboard/clinical-chat" className="w-full sm:w-auto">
+                <Button className="w-full gap-2 bg-green-600 text-white hover:bg-green-700 sm:w-auto">
+                  <Bot className="h-4 w-4 shrink-0" aria-hidden />
+                  Chat clínico
+                </Button>
+              </Link>
+            ) : null}
+          </div>
         </div>
 
         {/* Estatísticas */}
@@ -273,14 +300,19 @@ export default function PatientsPage() {
               >
                 <Link href={`/dashboard/patients/${patient.id}`} className="block cursor-pointer">
                   <CardHeader className="pb-2">
-                    <div className="flex items-center gap-3">
+                    <div className={CARD_ENTITY_HEADER_ROW_CLASS}>
                       <div className="w-12 h-12 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0">
                         <span className="text-blue-400 font-semibold text-lg">
                           {patient.name.charAt(0).toUpperCase()}
                         </span>
                       </div>
-                      <div className="flex-1 min-w-0 overflow-hidden">
-                        <CardTitle className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <div className={CARD_ENTITY_TEXT_COLUMN_CLASS}>
+                        <CardTitle
+                          className={cn(
+                            CARD_ENTITY_NAME_CLASS,
+                            "text-base text-slate-900 dark:text-slate-100",
+                          )}
+                        >
                           {patient.name}
                         </CardTitle>
                         {patient.diagnosis && (

@@ -1,0 +1,202 @@
+"use server";
+
+import { prisma } from "@/lib/prisma";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { canUsePatientClinicalChat } from "@/lib/plan-limits";
+import {
+  sanitizeClinicalChatCitations,
+  type ClinicalChatCitation,
+} from "@/lib/clinical-chat/citations";
+import { getClinicalChatEvidenceQuota } from "@/lib/clinical-chat/evidence-quota";
+
+export type { ClinicalChatCitation };
+
+export type ClinicalChatPatientItem = {
+  id: string;
+  name: string;
+  evolutionCount: number;
+  lastVisit: Date | null;
+  clinicalSummary: string | null;
+};
+
+export type ClinicalChatMessageItem = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: Date;
+  citations?: ClinicalChatCitation[];
+};
+
+export type ListClinicalChatPatientsResult =
+  | { success: true; patients: ClinicalChatPatientItem[] }
+  | { success: false; error: string };
+
+export type ClinicalChatEvidenceQuotaItem = {
+  usedThisMonth: number;
+  limitThisMonth: number | null;
+  remaining: number | null;
+  unlimited: boolean;
+};
+
+export type GetClinicalChatEvidenceQuotaResult =
+  | { success: true; quota: ClinicalChatEvidenceQuotaItem }
+  | { success: false; error: string };
+
+export type GetClinicalChatSessionResult =
+  | {
+      success: true;
+      patient: { id: string; name: string; evolutionCount: number };
+      messages: ClinicalChatMessageItem[];
+      sessionId: string | null;
+    }
+  | { success: false; error: string };
+
+async function getAuthenticatedDbUser() {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user: authUser },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !authUser) return null;
+
+  return prisma.user.findFirst({
+    where: {
+      OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
+    },
+    select: { id: true, plan: true, email: true, isInfluencer: true },
+  });
+}
+
+/** Pacientes com pelo menos uma evolução — sidebar do chat clínico. */
+export async function listClinicalChatPatients(): Promise<ListClinicalChatPatientsResult> {
+  try {
+    const dbUser = await getAuthenticatedDbUser();
+    if (!dbUser?.id) {
+      return { success: false, error: "Não autenticado." };
+    }
+    if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+      return { success: false, error: "Chat clínico disponível no plano PRO." };
+    }
+
+    const rows = await prisma.patient.findMany({
+      where: {
+        userId: dbUser.id,
+        evolutions: { some: {} },
+      },
+      select: {
+        id: true,
+        name: true,
+        lastVisit: true,
+        clinicalSummary: true,
+        _count: { select: { evolutions: true } },
+      },
+      orderBy: { name: "asc" },
+    });
+
+    return {
+      success: true,
+      patients: rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        evolutionCount: p._count.evolutions,
+        lastVisit: p.lastVisit,
+        clinicalSummary: p.clinicalSummary,
+      })),
+    };
+  } catch (error) {
+    console.error("[listClinicalChatPatients]", error);
+    return { success: false, error: "Erro ao carregar pacientes." };
+  }
+}
+
+/** Thread existente de um paciente (se houver). */
+export async function getClinicalChatSession(
+  patientId: string,
+): Promise<GetClinicalChatSessionResult> {
+  try {
+    const dbUser = await getAuthenticatedDbUser();
+    if (!dbUser?.id) {
+      return { success: false, error: "Não autenticado." };
+    }
+    if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+      return { success: false, error: "Chat clínico disponível no plano PRO." };
+    }
+
+    const patient = await prisma.patient.findFirst({
+      where: { id: patientId, userId: dbUser.id },
+      select: {
+        id: true,
+        name: true,
+        _count: { select: { evolutions: true } },
+      },
+    });
+    if (!patient) {
+      return { success: false, error: "Paciente não encontrado." };
+    }
+    if (patient._count.evolutions < 1) {
+      return { success: false, error: "Paciente sem evoluções registradas." };
+    }
+
+    const session = await prisma.patientChatSession.findUnique({
+      where: { userId_patientId: { userId: dbUser.id, patientId } },
+      select: {
+        id: true,
+        messages: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            role: true,
+            content: true,
+            createdAt: true,
+            citations: true,
+          },
+        },
+      },
+    });
+
+    const messages: ClinicalChatMessageItem[] = (session?.messages ?? []).map((m) => ({
+      id: m.id,
+      role: m.role === "assistant" ? "assistant" : "user",
+      content: m.content,
+      createdAt: m.createdAt,
+      citations:
+        m.role === "assistant" ? sanitizeClinicalChatCitations(m.citations) : undefined,
+    }));
+
+    return {
+      success: true,
+      patient: {
+        id: patient.id,
+        name: patient.name,
+        evolutionCount: patient._count.evolutions,
+      },
+      messages,
+      sessionId: session?.id ?? null,
+    };
+  } catch (error) {
+    console.error("[getClinicalChatSession]", error);
+    return { success: false, error: "Erro ao carregar conversa." };
+  }
+}
+
+/** Cota mensal de buscas de evidência (Perplexity/PubMed) — mês civil UTC. */
+export async function fetchClinicalChatEvidenceQuota(): Promise<GetClinicalChatEvidenceQuotaResult> {
+  try {
+    const dbUser = await getAuthenticatedDbUser();
+    if (!dbUser?.id) {
+      return { success: false, error: "Não autenticado." };
+    }
+    if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+      return { success: false, error: "Chat clínico disponível no plano PRO." };
+    }
+    const quota = await getClinicalChatEvidenceQuota(
+      dbUser.id,
+      dbUser.email,
+      dbUser.isInfluencer,
+    );
+    return { success: true, quota };
+  } catch (error) {
+    console.error("[fetchClinicalChatEvidenceQuota]", error);
+    return { success: false, error: "Erro ao carregar cota de evidências." };
+  }
+}

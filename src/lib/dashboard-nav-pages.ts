@@ -21,6 +21,7 @@ export type DashboardNavIcon =
   | "activity"
   | "user"
   | "message"
+  | "bot"
   | "sparkles"
   | "lightbulb";
 
@@ -49,6 +50,12 @@ export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
     title: "Pacientes",
     description: "Lista, fichas e histórico de evoluções",
     icon: "users",
+  },
+  {
+    href: "/dashboard/clinical-chat",
+    title: "Chat clínico",
+    description: "Converse sobre o caso de cada paciente com IA",
+    icon: "bot",
   },
   {
     href: "/dashboard/agenda",
