@@ -44,6 +44,12 @@ import {
   type AdminStats,
   type ContactExport
 } from "@/app/actions/admin";
+import {
+  CARD_ENTITY_HEADER_ROW_CLASS,
+  CARD_ENTITY_NAME_CLASS,
+  CARD_ENTITY_TEXT_COLUMN_CLASS,
+} from "@/lib/card-entity-name";
+import { cn } from "@/lib/utils";
 
 type BillingPlanLabel = "FREE" | "STARTER" | "PRO";
 
@@ -673,7 +679,7 @@ export default function AdminDashboard() {
               >
                 {/* Header: Avatar e Nome */}
                 <CardHeader className="pb-3">
-                  <div className="flex items-center gap-3">
+                  <div className={CARD_ENTITY_HEADER_ROW_CLASS}>
                     <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center overflow-hidden flex-shrink-0">
                       {user.avatarUrl || user.image ? (
                         <img 
@@ -685,11 +691,16 @@ export default function AdminDashboard() {
                         <UserIcon className="h-6 w-6 text-slate-500" />
                       )}
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <CardTitle className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <div className={CARD_ENTITY_TEXT_COLUMN_CLASS}>
+                      <CardTitle
+                        className={cn(
+                          CARD_ENTITY_NAME_CLASS,
+                          "text-base text-slate-900 dark:text-slate-100",
+                        )}
+                      >
                         {user.name || "Sem nome"}
                       </CardTitle>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 break-words">
                         {user.profession || "Profissão não informada"}
                       </p>
                     </div>

@@ -251,13 +251,13 @@ export function HomeLandingContent() {
       <section className="relative bg-gradient-to-b from-slate-200 via-blue-100 to-slate-50 px-4 pt-16 pb-12 dark:from-slate-900 dark:via-blue-950 dark:to-slate-950 md:pt-24 md:pb-16">
         <div className="container mx-auto max-w-4xl text-center">
           <h1 className="mb-4 text-4xl leading-tight font-bold text-slate-900 md:text-6xl dark:text-white">
-            Evolua seus atendimentos.
+            Faça seus atendimentos.
             <br />
             <span className="text-blue-600 dark:text-blue-400">Deixe a burocracia com a IA.</span>
           </h1>
           <p className="mx-auto mb-8 max-w-2xl text-lg leading-relaxed text-slate-600 md:text-xl dark:text-slate-300">
-            Grave o áudio da consulta e receba o prontuário e o resumo clínico estruturados em segundos. Mais foco no
-            paciente, menos tempo no teclado.
+            Com áudios rápidos e imagens fáceis, você cria prontuários e documentos, cuida da sua agenda e do
+            financeiro e ainda discute casos. Mais foco no paciente, menos foco na tela e no teclado.
           </p>
           <div className="mb-10 flex w-full max-w-xl flex-col items-center gap-5 mx-auto">
             <Link href="/login" className="w-full">

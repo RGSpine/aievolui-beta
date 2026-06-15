@@ -21,7 +21,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2, Sparkles, Download, FileImage, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { premiumFeatureUpsellPath } from "@/lib/premium-feature-upsell";
 import { VisualProgressUPlotMetricPanel } from "@/components/dashboard/VisualProgressUPlotMetricPanel";
 
 type PatientMetric = {
@@ -68,6 +70,7 @@ export function VisualProgress({
   canGenerateFromText = false,
   canAnalyzeExamFile = false,
 }: VisualProgressProps) {
+  const router = useRouter();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
@@ -148,7 +151,7 @@ export function VisualProgress({
 
   const handleGenerateFromSkillText = async () => {
     if (!canGenerateFromText) {
-      toast.error("Disponível a partir do plano STARTER.");
+      router.push(premiumFeatureUpsellPath("visual-evolution"));
       return;
     }
     const text = smartAnalysisText.trim();
@@ -365,7 +368,10 @@ export function VisualProgress({
   };
 
   const handleShareWhatsApp = async () => {
-    if (!canShare) return;
+    if (!canShare) {
+      router.push(premiumFeatureUpsellPath("visual-evolution"));
+      return;
+    }
     try {
       setSharing(true);
       const dataUrl = await exportChartsDataUrl("png");
@@ -618,7 +624,7 @@ export function VisualProgress({
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              disabled={!canGenerateFromText || generatingFromText || generatingFromFile}
+              disabled={generatingFromText || generatingFromFile}
               onClick={handleGenerateFromSkillText}
               className="bg-green-600 hover:bg-green-700 text-white gap-2"
             >
@@ -631,8 +637,14 @@ export function VisualProgress({
             </Button>
             <Button
               type="button"
-              disabled={!canAnalyzeExamFile || generatingFromText || generatingFromFile}
-              onClick={() => fileSkillInputRef.current?.click()}
+              disabled={generatingFromText || generatingFromFile}
+              onClick={() => {
+                if (!canAnalyzeExamFile) {
+                  router.push(premiumFeatureUpsellPath("exam-folder-upload"));
+                  return;
+                }
+                fileSkillInputRef.current?.click();
+              }}
               className="bg-slate-800 hover:bg-slate-900 text-white dark:bg-slate-200 dark:hover:bg-white dark:text-slate-900 gap-2"
             >
               {generatingFromFile ? (
@@ -780,23 +792,21 @@ export function VisualProgress({
                 <Download className="h-4 w-4" />
                 {exporting === "jpeg" ? "Exportando..." : "Baixar JPEG"}
               </Button>
-              {canShare && (
-                <Button
-                  type="button"
-                  onClick={handleShareWhatsApp}
-                  disabled={exporting !== null || sharing}
-                  className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
-                >
-                  {sharing ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Preparando...
-                    </>
-                  ) : (
-                    "Compartilhar no WhatsApp"
-                  )}
-                </Button>
-              )}
+              <Button
+                type="button"
+                onClick={handleShareWhatsApp}
+                disabled={exporting !== null || sharing}
+                className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
+              >
+                {sharing ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Preparando...
+                  </>
+                ) : (
+                  "Compartilhar no WhatsApp"
+                )}
+              </Button>
             </div>
 
             {/* Gráficos (alvo da exportação) */}

@@ -10,10 +10,16 @@ import {
   canUseVisionInDocumentMerge,
   canUseVoiceAgenda,
   getPlanLimits,
+  FREE_AI_DOCUMENTS_PER_MONTH,
+  isFreePlanForDocumentQuota,
   isPlatformOwnerEmail,
   resolveSessionEmail,
   type PlanLimits,
 } from "@/lib/plan-limits";
+import {
+  effectiveMonthlyEvolutionCount,
+  type PlanUsageMetrics,
+} from "@/lib/plan-usage-banner";
 
 export type PlanType = "FREE" | "STARTER" | "PRO";
 
@@ -142,6 +148,8 @@ export interface DashboardData {
   totalEvolutions: number;
   /** Limite por gravação (minutos); `Infinity` para super-admin. */
   maxAudioMinutes: number;
+  /** Uso vs limites numéricos (banner preventivo no dashboard). */
+  usage: PlanUsageMetrics;
 }
 
 export interface GetDashboardDataResult {
@@ -175,6 +183,9 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
         email: true,
         role: true,
         isInfluencer: true,
+        evolutionCount: true,
+        evolutionCountResetAt: true,
+        patientCount: true,
       },
     });
 
@@ -197,12 +208,30 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
 
     const isAdmin = hasAdminRole(dbUser.role, sessionEmail);
 
-    const [totalPatients, totalEvolutions] = await Promise.all([
+    const [totalPatients, totalEvolutions, documentsUsedThisMonth] = await Promise.all([
       prisma.patient.count({ where: { userId: dbUser.id } }),
       prisma.evolution.count({ where: { patient: { userId: dbUser.id } } }),
+      isFreePlanForDocumentQuota(dbUser.plan, sessionEmail, dbUser.isInfluencer)
+        ? prisma.patientExam.count({
+            where: {
+              source: "AI_GENERATED",
+              patient: { userId: dbUser.id },
+              createdAt: {
+                gte: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)),
+                lte: new Date(
+                  Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 0, 23, 59, 59, 999),
+                ),
+              },
+            },
+          })
+        : Promise.resolve(null),
     ]);
 
     const limits = getPlanLimits(dbUser.plan, sessionEmail, dbUser.isInfluencer);
+    const evolutionsUsedThisMonth = effectiveMonthlyEvolutionCount(
+      dbUser.evolutionCount,
+      dbUser.evolutionCountResetAt,
+    );
 
     return {
       success: true,
@@ -214,6 +243,15 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
         totalPatients,
         totalEvolutions,
         maxAudioMinutes: limits.maxAudioMinutes,
+        usage: {
+          evolutionsUsedThisMonth,
+          evolutionsLimit: limits.maxEvolutions,
+          patientsUsed: dbUser.patientCount,
+          patientsLimit: limits.maxPatients,
+          documentsUsedThisMonth,
+          documentsLimit:
+            documentsUsedThisMonth != null ? FREE_AI_DOCUMENTS_PER_MONTH : null,
+        },
       },
     };
   } catch (error) {

@@ -5,6 +5,7 @@ import { Loader2, Mic, Pause, Play, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
+import { PlanLimitUpgradeModal } from "@/components/PlanLimitUpgradeModal";
 import {
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
@@ -14,6 +15,8 @@ import {
   startMediaRecorder,
   stopMediaRecorderSafely,
 } from "@/lib/media-recorder-safe";
+import { formatAudioLimitPhraseFromSeconds } from "@/lib/plan-limits";
+import type { PlanType } from "@/lib/plan-limits";
 import { cn } from "@/lib/utils";
 
 export type AgendaAudioRecorderProps = {
@@ -24,6 +27,8 @@ export type AgendaAudioRecorderProps = {
   onProcessingCancel?: () => void;
   exampleText?: string;
   onAudioReady: (blob: Blob, durationSec: number) => void | Promise<void>;
+  /** Plano atual — usado no modal de upgrade ao atingir o teto de gravação. */
+  currentPlan?: PlanType;
 };
 
 /**
@@ -38,11 +43,13 @@ export function AgendaAudioRecorder({
   onProcessingCancel,
   exampleText,
   onAudioReady,
+  currentPlan = "PRO",
 }: AgendaAudioRecorderProps) {
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [pauseSupported, setPauseSupported] = useState(false);
+  const [audioLimitModalOpen, setAudioLimitModalOpen] = useState(false);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -71,15 +78,22 @@ export function AgendaAudioRecorder({
     setPaused(false);
   }
 
+  function notifyRecordingLimitReached() {
+    toast.warning("Limite de gravação atingido", {
+      description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxSeconds)} por gravação.`,
+    });
+    if (currentPlan !== "PRO") {
+      setAudioLimitModalOpen(true);
+    }
+  }
+
   function startTimer(recorder: MediaRecorder) {
     clearTimer();
     timerRef.current = setInterval(() => {
       elapsedRef.current += 1;
       setElapsed(elapsedRef.current);
       if (elapsedRef.current >= maxSeconds) {
-        toast.warning("Limite de gravação atingido", {
-          description: `Máximo de ${Math.floor(maxSeconds / 60)} minuto(s) por gravação.`,
-        });
+        notifyRecordingLimitReached();
         void finishRecording(recorder);
       }
     }, 1000);
@@ -223,6 +237,7 @@ export function AgendaAudioRecorder({
   const busy = disabled || processing;
 
   return (
+    <>
     <div className="flex flex-col items-center gap-3 w-full">
       {exampleText && !recording && !processing && (
         <p className="text-xs text-slate-500 text-center w-full">{exampleText}</p>
@@ -356,5 +371,14 @@ export function AgendaAudioRecorder({
         </div>
       )}
     </div>
+
+    <PlanLimitUpgradeModal
+      open={audioLimitModalOpen}
+      onClose={() => setAudioLimitModalOpen(false)}
+      kind="audio"
+      currentPlan={currentPlan}
+      audioSeconds={maxSeconds}
+    />
+    </>
   );
 }

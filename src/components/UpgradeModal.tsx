@@ -11,6 +11,8 @@ interface UpgradeModalProps {
   title?: string;
   /** Mensagem amigável (ex: "Você atingiu o limite de evoluções do seu plano.") */
   message?: string;
+  /** Texto do botão principal (padrão: "Ver planos e fazer upgrade") */
+  upgradeLabel?: string;
 }
 
 const DEFAULT_TITLE = "Recurso exclusivo";
@@ -22,6 +24,7 @@ export function UpgradeModal({
   onClose,
   title = DEFAULT_TITLE,
   message = DEFAULT_MESSAGE,
+  upgradeLabel = "Ver planos e fazer upgrade",
 }: UpgradeModalProps) {
   if (!open) return null;
 
@@ -64,7 +67,7 @@ export function UpgradeModal({
         <div className="flex flex-col sm:flex-row gap-3">
           <Link href="/dashboard/planos" className="flex-1">
             <Button className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white">
-              Ver planos
+              {upgradeLabel}
             </Button>
           </Link>
           <Button variant="outline" onClick={onClose} className="sm:w-auto">

@@ -12,6 +12,8 @@ import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
+import { PlanUsageNearLimitBanner } from "@/components/dashboard/PlanUsageNearLimitBanner";
+import { getPlanUsageWarnings, type PlanUsageMetrics } from "@/lib/plan-usage-banner";
 
 function DashboardContent() {
   const router = useRouter();
@@ -26,6 +28,7 @@ function DashboardContent() {
   const [plan, setPlan] = useState<"FREE" | "STARTER" | "PRO" | null>(null);
   /** Minutos por gravação (servidor); default FREE até carregar. */
   const [maxAudioMinutes, setMaxAudioMinutes] = useState(0.5);
+  const [planUsage, setPlanUsage] = useState<PlanUsageMetrics | null>(null);
   const [isOwnerLifetimePro, setIsOwnerLifetimePro] = useState(false);
   /** Última imagem das dicas: zoom por clique até novo clique ou sair da área da figura. */
   const [recordingTipLastImagePinned, setRecordingTipLastImagePinned] =
@@ -46,6 +49,7 @@ function DashboardContent() {
           setIsAdmin(result.data.isAdmin);
           setTotalPatients(result.data.totalPatients);
           setTotalEvolutions(result.data.totalEvolutions);
+          setPlanUsage(result.data.usage);
         } else setPlan("FREE");
       });
       router.replace("/dashboard", { scroll: false });
@@ -67,6 +71,7 @@ function DashboardContent() {
           setIsAdmin(result.data.isAdmin);
           setTotalPatients(result.data.totalPatients);
           setTotalEvolutions(result.data.totalEvolutions);
+          setPlanUsage(result.data.usage);
         } else {
           console.error("[dashboard] getDashboardData erro:", result.error);
           setPlan("FREE");
@@ -86,6 +91,11 @@ function DashboardContent() {
     () => buildRecordingTipSteps(maxAudioMinutes),
     [maxAudioMinutes],
   );
+
+  const planUsageWarnings = useMemo(() => {
+    if (!plan || !planUsage) return [];
+    return getPlanUsageWarnings(plan, planUsage);
+  }, [plan, planUsage]);
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
@@ -141,6 +151,10 @@ function DashboardContent() {
             Sistema inteligente para criação de evoluções clínicas
           </p>
           </div>
+
+        {planUsageWarnings.length > 0 ? (
+          <PlanUsageNearLimitBanner warnings={planUsageWarnings} />
+        ) : null}
 
         {/* Plano atual + link para planos */}
         <div className="mb-6">
@@ -372,26 +386,24 @@ function DashboardContent() {
             </CardContent>
           </Card>
 
-          {plan === "PRO" ? (
-            <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-              <CardHeader className="text-center">
-                <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
-                  <Bot className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                  Chat clínico
-                </CardTitle>
-                <CardDescription className="text-slate-600 dark:text-slate-400">
-                  Converse com IA sobre cada paciente usando evoluções, resumo e exames da pasta
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Link href="/dashboard/clinical-chat">
-                  <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
-                    Abrir chat
-                  </Button>
-                </Link>
-              </CardContent>
-            </Card>
-          ) : null}
+          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+            <CardHeader className="text-center">
+              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+                <Bot className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                Chat clínico
+              </CardTitle>
+              <CardDescription className="text-slate-600 dark:text-slate-400">
+                Converse com IA sobre cada paciente usando evoluções, resumo e exames da pasta
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Link href="/dashboard/clinical-chat">
+                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                  Abrir chat
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
 
           {/* Card Agenda */}
           <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">

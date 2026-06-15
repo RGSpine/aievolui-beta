@@ -17,7 +17,11 @@ import Lottie from "lottie-react";
 import recordingMicAnim from "@/assets/recording-mic.json";
 import Link from "next/link";
 import Image from "next/image";
-import { UpgradeModal } from "@/components/UpgradeModal";
+import { PlanLimitUpgradeModal } from "@/components/PlanLimitUpgradeModal";
+import {
+  detectPlanLimitKindFromError,
+  type PlanLimitKind,
+} from "@/lib/plan-limit-upgrade";
 import {
   EvolutionArtifactsReviewEditor,
   evolutionArtifactsForPersistence,
@@ -232,7 +236,8 @@ function NewEvolutionPage() {
 
   // Modal de sucesso após gerar evolução ("Evolução feita! Agora você deseja:")
   const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
-  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [upgradeLimitKind, setUpgradeLimitKind] = useState<PlanLimitKind | null>(null);
+  const [upgradeLimitPdfGenerated, setUpgradeLimitPdfGenerated] = useState(false);
   const [currentPlan, setCurrentPlan] = useState<"FREE" | "STARTER" | "PRO">("FREE");
   const attendanceDateInputRef = useRef<HTMLInputElement | null>(null);
   const todayIso = new Date().toISOString().split("T")[0]!;
@@ -638,8 +643,10 @@ function NewEvolutionPage() {
           setIsProcessing(true);
           setState("processing");
           toast.warning("Limite de gravação atingido", {
-            description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio. Faça upgrade para gravar mais.`,
+            description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio.`,
           });
+          setUpgradeLimitPdfGenerated(false);
+          setUpgradeLimitKind("audio");
         }
       }, 1000);
       
@@ -745,8 +752,10 @@ function NewEvolutionPage() {
         setIsProcessing(true);
         setState("processing");
         toast.warning("Limite de gravação atingido", {
-          description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio. Faça upgrade para gravar mais.`,
+          description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio.`,
         });
+        setUpgradeLimitPdfGenerated(false);
+        setUpgradeLimitKind("audio");
       }
     }, 1000);
     allowMainLiveSpeechRef.current = true;
@@ -1102,8 +1111,10 @@ function NewEvolutionPage() {
           setIsAddingAudio(false);
           setIsProcessingAdditional(true);
           toast.warning("Limite de gravação atingido", {
-            description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio. Faça upgrade para gravar mais.`,
+            description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio.`,
           });
+          setUpgradeLimitPdfGenerated(false);
+          setUpgradeLimitKind("audio");
         }
       }, 1000);
       
@@ -1248,8 +1259,10 @@ function NewEvolutionPage() {
         setIsAddingAudio(false);
         setIsProcessingAdditional(true);
         toast.warning("Limite de gravação atingido", {
-          description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio. Faça upgrade para gravar mais.`,
+          description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxAudioSecondsRef.current)} de áudio.`,
         });
+        setUpgradeLimitPdfGenerated(false);
+        setUpgradeLimitKind("audio");
       }
     }, 1000);
     allowAdditionalLiveSpeechRef.current = true;
@@ -1695,7 +1708,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
       // Se a evolução não foi salva por limite do plano, mostrar modal de upgrade
       if (result.evolutionError && result.evolutionError.includes("Limite")) {
-        setUpgradeModalOpen(true);
+        const kind =
+          detectPlanLimitKindFromError(result.evolutionError) ?? "evolutions";
+        setUpgradeLimitPdfGenerated(true);
+        setUpgradeLimitKind(kind);
         toast.warning("PDF gerado, mas o histórico não foi atualizado.", {
           description: result.evolutionError,
         });
@@ -2665,11 +2681,16 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         </div>
       )}
 
-      <UpgradeModal
-        open={upgradeModalOpen}
-        onClose={() => setUpgradeModalOpen(false)}
-        title="Limite atingido"
-        message="Você atingiu o limite de evoluções do seu plano. O PDF foi gerado, mas a evolução não foi salva no histórico. Faça upgrade para continuar."
+      <PlanLimitUpgradeModal
+        open={upgradeLimitKind !== null}
+        onClose={() => {
+          setUpgradeLimitKind(null);
+          setUpgradeLimitPdfGenerated(false);
+        }}
+        kind={upgradeLimitKind}
+        currentPlan={currentPlan}
+        audioSeconds={maxAudioSecondsRef.current}
+        pdfGenerated={upgradeLimitPdfGenerated}
       />
     </div>
   );

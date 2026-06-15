@@ -140,20 +140,22 @@ export default function SuportePage() {
         ) : null}
 
         {!planLoading && !canUsePrioritySupport ? (
-          <Card className="mb-6 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <CardContent className="py-5">
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                <Badge className="mr-2 border-green-500/30 bg-green-500/15 text-green-800 dark:text-green-300">
-                  PRO
-                </Badge>
-                Assinantes PRO têm suporte prioritário via WhatsApp com resposta{" "}
-                {PRO_PRIORITY_SUPPORT_SLA_LABEL}.{" "}
-                <Link href="/dashboard/planos" className="font-medium text-green-700 underline dark:text-green-400">
-                  Ver planos
-                </Link>
-              </p>
-            </CardContent>
-          </Card>
+          <Link href="/dashboard/upgrade?feature=priority-support" className="mb-6 block">
+            <Card className="cursor-pointer border-2 border-dashed border-green-500/40 bg-gradient-to-b from-green-50/60 to-white transition-all hover:border-green-500/60 hover:shadow-md dark:from-green-950/20 dark:to-slate-900 dark:hover:border-green-500/50">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex flex-wrap items-center gap-2 text-slate-900 dark:text-slate-100">
+                  <Crown className="h-5 w-5 text-green-600 dark:text-green-400" aria-hidden />
+                  Suporte prioritário PRO
+                  <Badge className="border-green-500/30 bg-green-500/15 text-green-800 dark:text-green-300">
+                    WhatsApp
+                  </Badge>
+                </CardTitle>
+                <CardDescription>
+                  Resposta {PRO_PRIORITY_SUPPORT_SLA_LABEL}. Toque para conhecer e fazer upgrade.
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          </Link>
         ) : null}
 
         {sent ? (

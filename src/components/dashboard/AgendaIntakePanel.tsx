@@ -15,8 +15,10 @@ import {
 } from "@/app/actions/google-calendar";
 import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
 import { AgendaMediaUploadButton } from "@/components/dashboard/AgendaMediaUploadButton";
-
-const MAX_RECORD_SEC = 120;
+import { UpgradeModal } from "@/components/UpgradeModal";
+import { isProFeaturePlanError } from "@/lib/plan-usage-banner";
+import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
+import type { PlanType } from "@/lib/plan-limits";
 
 type SuggestedSlotDto = { startUtc: string; endUtc: string; label: string };
 
@@ -34,11 +36,19 @@ type IntakeResponse = {
 type Props = {
   onBooked: () => void;
   outlineBtnClass?: string;
+  currentPlan?: PlanType;
+  maxAudioSeconds?: number;
 };
 
-export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
+export function AgendaIntakePanel({
+  onBooked,
+  outlineBtnClass,
+  currentPlan = "PRO",
+  maxAudioSeconds = 120,
+}: Props) {
   const searchParams = useSearchParams();
   const [processing, setProcessing] = useState(false);
+  const [proUpsellOpen, setProUpsellOpen] = useState(false);
   const intakeAbortRef = useRef<AbortController | null>(null);
 
   const [gcalConnected, setGcalConnected] = useState(false);
@@ -169,6 +179,9 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
       const data = (await res.json()) as IntakeResponse;
       if (!res.ok) {
         toast.error(data.error ?? "Falha ao processar agendamento.");
+        if (isProFeaturePlanError(data.error)) {
+          setProUpsellOpen(true);
+        }
         if (data.summary) toast.message(data.summary);
         return;
       }
@@ -241,6 +254,7 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
   }
 
   return (
+    <>
     <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 h-full">
       <CardHeader>
         <CardTitle>Agendar por áudio ou foto</CardTitle>
@@ -335,7 +349,8 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
         <div className="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-4">
           <p className="text-sm font-medium text-center">Áudio</p>
           <AgendaAudioRecorder
-            maxSeconds={MAX_RECORD_SEC}
+            maxSeconds={maxAudioSeconds}
+            currentPlan={currentPlan}
             disabled={processing}
             processing={processing}
             processingLabel="A processar agendamento…"
@@ -355,5 +370,14 @@ export function AgendaIntakePanel({ onBooked, outlineBtnClass }: Props) {
         </div>
       </CardContent>
     </Card>
+
+    <UpgradeModal
+      open={proUpsellOpen}
+      onClose={() => setProUpsellOpen(false)}
+      title={PREMIUM_FEATURES["voice-agenda"].title}
+      message={`${PREMIUM_FEATURES["voice-agenda"].description} Função disponível só para usuários Pro.`}
+      upgradeLabel="Ver planos e fazer upgrade"
+    />
+  </>
   );
 }

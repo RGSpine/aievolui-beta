@@ -37,6 +37,9 @@ import {
 } from "@/lib/clinical-document-types";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { FREE_AI_DOCUMENTS_PER_MONTH } from "@/lib/plan-limits";
+import { PlanLimitUpgradeModal } from "@/components/PlanLimitUpgradeModal";
+import type { PlanLimitKind } from "@/lib/plan-limit-upgrade";
+import type { PlanType } from "@/lib/plan-limits";
 import {
   fileExtensionForAudioBlob,
   getSupportedRecorderMimeOptions,
@@ -143,6 +146,10 @@ function GenerateDocumentContent() {
     limit: number | null;
     unlimited: boolean;
   } | null>(null);
+  const [currentPlan, setCurrentPlan] = useState<PlanType>("FREE");
+  const [upgradeLimitKind, setUpgradeLimitKind] = useState<PlanLimitKind | null>(
+    null,
+  );
 
   const [templates, setTemplates] = useState<UserTemplateSummary[]>([]);
   const [templateLabel, setTemplateLabel] = useState("");
@@ -249,7 +256,8 @@ function GenerateDocumentContent() {
           maxAudioSecondsRef.current = cap;
           setMaxAudioSeconds(cap);
         }
-        if (limRes.success && limRes.plan !== undefined) {
+        if (limRes.success && limRes.plan) {
+          setCurrentPlan(limRes.plan);
           setMergeVisionAllowed(limRes.plan !== "FREE");
         }
         if (qRes.success && qRes.usedThisMonth !== undefined) {
@@ -786,7 +794,10 @@ function GenerateDocumentContent() {
       if (!result.success || !result.pdfBase64) {
         toast.error(formatAiProviderErrorForUser(result.error || "Erro ao gerar"));
         if (result.quotaExceeded) {
-          toast.info(`Plano FREE: até ${FREE_AI_DOCUMENTS_PER_MONTH} documentos IA por mês (UTC).`);
+          toast.warning("Limite de documentos atingido", {
+            description: `Plano Free: até ${FREE_AI_DOCUMENTS_PER_MONTH} documentos por IA por mês (UTC).`,
+          });
+          setUpgradeLimitKind("documents");
         }
         return;
       }
@@ -1225,6 +1236,13 @@ function GenerateDocumentContent() {
           </>
         )}
       </div>
+
+      <PlanLimitUpgradeModal
+        open={upgradeLimitKind !== null}
+        onClose={() => setUpgradeLimitKind(null)}
+        kind={upgradeLimitKind}
+        currentPlan={currentPlan}
+      />
     </div>
   );
 }

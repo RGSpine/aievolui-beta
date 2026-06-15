@@ -288,17 +288,17 @@ export default function PatientDetailsPage() {
                 Nova Evolução
               </Button>
             </Link>
-            {userPlan === "PRO" && patient.evolutionCount > 0 ? (
-              <Link
-                className="block w-full min-w-0 sm:w-auto sm:min-w-[11rem]"
-                href={`/dashboard/clinical-chat?patientId=${encodeURIComponent(patient.id)}`}
-              >
-                <Button className="h-auto w-full gap-2 whitespace-normal bg-green-600 px-3 py-2.5 text-left text-sm font-semibold leading-tight text-white hover:bg-green-700 sm:text-center">
-                  <Bot className="h-4 w-4 shrink-0" />
-                  Chat clínico
-                </Button>
-              </Link>
-            ) : null}
+          {patient.evolutionCount > 0 ? (
+            <Link
+              className="block w-full min-w-0 sm:w-auto sm:min-w-[11rem]"
+              href={`/dashboard/clinical-chat?patientId=${encodeURIComponent(patient.id)}`}
+            >
+              <Button className="h-auto w-full gap-2 whitespace-normal bg-green-600 px-3 py-2.5 text-left text-sm font-semibold leading-tight text-white hover:bg-green-700 sm:text-center">
+                <Bot className="h-4 w-4 shrink-0" />
+                Chat clínico
+              </Button>
+            </Link>
+          ) : null}
             <Link
               className="block w-full min-w-0 sm:w-auto sm:min-w-[11rem]"
               href={`/dashboard/generate-document?patientId=${encodeURIComponent(patient.id)}`}

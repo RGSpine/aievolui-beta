@@ -6,7 +6,8 @@ import { Loader2, MessagesSquare, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { ProFeatureGate } from "@/components/ProFeatureGate";
+import { PremiumFeatureUpsellScreen } from "@/components/premium/PremiumFeatureUpsellScreen";
+import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
 import { PatientChatSidebar } from "@/components/dashboard/clinical-chat/PatientChatSidebar";
 import { PatientChatThread } from "@/components/dashboard/clinical-chat/PatientChatThread";
 import { PatientChatInput } from "@/components/dashboard/clinical-chat/PatientChatInput";
@@ -290,14 +291,14 @@ function ClinicalChatContent() {
     );
   }
 
+  if (!allowed) {
+    return (
+      <PremiumFeatureUpsellScreen feature={PREMIUM_FEATURES["clinical-chat"]} featureId="clinical-chat" />
+    );
+  }
+
   return (
-    <ProFeatureGate
-      allowed={allowed}
-      title="Chat clínico por paciente"
-      description="Converse com IA sobre o histórico real de cada paciente, usando as evoluções do prontuário."
-      upsellMessage="Disponível no plano PRO. Faça upgrade para discutir casos com contexto completo das evoluções."
-    >
-      <div className="relative flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col overflow-hidden bg-slate-100/80 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex-row">
+    <div className="relative flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col overflow-hidden bg-slate-100/80 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex-row">
         {/* Desktop: coluna fixa */}
         <div className="hidden h-full min-h-0 shrink-0 md:flex md:w-72 lg:w-80">
           <PatientChatSidebar {...sidebarProps} onSelectPatient={handleSelectPatient} />
@@ -387,6 +388,5 @@ function ClinicalChatContent() {
           )}
         </main>
       </div>
-    </ProFeatureGate>
   );
 }

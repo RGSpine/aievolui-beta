@@ -24,8 +24,10 @@ import { cn } from "@/lib/utils";
 import { AgendaEditAppointmentModal } from "@/components/dashboard/AgendaEditAppointmentModal";
 import { AgendaIntakePanel } from "@/components/dashboard/AgendaIntakePanel";
 import { AgendaReportsPanel } from "@/components/dashboard/AgendaReportsPanel";
-import { ProFeatureGate } from "@/components/ProFeatureGate";
+import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTeaserCard";
 import { getMyPlanLimits } from "@/app/actions/billing";
+import type { PlanType } from "@/lib/plan-limits";
+import { maxAudioSecondsFromLimit } from "@/lib/plan-limits";
 
 type PatientOption = { id: string; name: string };
 type WeekAppointment = {
@@ -94,6 +96,8 @@ export default function AgendaPage() {
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [editingAppointment, setEditingAppointment] = useState<WeekAppointment | null>(null);
   const [canUseVoiceAgenda, setCanUseVoiceAgenda] = useState<boolean | null>(null);
+  const [currentPlan, setCurrentPlan] = useState<PlanType>("FREE");
+  const [maxAudioSeconds, setMaxAudioSeconds] = useState(120);
   const weekDateInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -103,6 +107,10 @@ export default function AgendaPage() {
         return;
       }
       setCanUseVoiceAgenda(r.canUseVoiceAgenda === true);
+      if (r.plan) setCurrentPlan(r.plan);
+      if (r.limits) {
+        setMaxAudioSeconds(maxAudioSecondsFromLimit(r.limits.maxAudioMinutes));
+      }
     });
   }, []);
 
@@ -291,25 +299,27 @@ export default function AgendaPage() {
         </div>
 
         <div className="mb-6 grid gap-6 lg:grid-cols-2">
-          <ProFeatureGate
+          <PremiumFeatureTeaserCard
+            featureId="voice-agenda"
             allowed={canUseVoiceAgenda === true}
-            title="Agendar por voz ou foto"
-            description="Marcações por áudio, foto e sincronização com Google Agenda."
-            upsellMessage="A agenda integrada controlada por voz está disponível no plano PRO. O calendário manual abaixo continua acessível em todos os planos."
           >
             <AgendaIntakePanel
               outlineBtnClass={agendaOutlineBtnDark}
               onBooked={() => void loadWeekData(weekStart)}
+              currentPlan={currentPlan}
+              maxAudioSeconds={maxAudioSeconds}
             />
-          </ProFeatureGate>
-          <ProFeatureGate
+          </PremiumFeatureTeaserCard>
+          <PremiumFeatureTeaserCard
+            featureId="agenda-reports"
             allowed={canUseVoiceAgenda === true}
-            title="Relatórios da agenda"
-            description="Perguntas curtas por voz ou texto sobre a sua semana."
-            upsellMessage="Relatórios de agenda por áudio fazem parte do plano PRO."
           >
-            <AgendaReportsPanel outlineBtnClass={agendaOutlineBtnDark} />
-          </ProFeatureGate>
+            <AgendaReportsPanel
+              outlineBtnClass={agendaOutlineBtnDark}
+              currentPlan={currentPlan}
+              maxAudioSeconds={maxAudioSeconds}
+            />
+          </PremiumFeatureTeaserCard>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[1fr_360px]">

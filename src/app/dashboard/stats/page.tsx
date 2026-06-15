@@ -42,6 +42,7 @@ import {
   type GoalWithProgress
 } from "@/app/actions/goals";
 import { getCurrentPlan } from "@/app/actions/billing";
+import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTeaserCard";
 import {
   AreaChart,
   Area,
@@ -523,15 +524,7 @@ export default function StatsPage() {
         </div>
 
         {/* Card de Metas de Volume (STARTER+) */}
-        {!isStarterPlus ? (
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8 opacity-60">
-            <CardContent className="py-10 text-center">
-              <Target className="h-10 w-10 mx-auto text-slate-400 mb-3" />
-              <p className="text-slate-500 dark:text-slate-400 font-medium mb-1">Metas de Volume</p>
-              <p className="text-slate-400 dark:text-slate-500 text-sm">Disponível a partir do plano Starter.</p>
-            </CardContent>
-          </Card>
-        ) : (
+        <PremiumFeatureTeaserCard featureId="goals" allowed={isStarterPlus} className="mb-8">
         <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
           <CardHeader>
             <div className="flex items-center justify-between">
@@ -676,7 +669,7 @@ export default function StatsPage() {
             )}
           </CardContent>
         </Card>
-        )}
+        </PremiumFeatureTeaserCard>
 
         {/* Modal de Configuracao de Meta */}
         {showGoalModal && (
@@ -793,23 +786,15 @@ export default function StatsPage() {
         )}
 
         {/* Seção: Perfil Clínico (Clinical Insights) — STARTER+ */}
-        {isStarterPlus ? (
-          <div className="mb-8">
+        <PremiumFeatureTeaserCard featureId="clinical-insights" allowed={isStarterPlus} className="mb-8">
+          <div>
             <ClinicalInsights 
               topTags={clinicalStats?.topTags || []}
               totalTags={clinicalStats?.totalTags || 0}
               mostFrequentTag={clinicalStats?.mostFrequentTag || null}
             />
           </div>
-        ) : (
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8 opacity-60">
-            <CardContent className="py-10 text-center">
-              <BarChart3 className="h-10 w-10 mx-auto text-slate-400 mb-3" />
-              <p className="text-slate-500 dark:text-slate-400 font-medium mb-1">Perfil Clínico</p>
-              <p className="text-slate-400 dark:text-slate-500 text-sm">Disponível a partir do plano Starter.</p>
-            </CardContent>
-          </Card>
-        )}
+        </PremiumFeatureTeaserCard>
 
         {/* Gráfico de Atendimentos */}
         <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">

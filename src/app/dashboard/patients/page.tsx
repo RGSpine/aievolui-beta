@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { getMyPlanLimits } from "@/app/actions/billing";
 import { getMyPatients, deletePatient, type PatientWithLastEvolution } from "@/app/actions/patient";
 import {
   CARD_ENTITY_HEADER_ROW_CLASS,
@@ -42,15 +41,6 @@ export default function PatientsPage() {
     patientName: "",
   });
   const [isDeleting, setIsDeleting] = useState(false);
-  const [canUseClinicalChat, setCanUseClinicalChat] = useState(false);
-
-  useEffect(() => {
-    void getMyPlanLimits().then((r) => {
-      if (r.success) {
-        setCanUseClinicalChat(r.canUsePatientClinicalChat === true);
-      }
-    });
-  }, []);
 
   useEffect(() => {
     const loadPatients = async () => {
@@ -164,14 +154,12 @@ export default function PatientsPage() {
                 Nova Evolução
               </Button>
             </Link>
-            {canUseClinicalChat ? (
-              <Link href="/dashboard/clinical-chat" className="w-full sm:w-auto">
-                <Button className="w-full gap-2 bg-green-600 text-white hover:bg-green-700 sm:w-auto">
-                  <Bot className="h-4 w-4 shrink-0" aria-hidden />
-                  Chat clínico
-                </Button>
-              </Link>
-            ) : null}
+            <Link href="/dashboard/clinical-chat" className="w-full sm:w-auto">
+              <Button className="w-full gap-2 bg-green-600 text-white hover:bg-green-700 sm:w-auto">
+                <Bot className="h-4 w-4 shrink-0" aria-hidden />
+                Chat clínico
+              </Button>
+            </Link>
           </div>
         </div>
 

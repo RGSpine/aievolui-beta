@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
 import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
-
-const MAX_RECORD_SEC = 60;
+import { UpgradeModal } from "@/components/UpgradeModal";
+import { isProFeaturePlanError } from "@/lib/plan-usage-banner";
+import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
+import type { PlanType } from "@/lib/plan-limits";
 
 type ReportResponse = {
   ok?: boolean;
@@ -27,11 +29,18 @@ const TEXT_SHORTCUTS: Array<{ label: string; text: string }> = [
 
 type Props = {
   outlineBtnClass?: string;
+  currentPlan?: PlanType;
+  maxAudioSeconds?: number;
 };
 
-export function AgendaReportsPanel({ outlineBtnClass }: Props) {
+export function AgendaReportsPanel({
+  outlineBtnClass,
+  currentPlan = "PRO",
+  maxAudioSeconds = 120,
+}: Props) {
   const [processing, setProcessing] = useState(false);
   const [lastAnswer, setLastAnswer] = useState<string | null>(null);
+  const [proUpsellOpen, setProUpsellOpen] = useState(false);
   const reportAbortRef = useRef<AbortController | null>(null);
 
   const submitReport = useCallback(async (formData: FormData) => {
@@ -48,6 +57,9 @@ export function AgendaReportsPanel({ outlineBtnClass }: Props) {
       const data = (await res.json()) as ReportResponse;
       if (!res.ok) {
         toast.error(data.error ?? "Falha ao gerar relatório.");
+        if (isProFeaturePlanError(data.error)) {
+          setProUpsellOpen(true);
+        }
         return;
       }
       if (data.answer) {
@@ -97,6 +109,7 @@ export function AgendaReportsPanel({ outlineBtnClass }: Props) {
   }
 
   return (
+    <>
     <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 h-full">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
@@ -136,7 +149,8 @@ export function AgendaReportsPanel({ outlineBtnClass }: Props) {
         <div className="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-4">
           <p className="text-sm font-medium text-center">Pergunta por áudio</p>
           <AgendaAudioRecorder
-            maxSeconds={MAX_RECORD_SEC}
+            maxSeconds={maxAudioSeconds}
+            currentPlan={currentPlan}
             disabled={processing}
             processing={processing}
             processingLabel="A consultar agenda…"
@@ -147,5 +161,14 @@ export function AgendaReportsPanel({ outlineBtnClass }: Props) {
         </div>
       </CardContent>
     </Card>
+
+    <UpgradeModal
+      open={proUpsellOpen}
+      onClose={() => setProUpsellOpen(false)}
+      title={PREMIUM_FEATURES["agenda-reports"].title}
+      message={`${PREMIUM_FEATURES["agenda-reports"].description} Função disponível só para usuários Pro.`}
+      upgradeLabel="Ver planos e fazer upgrade"
+    />
+    </>
   );
 }
