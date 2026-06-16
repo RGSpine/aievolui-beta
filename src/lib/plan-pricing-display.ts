@@ -41,6 +41,7 @@ export function starterPlanFeatures(limits: PlanLimits): string[] {
     "Estatísticas avançadas, perfil de atuação e metas",
     "Evolução Visual (compartilhamento gráfico gamificado)",
     "Documentos gerados por IA ilimitados (aba Exames/Documentos)",
+    "Agenda semanal com agendamento por áudio ou foto",
   ];
 }
 
@@ -51,7 +52,7 @@ export function proPlanFeatures(limits: PlanLimits): string[] {
     `${formatLimit(limits.maxPatients)} pacientes`,
     "Tudo do plano Starter (inclui Evolução Visual, metas e alertas)",
     "Upload manual na Pasta de Exames (PDF/imagem por paciente), além dos documentos por IA",
-    "Agenda integrada controlada por voz",
+    "Relatórios da agenda por voz ou texto (ex.: quantos pacientes amanhã)",
     "Assistente financeiro",
     `Suporte prioritário via WhatsApp (resposta ${PRO_PRIORITY_SUPPORT_SLA_LABEL})`,
   ];

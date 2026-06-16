@@ -1,15 +1,8 @@
 import { createClient, type Session } from "@supabase/supabase-js";
-import * as SecureStore from "expo-secure-store";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/config";
+import { chunkedSecureStorage } from "@/lib/secure-storage-chunked";
 
 const STORAGE_KEY = "aievolui-supabase-session";
-
-/** Persistência segura da sessão Supabase (LGPD — sem AsyncStorage plain). */
-const secureStorage = {
-  getItem: (key: string) => SecureStore.getItemAsync(key),
-  setItem: (key: string, value: string) => SecureStore.setItemAsync(key, value),
-  removeItem: (key: string) => SecureStore.deleteItemAsync(key),
-};
 
 let client: ReturnType<typeof createClient> | null = null;
 
@@ -17,7 +10,7 @@ export function getSupabase() {
   if (!client) {
     client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
-        storage: secureStorage,
+        storage: chunkedSecureStorage,
         storageKey: STORAGE_KEY,
         autoRefreshToken: true,
         persistSession: true,

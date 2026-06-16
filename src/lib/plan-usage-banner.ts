@@ -133,3 +133,10 @@ export function isProFeaturePlanError(error: string | null | undefined): boolean
   if (!error) return false;
   return /plano pro|disponível no plano pro|disponíveis no plano pro/i.test(error);
 }
+
+/** Erro de gate de plano pago (Starter ou Pro), ex.: agenda por áudio no FREE. */
+export function isPremiumFeaturePlanError(error: string | null | undefined): boolean {
+  if (!error) return false;
+  if (isProFeaturePlanError(error)) return true;
+  return /plano starter|disponível no plano starter|disponíveis no plano starter/i.test(error);
+}

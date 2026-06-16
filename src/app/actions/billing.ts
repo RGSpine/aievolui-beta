@@ -8,7 +8,8 @@ import {
   canUsePatientClinicalChat,
   canUsePrioritySupport,
   canUseVisionInDocumentMerge,
-  canUseVoiceAgenda,
+  canUseAgendaIntake,
+  canUseAgendaReports,
   getPlanLimits,
   FREE_AI_DOCUMENTS_PER_MONTH,
   isFreePlanForDocumentQuota,
@@ -124,7 +125,11 @@ export interface GetMyPlanLimitsResult {
   plan?: PlanType;
   /** STARTER+/PRO/influenciador — pode anexar imagem/PDF no extrator financeiro. */
   officeFinanceAllowsImageUpload?: boolean;
-  /** PRO — agenda por voz/foto e relatórios por áudio. */
+  /** STARTER+ — agendar consultas na agenda por áudio ou foto. */
+  canUseAgendaIntake?: boolean;
+  /** PRO — relatórios curtos da agenda por voz/texto. */
+  canUseAgendaReports?: boolean;
+  /** @deprecated Use canUseAgendaReports */
   canUseVoiceAgenda?: boolean;
   /** PRO — agente financeiro com IA. */
   canUseFinanceAssistant?: boolean;
@@ -297,7 +302,9 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
       officeFinanceAllowsImageUpload:
         canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer) ||
         canUseVisionInDocumentMerge(dbUser.plan, dbUser.email, dbUser.isInfluencer),
-      canUseVoiceAgenda: canUseVoiceAgenda(dbUser.plan, dbUser.email, dbUser.isInfluencer),
+      canUseAgendaIntake: canUseAgendaIntake(dbUser.plan, dbUser.email, dbUser.isInfluencer),
+      canUseAgendaReports: canUseAgendaReports(dbUser.plan, dbUser.email, dbUser.isInfluencer),
+      canUseVoiceAgenda: canUseAgendaReports(dbUser.plan, dbUser.email, dbUser.isInfluencer),
       canUseFinanceAssistant: canUseFinanceAssistant(
         dbUser.plan,
         dbUser.email,

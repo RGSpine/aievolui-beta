@@ -413,7 +413,7 @@ function DashboardContent() {
                 Agenda semanal
               </CardTitle>
               <CardDescription className="text-slate-600 dark:text-slate-400">
-                Visualize sua semana, feriados nacionais e faça marcações manuais
+                Visualize sua semana, feriados nacionais, marcações manuais e por áudio/foto (Starter+)
               </CardDescription>
             </CardHeader>
             <CardContent>

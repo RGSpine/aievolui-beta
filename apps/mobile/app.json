@@ -7,7 +7,6 @@
     "icon": "./assets/icon.png",
     "scheme": "aievolui",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": false,
     "splash": {
       "image": "./assets/icon.png",
       "resizeMode": "contain",

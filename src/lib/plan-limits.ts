@@ -209,9 +209,20 @@ export function canUsePatientExamFolder(
 }
 
 /**
- * Agenda por voz/foto e relatórios de agenda por áudio: apenas PRO.
+ * Agendar consultas por áudio ou foto na agenda: STARTER ou superior.
  */
-export function canUseVoiceAgenda(
+export function canUseAgendaIntake(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  return isStarterOrAbove(userPlan, email, isInfluencer);
+}
+
+/**
+ * Relatórios curtos da agenda (voz/texto): apenas PRO.
+ */
+export function canUseAgendaReports(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
@@ -219,6 +230,15 @@ export function canUseVoiceAgenda(
   if (isPlatformOwnerEmail(email)) return true;
   if (isInfluencer) return true;
   return userPlan === "PRO";
+}
+
+/** @deprecated Use canUseAgendaReports — mantido para compatibilidade. */
+export function canUseVoiceAgenda(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  return canUseAgendaReports(userPlan, email, isInfluencer);
 }
 
 /**

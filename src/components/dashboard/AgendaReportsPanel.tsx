@@ -9,7 +9,7 @@ import { fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
 import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { isProFeaturePlanError } from "@/lib/plan-usage-banner";
-import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
+import { PREMIUM_FEATURES, premiumFeatureUpsellMessage } from "@/lib/premium-feature-upsell";
 import type { PlanType } from "@/lib/plan-limits";
 
 type ReportResponse = {
@@ -166,7 +166,7 @@ export function AgendaReportsPanel({
       open={proUpsellOpen}
       onClose={() => setProUpsellOpen(false)}
       title={PREMIUM_FEATURES["agenda-reports"].title}
-      message={`${PREMIUM_FEATURES["agenda-reports"].description} Função disponível só para usuários Pro.`}
+      message={premiumFeatureUpsellMessage("agenda-reports")}
       upgradeLabel="Ver planos e fazer upgrade"
     />
     </>

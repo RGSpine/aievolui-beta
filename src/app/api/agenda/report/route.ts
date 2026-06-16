@@ -16,7 +16,7 @@ import {
 } from "@/lib/agenda-reports";
 import { extractAgendaReportKindFromAudio } from "@/lib/scheduling-report-ai-extract";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
-import { canUseVoiceAgenda } from "@/lib/plan-limits";
+import { canUseAgendaReports } from "@/lib/plan-limits";
 
 export const maxDuration = 120;
 
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
     if (!dbUser) {
       return NextResponse.json({ error: "Utilizador não encontrado." }, { status: 403 });
     }
-    if (!canUseVoiceAgenda(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+    if (!canUseAgendaReports(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
       return NextResponse.json(
         { error: "Relatórios de agenda por voz estão disponíveis no plano PRO. Faça upgrade para continuar." },
         { status: 403 },

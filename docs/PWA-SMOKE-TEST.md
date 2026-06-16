@@ -34,7 +34,7 @@ Ou aguardar 14 dias (TTL em `src/lib/pwa-install.ts`).
 | 4 | Aceitar instalação | Ícone na gaveta / home screen |
 | 5 | Abrir pelo ícone instalado | Modo standalone, sem barra do Chrome |
 | 6 | Nova evolução → gravar ~10s → parar | Áudio enviado; evolução gerada |
-| 7 | Agenda → gravar marcação (se PRO) | Marcação criada sem conflito |
+| 7 | Agenda → gravar marcação (se Starter+) | Marcação criada sem conflito |
 | 8 | Gerar PDF (documento clínico) | Download/abertura do PDF |
 
 **Rich Install UI (opcional):** após deploy com screenshots no manifest, o diálogo nativo pode exibir previews verticais da gravação/dashboard.

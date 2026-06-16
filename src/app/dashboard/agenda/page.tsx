@@ -95,7 +95,8 @@ export default function AgendaPage() {
   const [dateExpression, setDateExpression] = useState("");
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [editingAppointment, setEditingAppointment] = useState<WeekAppointment | null>(null);
-  const [canUseVoiceAgenda, setCanUseVoiceAgenda] = useState<boolean | null>(null);
+  const [canUseAgendaIntake, setCanUseAgendaIntake] = useState<boolean | null>(null);
+  const [canUseAgendaReports, setCanUseAgendaReports] = useState<boolean | null>(null);
   const [currentPlan, setCurrentPlan] = useState<PlanType>("FREE");
   const [maxAudioSeconds, setMaxAudioSeconds] = useState(120);
   const weekDateInputRef = useRef<HTMLInputElement>(null);
@@ -103,10 +104,12 @@ export default function AgendaPage() {
   useEffect(() => {
     void getMyPlanLimits().then((r) => {
       if (!r.success) {
-        setCanUseVoiceAgenda(false);
+        setCanUseAgendaIntake(false);
+        setCanUseAgendaReports(false);
         return;
       }
-      setCanUseVoiceAgenda(r.canUseVoiceAgenda === true);
+      setCanUseAgendaIntake(r.canUseAgendaIntake === true);
+      setCanUseAgendaReports(r.canUseAgendaReports === true);
       if (r.plan) setCurrentPlan(r.plan);
       if (r.limits) {
         setMaxAudioSeconds(maxAudioSecondsFromLimit(r.limits.maxAudioMinutes));
@@ -293,15 +296,15 @@ export default function AgendaPage() {
         <div className="mb-6">
           <h1 className="text-3xl font-bold">Agenda semanal</h1>
           <p className="mt-2 max-w-3xl text-slate-600 dark:text-slate-400 text-pretty">
-            Calendário com feriados nacionais, marcação manual ou por áudio/foto, relatórios curtos
-            por voz e ligação opcional ao Google Agenda.
+            Calendário com feriados nacionais, marcação manual ou por áudio/foto (Starter+),
+            relatórios curtos por voz (Pro) e ligação opcional ao Google Agenda.
           </p>
         </div>
 
         <div className="mb-6 grid gap-6 lg:grid-cols-2">
           <PremiumFeatureTeaserCard
             featureId="voice-agenda"
-            allowed={canUseVoiceAgenda === true}
+            allowed={canUseAgendaIntake === true}
           >
             <AgendaIntakePanel
               outlineBtnClass={agendaOutlineBtnDark}
@@ -312,7 +315,7 @@ export default function AgendaPage() {
           </PremiumFeatureTeaserCard>
           <PremiumFeatureTeaserCard
             featureId="agenda-reports"
-            allowed={canUseVoiceAgenda === true}
+            allowed={canUseAgendaReports === true}
           >
             <AgendaReportsPanel
               outlineBtnClass={agendaOutlineBtnDark}

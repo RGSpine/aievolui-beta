@@ -25,7 +25,7 @@ export const PREMIUM_FEATURES: Record<PremiumFeatureId, PremiumFeatureDef> = {
       "Converse com IA sobre cada paciente usando evoluções, resumo clínico e exames da pasta.",
   },
   "voice-agenda": {
-    requiredPlan: "PRO",
+    requiredPlan: "STARTER",
     title: "Agenda por voz ou foto",
     description: "Marque consultas falando ou enviando uma foto — a IA organiza na sua agenda.",
   },
@@ -83,4 +83,9 @@ export function premiumAvailabilityMessage(requiredPlan: PremiumRequiredPlan): s
   return requiredPlan === "PRO"
     ? "Função disponível só para usuários Pro."
     : "Função disponível só para usuários Starter e Pro.";
+}
+
+export function premiumFeatureUpsellMessage(featureId: PremiumFeatureId): string {
+  const feature = PREMIUM_FEATURES[featureId];
+  return `${feature.description} ${premiumAvailabilityMessage(feature.requiredPlan)}`;
 }

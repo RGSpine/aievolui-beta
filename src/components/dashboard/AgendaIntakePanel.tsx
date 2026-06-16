@@ -16,8 +16,8 @@ import {
 import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
 import { AgendaMediaUploadButton } from "@/components/dashboard/AgendaMediaUploadButton";
 import { UpgradeModal } from "@/components/UpgradeModal";
-import { isProFeaturePlanError } from "@/lib/plan-usage-banner";
-import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
+import { isPremiumFeaturePlanError } from "@/lib/plan-usage-banner";
+import { PREMIUM_FEATURES, premiumFeatureUpsellMessage } from "@/lib/premium-feature-upsell";
 import type { PlanType } from "@/lib/plan-limits";
 
 type SuggestedSlotDto = { startUtc: string; endUtc: string; label: string };
@@ -179,7 +179,7 @@ export function AgendaIntakePanel({
       const data = (await res.json()) as IntakeResponse;
       if (!res.ok) {
         toast.error(data.error ?? "Falha ao processar agendamento.");
-        if (isProFeaturePlanError(data.error)) {
+        if (isPremiumFeaturePlanError(data.error)) {
           setProUpsellOpen(true);
         }
         if (data.summary) toast.message(data.summary);
@@ -375,7 +375,7 @@ export function AgendaIntakePanel({
       open={proUpsellOpen}
       onClose={() => setProUpsellOpen(false)}
       title={PREMIUM_FEATURES["voice-agenda"].title}
-      message={`${PREMIUM_FEATURES["voice-agenda"].description} Função disponível só para usuários Pro.`}
+      message={premiumFeatureUpsellMessage("voice-agenda")}
       upgradeLabel="Ver planos e fazer upgrade"
     />
   </>

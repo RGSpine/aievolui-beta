@@ -5,6 +5,8 @@ import {
   formatAudioLimitPhrase,
   getPlanLimits,
   maxAudioSecondsFromLimit,
+  canUseAgendaIntake,
+  canUseAgendaReports,
 } from "./plan-limits";
 
 describe("limites STARTER atualizados", () => {
@@ -31,5 +33,22 @@ describe("limites FREE atualizados", () => {
     assert.equal(formatAudioLimitPhrase(0.5), "30 segundos");
     assert.equal(formatAudioLimitLabel(3), "3 min");
     assert.equal(formatAudioLimitPhrase(3), "3 minutos");
+  });
+});
+
+describe("agenda — gates por plano", () => {
+  it("FREE não usa agendamento por áudio/foto nem relatórios", () => {
+    assert.equal(canUseAgendaIntake("FREE"), false);
+    assert.equal(canUseAgendaReports("FREE"), false);
+  });
+
+  it("STARTER usa agendamento por áudio/foto, não relatórios", () => {
+    assert.equal(canUseAgendaIntake("STARTER"), true);
+    assert.equal(canUseAgendaReports("STARTER"), false);
+  });
+
+  it("PRO usa agendamento e relatórios", () => {
+    assert.equal(canUseAgendaIntake("PRO"), true);
+    assert.equal(canUseAgendaReports("PRO"), true);
   });
 });
