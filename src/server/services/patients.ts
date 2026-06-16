@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { countProfessionalActionItems } from "@/lib/evolution-artifacts";
+import { clinicalPatientWhere } from "@/lib/patient-clinical-scope";
 
 export interface PatientWithLastEvolution {
   id: string;
@@ -21,7 +22,7 @@ export async function listPatientsForUser(
   userId: string,
 ): Promise<PatientWithLastEvolution[]> {
   const patients = await prisma.patient.findMany({
-    where: { userId },
+    where: { userId, ...clinicalPatientWhere },
     select: {
       id: true,
       name: true,

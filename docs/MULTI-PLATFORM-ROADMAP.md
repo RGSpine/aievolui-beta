@@ -50,7 +50,8 @@ Este documento descreve a estratégia para escalar o produto web (SaaS) para **P
 | GET | `/api/v1/health` | Não | Health check |
 | GET | `/api/v1/me` | Sim | Perfil + plano + billing web-only |
 | GET | `/api/v1/patients` | Sim | Lista pacientes |
-| POST | `/api/v1/evolution` | Sim | Gera evolução (FormData) |
+| POST | `/api/v1/evolution` | Sim | Gera evolução (FormData; áudio inline ou `audioStoragePath` de upload direto) |
+| POST | `/api/v1/uploads/sign` | Sim | Signed upload URL Supabase Storage (áudio/exames, bucket privado) |
 | GET | `/api/v1/evolution/jobs/:jobId` | Sim | Polling job assíncrono |
 | GET | `/api/v1/agenda/appointments?start=&end=` | Sim | Marcações no intervalo |
 | GET | `/api/v1/agenda/patients` | Sim | Pacientes (picker agenda) |
@@ -76,9 +77,13 @@ curl -sf -b cookies.txt http://localhost:3000/api/v1/me | jq
 
 ### Pós-Fase 0 (backlog)
 
-- [ ] Upload direto Supabase Storage via signed URL (áudio/exames)
-- [ ] Revisar RLS Postgres (`docs/SECURITY-ASSESSMENT-RLS.md`)
-- [ ] Testes de integração automatizados das rotas v1
+- [x] Upload direto Supabase Storage via signed URL (áudio/exames)
+  - `POST /api/v1/uploads/sign` (`{ kind: "audio"|"exam", contentType, sizeBytes }`) devolve `{ bucket, path, token, signedUrl, expiresInSeconds, maxSizeBytes, contentType }`.
+  - Path gerado **sempre no servidor** (`<userId>/<uuid>.<ext>`); bucket `direct-uploads` privado.
+  - Cliente faz `PUT signedUrl` (header `Content-Type`) e depois `POST /api/v1/evolution` com campo `audioStoragePath` no FormData (sem o binário). O servidor valida ownership, baixa com admin client e remove o objeto após consumo.
+  - Fluxo FormData com áudio inline continua suportado (aditivo). `kind: "exam"` já assina uploads; consumo de exames via path fica para iteração futura.
+- [x] Revisar RLS Postgres — relatório [`docs/RLS-REVIEW-2026-06.md`](./RLS-REVIEW-2026-06.md) (SQL proposto, **não aplicado**)
+- [x] Testes automatizados das rotas v1 — `npm run test:api-v1` (envelope, auth, Zod); smoke manual `npm run test:api-v1-local`
 
 ## Fase 1 — PWA
 
@@ -102,18 +107,32 @@ npm run pwa:test   # build local + :3001 com banner/SW
 
 ## Fase 2 — Mobile nativo (lojas)
 
-- Stack sugerida: **Expo (React Native)** consumindo `/api/v1`
-- Billing: link para `https://www.aievolui.com.br/dashboard/planos` (campo `billing.subscriptionUrl` em `/api/v1/me`)
-- Beta: TestFlight + Play Internal Testing → Product Hunt
-- Compliance: política de privacidade, exclusão de conta in-app, data safety (saúde)
+> Plano detalhado: [`docs/FASE-2-MOBILE-EXPO.md`](./FASE-2-MOBILE-EXPO.md)
+
+- [x] Bootstrap Expo em `apps/mobile` (login + pacientes + perfil)
+- [ ] `.env` mobile + `eas init` + primeiro build preview
+- [ ] Auth SecureStore + refresh token estável
+- [ ] Nova evolução por áudio (`POST /api/v1/evolution` + polling job)
+- [ ] Agenda PRO (`/api/v1/agenda/*`)
+- [ ] TestFlight + Play Internal Testing
+- [ ] Compliance lojas (sem IAP; assinatura só na web)
+
+**Comandos**
+
+```bash
+cd apps/mobile && npm install && npx expo start
+```
 
 ## Fase 3 — Desktop "Cowork MCP"
 
-- Host local (Tauri ou Electron) + MCP do usuário
-- Auth Bearer contra `/api/v1`
-- **Não** armazenar chaves LLM em texto plano — Keychain/OS credential store
-- Plugins com sandbox e auditoria de acesso a dados clínicos
-- Proxy opcional de LLM repassado pela plataforma (fase posterior)
+> Plano detalhado: [`docs/FASE-3-DESKTOP-MCP.md`](./FASE-3-DESKTOP-MCP.md)
+
+- [ ] POC Tauri: login + `/api/v1/me` + pacientes
+- [ ] Pacote MCP local (`list_patients`, `get_agenda`, …)
+- [ ] Keychain para tokens; sem secrets em plain text
+- [ ] Distribuição assinada (macOS / Windows)
+
+_Iniciar após beta mobile estável._
 
 ## Fase 4 — Operação contínua
 

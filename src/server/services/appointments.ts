@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AppointmentSource, AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { appointmentPatientDisplayName, clinicalPatientWhere } from "@/lib/patient-clinical-scope";
 import { sanitizeText } from "@/lib/sanitize";
 import { findAppointmentOverlap } from "@/lib/appointment-availability";
 import { onAppointmentMarkedCompleted } from "@/lib/finance/reconcile-session";
@@ -367,7 +368,11 @@ export async function listAppointmentsInRangeForUser(
     data: rows.map((r) => ({
       id: r.id,
       patientId: r.patientId,
-      patientName: r.patient.name,
+      patientName: appointmentPatientDisplayName({
+        source: r.source,
+        title: r.title,
+        patientName: r.patient.name,
+      }),
       startAt: r.startAt,
       endAt: r.endAt,
       status: r.status,
@@ -382,7 +387,7 @@ export async function listAppointmentPatientsForUser(
   userId: string,
 ): Promise<AppointmentServiceResult<Array<{ id: string; name: string }>>> {
   const patients = await prisma.patient.findMany({
-    where: { userId },
+    where: { userId, ...clinicalPatientWhere },
     orderBy: { name: "asc" },
     select: { id: true, name: true },
   });

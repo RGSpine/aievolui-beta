@@ -17,6 +17,10 @@ import {
   kickEvolutionWorkerBestEffort,
   tryProcessQueuedEvolutionJobInline,
 } from "@/lib/evolution-job-worker";
+import {
+  downloadDirectUpload,
+  removeDirectUploadBestEffort,
+} from "@/lib/uploads/direct-upload";
 
 export const EvolutionFormSchema = z.object({
   mergeMode: z.boolean().default(false),
@@ -24,6 +28,8 @@ export const EvolutionFormSchema = z.object({
   existingContent: z.string().max(200_000).optional().nullable(),
   revisionContent: z.string().max(200_000).optional().nullable(),
   audioDurationSec: z.number().int().min(0).optional().nullable(),
+  /** Path no bucket de uploads diretos (ver /api/v1/uploads/sign) — alternativa ao campo `audio`. */
+  audioStoragePath: z.string().max(300).optional().nullable(),
 });
 
 export type EvolutionAuthUser = {
@@ -70,6 +76,10 @@ function parseEvolutionFormData(formData: FormData) {
       typeof formData.get("audioDurationSec") === "string"
         ? Number(formData.get("audioDurationSec"))
         : undefined,
+    audioStoragePath:
+      typeof formData.get("audioStoragePath") === "string"
+        ? (formData.get("audioStoragePath") as string)
+        : undefined,
   });
 }
 
@@ -91,8 +101,14 @@ export async function processEvolutionFormData(
     };
   }
 
-  const { mergeMode, revisionMode, existingContent, revisionContent, audioDurationSec } =
-    parsedForm.data;
+  const {
+    mergeMode,
+    revisionMode,
+    existingContent,
+    revisionContent,
+    audioDurationSec,
+    audioStoragePath,
+  } = parsedForm.data;
 
   if (revisionMode && revisionContent) {
     const result = await reviseEvolutionContent(revisionContent);
@@ -105,6 +121,7 @@ export async function processEvolutionFormData(
   const audioFile = formData.get("audio") as File | null;
   let audioBase64: string | null = null;
   let audioMimeForModel: string | null = null;
+  let audioBytes: number | undefined;
 
   if (audioFile && audioFile.size > 0) {
     if (audioFile.size > MAX_AUDIO_BYTES) {
@@ -125,6 +142,27 @@ export async function processEvolutionFormData(
     audioMimeForModel = resolvedMime;
     const audioArrayBuffer = await audioFile.arrayBuffer();
     audioBase64 = Buffer.from(audioArrayBuffer).toString("base64");
+    audioBytes = audioFile.size;
+  }
+
+  // Upload direto (mobile/PWA): áudio já enviado ao Storage via signed URL.
+  if (!audioBase64 && audioStoragePath) {
+    if (!dbUserId) {
+      return {
+        kind: "error",
+        message: "Conta sem registro local — upload direto indisponível.",
+        httpStatus: 400,
+      };
+    }
+    const download = await downloadDirectUpload(dbUserId, audioStoragePath, "audio");
+    if (!download.ok) {
+      return { kind: "error", message: download.error, httpStatus: download.httpStatus };
+    }
+    audioBase64 = download.buffer.toString("base64");
+    audioMimeForModel = download.mime;
+    audioBytes = download.buffer.byteLength;
+    // Conteúdo já em memória — remover o objeto bruto do Storage (LGPD).
+    void removeDirectUploadBestEffort(audioStoragePath);
   }
 
   const examFilesData = formData.getAll("examFiles") as File[];
@@ -170,7 +208,7 @@ export async function processEvolutionFormData(
     shouldUseAsyncAudioMode({
       hasAudio: !!audioBase64,
       audioDurationSec: audioDurationSec ?? null,
-      audioBytes: audioFile?.size,
+      audioBytes,
     });
 
   if (shouldUseAsync && dbUserId) {

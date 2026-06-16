@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { clinicalPatientWhere } from "@/lib/patient-clinical-scope";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
@@ -1254,7 +1255,7 @@ export async function findSimilarPatients(patientName: string): Promise<FindSimi
 
     // Buscar todos os pacientes do usuário
     const patients = await prisma.patient.findMany({
-      where: { userId: dbUser.id },
+      where: { userId: dbUser.id, ...clinicalPatientWhere },
       select: {
         id: true,
         name: true,

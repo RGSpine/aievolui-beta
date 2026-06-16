@@ -13,11 +13,15 @@ import {
 } from "@/lib/google-calendar-sync";
 import { isGoogleCalendarIntegrationEnabledForUser } from "@/lib/google-calendar-access";
 import {
+  GOOGLE_AGENDA_PLACEHOLDER_PATIENT_NAME,
+  isConsultaGoogleSummary,
+} from "@/lib/patient-clinical-scope";
+import {
   GOOGLE_OAUTH_REVOKED_MESSAGE,
   handleGoogleOAuthRevoked,
 } from "@/lib/google-oauth-tokens";
 
-export const GOOGLE_IMPORT_FALLBACK_PATIENT_NAME = "Compromisso (Google Agenda)";
+export const GOOGLE_IMPORT_FALLBACK_PATIENT_NAME = GOOGLE_AGENDA_PLACEHOLDER_PATIENT_NAME;
 
 const DEFAULT_DAYS_BACK = 7;
 const DEFAULT_DAYS_FORWARD = 90;
@@ -62,27 +66,48 @@ function eventTimesToUtc(
   };
 }
 
-async function resolvePatientForGoogleEvent(
-  professionalUserId: string,
-  summary?: string | null,
-): Promise<string> {
-  const guessed = parsePatientNameFromGoogleSummary(summary);
-  const name = guessed ? sanitizeText(guessed) : GOOGLE_IMPORT_FALLBACK_PATIENT_NAME;
-
+async function getOrCreateAgendaPlaceholderPatient(professionalUserId: string): Promise<string> {
   const existing = await prisma.patient.findFirst({
     where: {
       userId: professionalUserId,
-      name: { equals: name, mode: "insensitive" },
+      agendaOnly: true,
     },
     select: { id: true },
   });
   if (existing) return existing.id;
 
   const created = await prisma.patient.create({
-    data: { name, userId: professionalUserId },
+    data: {
+      name: GOOGLE_AGENDA_PLACEHOLDER_PATIENT_NAME,
+      userId: professionalUserId,
+      agendaOnly: true,
+    },
     select: { id: true },
   });
   return created.id;
+}
+
+async function resolvePatientForGoogleEvent(
+  professionalUserId: string,
+  summary?: string | null,
+): Promise<string> {
+  if (isConsultaGoogleSummary(summary)) {
+    const guessed = parsePatientNameFromGoogleSummary(summary);
+    if (guessed) {
+      const name = sanitizeText(guessed);
+      const clinical = await prisma.patient.findFirst({
+        where: {
+          userId: professionalUserId,
+          agendaOnly: false,
+          name: { equals: name, mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (clinical) return clinical.id;
+    }
+  }
+
+  return getOrCreateAgendaPlaceholderPatient(professionalUserId);
 }
 
 async function listGoogleEventsInRange(

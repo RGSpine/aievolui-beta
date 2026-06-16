@@ -4,6 +4,7 @@ import { AppointmentSource } from "@prisma/client";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
+import { clinicalPatientWhere } from "@/lib/patient-clinical-scope";
 import { logger } from "@/lib/logger";
 import {
   ALLOWED_AUDIO_MIME,
@@ -111,7 +112,7 @@ export async function POST(request: NextRequest) {
     }
 
     const patients = await prisma.patient.findMany({
-      where: { userId: dbUser.id },
+      where: { userId: dbUser.id, ...clinicalPatientWhere },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     });
