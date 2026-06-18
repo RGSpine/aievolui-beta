@@ -85,9 +85,44 @@ export type DirectUploadFailure = {
   httpStatus: number;
 };
 
-function isBucketNotFoundError(message: string): boolean {
+/** Erros do Supabase Storage quando o bucket ainda não existe (mensagens variam por versão). */
+export function isStorageResourceMissingError(message: string): boolean {
   const lower = message.toLowerCase();
-  return lower.includes("bucket") && lower.includes("not found");
+  if (lower.includes("bucket") && lower.includes("not found")) return true;
+  if (lower.includes("related resource") && lower.includes("does not exist")) return true;
+  if (lower.includes("resource was not found")) return true;
+  return false;
+}
+
+async function ensureDirectUploadsBucket(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+): Promise<DirectUploadFailure | null> {
+  const { data: buckets, error: listErr } = await admin.storage.listBuckets();
+  if (listErr) {
+    logger.error("Direct upload: falha ao listar buckets", {
+      feature: "uploads/direct",
+      error: listErr.message,
+    });
+    return { ok: false, error: "Storage indisponível. Tente novamente.", httpStatus: 503 };
+  }
+
+  if (buckets?.some((b) => b.name === DIRECT_UPLOADS_BUCKET)) {
+    return null;
+  }
+
+  const { error: createErr } = await admin.storage.createBucket(DIRECT_UPLOADS_BUCKET, {
+    public: false,
+    fileSizeLimit: MAX_AUDIO_BYTES,
+  });
+  if (createErr && !createErr.message.toLowerCase().includes("already exists")) {
+    logger.error("Direct upload: falha ao criar bucket privado", {
+      feature: "uploads/direct",
+      error: createErr.message,
+    });
+    return { ok: false, error: "Storage indisponível. Tente novamente.", httpStatus: 503 };
+  }
+
+  return null;
 }
 
 /**
@@ -117,25 +152,28 @@ export async function createDirectUploadSignedUrl(
   }
 
   const ext = EXTENSION_BY_MIME[contentType];
+  if (!ext) {
+    return {
+      ok: false,
+      error: `Extensão não mapeada para ${contentType}.`,
+      httpStatus: 400,
+    };
+  }
+
   const path = `${dbUserId}/${randomUUID()}.${ext}`;
   const admin = createSupabaseAdminClient();
+
+  const bucketReady = await ensureDirectUploadsBucket(admin);
+  if (bucketReady) return bucketReady;
 
   let { data, error } = await admin.storage
     .from(DIRECT_UPLOADS_BUCKET)
     .createSignedUploadUrl(path);
 
-  if (error && isBucketNotFoundError(error.message)) {
-    const { error: createErr } = await admin.storage.createBucket(DIRECT_UPLOADS_BUCKET, {
-      public: false,
-      fileSizeLimit: MAX_AUDIO_BYTES,
-    });
-    if (createErr && !createErr.message.toLowerCase().includes("already exists")) {
-      logger.error("Direct upload: falha ao criar bucket privado", {
-        feature: "uploads/direct",
-        error: createErr.message,
-      });
-      return { ok: false, error: "Storage indisponível. Tente novamente.", httpStatus: 503 };
-    }
+  // Fallback: corrida entre instâncias ou mensagem de bucket ausente não detectada antes.
+  if (error && isStorageResourceMissingError(error.message)) {
+    const retryReady = await ensureDirectUploadsBucket(admin);
+    if (retryReady) return retryReady;
     ({ data, error } = await admin.storage
       .from(DIRECT_UPLOADS_BUCKET)
       .createSignedUploadUrl(path));

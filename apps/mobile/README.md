@@ -1,59 +1,64 @@
 # AI.Evolui — App mobile (Fase 2)
 
-App **Expo** consumindo `/api/v1` com Bearer Supabase.
+App **Expo (React Native)** consumindo `/api/v1` com Bearer Supabase. Publicação nas lojas via **EAS Build**.
 
-## Setup
+## Setup dev
 
 ```bash
 cd apps/mobile
 cp .env.example .env
-# Preencher EXPO_PUBLIC_SUPABASE_URL e EXPO_PUBLIC_SUPABASE_ANON_KEY
+# EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, EXPO_PUBLIC_API_BASE_URL
 npm install
-npm run start:lan    # WSL2 + celular na mesma Wi‑Fi (recomendado)
+npm run start:tunnel   # ou start:lan
 ```
 
-### WSL2 + Expo Go no celular
+## Telas (Milestone 2.2–2.4)
 
-O comando `npx expo start` sozinho mostra um IP `172.x` **invisível** para o telefone. Por isso o QR code não funciona.
+| Aba | Rota | API |
+|-----|------|-----|
+| Pacientes | `/patients`, `/patients/[id]` | `GET /patients`, `GET /patients/:id` |
+| Agenda | `/agenda` | `GET/POST /agenda/appointments`, cancel |
+| Evolução | `/evolution` | upload sign + `POST /evolution` + `POST /evolution/save` |
+| Documentos | `/documents` | types, quota, `POST /documents/generate` + share PDF |
+| Conta | `/profile` | `GET /me` |
 
-**Opção A — LAN (recomendada, mesma Wi‑Fi)**
-
-```bash
-npm run start:lan
-```
-
-No Expo Go, use a URL `exp://SEU_IP_WIFI:8081` (o script imprime o IP). Se ainda falhar, rode **uma vez** no **PowerShell como Administrador** no Windows (o script mostra o comando `portproxy` com o IP WSL correto).
-
-**Opção B — Tunnel (funciona sem portproxy)**
-
-```bash
-npx expo login          # conta Expo grátis — complete email/senha
-npm run start:tunnel    # QR exp.direct
-```
-
-> O `--tunnel` pediu login e parou porque o prompt foi cancelado. Faça `npx expo login` **antes** de subir o tunnel.
-
-**Opção C — Android via USB**
-
-Com depuração USB ativa: `adb reverse tcp:8081 tcp:8081` e depois `npx expo start --localhost`.
-
-Escaneie o QR no **Expo Go** (dev) ou use simulador (`a` no terminal do Expo).
-
-## EAS (builds loja)
+## EAS — primeiro build (Milestone 2.5)
 
 ```bash
 npm install -g eas-cli
 eas login
-eas init   # gera projectId em app.json
-eas build --profile preview --platform all
+
+cd apps/mobile
+# Preencher .env (mesmas vars EXPO_PUBLIC_*)
+eas init                    # grava projectId em app.json → extra.eas.projectId
+
+# Preview (APK Android + IPA interno iOS)
+eas build --profile preview --platform android
+eas build --profile preview --platform ios
+
+# Produção lojas (após TestFlight / Play Internal OK)
+eas build --profile production --platform all
+eas submit --platform ios
+eas submit --platform android
 ```
 
-## Telas atuais (Milestone 2.0)
+### Variáveis no EAS
 
-| Tela | Rota | API |
-|------|------|-----|
-| Login | `/login` | Supabase Auth |
-| Pacientes | `/(app)` | `GET /patients` |
-| Conta | `/(app)/profile` | `GET /me` |
+No [Expo dashboard](https://expo.dev) → projeto → **Environment variables** (ou `eas env:create`):
 
-Próximo: Nova evolução por áudio → ver [`docs/FASE-2-MOBILE-EXPO.md`](../../docs/FASE-2-MOBILE-EXPO.md).
+- `EXPO_PUBLIC_SUPABASE_URL`
+- `EXPO_PUBLIC_SUPABASE_ANON_KEY`
+- `EXPO_PUBLIC_API_BASE_URL` = `https://www.aievolui.com.br/api/v1`
+
+> **Nunca** coloque `SUPABASE_SERVICE_ROLE_KEY` no app mobile.
+
+### Lojas — regras de produto
+
+- **Sem IAP** de assinatura; plano é gerido em [aievolui.com.br/dashboard/planos](https://www.aievolui.com.br/dashboard/planos).
+- Política de privacidade: link em `app.json` → `privacy`.
+- Categoria sugerida: **Medical** (App Store) / **Saúde** (Play).
+- Data safety: declarar dados de saúde, áudio (microfone), conta (e-mail).
+
+## WSL2 + Expo Go
+
+Ver scripts `npm run start:lan` e `start:tunnel` — [`docs/FASE-2-MOBILE-EXPO.md`](../../docs/FASE-2-MOBILE-EXPO.md).

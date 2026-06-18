@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { MAX_AUDIO_BYTES, MAX_EXAM_BYTES } from "@/lib/evolution-hybrid";
 import {
   SignUploadSchema,
+  isStorageResourceMissingError,
   normalizeContentType,
 } from "@/lib/uploads/direct-upload";
 
@@ -57,5 +58,22 @@ describe("normalizeContentType", () => {
   it("remove parâmetros e normaliza jpg", () => {
     assert.equal(normalizeContentType("Audio/WebM; codecs=opus"), "audio/webm");
     assert.equal(normalizeContentType("image/jpg"), "image/jpeg");
+  });
+});
+
+describe("isStorageResourceMissingError", () => {
+  it("detecta bucket not found clássico", () => {
+    assert.equal(isStorageResourceMissingError("Bucket not found"), true);
+  });
+
+  it("detecta mensagem atual do Supabase Storage", () => {
+    assert.equal(
+      isStorageResourceMissingError("The related resource does not exist"),
+      true,
+    );
+  });
+
+  it("ignora outros erros", () => {
+    assert.equal(isStorageResourceMissingError("Invalid JWT"), false);
   });
 });

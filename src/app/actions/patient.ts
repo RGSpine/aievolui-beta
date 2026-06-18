@@ -298,7 +298,8 @@ export interface SaveEvolutionResult {
 
 // Salvar evolução (cria paciente se não existir)
 export async function saveEvolution(
-  data: SaveEvolutionInput
+  data: SaveEvolutionInput,
+  options?: { dbUserId?: string },
 ): Promise<SaveEvolutionResult> {
   try {
     const parseAttendanceDate = (raw?: string): Date | null => {
@@ -345,8 +346,13 @@ export async function saveEvolution(
       };
     }
 
-    // Obter usuário autenticado
-    const dbUser = await getAuthenticatedUser();
+    // Obter usuário autenticado (cookie web ou dbUserId explícito — API v1 mobile)
+    const dbUser = options?.dbUserId
+      ? await prisma.user.findUnique({
+          where: { id: options.dbUserId },
+          select: { id: true },
+        })
+      : await getAuthenticatedUser();
 
     if (!dbUser) {
       return {
@@ -979,9 +985,17 @@ export interface GetPatientDetailsResult {
   error?: string;
 }
 
-export async function getPatientDetails(patientId: string): Promise<GetPatientDetailsResult> {
+export async function getPatientDetails(
+  patientId: string,
+  options?: { dbUserId?: string },
+): Promise<GetPatientDetailsResult> {
   try {
-    const dbUser = await getAuthenticatedUser();
+    const dbUser = options?.dbUserId
+      ? await prisma.user.findUnique({
+          where: { id: options.dbUserId },
+          select: { id: true },
+        })
+      : await getAuthenticatedUser();
 
     if (!dbUser) {
       return { success: false, error: "Usuário não autenticado" };

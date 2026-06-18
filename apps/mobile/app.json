@@ -34,8 +34,15 @@
       "expo-router",
       "expo-secure-store",
       "expo-asset",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Gravação de evoluções clínicas por áudio."
+        }
+      ]
     ],
+    "privacy": "https://www.aievolui.com.br/privacidade",
     "experiments": {
       "typedRoutes": true
     },

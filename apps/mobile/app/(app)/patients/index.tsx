@@ -8,25 +8,33 @@ import {
   Text,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { ApiClientError, fetchPatients, type PatientSummary } from "@/lib/api-client";
 import { getAccessToken } from "@/lib/auth";
+
+function formatDate(iso: string | null): string {
+  if (!iso) return "Sem evoluções";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("pt-BR");
+}
 
 export default function PatientsScreen() {
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isRefresh = false) => {
     setError(null);
+    if (isRefresh) setRefreshing(true);
     try {
       const token = await getAccessToken();
       if (!token) {
         router.replace("/login");
         return;
       }
-      const data = await fetchPatients();
-      setPatients(data);
+      setPatients(await fetchPatients());
     } catch (e) {
       if (e instanceof ApiClientError && e.status === 401) {
         router.replace("/login");
@@ -35,6 +43,7 @@ export default function PatientsScreen() {
       setError(e instanceof Error ? e.message : "Erro ao carregar pacientes.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -56,18 +65,28 @@ export default function PatientsScreen() {
       <FlatList
         data={patients}
         keyExtractor={(item) => item.id}
-        refreshControl={<RefreshControl refreshing={false} onRefresh={() => void load()} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />
+        }
         ListEmptyComponent={
-          <Text style={styles.empty}>Nenhum paciente cadastrado.</Text>
+          <Text style={styles.empty}>
+            Nenhum paciente cadastrado. Grave uma evolução na aba Evolução.
+          </Text>
         }
         renderItem={({ item }) => (
-          <View style={styles.row}>
+          <Pressable
+            style={styles.row}
+            onPress={() => router.push(`/patients/${item.id}` as Href)}
+          >
             <Text style={styles.name}>{item.name}</Text>
-          </View>
+            <Text style={styles.meta}>
+              {item.evolutionCount} evolução(ões) · última {formatDate(item.lastEvolutionDate)}
+            </Text>
+          </Pressable>
         )}
       />
-      <Pressable style={styles.fab} disabled>
-        <Text style={styles.fabText}>Nova evolução (em breve)</Text>
+      <Pressable style={styles.fab} onPress={() => router.push("/evolution")}>
+        <Text style={styles.fabText}>Nova evolução</Text>
       </Pressable>
     </View>
   );
@@ -77,14 +96,16 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#f8fafc" },
   center: { flex: 1, justifyContent: "center", alignItems: "center" },
   error: { color: "#b91c1c", padding: 16 },
-  empty: { textAlign: "center", color: "#64748b", marginTop: 48 },
+  empty: { textAlign: "center", color: "#64748b", marginTop: 48, paddingHorizontal: 24 },
   row: {
     padding: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: "#e2e8f0",
     minHeight: 56,
+    gap: 4,
   },
-  name: { fontSize: 16, fontWeight: "500", color: "#0f172a" },
+  name: { fontSize: 16, fontWeight: "600", color: "#0f172a" },
+  meta: { fontSize: 13, color: "#64748b" },
   fab: {
     margin: 16,
     backgroundColor: "#2563eb",
@@ -92,7 +113,6 @@ const styles = StyleSheet.create({
     padding: 16,
     alignItems: "center",
     minHeight: 48,
-    opacity: 0.5,
   },
   fabText: { color: "#fff", fontWeight: "600" },
 });

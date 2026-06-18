@@ -1,0 +1,78 @@
+import { z } from "zod";
+import { saveEvolution, type SaveEvolutionInput } from "@/app/actions/patient";
+import {
+  patientHandoutStoredSchema,
+  professionalActionsStoredSchema,
+} from "@/lib/evolution-artifacts";
+
+export const SaveEvolutionApiSchema = z.object({
+  patientName: z.string().trim().min(1).max(200),
+  patientAge: z.string().max(20).optional(),
+  patientDiagnosis: z.string().max(2000).optional(),
+  attendanceDate: z.string().max(30).optional(),
+  content: z.string().trim().min(1).max(200_000),
+  examsAnalysis: z.string().max(100_000).optional(),
+  linkedPatientId: z.string().uuid().optional(),
+  appointmentId: z.string().uuid().optional(),
+  clinicalMeta: z.record(z.string(), z.string().max(500).optional()).optional(),
+  professionalActions: professionalActionsStoredSchema.optional(),
+  patientHandout: patientHandoutStoredSchema.optional(),
+});
+
+export type SaveEvolutionApiInput = z.infer<typeof SaveEvolutionApiSchema>;
+
+export type SaveEvolutionApiResult =
+  | {
+      success: true;
+      evolutionId: string;
+      patientId: string;
+      isNewPatient: boolean;
+    }
+  | {
+      success: false;
+      error: string;
+      planLimit?: boolean;
+    };
+
+export async function saveEvolutionForUser(
+  dbUserId: string,
+  input: SaveEvolutionApiInput,
+): Promise<SaveEvolutionApiResult> {
+  const payload: SaveEvolutionInput = {
+    patientName: input.patientName,
+    patientAge: input.patientAge,
+    patientDiagnosis: input.patientDiagnosis,
+    attendanceDate: input.attendanceDate,
+    content: input.content,
+    examsAnalysis: input.examsAnalysis,
+    linkedPatientId: input.linkedPatientId,
+    appointmentId: input.appointmentId,
+    clinicalMeta: input.clinicalMeta,
+    professionalActions: input.professionalActions,
+    patientHandout: input.patientHandout,
+  };
+
+  const result = await saveEvolution(payload, { dbUserId });
+
+  if (!result.success) {
+    const planLimit =
+      typeof result.error === "string" &&
+      result.error.toLowerCase().includes("limite de evoluções");
+    return {
+      success: false,
+      error: result.error ?? "Erro ao salvar evolução.",
+      planLimit,
+    };
+  }
+
+  if (!result.evolutionId || !result.patientId) {
+    return { success: false, error: "Resposta incompleta ao salvar evolução." };
+  }
+
+  return {
+    success: true,
+    evolutionId: result.evolutionId,
+    patientId: result.patientId,
+    isNewPatient: result.isNewPatient === true,
+  };
+}
