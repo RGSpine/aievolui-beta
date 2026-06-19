@@ -46,6 +46,32 @@ enum AppointmentSource {
 }
 
 /**
+ * Tipo de atendimento na agenda (multi-profissão).
+ */
+enum AppointmentVisitKind {
+  UNIQUE_CONSULTATION
+  RETURN
+  TREATMENT_PLAN
+}
+
+/**
+ * Onde o atendimento ocorre.
+ */
+enum AppointmentCareSetting {
+  IN_PERSON_CLINIC
+  ONLINE
+  HOME_VISIT
+}
+
+/**
+ * Estado de confirmação do paciente/evento na agenda (cores Starter+).
+ */
+enum AppointmentConfirmationStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+}
+
+/**
  * Estado do processamento híbrido da Nova Evolução.
  */
 enum EvolutionProcessingJobStatus {
@@ -110,6 +136,7 @@ enum FinancialEntrySource {
   PHOTO
   AGENT
   RECURRING
+  AGENDA
 }
 
 /**
@@ -119,6 +146,26 @@ enum RecurringExpenseFrequency {
   WEEKLY
   MONTHLY
   YEARLY
+}
+
+/**
+ * Regime tributário do profissional (export fiscal Fase 0).
+ */
+enum FiscalRegime {
+  PF_CARNE_LEAO
+  PJ_SIMPLES
+  PJ_PRESUMIDO
+  UNSPECIFIED
+}
+
+/**
+ * Estado de preparação/exportação fiscal de uma receita (Fase 0).
+ */
+enum FiscalExportStatus {
+  NOT_APPLICABLE
+  PENDING
+  READY
+  EXPORTED
 }
 
 model User {
@@ -143,6 +190,14 @@ model User {
   councilNumber String? // <--- Opcional (Regra do Estudante)
   officeAddress String?
   clinicLogoUrl String?
+
+  /**
+   * Perfil fiscal (Fase 0 — export Receita Saúde / preparação NFS-e).
+   */
+  fiscalRegime            FiscalRegime @default(UNSPECIFIED) @map("fiscal_regime")
+  professionalCpf         String?      @map("professional_cpf") @db.VarChar(11)
+  professionalCnpj        String?      @map("professional_cnpj") @db.VarChar(14)
+  carneLeaoOccupationCode String?      @map("carne_leao_occupation_code") @db.VarChar(3)
 
   // --- Campos de Billing (Stripe) ---
   stripeCustomerId      String?   @unique @map("stripe_customer_id")
@@ -263,6 +318,22 @@ model Patient {
   clinicalCaseHighlights  Json?                    @map("clinical_case_highlights")
   metrics                 Json? // Métricas numéricas históricas (EVA, peso, amplitude, etc)
   lastVisit               DateTime? // Data da última evolução (facilita ordenação)
+  /**
+   * Cor opcional na agenda (#RRGGBB). Null = cor automática estável por paciente.
+   */
+  agendaColor             String?                  @map("agenda_color") @db.VarChar(7)
+  /**
+   * CPF do beneficiário (11 dígitos) — opcional até export fiscal.
+   */
+  cpf                     String?                  @db.VarChar(11)
+  /**
+   * CPF de quem pagou, quando diferente do beneficiário.
+   */
+  payerCpf                String?                  @map("payer_cpf") @db.VarChar(11)
+  /**
+   * Consentimento LGPD para uso dos dados em exportação fiscal.
+   */
+  fiscalDataConsentAt     DateTime?                @map("fiscal_data_consent_at") @db.Timestamptz(6)
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   user                    User?                    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -392,6 +463,10 @@ model UserDocumentTemplate {
 model Evolution {
   id                       String                    @id @default(uuid())
   patientId                String
+  /**
+   * Marcação de origem (evoluir do slot na agenda). Opcional para evoluções avulsas.
+   */
+  appointmentId            String?                   @unique @map("appointment_id")
   content                  String?                   @db.Text
   rawData                  String?                   @db.Text
   date                     DateTime                  @default(now())
@@ -410,9 +485,11 @@ model Evolution {
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointment              Appointment?              @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   sessionConsumptionEvents SessionConsumptionEvent[]
 
   @@index([patientId])
+  @@index([appointmentId])
   @@index([date])
   @@index([tags])
 }
@@ -541,6 +618,28 @@ model Appointment {
   status                  AppointmentStatus @default(SCHEDULED)
   source                  AppointmentSource @default(MANUAL)
   title                   String?
+  visitKind               AppointmentVisitKind   @default(UNIQUE_CONSULTATION) @map("visit_kind")
+  careSetting             AppointmentCareSetting @default(IN_PERSON_CLINIC) @map("care_setting")
+  /**
+   * Valor combinado para esta marcação (centavos). Não sincroniza com Google Calendar.
+   */
+  priceCents              Int?                   @map("price_cents")
+  /**
+   * Observações (endereço domiciliar, link online, orientações). Sincroniza texto sanitizado no Google.
+   */
+  notes                   String?                @db.Text
+  /**
+   * Instância de tratamento/plano (financeiro). Não sincroniza com Google Calendar.
+   */
+  patientServiceSessionId String?                @unique @map("patient_service_session_id")
+  /**
+   * Serviço do catálogo (ProfessionalService) entregue neste horário.
+   */
+  professionalServiceId   String?                @map("professional_service_id")
+  /**
+   * Confirmação do paciente (amarelo = falta confirmar, verde = confirmado). Starter+ na UI.
+   */
+  confirmationStatus      AppointmentConfirmationStatus @default(PENDING_CONFIRMATION) @map("confirmation_status")
   /**
    * ID do evento no Google Calendar após push opcional (Fase F).
    */
@@ -554,7 +653,11 @@ model Appointment {
 
   professional             User                      @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
   patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patientServiceSession    PatientServiceSession?    @relation(fields: [patientServiceSessionId], references: [id], onDelete: SetNull)
+  professionalService      ProfessionalService?      @relation(fields: [professionalServiceId], references: [id], onDelete: SetNull)
+  evolution                Evolution?
   sessionConsumptionEvents SessionConsumptionEvent[]
+  financialTransaction     FinancialTransaction?
 
   @@index([professionalUserId, startAt])
   @@index([patientId])
@@ -579,6 +682,7 @@ model ProfessionalService {
 
   user      User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
   purchases PatientServicePurchase[]
+  appointments Appointment[]
 
   @@index([userId])
   @@index([userId, active])
@@ -638,6 +742,7 @@ model PatientServiceSession {
   purchase     PatientServicePurchase    @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   consumptions SessionConsumptionEvent[]
   transactions FinancialTransaction[]
+  appointment  Appointment?
 
   @@unique([purchaseId, sequence])
   @@index([purchaseId, status])
@@ -689,6 +794,10 @@ model FinancialTransaction {
   purchaseId              String?                    @map("purchase_id")
   patientServiceSessionId String?                    @unique @map("patient_service_session_id")
   /**
+   * Marcação da agenda que gerou esta receita (consulta/retorno realizados).
+   */
+  appointmentId           String?                    @unique @map("appointment_id")
+  /**
    * Natureza (só EXPENSE): FIXED para despesa fixa recorrente, VARIABLE para flutuante.
    */
   expenseNature           ExpenseNature?             @map("expense_nature")
@@ -709,11 +818,15 @@ model FinancialTransaction {
    * "2026-W23" semanal, "2026" anual). Garante idempotência com recurringExpenseId.
    */
   periodKey               String?                    @map("period_key")
+  fiscalExportStatus      FiscalExportStatus         @default(NOT_APPLICABLE) @map("fiscal_export_status")
+  fiscalExportedAt        DateTime?                  @map("fiscal_exported_at") @db.Timestamptz(6)
+  fiscalExportContentHash String?                    @map("fiscal_export_content_hash") @db.VarChar(64)
 
   professional          User                    @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
   patient               Patient?                @relation(fields: [patientId], references: [id], onDelete: SetNull)
   purchase              PatientServicePurchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
   patientServiceSession PatientServiceSession?  @relation(fields: [patientServiceSessionId], references: [id], onDelete: SetNull)
+  appointment           Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   recurringExpense      RecurringExpense?       @relation(fields: [recurringExpenseId], references: [id], onDelete: SetNull)
 
   @@unique([recurringExpenseId, periodKey])
