@@ -39,7 +39,16 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
 
-  const body = (await res.json()) as ApiSuccess<T> | ApiError;
+  let body: ApiSuccess<T> | ApiError;
+  try {
+    body = (await res.json()) as ApiSuccess<T> | ApiError;
+  } catch {
+    throw new ApiClientError(
+      res.ok ? "Resposta inválida do servidor." : `Erro HTTP ${res.status}`,
+      "INVALID_RESPONSE",
+      res.status,
+    );
+  }
 
   if (!body.ok) {
     throw new ApiClientError(body.error.message, body.error.code, res.status);

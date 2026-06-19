@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Mic, Square, Upload, Trash2, Wallet } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Loader2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,25 +21,15 @@ import {
   upsertProfessionalService,
 } from "@/app/actions/clinic-finances";
 import { cn } from "@/lib/utils";
-import { getSupportedRecorderMimeOptions, fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
-import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
-import { pollOfficeFinanceExtractionUntilDone } from "@/lib/office-finance-async-client";
 import type { FinancialTransactionKind, FinancialTransactionMethod } from "@prisma/client";
 import { FinanceAgentBox } from "@/components/dashboard/finances/FinanceAgentBox";
+import { FinanceFormIntakeToolbar } from "@/components/dashboard/finances/FinanceFormIntakeToolbar";
+import { FiscalExportPanel } from "@/components/dashboard/finances/FiscalExportPanel";
 import { FinancePeriodReport } from "@/components/dashboard/finances/FinancePeriodReport";
 import { RecurringExpensesPanel } from "@/components/dashboard/finances/RecurringExpensesPanel";
 import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTeaserCard";
-
-const MAX_FINANCE_AI_ATTACHMENTS = 5;
-
-/** Corpo útil da resposta síncrona ou do `result` quando o job assíncrono termina */
-type OfficeFinanceAiExtractPayload = Partial<{
-  success: boolean;
-  error?: string;
-  envelope?: OfficeFinanceExtractionEnvelope;
-}>;
 
 function formatBrlFromCents(cents: number): string {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -147,20 +137,6 @@ export default function FinancesPage() {
     officeFinanceAllowsImageUpload: boolean;
     canUseFinanceAssistant: boolean;
   } | null>(null);
-  const [aiImageFiles, setAiImageFiles] = useState<File[]>([]);
-  const [financeImageInputKey, setFinanceImageInputKey] = useState(0);
-  const [financeRecording, setFinanceRecording] = useState(false);
-  const [financeElapsedSec, setFinanceElapsedSec] = useState(0);
-  const [financeRecordedBlob, setFinanceRecordedBlob] = useState<Blob | null>(null);
-  const [extractingAi, setExtractingAi] = useState(false);
-
-  const financeRecorderRef = useRef<MediaRecorder | null>(null);
-  const financeChunksRef = useRef<BlobPart[]>([]);
-  const financeStreamRef = useRef<MediaStream | null>(null);
-  const financeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const financeTickRef = useRef(0);
-  const discardFinanceRecordingRef = useRef(false);
-  const financeSecAtStopRef = useRef(0);
 
   const [purchaseHistory, setPurchaseHistory] = useState<PatientPurchasesPayload | null>(null);
   const [reportReloadKey, setReportReloadKey] = useState(0);
@@ -267,147 +243,7 @@ export default function FinancesPage() {
     });
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (financeTimerRef.current) {
-        clearInterval(financeTimerRef.current);
-        financeTimerRef.current = null;
-      }
-      financeStreamRef.current?.getTracks().forEach((t) => t.stop());
-    };
-  }, []);
-
-  const financeRecordingCapSeconds = useMemo(() => {
-    if (financePlan == null) return 120;
-    if (!Number.isFinite(financePlan.maxAudioMinutes)) return 7200;
-    return Math.max(30, Math.floor(financePlan.maxAudioMinutes * 60));
-  }, [financePlan]);
-
-  useEffect(() => {
-    if (!financeRecording || !financeRecorderRef.current) return;
-    if (financeElapsedSec + 2 < financeRecordingCapSeconds) return;
-    try {
-      financeRecorderRef.current.stop();
-    } catch {
-      /* ignore */
-    }
-  }, [financeRecording, financeElapsedSec, financeRecordingCapSeconds]);
-
   const activeServices = services.filter((s) => s.active);
-
-  function clearFinanceAudioTimer() {
-    if (financeTimerRef.current) {
-      clearInterval(financeTimerRef.current);
-      financeTimerRef.current = null;
-    }
-  }
-
-  async function startFinanceAiRecording() {
-    if (financeRecording || extractingAi || busy) return;
-    try {
-      discardFinanceRecordingRef.current = false;
-      setFinanceRecordedBlob(null);
-      clearFinanceAudioTimer();
-      financeTickRef.current = 0;
-      setFinanceElapsedSec(0);
-      financeChunksRef.current = [];
-      financeSecAtStopRef.current = 0;
-
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      financeStreamRef.current = stream;
-      const opts = getSupportedRecorderMimeOptions();
-      const recorder = opts ? new MediaRecorder(stream, opts) : new MediaRecorder(stream);
-      recorder.ondataavailable = (evt) => {
-        if (evt.data.size > 0) financeChunksRef.current.push(evt.data);
-      };
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        clearFinanceAudioTimer();
-        financeRecorderRef.current = null;
-        financeStreamRef.current = null;
-        setFinanceRecording(false);
-        if (discardFinanceRecordingRef.current) {
-          discardFinanceRecordingRef.current = false;
-          financeTickRef.current = 0;
-          setFinanceElapsedSec(0);
-          return;
-        }
-        financeSecAtStopRef.current = financeTickRef.current;
-        const recorderMime =
-          recorder.mimeType.split(";")[0]?.trim().toLowerCase() ||
-          opts?.mimeType.split(";")[0]?.trim().toLowerCase() ||
-          "audio/webm";
-        const blob = new Blob(financeChunksRef.current, {
-          type: recorderMime || "audio/webm",
-        });
-        if (blob.size > 0) {
-          setFinanceRecordedBlob(blob);
-        }
-        financeTickRef.current = 0;
-        setFinanceElapsedSec(0);
-      };
-
-      recorder.start();
-      financeRecorderRef.current = recorder;
-      setFinanceRecording(true);
-      financeTickRef.current = 0;
-
-      financeTimerRef.current = setInterval(() => {
-        financeTickRef.current += 1;
-        const next = financeTickRef.current;
-        setFinanceElapsedSec(next);
-        if (financeRecorderRef.current && next >= financeRecordingCapSeconds) {
-          try {
-            financeRecorderRef.current.stop();
-          } catch {
-            /* ignore */
-          }
-        }
-      }, 1000);
-    } catch {
-      toast.error("Não foi possível iniciar o microfone.");
-      setFinanceRecording(false);
-      financeTickRef.current = 0;
-      setFinanceElapsedSec(0);
-    }
-  }
-
-  function discardFinanceAiRecording() {
-    if (!financeRecording && !financeRecordedBlob) return;
-    if (financeRecording) {
-      discardFinanceRecordingRef.current = true;
-      try {
-        financeRecorderRef.current?.stop();
-      } catch {
-        clearFinanceAudioTimer();
-        financeStreamRef.current?.getTracks().forEach((t) => t.stop());
-        financeRecorderRef.current = null;
-        financeStreamRef.current = null;
-        financeTickRef.current = 0;
-        setFinanceElapsedSec(0);
-        setFinanceRecording(false);
-      }
-    } else {
-      setFinanceRecordedBlob(null);
-    }
-  }
-
-  function onFinanceAiImagesPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const picked = Array.from(e.target.files ?? []).filter((f) => f.size > 0);
-    if (!picked.length) return;
-    if (!financePlan?.officeFinanceAllowsImageUpload) {
-      toast.error("Seu plano só permite IA por áudio. Faça upgrade para anexar comprovantes.");
-      setFinanceImageInputKey((x) => x + 1);
-      return;
-    }
-    setAiImageFiles((prev) => [...prev, ...picked].slice(0, MAX_FINANCE_AI_ATTACHMENTS));
-    setFinanceImageInputKey((x) => x + 1);
-    e.target.value = "";
-  }
-
-  function removeFinanceAiImage(idx: number) {
-    setAiImageFiles((prev) => prev.filter((_, i) => i !== idx));
-  }
 
   function applyFinanceExtractionEnvelope(env: OfficeFinanceExtractionEnvelope, patientIdFallback: string) {
     env.warnings.forEach((msg) =>
@@ -437,6 +273,17 @@ export default function FinancesPage() {
 
     if (m.registerSalePaymentGuess !== null && m.registerSalePaymentGuess !== undefined) {
       setRegisterPayment(m.registerSalePaymentGuess);
+    }
+
+    if (m.recordType === "catalog_service" && env.suggestedCatalog) {
+      const cat = env.suggestedCatalog;
+      if (cat.name) setSvcName(cat.name);
+      if (cat.description) setSvcDesc(cat.description);
+      if (cat.defaultPriceCents != null && cat.defaultPriceCents > 0) {
+        setSvcPriceRaw((cat.defaultPriceCents / 100).toFixed(2).replace(".", ","));
+      }
+      toast.success("Catálogo sugerido pela IA — revise nome, preço e descrição antes de salvar.");
+      return;
     }
 
     if (m.recordType === "patient_sale") {
@@ -485,6 +332,11 @@ export default function FinancesPage() {
         setTxDescription((m.narrativeSummaryPt ?? "").slice(0, 2000));
       }
       toast.success("Lançamento avulso sugerido — confira antes de guardar.");
+    } else if (m.recordType === "recurring_expense") {
+      toast.info(
+        "Gasto fixo identificado — use a barra de áudio/ficheiros no painel «Gastos fixos» para preencher.",
+        { duration: 7000 },
+      );
     } else if (m.recordType === "unclear") {
       toast.info(
         "A IA não teve informação suficiente. Grave com mais contexto ou anexe foto/PDF do comprovante.",
@@ -497,109 +349,6 @@ export default function FinancesPage() {
       () => undefined,
     );
     void loadPeriod().catch(() => undefined);
-  }
-
-  async function submitFinanceAiExtract() {
-    const hasBlob = !!(financeRecordedBlob && financeRecordedBlob.size > 0);
-    const hasFiles = aiImageFiles.length > 0;
-    if (!hasBlob && !hasFiles) {
-      toast.error("Grave um áudio curto ou anexe imagem/PDF do comprovante.");
-      return;
-    }
-    if (financeRecording) {
-      toast.error("Finalize a gravação antes de enviar.");
-      return;
-    }
-    if (hasFiles && !financePlan?.officeFinanceAllowsImageUpload) {
-      toast.error("Plano gratuito: use só áudio. Faça upgrade para anexar comprovantes.");
-      return;
-    }
-
-    setExtractingAi(true);
-    try {
-      const fd = new FormData();
-      if (hasBlob && financeRecordedBlob) {
-        const baseMime =
-          financeRecordedBlob.type.split(";")[0]?.trim().toLowerCase() || "audio/webm";
-        const ext = fileExtensionForAudioBlob(baseMime);
-        fd.append(
-          "audio",
-          new File([financeRecordedBlob], `consultorio-ai.${ext}`, { type: baseMime }),
-        );
-        fd.append(
-          "audioDurationSec",
-          String(Math.min(financeSecAtStopRef.current || 0, financeRecordingCapSeconds)),
-        );
-      }
-
-      aiImageFiles.forEach((file) => {
-        fd.append("imageFiles", file);
-      });
-
-      const res = await fetch("/api/office-finance/extract", {
-        method: "POST",
-        body: fd,
-      });
-
-      let data: OfficeFinanceAiExtractPayload | null = null;
-
-      if (res.status === 202) {
-        toast.info(
-          "Áudio longo ou ficheiro volumoso: extrair em segundo plano (mesmo limiar da Nova Evolução). Aguarde alguns instantes…",
-          { duration: 8000 },
-        );
-        const queued = (await res.json().catch(() => null)) as Partial<{
-          jobId?: string;
-        }> | null;
-        if (typeof queued?.jobId !== "string" || queued.jobId.length < 4) {
-          toast.error("Resposta de fila assíncrona inválida.");
-          return;
-        }
-        try {
-          const polled = await pollOfficeFinanceExtractionUntilDone(queued.jobId);
-          data = polled as OfficeFinanceAiExtractPayload;
-        } catch (pollErr) {
-          toast.error(
-            pollErr instanceof Error
-              ? pollErr.message
-              : "Falha ao aguardar resultado do processamento.",
-          );
-          return;
-        }
-      } else {
-        const dataUnknown: unknown = await res.json().catch(() => null);
-        data = dataUnknown as OfficeFinanceAiExtractPayload;
-        if (!res.ok) {
-          toast.error(
-            typeof data?.error === "string" && data.error.length > 0
-              ? data.error
-              : "Pedido rejeitado pelo servidor.",
-          );
-          return;
-        }
-      }
-
-      if (!data?.success || !data.envelope) {
-        toast.error(
-          typeof data?.error === "string" && data.error.length > 0
-            ? data.error
-            : "Não foi possível interpretar o registro.",
-        );
-        return;
-      }
-
-      applyFinanceExtractionEnvelope(
-        data.envelope,
-        purchasePatientId || (patients[0]?.id ?? ""),
-      );
-
-      setAiImageFiles([]);
-      setFinanceRecordedBlob(null);
-      financeSecAtStopRef.current = 0;
-      setFinanceImageInputKey((k) => k + 1);
-    } finally {
-      setExtractingAi(false);
-    }
   }
 
   async function handleSaveService(e: React.FormEvent) {
@@ -781,123 +530,42 @@ export default function FinancesPage() {
 
           <Card className="border-indigo-200/80 bg-gradient-to-b from-indigo-50/80 to-white shadow-sm dark:border-indigo-500/30 dark:from-indigo-950/40 dark:to-slate-900 lg:col-span-2">
             <CardHeader>
-              <CardTitle>Venda/pacote com áudio ou comprovante (IA)</CardTitle>
+              <CardTitle>Preencher formulários com áudio ou comprovante</CardTitle>
               <CardDescription>
-                Descreva a venda ou leitura do comprovante em voz alta, ou envie foto/PDF. A IA sugere valores nos
-                formulários abaixo para você revisar antes de registar. Acima do limiar da Nova Evolução (≈3 min ou ~6
-                MB, configurável), o áudio entra em fila em segundo plano e esta página aguarda o resultado.
+                Interpretação automática para catálogo (incluindo PDF de tabela de preços), vendas, lançamentos
+                avulsos e gastos fixos. Revise sempre antes de guardar.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent>
               {financePlan == null ? (
                 <p className="text-sm text-slate-500">A carregar limites da sua conta…</p>
               ) : (
-                <p className="text-xs text-slate-600 dark:text-slate-400">
-                  <span className="font-medium">
-                    {Number.isFinite(financePlan.maxAudioMinutes)
-                      ? `Áudio até ~${financePlan.maxAudioMinutes} minutos por pedido`
-                      : "Limite alto de tempo de áudio no seu plano"}
-                  </span>
-                  .
-                  {!financePlan.officeFinanceAllowsImageUpload
-                    ? " Com o plano atual só pode usar áudio; faça upgrade (STARTER/PRO) para anexar comprovante em imagem ou PDF."
-                    : ` Pode também anexar até ${MAX_FINANCE_AI_ATTACHMENTS} ficheiros (imagem ou PDF, até ~4 MB cada).`}
-                </p>
+                <FinanceFormIntakeToolbar
+                  target="auto"
+                  allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
+                  maxAudioMinutes={financePlan.maxAudioMinutes}
+                  disabled={busy}
+                  outlineBtnClass={outlineFinanceBtn}
+                  hint={
+                    financePlan.officeFinanceAllowsImageUpload
+                      ? "Áudio, PDF, imagem ou foto da câmara. Cada secção abaixo também tem a sua própria barra de preenchimento."
+                      : "Áudio disponível no seu plano. Upgrade STARTER+ para PDF e fotos."
+                  }
+                  onEnvelope={(env) =>
+                    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
+                  }
+                />
               )}
-              <div className="flex flex-wrap items-center gap-3">
-                {!financeRecording ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={outlineFinanceBtn}
-                    disabled={financePlan === null || extractingAi || busy}
-                    onClick={() => void startFinanceAiRecording()}
-                  >
-                    <Mic className="mr-2 h-4 w-4" aria-hidden /> Gravar descrição
-                  </Button>
-                ) : (
-                  <>
-                    <RecordingDurationMarker
-                      elapsedSeconds={financeElapsedSec}
-                      maxSeconds={financeRecordingCapSeconds}
-                    />
-                    <Button
-                      type="button"
-                      variant="default"
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                      onClick={() => {
-                        discardFinanceRecordingRef.current = false;
-                        try {
-                          financeRecorderRef.current?.stop();
-                        } catch {
-                          /* ignorar */
-                        }
-                      }}
-                    >
-                      <Square className="mr-2 h-4 w-4" aria-hidden />
-                      Parar
-                    </Button>
-                    <Button type="button" variant="ghost" onClick={() => discardFinanceAiRecording()}>
-                      Descartar
-                    </Button>
-                  </>
-                )}
-                <label className={cn(outlineFinanceBtn, "inline-flex cursor-pointer items-center rounded-md border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900")}>
-                  <Upload className="mr-2 h-4 w-4" aria-hidden />
-                  Anexar comprovante
-                  <input
-                    key={financeImageInputKey}
-                    type="file"
-                    className="sr-only"
-                    accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
-                    multiple
-                    disabled={
-                      extractingAi ||
-                      financePlan?.officeFinanceAllowsImageUpload !== true ||
-                      aiImageFiles.length >= MAX_FINANCE_AI_ATTACHMENTS
-                    }
-                    onChange={onFinanceAiImagesPick}
-                  />
-                </label>
-              </div>
-              {financeRecordedBlob && financeRecordedBlob.size > 0 && !financeRecording && (
-                <p className="text-sm font-medium text-indigo-800 dark:text-indigo-300">
-                  Áudio gravado ({(financeRecordedBlob.size / 1024).toFixed(0)} KB) — será enviado à IA.
-                </p>
-              )}
-              {aiImageFiles.length > 0 && (
-                <ul className="space-y-1 text-sm text-slate-700 dark:text-slate-300">
-                  {aiImageFiles.map((f, idx) => (
-                    <li key={`${f.name}-${idx}`} className="flex items-center justify-between gap-2 rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800/70">
-                      <span className="truncate">{f.name}</span>
-                      <Button type="button" size="sm" variant="ghost" aria-label={`Remover ${f.name}`} onClick={() => removeFinanceAiImage(idx)}>
-                        <Trash2 className="h-4 w-4 text-red-600" />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                  disabled={extractingAi || busy || financeRecording || financePlan === null}
-                  onClick={() => void submitFinanceAiExtract()}
-                >
-                  {extractingAi ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Interpretando…
-                    </>
-                  ) : (
-                    "Interpretar com IA e preencher formulários"
-                  )}
-                </Button>
-              </div>
             </CardContent>
           </Card>
 
           <FinancePeriodReport reloadKey={reportReloadKey} />
+
+          <FiscalExportPanel
+            periodStart={new Date(periodStartStr + "T00:00:00")}
+            periodEnd={new Date(periodEndStr + "T23:59:59.999")}
+            reloadKey={reportReloadKey}
+          />
 
           <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
             <CardHeader>
@@ -1000,6 +668,19 @@ export default function FinancesPage() {
               <CardDescription>Usados nas vendas e sugestão de valor padrão</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
+              {financePlan && (
+                <FinanceFormIntakeToolbar
+                  target="catalog"
+                  allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
+                  maxAudioMinutes={financePlan.maxAudioMinutes}
+                  disabled={busy}
+                  outlineBtnClass={outlineFinanceBtn}
+                  hint="Envie PDF da tabela de preços ou descreva o serviço em áudio. A IA preenche nome, valor e descrição."
+                  onEnvelope={(env) =>
+                    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
+                  }
+                />
+              )}
               <form onSubmit={handleSaveService} className="space-y-3">
                 <div>
                   <Label htmlFor="svc-name">Nome do serviço</Label>
@@ -1083,6 +764,9 @@ export default function FinancesPage() {
           </Card>
 
           <RecurringExpensesPanel
+            allowImageUpload={financePlan?.officeFinanceAllowsImageUpload ?? false}
+            maxAudioMinutes={financePlan?.maxAudioMinutes ?? 120}
+            outlineBtnClass={outlineFinanceBtn}
             onChanged={() => {
               setReportReloadKey((k) => k + 1);
               void loadPeriod();
@@ -1094,7 +778,20 @@ export default function FinancesPage() {
               <CardTitle>Venda ao paciente</CardTitle>
               <CardDescription>Consulta única ou pacote de sessões</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              {financePlan && (
+                <FinanceFormIntakeToolbar
+                  target="purchase"
+                  allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
+                  maxAudioMinutes={financePlan.maxAudioMinutes}
+                  disabled={busy}
+                  outlineBtnClass={outlineFinanceBtn}
+                  hint="Descreva a venda ou anexe comprovante/recibo para preencher paciente, serviço e valor."
+                  onEnvelope={(env) =>
+                    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
+                  }
+                />
+              )}
               <form onSubmit={handlePurchaseSubmit} className="space-y-3">
                 <div>
                   <Label htmlFor="pp-patient">Paciente</Label>
@@ -1299,7 +996,20 @@ export default function FinancesPage() {
               <CardTitle>Lançamento avulso (receita ou despesa)</CardTitle>
               <CardDescription>Aluguel de sala, materiais, receitas fora da venda de pacote etc.</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              {financePlan && (
+                <FinanceFormIntakeToolbar
+                  target="standalone"
+                  allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
+                  maxAudioMinutes={financePlan.maxAudioMinutes}
+                  disabled={busy}
+                  outlineBtnClass={outlineFinanceBtn}
+                  hint="Comprovante de despesa/receita ou descrição em áudio."
+                  onEnvelope={(env) =>
+                    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
+                  }
+                />
+              )}
               <form onSubmit={handleTxSubmit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <Label htmlFor="tv-kind">Tipo</Label>

@@ -61,6 +61,38 @@ Texto manual ──────────────────────�
   - fixed → upsertRecurringExpense
 ```
 
+## Preenchimento por formulário (áudio / PDF / foto)
+
+Além do **Agente Financeiro** (caixa única), cada secção de `/dashboard/finances` tem barra própria de intake:
+
+```
+[UI] FinanceFormIntakeToolbar.tsx (por secção + card global target=auto)
+  -> POST /api/office-finance/extract (FormData: audio, imageFiles, extractTarget)
+
+[API] src/app/api/office-finance/extract/route.ts
+  -> auth + rate limit + gating anexos (STARTER+)
+  -> áudio longo: 202 + OfficeFinanceExtractionJob (worker em office-finance-job-worker.ts)
+
+[IA] src/lib/office-finance-ai-extract.ts
+  -> Gemini Flash: transcrição/OCR (PDF, PNG, JPEG, foto câmara)
+  -> DeepSeek: JSON com recordType + campos sugeridos
+  -> envelopeFromModelOutput → suggestedCatalog | suggestedRecurring | patient_sale | standalone
+
+[Targets] src/lib/office-finance-extract-target.ts
+  auto | catalog | purchase | standalone | recurring
+  (prompt reforça OCR de tabelas PDF no target catalog)
+```
+
+| Secção UI | `extractTarget` | Campos preenchidos |
+|-----------|-----------------|-------------------|
+| Card global | `auto` | roteia pelo `recordType` detectado |
+| Serviços e preços | `catalog` | nome, descrição, valor padrão (`suggestedCatalog`) |
+| Gastos fixos | `recurring` | nome, valor, categoria, frequência, dia, forma (`suggestedRecurring`) |
+| Venda ao paciente | `purchase` | paciente, serviço, valor, pagamento |
+| Lançamento avulso | `standalone` | tipo, valor, data, forma, descrição |
+
+**Catálogo + PDF:** envie PDF de tabela de preços no target `catalog`; o prompt pede extração linha a linha (nome + valor). Revise sempre antes de «Adicionar ao catálogo».
+
 `intent` ∈ `register_income | register_patient_sale | register_expense | define_fixed_expense | report | unclear`.
 
 - **`register_income`**: entrada avulsa no caixa (sem pacote de sessões).
@@ -84,6 +116,11 @@ Texto manual ──────────────────────�
 | Área | Caminho |
 |------|---------|
 | Caixa única do agente (UI) | `src/components/dashboard/finances/FinanceAgentBox.tsx` |
+| Barra áudio/PDF por formulário | `src/components/dashboard/finances/FinanceFormIntakeToolbar.tsx` |
+| Targets de extração | `src/lib/office-finance-extract-target.ts` |
+| Extração IA (envelope) | `src/lib/office-finance-ai-extract.ts` |
+| Rota extract | `src/app/api/office-finance/extract/route.ts` |
+| Worker extract assíncrono | `src/lib/office-finance-job-worker.ts` |
 | Relatório por período (UI) | `src/components/dashboard/finances/FinancePeriodReport.tsx` |
 | Gastos fixos CRUD (UI) | `src/components/dashboard/finances/RecurringExpensesPanel.tsx` |
 | Helpers de formato/centavos (UI) | `src/components/dashboard/finances/finance-format.ts` |
@@ -126,10 +163,12 @@ Texto manual ──────────────────────�
 1. Mudou enums/campos financeiros → editar `schema.prisma` **e** criar migration + `npx prisma generate` (aplicar com `prisma migrate deploy`).
 2. Mudou cálculo de período → só em `period.ts` (nunca no prompt).
 3. Mudou intenções/campos do agente → `financeAgentOutputSchema` + prompt em `agent.ts` + draft/confirm em `FinanceAgentBox.tsx`.
-4. Mudou modelo DeepSeek → `DEEPSEEK_MODEL` no `.env` (não hard-code); transcrição multimodal continua no Gemini.
-5. Atualizar **esta skill** se o diagrama/ficheiros mudarem.
+4. Mudou extração por formulário → `office-finance-ai-extract.ts` + `extractTarget` + `applyFinanceExtractionEnvelope` em `page.tsx` / `RecurringExpensesPanel.tsx`.
+5. Mudou modelo DeepSeek → `DEEPSEEK_MODEL` no `.env` (não hard-code); transcrição multimodal continua no Gemini.
+6. Atualizar **esta skill** se o diagrama/ficheiros mudarem.
 
 ## Skills relacionadas
 
 - Áudio assíncrono e MediaRecorder: [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md)
+- Hub paciente (agenda ↔ evolução ↔ chat): [`patient-cross-feature-hub`](../patient-cross-feature-hub/SKILL.md)
 - Consumo de sessões de pacote (agenda/evolução): mesma página, ver `src/lib/finance/reconcile-session.ts`.

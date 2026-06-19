@@ -1,16 +1,32 @@
 import type { Part } from "@google/generative-ai";
 import { z } from "zod";
+import type { FinancialTransactionMethod, RecurringExpenseFrequency } from "@prisma/client";
 import { generateContentSafeWithModelFallback } from "@/lib/gemini";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { sanitizeText } from "@/lib/sanitize";
+import {
+  extractTargetPromptBlock,
+  type OfficeFinanceExtractTarget,
+} from "@/lib/office-finance-extract-target";
 
 /** Saída esperada do modelo (JSON). */
 export const officeFinanceModelOutputSchema = z.object({
-  recordType: z.enum(["patient_sale", "standalone_transaction", "unclear"]),
+  recordType: z.enum([
+    "patient_sale",
+    "standalone_transaction",
+    "catalog_service",
+    "recurring_expense",
+    "unclear",
+  ]),
   patientNameGuess: z.string().max(200).nullable().optional(),
   professionalServiceGuess: z.string().max(200).nullable().optional(),
+  serviceDescriptionGuess: z.string().max(4000).nullable().optional(),
   purchaseTypeGuess: z.enum(["SINGLE", "PACKAGE"]).nullable().optional(),
   packageSessionsGuess: z.number().int().min(2).max(200).nullable().optional(),
+  recurringNameGuess: z.string().max(200).nullable().optional(),
+  categoryGuess: z.string().max(100).nullable().optional(),
+  frequencyGuess: z.enum(["WEEKLY", "MONTHLY", "YEARLY"]).nullable().optional(),
+  anchorDayGuess: z.number().int().min(1).max(28).nullable().optional(),
   /** Valor em reais (ex.: 350.5) ou null se incerto. */
   agreedAmountReais: z.number().nonnegative().nullable().optional(),
   transactionKindGuess: z.enum(["INCOME", "EXPENSE"]).nullable().optional(),
@@ -130,6 +146,19 @@ export type OfficeFinanceExtractionEnvelope = {
   suggestedAgreedPriceCents: number | null;
   suggestedStandaloneAmountCents: number | null;
   suggestedOccurredYyyyMmDd: string | null;
+  suggestedCatalog: {
+    name: string;
+    description: string | null;
+    defaultPriceCents: number | null;
+  } | null;
+  suggestedRecurring: {
+    name: string;
+    amountCents: number | null;
+    category: string | null;
+    frequency: RecurringExpenseFrequency;
+    anchorDay: number;
+    method: FinancialTransactionMethod;
+  } | null;
   warnings: string[];
 };
 
@@ -184,6 +213,42 @@ export function envelopeFromModelOutput(
     ? sanitizeText(parsed.narrativeSummaryPt)
     : null;
 
+  let suggestedCatalog: OfficeFinanceExtractionEnvelope["suggestedCatalog"] = null;
+  if (parsed.recordType === "catalog_service") {
+    const name =
+      parsed.professionalServiceGuess?.trim() ||
+      parsed.recurringNameGuess?.trim() ||
+      null;
+    if (name) {
+      suggestedCatalog = {
+        name: sanitizeText(name),
+        description: parsed.serviceDescriptionGuess?.trim()
+          ? sanitizeText(parsed.serviceDescriptionGuess)
+          : null,
+        defaultPriceCents: cents,
+      };
+    } else {
+      warnings.push("Nome do serviço não identificado — preencha manualmente.");
+    }
+  }
+
+  let suggestedRecurring: OfficeFinanceExtractionEnvelope["suggestedRecurring"] = null;
+  if (parsed.recordType === "recurring_expense") {
+    const recName = parsed.recurringNameGuess?.trim() || parsed.narrativeSummaryPt?.trim();
+    if (recName) {
+      suggestedRecurring = {
+        name: sanitizeText(recName.slice(0, 200)),
+        amountCents: cents,
+        category: parsed.categoryGuess?.trim() ? sanitizeText(parsed.categoryGuess) : null,
+        frequency: parsed.frequencyGuess ?? "MONTHLY",
+        anchorDay: parsed.anchorDayGuess ?? 1,
+        method: (parsed.paymentMethodGuess ?? "OTHER") as FinancialTransactionMethod,
+      };
+    } else {
+      warnings.push("Nome do gasto fixo não identificado — preencha manualmente.");
+    }
+  }
+
   return {
     model: summary ? { ...parsed, narrativeSummaryPt: summary } : parsed,
     resolvedPatientId: patientMatch?.id ?? null,
@@ -193,6 +258,8 @@ export function envelopeFromModelOutput(
     suggestedStandaloneAmountCents:
       parsed.recordType === "standalone_transaction" ? cents : null,
     suggestedOccurredYyyyMmDd: suggestedOccurred,
+    suggestedCatalog,
+    suggestedRecurring,
     warnings,
   };
 }
@@ -211,8 +278,10 @@ export async function runOfficeFinanceExtraction(params: {
   images: OfficeFinanceExtractInputFile[];
   patients: OfficeFinanceContextPatient[];
   services: OfficeFinanceContextService[];
+  extractTarget?: OfficeFinanceExtractTarget;
 }): Promise<{ ok: true; envelope: OfficeFinanceExtractionEnvelope } | { ok: false; error: string }> {
-  const { audio, images, patients, services } = params;
+  const { audio, images, patients, services, extractTarget = "auto" } = params;
+  const targetBlock = extractTargetPromptBlock(extractTarget);
 
   const patientLines = patients
     .map((p) => `- id="${p.id}" | nome="${p.name.replace(/"/g, '\\"')}"`)
@@ -238,23 +307,30 @@ ${services.length ? serviceLines : "(vazio)"}
 
 REGRAS:
 - Responde apenas com UM objecto JSON válido (sem texto fora do JSON, sem Markdown).
-- Não cries dados clínicos de pacientes; só financeiro/recibo/caixa.
+- Não cries dados clínicos de pacientes; só financeiro/recibo/caixa/catálogo de serviços.
 - recordType:
-  • "patient_sale" — quando o profissional fala/comprou serviço (consulta única ou pacote) PARA UM paciente.
-  • "standalone_transaction" — receita ou despesa geral sem venda específica a paciente/catálogo (ex.: aluguel, materiais).
-  • "unclear" — quando não há informação suficiente.
-- agreedAmountReais: número decimal em reais brasileiros (ex.: 150 para R$150); null se não for dedutível com segurança.
+  • "patient_sale" — venda de serviço (consulta única ou pacote) PARA UM paciente.
+  • "standalone_transaction" — receita ou despesa geral sem venda a paciente (ex.: aluguel pontual, materiais).
+  • "catalog_service" — cadastro/atualização de serviço no catálogo (nome, preço padrão, descrição) a partir de tabela PDF, proposta ou fala.
+  • "recurring_expense" — despesa fixa recorrente (aluguel mensal, software, contador).
+  • "unclear" — informação insuficiente.
+- agreedAmountReais: valor em reais (ex.: 150); null se incerto. Para catalog_service = preço padrão unitário; para recurring_expense = valor por período.
+- serviceDescriptionGuess: descrição do serviço no catálogo (só quando catalog_service).
+- recurringNameGuess, categoryGuess, frequencyGuess, anchorDayGuess: só quando recurring_expense.
 - occurredDateGuess: data em dd/mm/aaaa ou yyyy-mm-dd se existir na mídia; senão null.
-- purchaseTypeGuess e packageSessionsGuess: só quando for pacote (≥2 sessões); senão SINGLE ou null conforme evidência.
+- purchaseTypeGuess e packageSessionsGuess: só quando for pacote (≥2 sessões).
 - paymentMethodGuess: melhor inferência (PIX, dinheiro, cartão…) ou null.
-- registerSalePaymentGuess: true se ficar implícito que o pagamento JÁ foi recebido e deve aparecer como entrada no caixa; false caso contrário; null se incerto.
+- registerSalePaymentGuess: true se pagamento JÁ recebido; false caso contrário; null se incerto.
+
+${targetBlock}
 
 Schema EXACTO das chaves JSON (todas obrigatórias):
-recordType | patientNameGuess | professionalServiceGuess | purchaseTypeGuess | packageSessionsGuess |
-agreedAmountReais | transactionKindGuess | paymentMethodGuess | occurredDateGuess |
-registerSalePaymentGuess | narrativeSummaryPt | confidenceOverall
+recordType | patientNameGuess | professionalServiceGuess | serviceDescriptionGuess |
+recurringNameGuess | categoryGuess | frequencyGuess | anchorDayGuess |
+purchaseTypeGuess | packageSessionsGuess | agreedAmountReais | transactionKindGuess |
+paymentMethodGuess | occurredDateGuess | registerSalePaymentGuess | narrativeSummaryPt | confidenceOverall
 
-Se não encontrares dados para um campo texto/número, usa null onde permitido pela descrição.
+Para PDFs: faça OCR completo de tabelas de preços; preserve nomes de serviços e valores em reais com precisão.
 `.trim();
 
   const parts: Part[] = [{ text: promptText }];

@@ -197,6 +197,7 @@ export async function onEvolutionRecorded(params: {
   patientId: string;
   evolutionDate: Date;
   evolutionId: string;
+  appointmentId?: string | null;
 }): Promise<ReconcileConsumptionResult> {
   return tryConsumePendingSessionForPatient({
     professionalUserId: params.professionalUserId,
@@ -205,6 +206,7 @@ export async function onEvolutionRecorded(params: {
     calendarTimezone: DEFAULT_SCHEDULE_TIMEZONE,
     source: SessionConsumptionSource.EVOLUTION_RECORDED,
     evolutionId: params.evolutionId,
+    appointmentId: params.appointmentId ?? null,
   });
 }
 

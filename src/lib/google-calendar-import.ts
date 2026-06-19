@@ -6,6 +6,11 @@ import { sanitizeText } from "@/lib/sanitize";
 import { findAppointmentOverlap } from "@/lib/appointment-availability";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
 import {
+  isAievoluiAgendaGoogleSummary,
+  parseGoogleCalendarMetadata,
+  parsePatientNameFromAievoluiSummary,
+} from "@/lib/appointment-visit-meta";
+import {
   getAuthorizedGoogleCalendarClient,
   getGoogleCalendarConnectionStatus,
   parseGoogleEventUpdated,
@@ -14,7 +19,6 @@ import {
 import { isGoogleCalendarIntegrationEnabledForUser } from "@/lib/google-calendar-access";
 import {
   GOOGLE_AGENDA_PLACEHOLDER_PATIENT_NAME,
-  isConsultaGoogleSummary,
 } from "@/lib/patient-clinical-scope";
 import {
   GOOGLE_OAUTH_REVOKED_MESSAGE,
@@ -35,12 +39,10 @@ export type GoogleCalendarImportResult = {
 };
 
 export function parsePatientNameFromGoogleSummary(summary?: string | null): string | null {
+  const fromAievolui = parsePatientNameFromAievoluiSummary(summary);
+  if (fromAievolui) return fromAievolui;
   if (!summary?.trim()) return null;
   const trimmed = summary.trim();
-  const consultaMatch = /^Consulta\s*[—–-]\s*(.+)$/i.exec(trimmed);
-  if (consultaMatch?.[1]?.trim()) {
-    return consultaMatch[1].trim();
-  }
   return trimmed.length >= 2 ? trimmed : null;
 }
 
@@ -91,7 +93,7 @@ async function resolvePatientForGoogleEvent(
   professionalUserId: string,
   summary?: string | null,
 ): Promise<string> {
-  if (isConsultaGoogleSummary(summary)) {
+  if (isAievoluiAgendaGoogleSummary(summary)) {
     const guessed = parsePatientNameFromGoogleSummary(summary);
     if (guessed) {
       const name = sanitizeText(guessed);
@@ -249,6 +251,8 @@ export async function importEventsFromGoogleCalendar(
       }
 
       const title = event.summary?.trim() ? sanitizeText(event.summary.trim()) : null;
+      const googleMeta = parseGoogleCalendarMetadata(event);
+      const notes = googleMeta.notes ? sanitizeText(googleMeta.notes) : null;
       await prisma.appointment.update({
         where: { id: existing.id },
         data: {
@@ -256,6 +260,9 @@ export async function importEventsFromGoogleCalendar(
           endAt: times.endAt,
           timezoneAtBooking: times.tz,
           title,
+          visitKind: googleMeta.visitKind,
+          careSetting: googleMeta.careSetting,
+          notes,
           googleCalendarUpdatedAt: googleUpdated,
           status:
             existing.status === AppointmentStatus.CANCELLED
@@ -276,6 +283,8 @@ export async function importEventsFromGoogleCalendar(
     try {
       const patientId = await resolvePatientForGoogleEvent(userId, event.summary);
       const title = event.summary?.trim() ? sanitizeText(event.summary.trim()) : null;
+      const googleMeta = parseGoogleCalendarMetadata(event);
+      const notes = googleMeta.notes ? sanitizeText(googleMeta.notes) : null;
 
       await prisma.appointment.create({
         data: {
@@ -287,6 +296,9 @@ export async function importEventsFromGoogleCalendar(
           source: AppointmentSource.GOOGLE_SYNC,
           status: AppointmentStatus.SCHEDULED,
           title,
+          visitKind: googleMeta.visitKind,
+          careSetting: googleMeta.careSetting,
+          notes,
           googleCalendarEventId: eventId,
           googleCalendarUpdatedAt: googleUpdated,
         },

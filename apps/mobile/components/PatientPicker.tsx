@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -23,20 +23,21 @@ export function PatientPicker({ value, onChange, disabled }: Props) {
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
+  function openPicker() {
+    if (disabled) return;
+    setOpen(true);
     setLoading(true);
     void fetchPatients()
       .then(setPatients)
       .finally(() => setLoading(false));
-  }, [open]);
+  }
 
   return (
     <View style={styles.wrap}>
       <Text style={styles.label}>Paciente (opcional)</Text>
       <Pressable
         style={[styles.trigger, disabled && styles.disabled]}
-        onPress={() => !disabled && setOpen(true)}
+        onPress={openPicker}
         disabled={disabled}
       >
         <Text style={styles.triggerText}>

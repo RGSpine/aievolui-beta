@@ -16,8 +16,11 @@ import {
   Trash2,
   RefreshCw,
   Bot,
+  Copy,
 } from "lucide-react";
 import { PatientClinicalCaseHighlights } from "@/components/dashboard/PatientClinicalCaseHighlights";
+import { PatientAgendaColorPicker } from "@/components/dashboard/PatientAgendaColorPicker";
+import { PatientFiscalPanel } from "@/components/dashboard/PatientFiscalPanel";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -276,18 +279,44 @@ export default function PatientDetailsPage() {
                 {/\b(ano|anos)\b/i.test(patient.age.trim()) ? patient.age.trim() : `${patient.age.trim()} anos`}
               </p>
             )}
+            <PatientAgendaColorPicker
+              patientId={patient.id}
+              agendaColor={patient.agendaColor}
+              resolvedAgendaColor={patient.resolvedAgendaColor}
+              onUpdated={(resolved, stored) =>
+                setPatient((prev) =>
+                  prev
+                    ? { ...prev, agendaColor: stored, resolvedAgendaColor: resolved }
+                    : prev,
+                )
+              }
+            />
           </div>
 
           <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap md:w-auto md:max-w-md md:shrink-0">
             <Link
               className="block w-full min-w-0 sm:w-auto sm:min-w-[11rem]"
-              href={`/dashboard/new-evolution?patient=${encodeURIComponent(patient.name)}${patient.age ? `&age=${encodeURIComponent(patient.age)}` : ""}${patient.diagnosis ? `&diagnosis=${encodeURIComponent(patient.diagnosis)}` : ""}`}
+              href={`/dashboard/new-evolution?patientId=${encodeURIComponent(patient.id)}`}
             >
               <Button className="h-auto w-full gap-2 whitespace-normal bg-blue-600 px-3 py-2.5 text-left text-sm font-semibold leading-tight text-white hover:bg-blue-700 sm:text-center">
                 <Plus className="h-4 w-4 shrink-0" />
                 Nova Evolução
               </Button>
             </Link>
+            {patient.evolutionCount > 0 ? (
+              <Link
+                className="block w-full min-w-0 sm:w-auto sm:min-w-[11rem]"
+                href={`/dashboard/new-evolution?patientId=${encodeURIComponent(patient.id)}&copyLast=1`}
+              >
+                <Button
+                  variant="outline"
+                  className="h-auto w-full gap-2 whitespace-normal border-violet-300 px-3 py-2.5 text-left text-sm font-semibold leading-tight text-violet-900 hover:bg-violet-50 dark:border-violet-500/40 dark:text-violet-100 dark:hover:bg-violet-950/40 sm:text-center"
+                >
+                  <Copy className="h-4 w-4 shrink-0" />
+                  Continuar da última
+                </Button>
+              </Link>
+            ) : null}
           {patient.evolutionCount > 0 ? (
             <Link
               className="block w-full min-w-0 sm:w-auto sm:min-w-[11rem]"
@@ -362,6 +391,10 @@ export default function PatientDetailsPage() {
               </div>
             </CardContent>
           </Card>
+        </div>
+
+        <div className="mb-8">
+          <PatientFiscalPanel patientId={patient.id} />
         </div>
 
         <PatientEvolutionArtifacts
@@ -567,6 +600,15 @@ export default function PatientDetailsPage() {
                               {index === 0 && (
                                 <Badge className="border-green-500/30 bg-green-500/20 text-xs text-green-400">
                                   Mais recente
+                                </Badge>
+                              )}
+                              {evolution.appointmentSlotLabel && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-xs border-blue-500/30 text-blue-600 dark:text-blue-300"
+                                  title="Vinculada à agenda"
+                                >
+                                  Agenda · {evolution.appointmentSlotLabel}
                                 </Badge>
                               )}
                             </div>

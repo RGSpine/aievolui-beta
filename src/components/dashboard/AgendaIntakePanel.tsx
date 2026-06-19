@@ -19,6 +19,7 @@ import { UpgradeModal } from "@/components/UpgradeModal";
 import { isPremiumFeaturePlanError } from "@/lib/plan-usage-banner";
 import { PREMIUM_FEATURES, premiumFeatureUpsellMessage } from "@/lib/premium-feature-upsell";
 import type { PlanType } from "@/lib/plan-limits";
+import { cn } from "@/lib/utils";
 
 type SuggestedSlotDto = { startUtc: string; endUtc: string; label: string };
 
@@ -38,6 +39,8 @@ type Props = {
   outlineBtnClass?: string;
   currentPlan?: PlanType;
   maxAudioSeconds?: number;
+  className?: string;
+  contentClassName?: string;
 };
 
 export function AgendaIntakePanel({
@@ -45,6 +48,8 @@ export function AgendaIntakePanel({
   outlineBtnClass,
   currentPlan = "PRO",
   maxAudioSeconds = 120,
+  className,
+  contentClassName,
 }: Props) {
   const searchParams = useSearchParams();
   const [processing, setProcessing] = useState(false);
@@ -255,14 +260,14 @@ export function AgendaIntakePanel({
 
   return (
     <>
-    <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 h-full">
-      <CardHeader>
+    <Card className={cn("bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 h-full flex flex-col min-h-0", className)}>
+      <CardHeader className="shrink-0">
         <CardTitle>Agendar por áudio ou foto</CardTitle>
         <CardDescription>
           Grave e pare — o agendamento é processado automaticamente. Conflitos são validados no servidor.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent className={cn("space-y-5 flex-1 overflow-y-auto min-h-0", contentClassName)}>
         <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
           <p className="text-sm font-medium">Google Agenda (opcional)</p>
           {gcalIntegrationEnabled ? (

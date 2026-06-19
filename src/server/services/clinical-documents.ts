@@ -165,7 +165,10 @@ export async function generateClinicalDocumentForUser(
     return { success: false as const, error: "Paciente não encontrado." };
   }
 
-  return generateClinicalDocumentCore(user, parsed.data);
+  return generateClinicalDocumentCore(user, {
+    ...parsed.data,
+    documentType: parsed.data.documentType as ClinicalDocumentTypeKey,
+  });
 }
 
 export type { ClinicalDocumentTypeKey };

@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { clinicalPatientWhere } from "@/lib/patient-clinical-scope";
+import { clinicalPatientWhere, isAgendaPlaceholderPatient } from "@/lib/patient-clinical-scope";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
@@ -18,10 +18,24 @@ import {
   parseClinicalCaseHighlightsStored,
 } from "@/lib/clinical-case-highlights";
 import { onEvolutionRecorded } from "@/lib/finance/reconcile-session";
+import { runAppointmentCompletionFinanceEffects } from "@/lib/finance/appointment-income";
+import {
+  assertAppointmentReadyForNewEvolution,
+  evaluateAppointmentEvolutionEligibility,
+  formatAppointmentSlotLabel,
+  loadAppointmentForEvolutionLink,
+} from "@/server/services/appointment-evolution-link";
+import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
+import { AppointmentStatus } from "@prisma/client";
 import {
   listPatientsForUser,
   type PatientWithLastEvolution,
 } from "@/server/services/patients";
+import {
+  normalizePatientAgendaColorInput,
+  resolvePatientAgendaColor,
+} from "@/lib/patient-agenda-color";
+import { evolutionRowToCopyDraft, type EvolutionCopyDraft } from "@/lib/evolution-copy-draft";
 
 export type { PatientWithLastEvolution };
 
@@ -282,6 +296,8 @@ export interface SaveEvolutionInput {
   pdfUrl?: string;
   clinicalMeta?: Record<string, string | undefined>; // Metadados clínicos da IA
   linkedPatientId?: string; // ID do paciente existente para vincular (detecção de similares)
+  /** Marcação de origem (evoluir do slot na agenda). */
+  appointmentId?: string;
   /** Checklist do profissional (JSON validado em evolution-artifacts). */
   professionalActions?: import("@/lib/evolution-artifacts").ProfessionalActionsStored;
   /** Handout para o paciente (JSON validado). */
@@ -407,13 +423,96 @@ export async function saveEvolution(
       };
     }
 
+    const appointmentIdTrimmed = data.appointmentId?.trim() || null;
+    let linkedAppointment: {
+      id: string;
+      status: AppointmentStatus;
+      startAt: Date;
+      timezoneAtBooking: string;
+    } | null = null;
+    let appointmentOriginalPatientId: string | null = null;
+
     const patientName = data.patientName.trim();
     let isNewPatient = false;
 
     // Se há um linkedPatientId, usar diretamente o paciente existente
     let patient: { id: string; name: string; age: string | null; diagnosis: string | null; history: string | null; clinicalSummary: string | null; metrics: unknown; lastVisit: Date | null; createdAt: Date; updatedAt: Date; userId: string | null; } | null = null;
 
-    if (data.linkedPatientId) {
+    if (appointmentIdTrimmed) {
+      const apptLoaded = await loadAppointmentForEvolutionLink(
+        dbUser.id,
+        appointmentIdTrimmed,
+      );
+      if (!apptLoaded.success) {
+        return { success: false, error: apptLoaded.error };
+      }
+      const appt = apptLoaded.data;
+      const eligibility = evaluateAppointmentEvolutionEligibility(appt);
+      if (!eligibility.canStartEvolution) {
+        return {
+          success: false,
+          error: eligibility.blockReason ?? "Marcação indisponível.",
+        };
+      }
+      linkedAppointment = {
+        id: appt.id,
+        status: appt.status,
+        startAt: appt.startAt,
+        timezoneAtBooking: appt.timezoneAtBooking,
+      };
+      appointmentOriginalPatientId = appt.patientId;
+
+      if (isAgendaPlaceholderPatient(appt.patient)) {
+        const forcedPatientId = data.linkedPatientId?.trim();
+        if (forcedPatientId) {
+          const apptAssert = await assertAppointmentReadyForNewEvolution(
+            dbUser.id,
+            appointmentIdTrimmed,
+            forcedPatientId,
+          );
+          if (!apptAssert.success) {
+            return { success: false, error: apptAssert.error };
+          }
+          patient = await prisma.patient.findFirst({
+            where: { id: forcedPatientId, userId: dbUser.id, ...clinicalPatientWhere },
+          });
+          if (!patient) {
+            return { success: false, error: "Paciente selecionado não encontrado." };
+          }
+        }
+      } else {
+        const forcedPatientId = data.linkedPatientId?.trim();
+        if (forcedPatientId) {
+          const apptAssert = await assertAppointmentReadyForNewEvolution(
+            dbUser.id,
+            appointmentIdTrimmed,
+            forcedPatientId,
+          );
+          if (!apptAssert.success) {
+            return { success: false, error: apptAssert.error };
+          }
+          patient = await prisma.patient.findFirst({
+            where: { id: forcedPatientId, userId: dbUser.id, ...clinicalPatientWhere },
+          });
+          if (!patient) {
+            return { success: false, error: "Paciente selecionado não encontrado." };
+          }
+        } else {
+          patient = await prisma.patient.findFirst({
+            where: { id: appt.patientId, userId: dbUser.id },
+          });
+          if (!patient) {
+            return { success: false, error: "Paciente da marcação não encontrado." };
+          }
+        }
+      }
+
+      if (patient) {
+        console.log(
+          `✅ [saveEvolution] Evolução vinculada à marcação ${appointmentIdTrimmed} (${patient.name})`,
+        );
+      }
+    } else if (data.linkedPatientId) {
       patient = await prisma.patient.findFirst({
         where: {
           id: data.linkedPatientId,
@@ -430,6 +529,7 @@ export async function saveEvolution(
       patient = await prisma.patient.findFirst({
         where: {
           userId: dbUser.id,
+          ...clinicalPatientWhere,
           name: {
             equals: patientName,
             mode: 'insensitive', // Case insensitive
@@ -509,21 +609,49 @@ export async function saveEvolution(
     // Criar a evolução COM tags
     const evolutionDate = parseAttendanceDate(data.attendanceDate) ?? new Date();
 
-    const evolution = await prisma.evolution.create({
-      data: {
-        patientId: patient.id,
-        content: fullContent,
-        pdfUrl: data.pdfUrl || null,
-        date: evolutionDate,
-        tags: tags,
-        clinicalMeta: data.clinicalMeta || undefined,
-        professionalActions: data.professionalActions
-          ? (JSON.parse(JSON.stringify(data.professionalActions)) as object)
-          : undefined,
-        patientHandout: data.patientHandout
-          ? (JSON.parse(JSON.stringify(data.patientHandout)) as object)
-          : undefined,
-      },
+    let appointmentMarkedCompleted = false;
+
+    const evolution = await prisma.$transaction(async (tx) => {
+      const evo = await tx.evolution.create({
+        data: {
+          patientId: patient.id,
+          appointmentId: appointmentIdTrimmed,
+          content: fullContent,
+          pdfUrl: data.pdfUrl || null,
+          date: evolutionDate,
+          tags: tags,
+          clinicalMeta: data.clinicalMeta || undefined,
+          professionalActions: data.professionalActions
+            ? (JSON.parse(JSON.stringify(data.professionalActions)) as object)
+            : undefined,
+          patientHandout: data.patientHandout
+            ? (JSON.parse(JSON.stringify(data.patientHandout)) as object)
+            : undefined,
+        },
+      });
+
+      if (
+        linkedAppointment &&
+        linkedAppointment.status === AppointmentStatus.SCHEDULED
+      ) {
+        await tx.appointment.update({
+          where: { id: linkedAppointment.id },
+          data: { status: AppointmentStatus.COMPLETED },
+        });
+        appointmentMarkedCompleted = true;
+      }
+
+      if (
+        appointmentOriginalPatientId &&
+        patient.id !== appointmentOriginalPatientId
+      ) {
+        await tx.appointment.update({
+          where: { id: linkedAppointment!.id },
+          data: { patientId: patient.id },
+        });
+      }
+
+      return evo;
     });
 
     // Incrementar contador mensal de evoluções do usuário
@@ -551,12 +679,31 @@ export async function saveEvolution(
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${patient.id}`);
     revalidatePath("/dashboard/finances");
+    if (appointmentIdTrimmed) {
+      revalidatePath("/dashboard/agenda");
+    }
+
+    if (appointmentMarkedCompleted && linkedAppointment) {
+      scheduleGoogleCalendarPush(dbUser.id, linkedAppointment.id);
+      void runAppointmentCompletionFinanceEffects({
+        id: linkedAppointment.id,
+        patientId: patient.id,
+        professionalUserId: dbUser.id,
+        startAt: linkedAppointment.startAt,
+        timezoneAtBooking: linkedAppointment.timezoneAtBooking,
+      })
+        .then(() => revalidatePath("/dashboard/finances"))
+        .catch((err) =>
+          console.error("[saveEvolution] efeitos financeiros da marcação:", err),
+        );
+    }
 
     void onEvolutionRecorded({
       professionalUserId: dbUser.id,
       patientId: patient.id,
       evolutionDate: evolution.date,
       evolutionId: evolution.id,
+      appointmentId: appointmentIdTrimmed,
     }).catch((err) => console.error("[saveEvolution] consumo de sessão (financeiro):", err));
 
     return {
@@ -971,11 +1118,17 @@ export interface PatientDetails {
   latestPatientHandout?: PatientHandoutStored | null;
   /** ID da evolução mais recente (para persistir estado dos action items). */
   latestEvolutionIdForArtifacts: string | null;
+  /** Cor escolhida (#RRGGBB) ou null = automática na agenda. */
+  agendaColor: string | null;
+  /** Cor efetiva na agenda (salva ou hash automático). */
+  resolvedAgendaColor: string;
   evolutions: {
     id: string;
     date: Date;
     content: string | null;
     pdfUrl: string | null;
+    appointmentId: string | null;
+    appointmentSlotLabel: string | null;
   }[];
 }
 
@@ -1015,6 +1168,7 @@ export async function getPatientDetails(
         clinicalSummary: true,
         metrics: true,
         lastVisit: true,
+        agendaColor: true,
         createdAt: true,
         evolutions: {
           orderBy: { date: "desc" },
@@ -1023,6 +1177,14 @@ export async function getPatientDetails(
             date: true,
             content: true,
             pdfUrl: true,
+            appointmentId: true,
+            appointment: {
+              select: {
+                startAt: true,
+                endAt: true,
+                timezoneAtBooking: true,
+              },
+            },
           },
         },
         _count: {
@@ -1075,7 +1237,22 @@ export async function getPatientDetails(
         latestProfessionalActions,
         latestPatientHandout,
         latestEvolutionIdForArtifacts: latestEvo?.id ?? null,
-        evolutions: patient.evolutions,
+        agendaColor: patient.agendaColor,
+        resolvedAgendaColor: resolvePatientAgendaColor(patient.id, patient.agendaColor),
+        evolutions: patient.evolutions.map((evo) => ({
+          id: evo.id,
+          date: evo.date,
+          content: evo.content,
+          pdfUrl: evo.pdfUrl,
+          appointmentId: evo.appointmentId,
+          appointmentSlotLabel: evo.appointment
+            ? formatAppointmentSlotLabel(
+                evo.appointment.startAt,
+                evo.appointment.endAt,
+                evo.appointment.timezoneAtBooking,
+              )
+            : null,
+        })),
       }
     };
   } catch (error) {
@@ -1085,6 +1262,118 @@ export async function getPatientDetails(
       error: error instanceof Error ? error.message : "Erro ao carregar paciente",
     };
   }
+}
+
+export type PatientNewEvolutionPrefill = {
+  patientId: string;
+  name: string;
+  age: string | null;
+  diagnosis: string | null;
+};
+
+export async function getPatientNewEvolutionPrefill(
+  patientId: string,
+): Promise<{ success: true; data: PatientNewEvolutionPrefill } | { success: false; error: string }> {
+  const dbUser = await getAuthenticatedUser();
+  if (!dbUser) {
+    return { success: false, error: "Usuário não autenticado" };
+  }
+
+  const parsed = z.string().uuid().safeParse(patientId);
+  if (!parsed.success) {
+    return { success: false, error: "Paciente inválido." };
+  }
+
+  const patient = await prisma.patient.findFirst({
+    where: { id: parsed.data, userId: dbUser.id, ...clinicalPatientWhere },
+    select: { id: true, name: true, age: true, diagnosis: true },
+  });
+  if (!patient) {
+    return { success: false, error: "Paciente não encontrado." };
+  }
+
+  return {
+    success: true,
+    data: {
+      patientId: patient.id,
+      name: patient.name,
+      age: patient.age,
+      diagnosis: patient.diagnosis,
+    },
+  };
+}
+
+export async function getLastEvolutionCopyDraft(
+  patientId: string,
+): Promise<{ success: true; data: EvolutionCopyDraft | null } | { success: false; error: string }> {
+  const dbUser = await getAuthenticatedUser();
+  if (!dbUser) {
+    return { success: false, error: "Usuário não autenticado" };
+  }
+
+  const parsed = z.string().uuid().safeParse(patientId);
+  if (!parsed.success) {
+    return { success: false, error: "Paciente inválido." };
+  }
+
+  const row = await prisma.evolution.findFirst({
+    where: {
+      patientId: parsed.data,
+      patient: { userId: dbUser.id },
+    },
+    orderBy: { date: "desc" },
+    select: { id: true, date: true, content: true },
+  });
+
+  if (!row) {
+    return { success: true, data: null };
+  }
+
+  return { success: true, data: evolutionRowToCopyDraft(row) };
+}
+
+const updateAgendaColorSchema = z.object({
+  patientId: z.string().uuid(),
+  agendaColor: z.string().nullable(),
+});
+
+export async function updatePatientAgendaColor(
+  patientId: string,
+  agendaColor: string | null,
+): Promise<{ success: boolean; error?: string; resolvedAgendaColor?: string }> {
+  const dbUser = await getAuthenticatedUser();
+  if (!dbUser) {
+    return { success: false, error: "Usuário não autenticado" };
+  }
+
+  const parsed = updateAgendaColorSchema.safeParse({ patientId, agendaColor });
+  if (!parsed.success) {
+    return { success: false, error: "Dados inválidos." };
+  }
+
+  let normalized: string | null = null;
+  if (parsed.data.agendaColor != null && parsed.data.agendaColor.trim() !== "") {
+    normalized = normalizePatientAgendaColorInput(parsed.data.agendaColor);
+    if (!normalized) {
+      return { success: false, error: "Cor inválida. Escolha uma cor da paleta ou use automática." };
+    }
+  }
+
+  const updated = await prisma.patient.updateMany({
+    where: { id: parsed.data.patientId, userId: dbUser.id },
+    data: { agendaColor: normalized },
+  });
+  if (updated.count === 0) {
+    return { success: false, error: "Paciente não encontrado." };
+  }
+
+  revalidatePath("/dashboard/agenda");
+  revalidatePath(`/dashboard/patients/${parsed.data.patientId}`);
+
+  return {
+    success: true,
+    resolvedAgendaColor: resolvePatientAgendaColor(parsed.data.patientId, normalized),
+  };
 }
 
 const toggleActionItemSchema = z.object({

@@ -39,6 +39,5 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   return apiV1Ok({
     id: result.data?.id,
     becameCompleted: result.data?.becameCompleted ?? false,
-    suggestedSlots: result.suggestedSlots,
   });
 }

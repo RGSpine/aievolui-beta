@@ -22,11 +22,13 @@ export default function PatientDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [patient, setPatient] = useState<PatientDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isRefresh = false) => {
     if (!id) return;
     setError(null);
+    if (isRefresh) setRefreshing(true);
     try {
       const token = await getAccessToken();
       if (!token) {
@@ -42,6 +44,7 @@ export default function PatientDetailScreen() {
       setError(e instanceof Error ? e.message : "Erro ao carregar paciente.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [id]);
 
@@ -69,7 +72,7 @@ export default function PatientDetailScreen() {
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={false} onRefresh={() => void load()} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
     >
       <Text style={styles.title}>{patient.name}</Text>
       {patient.age ? <Text style={styles.meta}>Idade: {patient.age}</Text> : null}

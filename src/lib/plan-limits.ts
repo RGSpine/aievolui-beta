@@ -220,6 +220,28 @@ export function canUseAgendaIntake(
 }
 
 /**
+ * Cores de confirmação na agenda (amarelo/verde): STARTER ou superior.
+ */
+export function canUseAgendaConfirmationColors(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  return isStarterOrAbove(userPlan, email, isInfluencer);
+}
+
+/**
+ * Projeção financeira na agenda (valores da semana): STARTER ou superior.
+ */
+export function canUseAgendaFinanceProjection(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean
+): boolean {
+  return isStarterOrAbove(userPlan, email, isInfluencer);
+}
+
+/**
  * Relatórios curtos da agenda (voz/texto): apenas PRO.
  */
 export function canUseAgendaReports(

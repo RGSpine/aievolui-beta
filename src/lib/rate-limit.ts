@@ -155,6 +155,12 @@ export const PROFILE_LOGO_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 3600,
 };
 
+/** Exportação CSV Receita Saúde — por utilizador. */
+export const FISCAL_EXPORT_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 10,
+  windowSeconds: 3600,
+};
+
 /** Polling de jobs async (evolução / finanças) — por utilizador. */
 export const JOB_POLL_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 120,

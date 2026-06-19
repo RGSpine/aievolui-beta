@@ -26,6 +26,8 @@ import {
   runOnDemandExamAnalysis,
   type OnDemandExamAnalysisBlock,
 } from "@/lib/clinical-chat/analyze-requested-exam";
+import { detectAgendaFinanceChatTriggers } from "@/lib/clinical-chat/agenda-finance-chat-triggers";
+import { buildAgendaFinanceContextForChat } from "@/lib/clinical-chat/build-agenda-finance-context-for-chat";
 import { canAnalyzeImages } from "@/lib/plan-limits";
 
 export type ClinicalChatRunInput = {
@@ -49,6 +51,8 @@ export type ClinicalChatRunResult =
       evidenceSearchUsed: boolean;
       evidenceQuotaExceeded?: boolean;
       examAnalysisUsed?: boolean;
+      agendaContextUsed?: boolean;
+      financeContextUsed?: boolean;
     }
   | { ok: false; error: string };
 
@@ -133,15 +137,29 @@ export async function runClinicalChatRequest(
   let examAnalysisUsed = false;
   let onDemandExam: OnDemandExamAnalysisBlock | null = null;
   let onDemandExamNote: string | null = null;
+  let agendaBlock: string | null = null;
+  let financeBlock: string | null = null;
+  let agendaContextUsed = false;
+  let financeContextUsed = false;
 
   const examCatalog = await loadPatientExamCatalog(patientId, userId);
+  const agendaFinanceTriggers = detectAgendaFinanceChatTriggers(userContent);
 
-  const [literatureAnalysis, examRequest] = await Promise.all([
+  const [literatureAnalysis, examRequest, agendaFinanceBlocks] = await Promise.all([
     isClinicalEvidenceSearchAvailable()
       ? analyzeClinicalQuestion(context, userContent)
       : Promise.resolve(null),
     detectRequestedExamAnalysis(userContent, examCatalog),
+    buildAgendaFinanceContextForChat(patientId, userId, {
+      agenda: agendaFinanceTriggers.wantsAgendaContext,
+      finance: agendaFinanceTriggers.wantsFinanceContext,
+    }),
   ]);
+
+  agendaBlock = agendaFinanceBlocks.agendaBlock;
+  financeBlock = agendaFinanceBlocks.financeBlock;
+  agendaContextUsed = agendaFinanceTriggers.wantsAgendaContext && agendaBlock != null;
+  financeContextUsed = agendaFinanceTriggers.wantsFinanceContext && financeBlock != null;
 
   if (literatureAnalysis?.needsLiterature && literatureAnalysis.searchQueries.length > 0) {
     const canSearch = await canRunClinicalChatEvidenceSearch(
@@ -186,6 +204,7 @@ export async function runClinicalChatRequest(
     evidenceSearchUsed,
     evidenceQuotaExceeded,
     examAnalysisUsed,
+    agendaContextUsed || financeContextUsed,
   );
   const userPrompt = buildClinicalChatUserPrompt(
     context,
@@ -194,6 +213,8 @@ export async function runClinicalChatRequest(
     evidenceCitations,
     onDemandExam,
     onDemandExamNote,
+    agendaContextUsed ? agendaBlock : null,
+    financeContextUsed ? financeBlock : null,
   );
 
   const model = getGeminiModel({ systemInstruction });
@@ -227,17 +248,26 @@ export async function runClinicalChatRequest(
               evidenceSearchUsed,
               citationCount: evidenceCitations.length,
               ...(examAnalysisUsed ? { examAnalysisUsed: true, examId: onDemandExam?.examId } : {}),
+              ...(agendaContextUsed ? { agendaContextUsed: true } : {}),
+              ...(financeContextUsed ? { financeContextUsed: true } : {}),
             }
           : examAnalysisUsed
             ? {
                 examAnalysisUsed: true,
                 examId: onDemandExam?.examId,
+                ...(agendaContextUsed ? { agendaContextUsed: true } : {}),
+                ...(financeContextUsed ? { financeContextUsed: true } : {}),
               }
-            : evidenceQuotaExceeded
-              ? { evidenceQuotaExceeded: true }
-              : onDemandExamNote
-                ? { examAnalysisRequested: true, examAnalysisNote: onDemandExamNote }
-                : undefined,
+            : agendaContextUsed || financeContextUsed
+              ? {
+                  ...(agendaContextUsed ? { agendaContextUsed: true } : {}),
+                  ...(financeContextUsed ? { financeContextUsed: true } : {}),
+                }
+              : evidenceQuotaExceeded
+                ? { evidenceQuotaExceeded: true }
+                : onDemandExamNote
+                  ? { examAnalysisRequested: true, examAnalysisNote: onDemandExamNote }
+                  : undefined,
       },
     }),
     prisma.patientChatSession.update({
@@ -257,5 +287,7 @@ export async function runClinicalChatRequest(
     evidenceSearchUsed,
     evidenceQuotaExceeded: evidenceQuotaExceeded || undefined,
     examAnalysisUsed: examAnalysisUsed || undefined,
+    agendaContextUsed: agendaContextUsed || undefined,
+    financeContextUsed: financeContextUsed || undefined,
   };
 }

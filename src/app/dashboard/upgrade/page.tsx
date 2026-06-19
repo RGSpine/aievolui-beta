@@ -18,7 +18,7 @@ function UpgradeContent() {
     return <PremiumFeatureUpsellFallback />;
   }
 
-  return <PremiumFeatureUpsellScreen feature={feature} featureId={featureId} />;
+  return <PremiumFeatureUpsellScreen feature={feature} featureId={featureId ?? undefined} />;
 }
 
 export default function UpgradePage() {

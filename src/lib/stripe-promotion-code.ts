@@ -36,7 +36,9 @@ export async function resolveStripePromotionCode(
   const promotionCode = promotionCodeResult.data[0];
   if (!promotionCode) return null;
 
-  const coupon = promotionCode.coupon;
+  const coupon = (
+    promotionCode as Stripe.PromotionCode & { coupon?: Stripe.Coupon | string | null }
+  ).coupon;
   const stripePercentOff =
     coupon && typeof coupon !== "string" && coupon.percent_off != null
       ? coupon.percent_off

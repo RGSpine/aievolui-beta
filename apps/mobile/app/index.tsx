@@ -4,16 +4,19 @@ import { Redirect } from "expo-router";
 import { getAccessToken } from "@/lib/auth";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/config";
 
+const missingSupabaseEnv = !SUPABASE_URL || !SUPABASE_ANON_KEY;
+const configError = missingSupabaseEnv
+  ? "Variáveis EXPO_PUBLIC_SUPABASE_* ausentes no .env"
+  : null;
+
 export default function Index() {
-  const [token, setToken] = useState<string | null | undefined>(undefined);
-  const [bootError, setBootError] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null | undefined>(
+    configError ? null : undefined,
+  );
+  const [bootError, setBootError] = useState<string | null>(configError);
 
   useEffect(() => {
-    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-      setBootError("Variáveis EXPO_PUBLIC_SUPABASE_* ausentes no .env");
-      setToken(null);
-      return;
-    }
+    if (missingSupabaseEnv) return;
 
     void getAccessToken()
       .then(setToken)

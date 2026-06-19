@@ -1,9 +1,17 @@
 import { DateTime } from "luxon";
-import { AppointmentSource } from "@prisma/client";
+import {
+  AppointmentCareSetting,
+  AppointmentSource,
+  AppointmentVisitKind,
+} from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { findAppointmentOverlap } from "@/lib/appointment-availability";
 import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
+import { resolveCatalogServiceForAppointment } from "@/lib/appointment-service-resolve";
+import type { CatalogServiceRef } from "@/lib/appointment-service-resolve";
+import { resolveTreatmentPlanSessionForAppointment } from "@/lib/appointment-plan-session";
+import { resolveConfirmationStatusFromGuess } from "@/lib/appointment-confirmation";
 import {
   formatSuggestedSlotsMessage,
   suggestAlternativeSlots,
@@ -229,6 +237,7 @@ export async function bookAppointmentsFromItems(params: {
   items: SchedulingIntentItem[];
   source: AppointmentSource;
   timezoneAtBooking?: string;
+  catalogServices?: CatalogServiceRef[];
 }): Promise<{
   created: BookedAppointment[];
   errors: string[];
@@ -237,6 +246,7 @@ export async function bookAppointmentsFromItems(params: {
 }> {
   const tz = params.timezoneAtBooking ?? DEFAULT_SCHEDULE_TIMEZONE;
   const now = new Date();
+  const catalogServices = params.catalogServices ?? [];
   const created: BookedAppointment[] = [];
   const errors: string[] = [];
   const issues: BookingIssue[] = [];
@@ -286,6 +296,41 @@ export async function bookAppointmentsFromItems(params: {
       continue;
     }
 
+    const visitKind = item.visitKind ?? AppointmentVisitKind.UNIQUE_CONSULTATION;
+    const careSetting = item.careSetting ?? AppointmentCareSetting.IN_PERSON_CLINIC;
+
+    const catalogMatch = resolveCatalogServiceForAppointment({
+      serviceNameGuess: item.serviceNameGuess,
+      priceCents: item.priceCents,
+      services: catalogServices,
+    });
+
+    const planRes = await resolveTreatmentPlanSessionForAppointment({
+      professionalUserId: params.professionalUserId,
+      patientId: patient.id,
+      visitKind,
+    });
+    if (!planRes.ok) {
+      errors.push(`${patient.name}: ${planRes.error}`);
+      continue;
+    }
+
+    const priceCents =
+      item.priceCents !== undefined && item.priceCents !== null
+        ? item.priceCents
+        : visitKind === AppointmentVisitKind.TREATMENT_PLAN
+          ? planRes.priceCents
+          : catalogMatch && catalogMatch.defaultPriceCents > 0
+            ? catalogMatch.defaultPriceCents
+            : null;
+
+    const professionalServiceId =
+      visitKind === AppointmentVisitKind.TREATMENT_PLAN && planRes.professionalServiceId
+        ? planRes.professionalServiceId
+        : (catalogMatch?.id ?? null);
+
+    const notes = item.notes ? sanitizeText(item.notes) : null;
+
     const row = await prisma.appointment.create({
       data: {
         professionalUserId: params.professionalUserId,
@@ -295,6 +340,16 @@ export async function bookAppointmentsFromItems(params: {
         timezoneAtBooking: tz,
         source: params.source,
         title: item.title ? sanitizeText(item.title) : null,
+        visitKind,
+        careSetting,
+        priceCents,
+        notes,
+        patientServiceSessionId:
+          visitKind === AppointmentVisitKind.TREATMENT_PLAN && planRes.sessionId
+            ? planRes.sessionId
+            : null,
+        professionalServiceId,
+        confirmationStatus: resolveConfirmationStatusFromGuess(item.confirmationStatus),
       },
       select: {
         id: true,

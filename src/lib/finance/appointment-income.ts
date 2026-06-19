@@ -1,0 +1,146 @@
+import {
+  AppointmentStatus,
+  AppointmentVisitKind,
+  FinancialEntrySource,
+  FinancialTransactionKind,
+  FinancialTransactionMethod,
+  Prisma,
+} from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { formatVisitKindLabel } from "@/lib/appointment-visit-meta";
+import { appointmentPatientDisplayName } from "@/lib/patient-clinical-scope";
+import { sanitizeText } from "@/lib/sanitize";
+import {
+  onAppointmentMarkedCompleted,
+  type AppointmentConsumptionHint,
+} from "@/lib/finance/reconcile-session";
+
+export type RegisterAppointmentIncomeResult =
+  | { registered: true; transactionId: string; amountCents: number }
+  | { registered: false; reason: string };
+
+export type AppointmentCompletionEffects = {
+  sessionConsumed: boolean;
+  incomeRegistered: boolean;
+  incomeAmountCents?: number;
+};
+
+export function isCashAppointmentVisitKind(visitKind: AppointmentVisitKind): boolean {
+  return (
+    visitKind === AppointmentVisitKind.UNIQUE_CONSULTATION ||
+    visitKind === AppointmentVisitKind.RETURN
+  );
+}
+
+export function buildAppointmentIncomeDescription(input: {
+  visitKind: AppointmentVisitKind;
+  patientDisplayName: string;
+}): string {
+  return sanitizeText(
+    `${formatVisitKindLabel(input.visitKind)} — ${input.patientDisplayName.trim()}`,
+  );
+}
+
+/**
+ * Registra receita no caixa para consulta/retorno realizados com valor definido.
+ * Idempotente por appointmentId. Tratamento/plano ignora (receita do pacote já no financeiro).
+ */
+export async function registerAppointmentCashIncome(
+  professionalUserId: string,
+  appointmentId: string,
+  options?: { paymentMethod?: FinancialTransactionMethod },
+): Promise<RegisterAppointmentIncomeResult> {
+  const appt = await prisma.appointment.findFirst({
+    where: { id: appointmentId, professionalUserId },
+    select: {
+      id: true,
+      status: true,
+      visitKind: true,
+      priceCents: true,
+      startAt: true,
+      patientId: true,
+      title: true,
+      source: true,
+      patientServiceSessionId: true,
+      patient: { select: { name: true } },
+    },
+  });
+
+  if (!appt) {
+    return { registered: false, reason: "Marcação não encontrada." };
+  }
+
+  if (appt.status !== AppointmentStatus.COMPLETED) {
+    return { registered: false, reason: "Marcação ainda não está realizada." };
+  }
+
+  if (!isCashAppointmentVisitKind(appt.visitKind)) {
+    return {
+      registered: false,
+      reason: "Tratamento/plano usa o financeiro do pacote; não duplica receita aqui.",
+    };
+  }
+
+  if (appt.priceCents == null || appt.priceCents <= 0) {
+    return { registered: false, reason: "Marcação sem valor definido." };
+  }
+
+  const existing = await prisma.financialTransaction.findUnique({
+    where: { appointmentId: appt.id },
+    select: { id: true },
+  });
+  if (existing) {
+    return { registered: false, reason: "Receita já registrada para esta marcação." };
+  }
+
+  const patientDisplayName = appointmentPatientDisplayName({
+    source: appt.source,
+    title: appt.title,
+    patientName: appt.patient.name,
+  });
+
+  try {
+    const tx = await prisma.financialTransaction.create({
+      data: {
+        professionalUserId,
+        patientId: appt.patientId,
+        appointmentId: appt.id,
+        kind: FinancialTransactionKind.INCOME,
+        amountCents: appt.priceCents,
+        occurredAt: appt.startAt,
+        method: options?.paymentMethod ?? FinancialTransactionMethod.OTHER,
+        description: buildAppointmentIncomeDescription({
+          visitKind: appt.visitKind,
+          patientDisplayName,
+        }),
+        source: FinancialEntrySource.AGENDA,
+      },
+      select: { id: true },
+    });
+
+    return {
+      registered: true,
+      transactionId: tx.id,
+      amountCents: appt.priceCents,
+    };
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      return { registered: false, reason: "Receita já registrada para esta marcação." };
+    }
+    throw e;
+  }
+}
+
+/** Consumo de sessão de pacote + receita avulsa ao concluir marcação. */
+export async function runAppointmentCompletionFinanceEffects(
+  hint: AppointmentConsumptionHint,
+): Promise<AppointmentCompletionEffects> {
+  const sessionResult = await onAppointmentMarkedCompleted(hint);
+  const incomeResult = await registerAppointmentCashIncome(hint.professionalUserId, hint.id);
+
+  return {
+    sessionConsumed: sessionResult.consumed,
+    incomeRegistered: incomeResult.registered,
+    incomeAmountCents: incomeResult.registered ? incomeResult.amountCents : undefined,
+  };
+}

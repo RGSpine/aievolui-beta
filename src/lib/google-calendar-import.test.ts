@@ -6,6 +6,9 @@ import {
 } from "./google-calendar-import";
 import {
   appointmentPatientDisplayName,
+  appointmentDisplayNameMatchesPatient,
+  cardNameForSimilarPatientSearch,
+  appointmentRequiresPatientLinkChoice,
   isConsultaGoogleSummary,
 } from "./patient-clinical-scope";
 import { AppointmentSource } from "@prisma/client";
@@ -49,5 +52,27 @@ test("appointmentPatientDisplayName mantém paciente em marcação manual", () =
       patientName: "Maria",
     }),
     "Maria",
+  );
+});
+
+test("appointmentDisplayNameMatchesPatient ignora sufixo de título", () => {
+  assert.equal(appointmentDisplayNameMatchesPatient("Bruna — retorno", "Bruna"), true);
+  assert.equal(appointmentDisplayNameMatchesPatient("Eduardo", "Bruna"), false);
+  assert.equal(cardNameForSimilarPatientSearch("Eduardo", "Bruna"), "Eduardo");
+  assert.equal(
+    appointmentRequiresPatientLinkChoice({
+      isAgendaPlaceholderPatient: false,
+      displayPatientName: "Eduardo",
+      registeredPatientName: "Bruna",
+    }),
+    true,
+  );
+  assert.equal(
+    appointmentRequiresPatientLinkChoice({
+      isAgendaPlaceholderPatient: false,
+      displayPatientName: "Bruna",
+      registeredPatientName: "Bruna",
+    }),
+    false,
   );
 });

@@ -117,8 +117,15 @@ export async function POST(request: NextRequest) {
       select: { id: true, name: true },
     });
 
+    const catalogServices = await prisma.professionalService.findMany({
+      where: { userId: dbUser.id, active: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, defaultPriceCents: true },
+    });
+
     const extracted = await extractSchedulingIntent({
       patients,
+      services: catalogServices,
       audio,
       images,
     });
@@ -165,6 +172,7 @@ export async function POST(request: NextRequest) {
       patients,
       items: bookable,
       source,
+      catalogServices,
     });
 
     return NextResponse.json({

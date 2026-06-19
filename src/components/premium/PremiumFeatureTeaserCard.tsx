@@ -28,7 +28,9 @@ export function PremiumFeatureTeaserCard({
   children,
   allowed,
 }: Props) {
-  if (allowed) return <>{children}</>;
+  if (allowed) {
+    return className ? <div className={cn("h-full min-h-0", className)}>{children}</div> : <>{children}</>;
+  }
 
   const feature = PREMIUM_FEATURES[featureId];
   const href = premiumFeatureUpsellPath(featureId);

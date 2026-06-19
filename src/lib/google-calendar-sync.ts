@@ -1,8 +1,13 @@
 import { google, type calendar_v3 } from "googleapis";
-import { AppointmentStatus } from "@prisma/client";
+import { AppointmentStatus, AppointmentVisitKind, AppointmentCareSetting } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DateTime } from "luxon";
 import { isGoogleCalendarIntegrationEnabledForUser } from "@/lib/google-calendar-access";
+import {
+  buildGoogleCalendarDescription,
+  buildGoogleEventSummary,
+  buildGoogleExtendedProperties,
+} from "@/lib/appointment-visit-meta";
 import {
   GOOGLE_OAUTH_REQUESTED_SCOPES,
   scopeIncludesGoogleCalendar,
@@ -205,6 +210,9 @@ type AppointmentRow = {
   endAt: Date;
   timezoneAtBooking: string;
   title: string | null;
+  visitKind: AppointmentVisitKind;
+  careSetting: AppointmentCareSetting;
+  notes: string | null;
   googleCalendarEventId: string | null;
   patient: { name: string };
 };
@@ -213,20 +221,26 @@ function buildEventRequestBody(appointment: AppointmentRow): calendar_v3.Schema$
   const tz = appointment.timezoneAtBooking || "America/Sao_Paulo";
   const start = DateTime.fromJSDate(appointment.startAt, { zone: "utc" }).setZone(tz);
   const end = DateTime.fromJSDate(appointment.endAt, { zone: "utc" }).setZone(tz);
-  const summary =
-    appointment.title?.trim() || `Consulta — ${appointment.patient.name}`;
-  const statusNote =
-    appointment.status === AppointmentStatus.COMPLETED
-      ? " (concluída no AI.Evolui)"
-      : appointment.status === AppointmentStatus.CANCELLED
-        ? " (cancelada no AI.Evolui)"
-        : "";
+  const summary = buildGoogleEventSummary({
+    patientName: appointment.patient.name,
+    title: appointment.title,
+    visitKind: appointment.visitKind,
+  });
 
   // Google Calendar: dateTime local + timeZone (sem offset no string evita ambiguidade).
   const dateTimeFmt = "yyyy-MM-dd'T'HH:mm:ss";
   return {
     summary,
-    description: `AI.Evolui${statusNote}`,
+    description: buildGoogleCalendarDescription({
+      visitKind: appointment.visitKind,
+      careSetting: appointment.careSetting,
+      notes: appointment.notes,
+      status: appointment.status,
+    }),
+    extendedProperties: buildGoogleExtendedProperties({
+      visitKind: appointment.visitKind,
+      careSetting: appointment.careSetting,
+    }),
     start: { dateTime: start.toFormat(dateTimeFmt), timeZone: tz },
     end: { dateTime: end.toFormat(dateTimeFmt), timeZone: tz },
   };

@@ -2,13 +2,14 @@
 name: clinical-chat-patient-context
 description: >-
   Chat clínico PRO por paciente: montagem de contexto interno (ficha, resumo,
-  tópicos, métricas, pasta de exames, evoluções, histórico), busca de evidência
-  externa (PubMed/Perplexity híbrido), cota mensal e resposta Gemini Pro.
+  tópicos, métricas, pasta de exames, evoluções, histórico), agenda/financeiro
+  sob demanda por termos explícitos do profissional, busca de evidência externa
+  (PubMed/Perplexity híbrido), cota mensal e resposta Gemini Pro.
   Usar ao editar src/lib/clinical-chat/*, src/app/api/clinical-chat/route.ts,
   src/app/actions/clinical-chat.ts, UI em src/app/dashboard/clinical-chat/ ou
   limites em plan-limits.ts / evidence-quota.ts.
   Gatilhos: chat clínico, patient clinical chat, contexto do paciente no chat,
-  busca de evidência, cota Perplexity, PatientExam aiSummary, buildPatientContextForChat.
+  agenda no chat, pagamento paciente chat, sessões pendentes, buildPatientContextForChat.
 ---
 
 # Chat clínico — contexto do paciente e evidência
@@ -40,6 +41,21 @@ Documentar o fluxo **pergunta do profissional → contexto interno + evidência 
   6. persist PatientChatMessage (user + assistant)
   7. pruneClinicalChatMessages (retenção LGPD)
 ```
+
+## Agenda e financeiro — só sob demanda (termos do profissional)
+
+**Não** fazem parte do contexto interno padrão (`buildPatientContextForChat`). São injetados **apenas na mensagem atual** quando a pergunta contém termos explícitos detectados por [`agenda-finance-chat-triggers.ts`](../../../src/lib/clinical-chat/agenda-finance-chat-triggers.ts):
+
+| Família | Exemplos de termos que disparam | Bloco injetado |
+|---------|----------------------------------|----------------|
+| **Agenda** | agenda, marcação, próxima consulta, compareceu, faltou, confirmar presença, frequência de consultas | Próximas marcações + recentes (status, confirmação, evolução vinculada) |
+| **Financeiro** | pagamento, pacote, sessões pendentes, financeiro, PIX, valor combinado, caixa | Compras/pacotes + receitas recentes + total sessões pendentes |
+
+Implementação: `detectAgendaFinanceChatTriggers` → `buildAgendaFinanceContextForChat` (Prisma read-only) → blocos no `buildClinicalChatUserPrompt`. Metadata da resposta: `agendaContextUsed`, `financeContextUsed`.
+
+**Regra de produto:** perguntas só clínicas («resuma evoluções», «conduta atual») **nunca** carregam agenda/financeiro — evita vazamento administrativo e reduz tokens.
+
+**Hub de integração:** [`patient-cross-feature-hub`](../patient-cross-feature-hub/SKILL.md)
 
 ## Persistência e retenção (LGPD)
 
@@ -127,19 +143,26 @@ Requer `canAnalyzeImages` (PRO). Não conta na cota Perplexity.
 
 ## Checklist ao alterar
 
-1. Novas fontes de contexto → `buildPatientContextForChat` + `buildClinicalChatUserPrompt` + regra 1 do system instruction.
-2. Novos limites → `constants.ts` e tabela nesta skill.
-3. Retenção / nova conversa → `retention.ts`, `clearClinicalChatSession`, UI thread + input.
-4. Perguntas que não devem gastar Perplexity → `analyze-question.ts` regra 2.
-5. Cota → `evidence-quota.ts` + `plan-limits.ts` + UI `PatientChatInput` (contador).
-6. Segurança: queries de literatura **sem PII**; dados clínicos só via Prisma autenticado (nunca Supabase REST no cliente).
+1. Novas fontes de contexto **clínico** → `buildPatientContextForChat` + `buildClinicalChatUserPrompt` + regra 1 do system instruction.
+2. Novos termos de agenda/financeiro no chat → `agenda-finance-chat-triggers.ts` + testes; dados → `build-agenda-finance-context-for-chat.ts`.
+3. Novos limites → `constants.ts` e tabela nesta skill.
+4. Retenção / nova conversa → `retention.ts`, `clearClinicalChatSession`, UI thread + input.
+5. Perguntas que não devem gastar Perplexity → `analyze-question.ts` regra 2.
+6. Cota → `evidence-quota.ts` + `plan-limits.ts` + UI `PatientChatInput` (contador).
+7. Segurança: queries de literatura **sem PII**; dados clínicos só via Prisma autenticado (nunca Supabase REST no cliente).
+
+## Skills relacionadas
+
+- Hub agenda + financeiro + evolução + chat: [`patient-cross-feature-hub`](../patient-cross-feature-hub/SKILL.md)
 
 ## Ficheiros principais
 
 ```
 src/lib/clinical-chat/
   constants.ts               # limites contexto + retenção
-  build-patient-context.ts   # contexto interno
+  build-patient-context.ts   # contexto interno clínico
+  agenda-finance-chat-triggers.ts      # termos que disparam agenda/financeiro
+  build-agenda-finance-context-for-chat.ts  # blocos sob demanda
   retention.ts               # prune LGPD
   run-clinical-chat.ts       # orquestração
   analyze-question.ts        # classificação literatura

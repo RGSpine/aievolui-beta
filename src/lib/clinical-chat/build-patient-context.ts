@@ -67,7 +67,6 @@ export async function buildPatientContextForChat(
       diagnosis: true,
       clinicalSummary: true,
       clinicalCaseHighlights: true,
-      clinicalCaseHighlights: true,
       _count: { select: { evolutions: true, exams: true } },
     },
   });
@@ -194,6 +193,7 @@ export function buildClinicalChatSystemInstruction(
   withEvidence = false,
   evidenceQuotaExceeded = false,
   withOnDemandExam = false,
+  withAgendaFinance = false,
 ): string {
   const prof = profession?.trim() ? ` O profissional é ${profession.trim()}.` : "";
   const evidenceRules = withEvidence
@@ -210,6 +210,10 @@ export function buildClinicalChatSystemInstruction(
     ? `
 ${evidenceQuotaExceeded ? "11" : "9"}. Há bloco ANÁLISE SOB DEMANDA DO EXAME: use apenas achados extraídos do arquivo nesta mensagem; não invente valores de laboratório ou laudo.`
     : "";
+  const agendaFinanceRules = withAgendaFinance
+    ? `
+${withOnDemandExam ? (evidenceQuotaExceeded ? "12" : "10") : evidenceQuotaExceeded ? "10" : "9"}. Há bloco(s) AGENDA e/ou FINANCEIRO DO PACIENTE injetados porque o profissional usou termos explícitos (marcação, pagamento, pacote, etc.). Use apenas esses dados administrativos; não invente horários, valores ou sessões.`
+    : "";
   return `Você é um assistente clínico de apoio à decisão no prontuário AI.Evolui.${prof}
 Regras obrigatórias:
 1. Use informações da ficha, resumo clínico, tópicos do caso, métricas, pasta de exames (resumos IA), evoluções e histórico desta conversa.
@@ -217,7 +221,8 @@ Regras obrigatórias:
 3. Não prescreva tratamentos nem substitua o julgamento clínico do profissional.
 4. Responda em português brasileiro, com clareza e objetividade; pode usar markdown leve (listas, negrito).
 5. Ao final, inclua uma linha de aviso: "*Apoio à decisão clínica — valide com seu julgamento profissional.*"
-6. Se a pergunta não puder ser respondida com o contexto disponível, diga explicitamente o que falta.${evidenceRules}${quotaRules}${examRules}`.trim();
+6. Se a pergunta não puder ser respondida com o contexto disponível, diga explicitamente o que falta.
+7. Agenda e financeiro do paciente NÃO fazem parte do contexto padrão — só aparecem quando o profissional pede explicitamente (marcações, pagamento, pacote, etc.).${evidenceRules}${quotaRules}${examRules}${agendaFinanceRules}`.trim();
 }
 
 export function buildClinicalChatUserPrompt(
@@ -227,6 +232,8 @@ export function buildClinicalChatUserPrompt(
   evidenceCitations: ClinicalChatCitation[] = [],
   onDemandExam: OnDemandExamAnalysisBlock | null = null,
   onDemandExamNote: string | null = null,
+  agendaBlock: string | null = null,
+  financeBlock: string | null = null,
 ): string {
   const diag = context.diagnosis?.trim();
   const agePart = context.age?.trim() || "não informada";
@@ -258,6 +265,8 @@ ${onDemandExam.analysisText}`
       ? `NOTA SOBRE ANÁLISE DE EXAME SOLICITADA:\n${onDemandExamNote}`
       : "";
 
+  const agendaFinanceBlocks = [agendaBlock, financeBlock].filter(Boolean).join("\n\n");
+
   return `Ficha do paciente:
 - Nome: ${context.name}
 - Idade: ${agePart}
@@ -282,6 +291,8 @@ ${formatChatHistoryForPrompt(history)}
 ${evidenceBlock}
 
 ${onDemandExamBlock}
+
+${agendaFinanceBlocks}
 
 Pergunta atual do profissional:
 ${sanitizeText(userQuestion)}`.trim();

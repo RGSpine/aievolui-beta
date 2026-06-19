@@ -10,8 +10,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { generatePDF } from "@/app/actions/generate";
 import { getMyProfile } from "@/app/actions/profile";
-import { findSimilarPatients, type SimilarPatient } from "@/app/actions/patient";
+import { findSimilarPatients, getPatientNewEvolutionPrefill, type SimilarPatient } from "@/app/actions/patient";
 import { getMyPlanLimits } from "@/app/actions/billing";
+import { getAppointmentEvolutionBootstrap } from "@/app/actions/appointment";
+import type { AppointmentEvolutionBootstrap } from "@/server/services/appointment-evolution-link";
+import { AppointmentEvolutionContextBanner } from "@/components/dashboard/AppointmentEvolutionContextBanner";
+import { CopyLastEvolutionPanel } from "@/components/dashboard/CopyLastEvolutionPanel";
 import { toast } from "sonner";
 import Lottie from "lottie-react";
 import recordingMicAnim from "@/assets/recording-mic.json";
@@ -215,6 +219,11 @@ function NewEvolutionPage() {
   const [showSimilarWarning, setShowSimilarWarning] = useState(false);
   const [linkedToExistingPatient, setLinkedToExistingPatient] = useState(false);
   const linkedPatientIdRef = useRef<string | null>(null);
+  const [appointmentBootstrap, setAppointmentBootstrap] =
+    useState<AppointmentEvolutionBootstrap | null>(null);
+  const appointmentBootstrapAttemptedRef = useRef(false);
+  const [activePatientId, setActivePatientId] = useState<string | null>(null);
+  const copyLastFromUrlRef = useRef(false);
 
   /** Extras da IA (clinicalMeta, artefactos) — repassados ao salvar evolução com o PDF. */
   const evolutionExtrasRef = useRef<{
@@ -255,7 +264,47 @@ function NewEvolutionPage() {
   const lastMainRecordingDurationSecRef = useRef(0);
   const lastAdditionalRecordingDurationSecRef = useRef(0);
 
-  // Pré-preencher dados do paciente se vindo da página de um paciente
+  // Pré-preencher por patientId (ficha do paciente — preferível ao ?patient=nome)
+  useEffect(() => {
+    let patientId = searchParams.get("patientId");
+    if (!patientId && typeof window !== "undefined") {
+      patientId = new URLSearchParams(window.location.search).get("patientId");
+    }
+    const copyLast = searchParams.get("copyLast") === "1";
+    if (typeof window !== "undefined" && !copyLast) {
+      copyLastFromUrlRef.current =
+        new URLSearchParams(window.location.search).get("copyLast") === "1";
+    } else {
+      copyLastFromUrlRef.current = copyLast;
+    }
+
+    if (!patientId) return;
+
+    void getPatientNewEvolutionPrefill(patientId).then((res) => {
+      if (!res.success) {
+        toast.error(res.error ?? "Paciente inválido.");
+        return;
+      }
+      if (!res.data) {
+        toast.error("Paciente inválido.");
+        return;
+      }
+      const data = res.data;
+      cameFromPatientPage.current = true;
+      setLinkedToExistingPatient(true);
+      linkedPatientIdRef.current = data.patientId;
+      setActivePatientId(data.patientId);
+      setStep("form");
+      setPatientData((prev) => ({
+        ...prev,
+        nome: data.name,
+        idade: data.age || prev.idade,
+        diagnostico: data.diagnosis || prev.diagnostico,
+      }));
+    });
+  }, [searchParams]);
+
+  // Pré-preencher dados do paciente se vindo da página de um paciente (legado ?patient=nome)
   // Usa tanto searchParams (React) quanto window.location.search (fallback) para máxima robustez
   useEffect(() => {
     let patientName = searchParams.get("patient");
@@ -281,6 +330,65 @@ function NewEvolutionPage() {
       }));
     }
   }, [searchParams]);
+
+  // Pré-preencher a partir de marcação na agenda (?appointmentId=)
+  useEffect(() => {
+    let appointmentId = searchParams.get("appointmentId");
+    if (!appointmentId && typeof window !== "undefined") {
+      appointmentId = new URLSearchParams(window.location.search).get("appointmentId");
+    }
+    if (!appointmentId || appointmentBootstrapAttemptedRef.current) return;
+    appointmentBootstrapAttemptedRef.current = true;
+
+    void getAppointmentEvolutionBootstrap(appointmentId).then((res) => {
+      if (!res.success) {
+        toast.error(res.error ?? "Marcação inválida.");
+        router.replace("/dashboard/agenda");
+        return;
+      }
+      if (!res.data) {
+        toast.error("Marcação inválida.");
+        router.replace("/dashboard/agenda");
+        return;
+      }
+      const data = res.data;
+      if (!data.canStartEvolution) {
+        toast.error(data.blockReason ?? "Marcação indisponível.");
+        if (data.existingEvolutionId) {
+          router.replace(`/dashboard/patients/${data.patientId}`);
+        } else {
+          router.replace("/dashboard/agenda");
+        }
+        return;
+      }
+
+      setAppointmentBootstrap(data);
+      setPatientData((prev) => ({
+        ...prev,
+        nome: data.patientName,
+        idade: data.patientAge || prev.idade,
+        diagnostico: data.patientDiagnosis || prev.diagnostico,
+        dataAtendimento: data.attendanceDatePtBr,
+      }));
+
+      if (data.requiresPatientLinkChoice) {
+        cameFromPatientPage.current = false;
+        setLinkedToExistingPatient(false);
+        linkedPatientIdRef.current = null;
+        void findSimilarPatients(data.similarSearchName).then((result) => {
+          if (result.success && result.similarPatients && result.similarPatients.length > 0) {
+            setSimilarPatientMatch(result.similarPatients[0]);
+            setShowSimilarWarning(true);
+          }
+        });
+      } else {
+        cameFromPatientPage.current = true;
+        linkedPatientIdRef.current = data.patientId;
+        setLinkedToExistingPatient(true);
+        setActivePatientId(data.patientId);
+      }
+    });
+  }, [searchParams, router]);
 
   // Dados profissionais
   const [professionalData, setProfessionalData] = useState({
@@ -1672,6 +1780,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         email: professionalData.email,
         logo: logo,
         linkedPatientId: linkedPatientIdRef.current || undefined,
+        appointmentId: appointmentBootstrap?.appointmentId,
         examAttachments,
         clinicalMeta: evolutionExtrasRef.current.clinicalMeta,
         professionalActions: profToSave,
@@ -1717,6 +1826,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         });
       }
 
+      if (result.evolutionSaved && appointmentBootstrap) {
+        toast.success("Evolução salva e vinculada à marcação.", {
+          description: appointmentBootstrap.slotLabel,
+        });
+      }
+
       // Mostrar card de sucesso com opções de navegação
       setShowEvolutionSuccessModal(true);
     } catch (error) {
@@ -1747,9 +1862,31 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             </div>
           )}
 
+          {appointmentBootstrap && (
+            <AppointmentEvolutionContextBanner
+              slotLabel={appointmentBootstrap.slotLabel}
+              patientName={appointmentBootstrap.patientName}
+            />
+          )}
+
+          {activePatientId && (
+            <CopyLastEvolutionPanel
+              patientId={activePatientId}
+              autoApply={copyLastFromUrlRef.current}
+              hasExistingText={Boolean(transcription.trim())}
+              onApply={(content) => {
+                setTranscription(content);
+                setStep("form");
+                setState("review");
+              }}
+            />
+          )}
+
           {/* Título Principal */}
           <h1 className="text-4xl font-bold text-slate-900 dark:text-slate-100 text-center mb-12">
-            {step === 'recording'
+            {appointmentBootstrap
+              ? `Evolução · ${appointmentBootstrap.patientName}`
+              : step === 'recording'
               ? 'Nova Evolução'
               : cameFromPatientPage.current
                 ? `Evolução de ${patientData.nome || 'Paciente'}`
@@ -2273,7 +2410,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     />
                     {linkedToExistingPatient && (
                       <p className="text-xs text-green-600 dark:text-green-400 mt-1">
-                        Vinculado ao paciente existente
+                        {appointmentBootstrap
+                          ? appointmentBootstrap.requiresPatientLinkChoice
+                            ? "Vinculado ao paciente escolhido para esta marcação"
+                            : "Vinculado à marcação da agenda"
+                          : "Vinculado ao paciente existente"}
                       </p>
                     )}
 
@@ -2284,6 +2425,19 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         <div className="absolute -top-2 left-8 w-0 h-0 border-l-8 border-r-8 border-b-8 border-transparent border-b-blue-100 dark:border-b-slate-800" />
                         <div className="bg-blue-50 dark:bg-slate-800 border border-blue-200 dark:border-slate-600 rounded-lg p-4 shadow-lg">
                           <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                            {appointmentBootstrap?.requiresPatientLinkChoice && (
+                              <>
+                                O nome desta marcação (
+                                <strong className="text-blue-700 dark:text-blue-300">
+                                  &quot;{appointmentBootstrap.patientName}&quot;
+                                </strong>
+                                ) difere do paciente vinculado (
+                                <strong className="text-blue-700 dark:text-blue-300">
+                                  &quot;{appointmentBootstrap.registeredPatientName}&quot;
+                                </strong>
+                                ).{" "}
+                              </>
+                            )}
                             Identifiquei que você tem um paciente já cadastrado com o nome de{' '}
                             <strong className="text-blue-700 dark:text-blue-300">&quot;{similarPatientMatch.name}&quot;</strong>.
                             {similarPatientMatch.diagnosis && (
@@ -2296,6 +2450,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                               onClick={() => {
                                 // Vincular ao paciente existente
                                 linkedPatientIdRef.current = similarPatientMatch.id;
+                                setActivePatientId(similarPatientMatch.id);
                                 setLinkedToExistingPatient(true);
                                 setShowSimilarWarning(false);
                                 setPatientData(prev => ({
@@ -2664,6 +2819,20 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 <Users className="h-4 w-4" />
                 Ir para Pacientes
               </Button>
+              {appointmentBootstrap && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setShowEvolutionSuccessModal(false);
+                    router.push("/dashboard/agenda");
+                  }}
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                  size="lg"
+                >
+                  <CalendarDays className="h-4 w-4" />
+                  Voltar à agenda
+                </Button>
+              )}
               <Button
                 type="button"
                 onClick={() => {

@@ -9,6 +9,8 @@ import {
   canUsePrioritySupport,
   canUseVisionInDocumentMerge,
   canUseAgendaIntake,
+  canUseAgendaConfirmationColors,
+  canUseAgendaFinanceProjection,
   canUseAgendaReports,
   getPlanLimits,
   FREE_AI_DOCUMENTS_PER_MONTH,
@@ -127,6 +129,10 @@ export interface GetMyPlanLimitsResult {
   officeFinanceAllowsImageUpload?: boolean;
   /** STARTER+ — agendar consultas na agenda por áudio ou foto. */
   canUseAgendaIntake?: boolean;
+  /** STARTER+ — cores amarelo/verde de confirmação na agenda. */
+  canUseAgendaConfirmationColors?: boolean;
+  /** STARTER+ — projeção financeira na agenda semanal. */
+  canUseAgendaFinanceProjection?: boolean;
   /** PRO — relatórios curtos da agenda por voz/texto. */
   canUseAgendaReports?: boolean;
   /** @deprecated Use canUseAgendaReports */
@@ -303,6 +309,16 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
         canAnalyzeImages(dbUser.plan, dbUser.email, dbUser.isInfluencer) ||
         canUseVisionInDocumentMerge(dbUser.plan, dbUser.email, dbUser.isInfluencer),
       canUseAgendaIntake: canUseAgendaIntake(dbUser.plan, dbUser.email, dbUser.isInfluencer),
+      canUseAgendaConfirmationColors: canUseAgendaConfirmationColors(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer,
+      ),
+      canUseAgendaFinanceProjection: canUseAgendaFinanceProjection(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer,
+      ),
       canUseAgendaReports: canUseAgendaReports(dbUser.plan, dbUser.email, dbUser.isInfluencer),
       canUseVoiceAgenda: canUseAgendaReports(dbUser.plan, dbUser.email, dbUser.isInfluencer),
       canUseFinanceAssistant: canUseFinanceAssistant(

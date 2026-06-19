@@ -505,7 +505,7 @@ export async function generateClinicalDocument(
       return {
         success: false,
         error: result.error,
-        quotaExceeded: result.quotaExceeded,
+        quotaExceeded: "quotaExceeded" in result ? result.quotaExceeded : undefined,
       };
     }
 
