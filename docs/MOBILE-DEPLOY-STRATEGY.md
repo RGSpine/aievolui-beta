@@ -73,7 +73,11 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST https://www.aievolui.com.br/api
 # Esperado: 401 (existe, não 404)
 ```
 
-### Fase 2 — Features web (agenda/fiscal)
+### Fase 2 — Paridade web (antes das lojas)
+
+Implementar mobile + **API v1** seguindo [`docs/MOBILE-WEB-PARITY-MATRIX.md`](./MOBILE-WEB-PARITY-MATRIX.md) fases M2.6–M3.2. **Não** publicar nas lojas com MVP parcial se a meta de produto é paridade total.
+
+### Fase 3 — Features web (agenda/fiscal em dev local)
 
 Branch separada, migrations revisadas, smoke test PWA, depois merge.
 

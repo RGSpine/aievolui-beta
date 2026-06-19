@@ -6,9 +6,10 @@ Este documento descreve a estratégia para escalar o produto web (SaaS) para **P
 
 1. **Web/SaaS atual continua funcionando** — mudanças são aditivas; Server Actions e cookie auth permanecem.
 2. **Segurança LGPD** — isolamento por `userId` em toda leitura/escrita clínica; rate limit; sem vazar PII em logs.
-3. **Assinatura só na web** — apps mobile/desktop **reconhecem** o plano; não vendem in-app (política Apple/Google).
-4. **Online-first na v1** — sem sync offline de dados clínicos na primeira entrega.
-5. **Desktop MCP** — conecta ao Claude/MCP **do próprio usuário** (API key própria ou plano repassado pela plataforma).
+3. **Assinatura via web (checkout Stripe)** — apps mobile **mostram plano e limites**; pagamento abre no browser (sem IAP). Não é “feature só web”: é **canal de pagamento** web.
+4. **Paridade mobile = paridade web** — app nas lojas deve oferecer **todas** as features do dashboard (`DASHBOARD_NAV_PAGES`), layout mobile. Matriz: [`docs/MOBILE-WEB-PARITY-MATRIX.md`](./MOBILE-WEB-PARITY-MATRIX.md).
+5. **Online-first na v1** — sem sync offline de dados clínicos na primeira entrega.
+6. **Desktop MCP** — conecta ao Claude/MCP **do próprio usuário** (API key própria ou plano repassado pela plataforma).
 
 ## Arquitetura alvo
 
@@ -107,15 +108,23 @@ npm run pwa:test   # build local + :3001 com banner/SW
 
 ## Fase 2 — Mobile nativo (lojas)
 
-> Plano detalhado: [`docs/FASE-2-MOBILE-EXPO.md`](./FASE-2-MOBILE-EXPO.md)
+> Plano detalhado: [`docs/FASE-2-MOBILE-EXPO.md`](./FASE-2-MOBILE-EXPO.md)  
+> Matriz paridade: [`docs/MOBILE-WEB-PARITY-MATRIX.md`](./MOBILE-WEB-PARITY-MATRIX.md)
 
-- [x] Bootstrap Expo em `apps/mobile` (login + pacientes + perfil)
-- [ ] `.env` mobile + `eas init` + primeiro build preview
-- [ ] Auth SecureStore + refresh token estável
-- [ ] Nova evolução por áudio (`POST /api/v1/evolution` + polling job)
-- [ ] Agenda PRO (`/api/v1/agenda/*`)
-- [ ] TestFlight + Play Internal Testing
-- [ ] Compliance lojas (sem IAP; assinatura só na web)
+**Meta:** paridade funcional **100%** com web/PWA (layout mobile), alimentado pelo mesmo backend.
+
+| Milestone | Foco | Status |
+|-----------|------|--------|
+| 2.0–2.2 | Auth, pacientes, evolução áudio | 🟡 MVP |
+| 2.3–2.4 | Agenda, documentos | 🟡 MVP |
+| 2.6–2.8 | Chat PRO, finanças, dashboard/stats/perfil | ❌ |
+| 2.5 | EAS + lojas | Após ≥95% matriz |
+
+- [x] Bootstrap Expo + fluxo evolução áudio
+- [ ] Expandir API v1 (chat, finanças, perfil, exames, stats)
+- [ ] Paridade UI por área (ver matriz)
+- [ ] TestFlight + Play Internal
+- [ ] Compliance lojas (checkout Stripe via browser, sem IAP)
 
 **Comandos**
 

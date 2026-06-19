@@ -51,20 +51,22 @@ export default function EvolutionScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordingRef = useRef<Audio.Recording | null>(null);
 
   useEffect(() => {
     return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
       void (async () => {
         try {
-          if (recording) {
-            await recording.stopAndUnloadAsync();
+          const active = recordingRef.current;
+          if (active) {
+            await active.stopAndUnloadAsync();
           }
         } catch {
           // ignore
         }
       })();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const canRecord = useMemo(
@@ -104,6 +106,7 @@ export default function EvolutionScreen() {
     const rec = new Audio.Recording();
     await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
     await rec.startAsync();
+    recordingRef.current = rec;
     setRecording(rec);
     setUiState("recording");
 
@@ -121,6 +124,7 @@ export default function EvolutionScreen() {
     intervalRef.current = null;
 
     const rec = recording;
+    recordingRef.current = null;
     setRecording(null);
 
     try {
@@ -153,8 +157,8 @@ export default function EvolutionScreen() {
       });
 
       const fd = new FormData();
-      fd.set("audioStoragePath", signed.path);
-      fd.set("audioDurationSec", String(Math.max(0, Math.floor(durationSec))));
+      fd.append("audioStoragePath", signed.path);
+      fd.append("audioDurationSec", String(Math.max(0, Math.floor(durationSec))));
 
       setUiState("processing");
       const evolution = await generateEvolution(fd);

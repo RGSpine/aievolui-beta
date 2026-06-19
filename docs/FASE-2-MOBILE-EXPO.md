@@ -1,6 +1,18 @@
 # Fase 2 — App mobile nativo (Expo)
 
-Objetivo: apps **iOS** e **Android** na loja, consumindo **`/api/v1`** com Bearer Supabase — sem duplicar lógica clínica no cliente.
+## Objetivo (redefinido jun/2026)
+
+Apps **iOS** e **Android** nas lojas com **paridade funcional total** ao dashboard web/PWA: **mesmas features, mesmos dados, mesmo backend** (`/api/v1` + serviços compartilhados), **layout adaptado ao mobile** (referência UX: PWA em produção).
+
+> Matriz detalhada web ↔ mobile: [`docs/MOBILE-WEB-PARITY-MATRIX.md`](./MOBILE-WEB-PARITY-MATRIX.md)
+
+**Não** duplicar lógica clínica no cliente — expandir **API v1** onde hoje só existem Server Actions web.
+
+### Exceções documentadas (não reduzem o produto)
+
+- Checkout **Stripe** abre browser (sem IAP nas lojas); comparativo de planos e limites **no app**.
+- **OAuth Google Calendar** pode usar browser para consent.
+- Painel **`/admin`** opcional no mobile (recomendado web-only).
 
 ## Pré-requisitos (já prontos)
 
@@ -32,46 +44,69 @@ src/                  ← backend Next.js (inalterado na web)
 
 ## Milestones
 
-### 2.0 — Bootstrap (1–2 dias)
+### 2.0 — Bootstrap ✅
 
 - [x] Scaffold `apps/mobile` com login + lista de pacientes
+- [x] Variáveis `EXPO_PUBLIC_*`
 - [ ] Conta Expo + EAS project (`eas init`)
-- [ ] Variáveis: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_API_BASE_URL`
 
-### 2.1 — Auth (2–3 dias)
+### 2.1 — Auth 🟡
 
-- [ ] Login email/senha via Supabase (mesmo projeto da web)
-- [ ] Persistência SecureStore + refresh automático
-- [ ] Tela pós-login: `GET /api/v1/me` (nome, plano, link assinatura web)
-- [ ] Logout + revogação local
-- [ ] (Opcional v1.1) OAuth Google com deep link `aievolui://auth/callback`
+- [x] Login email/senha via Supabase
+- [x] SecureStore + logout
+- [x] `GET /api/v1/me` (perfil + plano)
+- [ ] Refresh token estável
+- [ ] OAuth Google (`aievolui://auth/callback`)
 
-### 2.2 — Pacientes + evolução MVP (1–2 semanas)
+### 2.2 — Pacientes + evolução (MVP atual) 🟡
 
-- [ ] Lista pacientes (`GET /api/v1/patients`)
-- [ ] Nova evolução: gravar áudio → `POST /api/v1/evolution` (FormData)
-- [ ] Polling job (`GET /api/v1/evolution/jobs/:jobId`)
-- [ ] Tela de revisão (texto gerado, action items)
-- [ ] Respeitar limites de plano (mensagens da API)
+- [x] Lista, ficha resumida, áudio, revisão, save, picker paciente
+- [ ] Paridade com `/dashboard/new-evolution` (exames, PDF, merge, agenda slot, limites UI)
+- [ ] Paridade ficha paciente (exames, timeline, action items editáveis)
 
-### 2.3 — Agenda PRO (1 semana)
+### 2.3 — Agenda 🟡
 
-- [ ] Calendário semanal (`GET /api/v1/agenda/appointments`)
-- [ ] Criar/editar/cancelar marcação
-- [ ] Gate PRO igual à web (`plan.limits`)
+- [x] Listar semana, criar/cancelar MVP
+- [ ] Paridade PWA: vista semanal, editar, intake voz/OCR, cores, meta consulta
 
-### 2.4 — Documentos clínicos (opcional beta)
+### 2.4 — Documentos 🟡
 
-- [ ] Quota + templates + generate PDF
-- [ ] Share sheet nativo para PDF
+- [x] Tipos, quota, gerar + share PDF
+- [ ] Templates, revisão rascunho, enrichment, pasta paciente
 
-### 2.5 — Lojas (2–3 semanas)
+### 2.5 — Lojas (só após paridade ≥95%)
 
-- [ ] Ícones/splash nativos (reutilizar `public/icons/`)
-- [ ] Política de privacidade linkada (já na web)
-- [ ] App Store: categoria Medical, data safety, **sem IAP de assinatura**
-- [ ] Play Console: data safety (saúde), Internal Testing → closed beta
-- [ ] TestFlight + Play Internal → feedback → Product Hunt
+- [x] `eas.json` profiles
+- [ ] `eas init` + TestFlight + Play Internal
+- [ ] Compliance lojas (sem IAP; checkout via web)
+
+### 2.6 — Chat clínico PRO ❌
+
+- [ ] API v1 (`/clinical-chat/*` ou equivalente)
+- [ ] UI mobile espelhando `/dashboard/clinical-chat`
+
+### 2.7 — Consultório financeiro ❌
+
+- [ ] API v1 finanças + agente
+- [ ] UI mobile espelhando `/dashboard/finances`
+
+### 2.8 — Dashboard, stats, suporte, perfil completo ❌
+
+- [ ] Home dashboard (atalhos + uso plano)
+- [ ] Estatísticas, suporte/feedback, dicas gravação
+- [ ] Editar perfil, logo, fiscal
+- [ ] Planos in-app (info) + checkout 🌐
+
+## Critério “pronto para lojas”
+
+- [ ] **≥95%** das linhas da matriz em ✅ ou exceção 🌐 documentada
+- [ ] TestFlight + Play Internal com ≥5 beta testers
+- [ ] Zero regressão web/PWA
+- [ ] Sentry `client=ios|android`
+
+## Critério “beta técnica” (atingido parcialmente)
+
+- [x] Login + pacientes + nova evolução por áudio em dispositivo real
 
 ## Auth mobile (fluxo)
 
@@ -90,9 +125,9 @@ sequenceDiagram
 
 ## Billing (regra de produto)
 
-- App **não vende** plano in-app.
-- Se plano Free/Starter limitado → CTA **“Gerenciar assinatura na web”** abre `billing.subscriptionUrl` no browser (`Linking.openURL`).
-- Apple/Google: descrever que assinatura é feita no site.
+- App **não processa pagamento in-app** (IAP).
+- **Planos, limites e uso** são exibidos **no app**; checkout Stripe abre `billing.subscriptionUrl` no browser.
+- Apple/Google: descrever que assinatura é concluída no site.
 
 ## Comandos (após bootstrap)
 
@@ -119,12 +154,9 @@ eas submit --platform android
 
 ## Backlog pós-Fase 0 (backend, paralelo)
 
-- [ ] Signed URL upload áudio/exames (reduz payload FormData no mobile)
-- [ ] Testes integração automatizados `/api/v1`
-- [ ] Revisão RLS (`docs/SECURITY-ASSESSMENT-RLS.md`)
-
-## Critério “Fase 2 beta fechada”
-
-- [ ] Login + lista pacientes + nova evolução por áudio em dispositivo real
-- [ ] TestFlight + Play Internal com ≥5 beta testers
-- [ ] Zero regressão na web/PWA
+- [x] Signed URL upload áudio/exames
+- [x] Testes automatizados `/api/v1`
+- [x] Revisão RLS — [`docs/RLS-REVIEW-2026-06.md`](./RLS-REVIEW-2026-06.md)
+- [ ] **API v1 chat clínico** (paridade mobile)
+- [ ] **API v1 financeiro** (paridade mobile)
+- [ ] **API v1 perfil PATCH**, stats, suporte, pasta exames paciente

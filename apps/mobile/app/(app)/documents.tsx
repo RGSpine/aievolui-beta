@@ -33,8 +33,10 @@ export default function DocumentsScreen() {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [profileName, setProfileName] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setError(null);
     try {
       const token = await getAccessToken();
       if (!token) {
@@ -60,7 +62,9 @@ export default function DocumentsScreen() {
     } catch (e) {
       if (e instanceof ApiClientError && e.status === 401) {
         router.replace("/login");
+        return;
       }
+      setError(e instanceof Error ? e.message : "Erro ao carregar documentos.");
     } finally {
       setLoading(false);
     }
@@ -105,6 +109,7 @@ export default function DocumentsScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
       <Text style={styles.subtitle}>{quota}</Text>
 
       <Text style={styles.label}>Tipo de documento</Text>
@@ -163,6 +168,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#f8fafc" },
   content: { padding: 16, gap: 12, paddingBottom: 32 },
   center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  error: { color: "#b91c1c", fontWeight: "600" },
   subtitle: { color: "#64748b", fontWeight: "600" },
   label: { fontSize: 13, fontWeight: "700", color: "#475569", marginTop: 8 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
