@@ -175,3 +175,8 @@ Ordem sugerida para alinhar às intenções do produto e à análise anterior (a
 ---
 
 *Última orientação: ao editar prompts ou rotas de agendamento, reler este skill e a regra `security-gold-standard` do projeto.*
+
+## Skills relacionadas
+
+- Hub paciente (agenda ↔ financeiro ↔ evolução ↔ chat): [`patient-cross-feature-hub`](../patient-cross-feature-hub/SKILL.md)
+- Chat clínico (agenda/financeiro só por termos explícitos): [`clinical-chat-patient-context`](../clinical-chat-patient-context/SKILL.md)

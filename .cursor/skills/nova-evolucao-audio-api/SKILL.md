@@ -114,3 +114,8 @@ Gera WAV silencioso até ao `maxAudioMinutes` do STARTER em `plan-limits`, valid
 3. Se mudar **minutos de áudio por plano** → `plan-limits.ts` + UI timer (`maxAudioSeconds`).
 4. Se mudar **limites de upload** → `route.ts` + `next.config` + mensagens de erro.
 5. Atualizar **esta skill** se o diagrama ou ficheiros-chave mudarem.
+
+## Skills relacionadas
+
+- Hub paciente (agenda ↔ financeiro ↔ evolução ↔ chat): [`patient-cross-feature-hub`](../patient-cross-feature-hub/SKILL.md)
+- Evolução a partir do slot: `docs/AGENDA-FASE-1-EVOLUIR-DO-SLOT.md`

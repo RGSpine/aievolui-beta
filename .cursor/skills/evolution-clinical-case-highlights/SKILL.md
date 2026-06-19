@@ -62,4 +62,5 @@ A skill orienta agentes e desenvolvedores; o texto em `patient.ts` é o que o **
 3. **UI do card** na ficha do paciente — o componente que renderiza os bullets numerados deve usar `parseClinicalCaseHighlightsStored`; tocar nele quando a forma do JSON mudar (a UI numera; o texto da bullet **não** deve trazer numeração).
 4. **Estilo** — bullets em pt-BR, linguagem profissional, frases curtas. Quem editar o prompt deve manter a definição operacional acima (panorama clínico, **não** tarefa).
 5. **Cross-skill** — se mudar a fronteira "tópico do caso" vs "ação do profissional", rever também [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md).
-6. **Esta skill** — atualizar a "Definição operacional" e "O que NÃO entra" sempre que algum dos pontos acima mudar.
+6. **Hub paciente** — resumo alimenta o chat via [`patient-cross-feature-hub`](../patient-cross-feature-hub/SKILL.md).
+7. **Esta skill** — atualizar a "Definição operacional" e "O que NÃO entra" sempre que algum dos pontos acima mudar.
