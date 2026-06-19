@@ -42,6 +42,9 @@ export function starterPlanFeatures(limits: PlanLimits): string[] {
     "Evolução Visual (compartilhamento gráfico gamificado)",
     "Documentos gerados por IA ilimitados (aba Exames/Documentos)",
     "Agenda semanal com agendamento por áudio ou foto",
+    "Cores de confirmação na agenda (amarelo/verde)",
+    "Gerar marcações em lote a partir de tratamento/plano (financeiro)",
+    "Projeção financeira da semana na agenda (consultas vs. plano)",
   ];
 }
 

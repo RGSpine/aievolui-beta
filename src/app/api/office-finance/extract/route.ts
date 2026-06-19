@@ -21,6 +21,7 @@ import { logger } from "@/lib/logger";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import type { EvolutionExamPayload } from "@/lib/evolution-hybrid";
 import { runOfficeFinanceExtraction } from "@/lib/office-finance-ai-extract";
+import { parseOfficeFinanceExtractTarget } from "@/lib/office-finance-extract-target";
 import {
   kickOfficeFinanceWorkerBestEffort,
   tryProcessQueuedOfficeFinanceJobInline,
@@ -95,6 +96,7 @@ export async function POST(request: NextRequest) {
     const limits = getPlanLimits(dbUser.plan, dbUser.email, dbUser.isInfluencer);
 
     const formData = await request.formData();
+    const extractTarget = parseOfficeFinanceExtractTarget(formData.get("extractTarget"));
     const parsedForm = FormSchema.safeParse({
       audioDurationSec:
         typeof formData.get("audioDurationSec") === "string"
@@ -213,6 +215,7 @@ export async function POST(request: NextRequest) {
             audioMimeForModel: audio!.mimeType,
             audioDurationSec: audioDurationSec ?? null,
             images: imagePayloads,
+            extractTarget,
           },
         },
         select: { id: true, status: true, createdAt: true },
@@ -262,6 +265,7 @@ export async function POST(request: NextRequest) {
       images: payloadsToExtractFiles(imagePayloads),
       patients: patientRows,
       services: serviceRows,
+      extractTarget,
     });
 
     if (!extractResult.ok) {

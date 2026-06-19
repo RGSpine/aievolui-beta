@@ -54,7 +54,7 @@ export async function analyzeClinicalQuestion(
   const systemInstruction = `Você classifica perguntas clínicas para busca de evidência científica.
 Regras:
 1. needsLiterature=true quando a pergunta pede eficácia, segurança, diretrizes, comparação de condutas, prognóstico baseado em literatura, ou "o que diz a evidência".
-2. needsLiterature=false para: resumir evoluções, listar condutas já registradas, valores de exames ou métricas já no prontuário, pedido explícito de analisar/ler um arquivo da pasta de exames, esclarecer dados só do contexto interno, perguntas administrativas.
+2. needsLiterature=false para: resumir evoluções, listar condutas já registradas, valores de exames ou métricas já no prontuário, pedido explícito de analisar/ler um arquivo da pasta de exames, perguntas de agenda ou financeiro do paciente (essas usam blocos sob demanda por termos, não literatura), esclarecer dados só do contexto interno, perguntas administrativas.
 3. searchQueries: em INGLÊS acadêmico, SEM nomes próprios, CPF, telefone, endereço, datas específicas de atendimento ou qualquer dado identificável.
 4. Máximo 2 queries curtas e específicas.
 5. Responda APENAS JSON válido: {"needsLiterature":boolean,"searchQueries":string[],"rationale":string}`;

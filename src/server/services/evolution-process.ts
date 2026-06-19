@@ -115,7 +115,7 @@ export async function processEvolutionFormData(
     if ("error" in result) {
       return { kind: "error", message: result.error, httpStatus: 500 };
     }
-    return { kind: "revision", body: result as Record<string, unknown> };
+    return { kind: "revision", body: result as unknown as Record<string, unknown> };
   }
 
   const audioFile = formData.get("audio") as File | null;
@@ -277,5 +277,5 @@ export async function processEvolutionFormData(
     };
   }
 
-  return { kind: "sync", body: result as Record<string, unknown> };
+  return { kind: "sync", body: result as unknown as Record<string, unknown> };
 }

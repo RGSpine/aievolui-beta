@@ -7,6 +7,8 @@ import {
   maxAudioSecondsFromLimit,
   canUseAgendaIntake,
   canUseAgendaReports,
+  canUseAgendaConfirmationColors,
+  canUseAgendaFinanceProjection,
 } from "./plan-limits";
 
 describe("limites STARTER atualizados", () => {
@@ -45,10 +47,19 @@ describe("agenda — gates por plano", () => {
   it("STARTER usa agendamento por áudio/foto, não relatórios", () => {
     assert.equal(canUseAgendaIntake("STARTER"), true);
     assert.equal(canUseAgendaReports("STARTER"), false);
+    assert.equal(canUseAgendaConfirmationColors("STARTER"), true);
+    assert.equal(canUseAgendaFinanceProjection("STARTER"), true);
   });
 
   it("PRO usa agendamento e relatórios", () => {
     assert.equal(canUseAgendaIntake("PRO"), true);
     assert.equal(canUseAgendaReports("PRO"), true);
+    assert.equal(canUseAgendaConfirmationColors("PRO"), true);
+    assert.equal(canUseAgendaFinanceProjection("PRO"), true);
+  });
+
+  it("FREE não usa cores de confirmação na agenda", () => {
+    assert.equal(canUseAgendaConfirmationColors("FREE"), false);
+    assert.equal(canUseAgendaFinanceProjection("FREE"), false);
   });
 });

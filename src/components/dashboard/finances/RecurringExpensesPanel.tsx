@@ -14,6 +14,8 @@ import {
   setRecurringExpenseActive,
 } from "@/app/actions/clinic-finances";
 import type { FinancialTransactionMethod, RecurringExpenseFrequency } from "@prisma/client";
+import { FinanceFormIntakeToolbar } from "@/components/dashboard/finances/FinanceFormIntakeToolbar";
+import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 import { formatBrlFromCents, rawMoneyToCents, METHOD_PT } from "./finance-format";
 
 type RecurringRow = {
@@ -34,7 +36,17 @@ const FREQUENCY_PT: Record<RecurringExpenseFrequency, string> = {
   YEARLY: "Anual",
 };
 
-export function RecurringExpensesPanel({ onChanged }: { onChanged?: () => void }) {
+export function RecurringExpensesPanel({
+  onChanged,
+  allowImageUpload = false,
+  maxAudioMinutes = 120,
+  outlineBtnClass,
+}: {
+  onChanged?: () => void;
+  allowImageUpload?: boolean;
+  maxAudioMinutes?: number;
+  outlineBtnClass?: string;
+}) {
   const [rows, setRows] = useState<RecurringRow[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -121,6 +133,24 @@ export function RecurringExpensesPanel({ onChanged }: { onChanged?: () => void }
     }
   }
 
+  function applyRecurringEnvelope(env: OfficeFinanceExtractionEnvelope) {
+    env.warnings.forEach((msg) => toast.warning(msg, { duration: 7000 }));
+    const rec = env.suggestedRecurring;
+    if (!rec) {
+      toast.info("Não foi possível extrair gasto fixo — tente descrever aluguel, valor mensal e dia de vencimento.");
+      return;
+    }
+    setName(rec.name);
+    if (rec.amountCents != null && rec.amountCents > 0) {
+      setAmountRaw((rec.amountCents / 100).toFixed(2).replace(".", ","));
+    }
+    if (rec.category) setCategory(rec.category);
+    setFrequency(rec.frequency);
+    setAnchorDay(String(rec.anchorDay));
+    setMethod(rec.method);
+    toast.success("Gasto fixo sugerido pela IA — confira antes de salvar.");
+  }
+
   const anchorLabel = frequency === "WEEKLY" ? "Dia da semana (1=seg … 7=dom)" : "Dia do mês (1–28)";
 
   return (
@@ -133,6 +163,15 @@ export function RecurringExpensesPanel({ onChanged }: { onChanged?: () => void }
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
+        <FinanceFormIntakeToolbar
+          target="recurring"
+          allowImageUpload={allowImageUpload}
+          maxAudioMinutes={maxAudioMinutes}
+          disabled={busy}
+          outlineBtnClass={outlineBtnClass}
+          hint="Descreva ou fotografe boleto/contrato de aluguel, software etc."
+          onEnvelope={applyRecurringEnvelope}
+        />
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
             <Label htmlFor="rec-name">Nome</Label>

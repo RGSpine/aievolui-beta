@@ -1,0 +1,194 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { resolveCarneLeaoOccupationCode } from "@/lib/fiscal/carne-leao-occupation";
+import {
+  normalizeTaxId,
+  updateFiscalProfileSchema,
+  updatePatientFiscalSchema,
+  maskCpf,
+} from "@/lib/fiscal/validation";
+import type { FiscalRegime } from "@prisma/client";
+
+export interface FiscalProfileData {
+  fiscalRegime: FiscalRegime;
+  professionalCpf: string | null;
+  professionalCpfMasked: string;
+  professionalCnpj: string | null;
+  professionalCnpjMasked: string;
+  carneLeaoOccupationCode: string | null;
+  profession: string | null;
+}
+
+type ActionResult<T = void> = { success: true; data?: T } | { success: false; error: string };
+
+async function getAuthenticatedUserId(): Promise<string | null> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error || !user?.email) return null;
+  const dbUser = await prisma.user.findUnique({
+    where: { email: user.email },
+    select: { id: true },
+  });
+  return dbUser?.id ?? null;
+}
+
+export async function getMyFiscalProfile(): Promise<ActionResult<FiscalProfileData>> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return { success: false, error: "Não autenticado." };
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      fiscalRegime: true,
+      professionalCpf: true,
+      professionalCnpj: true,
+      carneLeaoOccupationCode: true,
+      profession: true,
+    },
+  });
+  if (!user) return { success: false, error: "Usuário não encontrado." };
+
+  return {
+    success: true,
+    data: {
+      fiscalRegime: user.fiscalRegime,
+      professionalCpf: user.professionalCpf,
+      professionalCpfMasked: maskCpf(user.professionalCpf),
+      professionalCnpj: user.professionalCnpj,
+      professionalCnpjMasked: user.professionalCnpj
+        ? `**.${user.professionalCnpj.slice(2, 5)}.${user.professionalCnpj.slice(5, 8)}/****-**`
+        : "—",
+      carneLeaoOccupationCode:
+        user.carneLeaoOccupationCode ??
+        resolveCarneLeaoOccupationCode(user.profession, null),
+      profession: user.profession,
+    },
+  };
+}
+
+export async function updateMyFiscalProfile(input: unknown): Promise<ActionResult> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return { success: false, error: "Não autenticado." };
+
+  const parsed = updateFiscalProfileSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" "),
+    };
+  }
+
+  const { fiscalRegime, professionalCpf, professionalCnpj, carneLeaoOccupationCode } =
+    parsed.data;
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { profession: true },
+  });
+
+  const occupation =
+    fiscalRegime === "PF_CARNE_LEAO"
+      ? (carneLeaoOccupationCode?.trim() ||
+          resolveCarneLeaoOccupationCode(user?.profession, null))
+      : null;
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      fiscalRegime,
+      professionalCpf:
+        fiscalRegime === "PF_CARNE_LEAO" ? normalizeTaxId(professionalCpf) : null,
+      professionalCnpj:
+        fiscalRegime === "PJ_SIMPLES" || fiscalRegime === "PJ_PRESUMIDO"
+          ? normalizeTaxId(professionalCnpj)
+          : null,
+      carneLeaoOccupationCode: occupation,
+    },
+  });
+
+  revalidatePath("/dashboard/profile");
+  revalidatePath("/dashboard/finances");
+  return { success: true };
+}
+
+export async function updatePatientFiscalData(input: unknown): Promise<ActionResult> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return { success: false, error: "Não autenticado." };
+
+  const parsed = updatePatientFiscalSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" "),
+    };
+  }
+
+  const { patientId, cpf, payerCpf, fiscalConsent } = parsed.data;
+
+  const patient = await prisma.patient.findFirst({
+    where: { id: patientId, userId },
+    select: { id: true },
+  });
+  if (!patient) return { success: false, error: "Paciente não encontrado." };
+
+  const cpfDigits = normalizeTaxId(cpf);
+  const payerDigits = normalizeTaxId(payerCpf);
+
+  if (!cpfDigits && !payerDigits) {
+    await prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        cpf: null,
+        payerCpf: null,
+        fiscalDataConsentAt: null,
+      },
+    });
+  } else {
+    await prisma.patient.update({
+      where: { id: patientId },
+      data: {
+        cpf: cpfDigits,
+        payerCpf: payerDigits,
+        fiscalDataConsentAt: fiscalConsent ? new Date() : null,
+      },
+    });
+  }
+
+  revalidatePath(`/dashboard/patients/${patientId}`);
+  revalidatePath("/dashboard/finances");
+  return { success: true };
+}
+
+export interface PatientFiscalSummary {
+  cpfMasked: string;
+  payerCpfMasked: string;
+  hasConsent: boolean;
+}
+
+export async function getPatientFiscalSummary(
+  patientId: string,
+): Promise<ActionResult<PatientFiscalSummary>> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return { success: false, error: "Não autenticado." };
+
+  const patient = await prisma.patient.findFirst({
+    where: { id: patientId, userId },
+    select: { cpf: true, payerCpf: true, fiscalDataConsentAt: true },
+  });
+  if (!patient) return { success: false, error: "Paciente não encontrado." };
+
+  return {
+    success: true,
+    data: {
+      cpfMasked: maskCpf(patient.cpf),
+      payerCpfMasked: maskCpf(patient.payerCpf),
+      hasConsent: patient.fiscalDataConsentAt != null,
+    },
+  };
+}

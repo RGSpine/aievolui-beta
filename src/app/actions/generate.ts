@@ -36,6 +36,7 @@ interface PatientData {
   email?: string;
   logo?: string | null;
   linkedPatientId?: string; // ID do paciente existente para vincular (detecção de similares)
+  appointmentId?: string;
   /** Anexos da Nova Evolução — persistidos na pasta PRO do paciente após salvar (best-effort). */
   examAttachments?: { base64: string; mimeType: string; fileName: string }[];
   clinicalMeta?: Record<string, string | undefined>;
@@ -381,6 +382,7 @@ export async function generatePDF(
           examsAnalysis: patientData.examsAnalysis || undefined,
           pdfUrl: pdfUrl,
           linkedPatientId: patientData.linkedPatientId,
+          appointmentId: patientData.appointmentId,
           clinicalMeta: patientData.clinicalMeta,
           professionalActions: patientData.professionalActions,
           patientHandout: patientData.patientHandout,

@@ -31,9 +31,11 @@ export async function POST(request: NextRequest) {
 
   if (!result.success) {
     return apiV1Error(
-      result.quotaExceeded ? "QUOTA_EXCEEDED" : "DOCUMENT_GENERATION_FAILED",
+      "quotaExceeded" in result && result.quotaExceeded
+        ? "QUOTA_EXCEEDED"
+        : "DOCUMENT_GENERATION_FAILED",
       result.error,
-      result.quotaExceeded ? 403 : 400,
+      "quotaExceeded" in result && result.quotaExceeded ? 403 : 400,
     );
   }
 

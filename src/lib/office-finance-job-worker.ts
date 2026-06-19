@@ -8,6 +8,7 @@ import {
   officeFinanceModelOutputSchema,
   runOfficeFinanceExtraction,
 } from "@/lib/office-finance-ai-extract";
+import { parseOfficeFinanceExtractTarget } from "@/lib/office-finance-extract-target";
 import { effectivePlanForFeatures, getPlanLimits } from "@/lib/plan-limits";
 
 /**
@@ -25,6 +26,7 @@ export const OfficeFinanceJobPayloadSchema = z.object({
   audioMimeForModel: z.string().nullable().optional(),
   audioDurationSec: z.number().nullable().optional(),
   images: z.array(StoredExamPayloadSchema),
+  extractTarget: z.string().optional(),
 });
 
 type StoredExamPayload = z.infer<typeof StoredExamPayloadSchema>;
@@ -147,6 +149,7 @@ export async function processOfficeFinanceJobById(jobId: string): Promise<void> 
       images: examPayloadToExtractFiles(payload.images),
       patients: patientRows,
       services: serviceRows,
+      extractTarget: parseOfficeFinanceExtractTarget(payload.extractTarget),
     });
 
     if (!extractResult.ok) {

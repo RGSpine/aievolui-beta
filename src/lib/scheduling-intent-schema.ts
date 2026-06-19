@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  appointmentCareSettingSchema,
+  appointmentConfirmationStatusSchema,
+  appointmentNotesSchema,
+  appointmentPriceCentsSchema,
+  appointmentVisitKindSchema,
+} from "@/lib/appointment-fields-schema";
 
 export const schedulingIntentItemSchema = z.object({
   patientNameGuess: z.string().max(200).nullable().optional(),
@@ -6,6 +13,12 @@ export const schedulingIntentItemSchema = z.object({
   timeExpression: z.string().max(64).nullable().optional(),
   durationMinutes: z.number().int().min(15).max(480).nullable().optional(),
   title: z.string().max(500).nullable().optional(),
+  visitKind: appointmentVisitKindSchema.nullable().optional(),
+  careSetting: appointmentCareSettingSchema.nullable().optional(),
+  priceCents: appointmentPriceCentsSchema,
+  notes: appointmentNotesSchema,
+  serviceNameGuess: z.string().max(200).nullable().optional(),
+  confirmationStatus: appointmentConfirmationStatusSchema.nullable().optional(),
 });
 
 export const schedulingModelOutputSchema = z.object({

@@ -1,0 +1,359 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { FiscalExportStatus } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { enforceRateLimit, FISCAL_EXPORT_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  buildReceitaSaudeCsv,
+  computeExportContentHash,
+  type ReceitaSaudeExportRowInput,
+} from "@/lib/fiscal/receita-saude-csv";
+import {
+  resolveTransactionFiscalStatus,
+  type ResolvedFiscalStatus,
+} from "@/lib/fiscal/transaction-fiscal-status";
+import { fiscalExportBatchSchema } from "@/lib/fiscal/validation";
+
+type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
+
+async function getAuthenticatedUserId(): Promise<string | null> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error || !user?.email) return null;
+  const dbUser = await prisma.user.findUnique({
+    where: { email: user.email },
+    select: { id: true },
+  });
+  return dbUser?.id ?? null;
+}
+
+export interface FiscalTransactionRow {
+  id: string;
+  kind: "INCOME" | "EXPENSE";
+  amountCents: number;
+  occurredAt: Date;
+  method: string;
+  description: string | null;
+  patientId: string | null;
+  patientName: string | null;
+  fiscal: ResolvedFiscalStatus;
+  fiscalExportStatus: FiscalExportStatus;
+}
+
+export async function listFiscalTransactions(input: {
+  start: Date;
+  end: Date;
+}): Promise<ActionResult<FiscalTransactionRow[]>> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return { success: false, error: "Não autenticado." };
+
+  if (input.end.getTime() <= input.start.getTime()) {
+    return { success: false, error: "Intervalo de datas inválido." };
+  }
+
+  const [professional, rows] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        fiscalRegime: true,
+        professionalCpf: true,
+        carneLeaoOccupationCode: true,
+        councilNumber: true,
+      },
+    }),
+    prisma.financialTransaction.findMany({
+      where: {
+        professionalUserId: userId,
+        occurredAt: { gte: input.start, lte: input.end },
+      },
+      orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        kind: true,
+        amountCents: true,
+        occurredAt: true,
+        method: true,
+        description: true,
+        patientId: true,
+        fiscalExportStatus: true,
+        fiscalExportContentHash: true,
+        patient: {
+          select: {
+            name: true,
+            cpf: true,
+            payerCpf: true,
+            fiscalDataConsentAt: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  if (!professional) return { success: false, error: "Usuário não encontrado." };
+
+  const data: FiscalTransactionRow[] = rows.map((tx) => {
+    let currentContentHash: string | null = null;
+    if (
+      tx.kind === "INCOME" &&
+      tx.patient?.cpf &&
+      tx.patient.fiscalDataConsentAt &&
+      professional.professionalCpf &&
+      professional.carneLeaoOccupationCode
+    ) {
+      const rowInput: ReceitaSaudeExportRowInput = {
+        transactionId: tx.id,
+        occurredAt: tx.occurredAt,
+        amountCents: tx.amountCents,
+        description: tx.description,
+        patientCpf: tx.patient.cpf,
+        patientPayerCpf: tx.patient.payerCpf,
+        professionalCpf: professional.professionalCpf,
+        occupationCode: professional.carneLeaoOccupationCode,
+        councilNumber: professional.councilNumber,
+      };
+      currentContentHash = computeExportContentHash(rowInput);
+    }
+
+    const fiscal = resolveTransactionFiscalStatus(
+      {
+        id: tx.id,
+        kind: tx.kind,
+        patientId: tx.patientId,
+        fiscalExportStatus: tx.fiscalExportStatus,
+        fiscalExportContentHash: tx.fiscalExportContentHash,
+        currentContentHash,
+      },
+      professional,
+      tx.patient,
+    );
+
+    return {
+      id: tx.id,
+      kind: tx.kind,
+      amountCents: tx.amountCents,
+      occurredAt: tx.occurredAt,
+      method: tx.method,
+      description: tx.description,
+      patientId: tx.patientId,
+      patientName: tx.patient?.name ?? null,
+      fiscal,
+      fiscalExportStatus: fiscal.status,
+    };
+  });
+
+  return { success: true, data };
+}
+
+export async function exportReceitaSaudeCsv(input: unknown): Promise<
+  ActionResult<{
+    csvBase64: string;
+    filename: string;
+    warnings: string[];
+    exportedCount: number;
+  }>
+> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return { success: false, error: "Não autenticado." };
+
+  const rl = await enforceRateLimit(`fiscal-export:${userId}`, FISCAL_EXPORT_RATE_LIMIT);
+  if (!rl.allowed) {
+    return { success: false, error: `Muitas exportações. Tente em ${rl.resetIn}s.` };
+  }
+
+  const parsed = fiscalExportBatchSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" "),
+    };
+  }
+
+  const { transactionIds } = parsed.data;
+
+  const professional = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      fiscalRegime: true,
+      professionalCpf: true,
+      carneLeaoOccupationCode: true,
+      councilNumber: true,
+    },
+  });
+  if (!professional?.professionalCpf || !professional.carneLeaoOccupationCode) {
+    return {
+      success: false,
+      error: "Complete os dados fiscais no perfil antes de exportar.",
+    };
+  }
+
+  const rows = await prisma.financialTransaction.findMany({
+    where: {
+      id: { in: transactionIds },
+      professionalUserId: userId,
+      kind: "INCOME",
+    },
+    select: {
+      id: true,
+      kind: true,
+      amountCents: true,
+      occurredAt: true,
+      description: true,
+      patientId: true,
+      fiscalExportStatus: true,
+      fiscalExportContentHash: true,
+      patient: {
+        select: {
+          cpf: true,
+          payerCpf: true,
+          fiscalDataConsentAt: true,
+        },
+      },
+    },
+  });
+
+  if (rows.length !== transactionIds.length) {
+    return { success: false, error: "Uma ou mais receitas não foram encontradas." };
+  }
+
+  const warnings: string[] = [];
+  const exportRows: ReceitaSaudeExportRowInput[] = [];
+
+  for (const tx of rows) {
+    const fiscal = resolveTransactionFiscalStatus(
+      {
+        id: tx.id,
+        kind: tx.kind,
+        patientId: tx.patientId,
+        fiscalExportStatus: tx.fiscalExportStatus,
+        fiscalExportContentHash: tx.fiscalExportContentHash,
+        currentContentHash: null,
+      },
+      professional,
+      tx.patient,
+    );
+
+    if (!fiscal.canExportReceitaSaude) {
+      return {
+        success: false,
+        error: `Receita incompleta para exportação: ${fiscal.missingFields.join(", ")}.`,
+      };
+    }
+
+    if (!tx.patient?.cpf) {
+      return { success: false, error: "CPF do paciente em falta." };
+    }
+
+    exportRows.push({
+      transactionId: tx.id,
+      occurredAt: tx.occurredAt,
+      amountCents: tx.amountCents,
+      description: tx.description,
+      patientCpf: tx.patient.cpf,
+      patientPayerCpf: tx.patient.payerCpf,
+      professionalCpf: professional.professionalCpf,
+      occupationCode: professional.carneLeaoOccupationCode,
+      councilNumber: professional.councilNumber,
+    });
+  }
+
+  if (!professional.councilNumber) {
+    warnings.push("Número do conselho não informado — o campo ficará vazio no CSV.");
+  }
+
+  let built;
+  try {
+    built = buildReceitaSaudeCsv(exportRows);
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Erro ao gerar CSV.",
+    };
+  }
+
+  const now = new Date();
+  const rowHashes = exportRows.map((row) => ({
+    id: row.transactionId,
+    hash: computeExportContentHash(row),
+  }));
+
+  await prisma.$transaction(
+    rowHashes.map(({ id, hash }) =>
+      prisma.financialTransaction.update({
+        where: { id },
+        data: {
+          fiscalExportStatus: "EXPORTED",
+          fiscalExportedAt: now,
+          fiscalExportContentHash: hash,
+        },
+      }),
+    ),
+  );
+
+  const csvBase64 = Buffer.from(built.csv, "utf8").toString("base64");
+  const filename = `receita-saude-${built.calendarYear}-${built.lineCount}-receitas.csv`;
+
+  revalidatePath("/dashboard/finances");
+
+  return {
+    success: true,
+    data: {
+      csvBase64,
+      filename,
+      warnings,
+      exportedCount: built.lineCount,
+    },
+  };
+}
+
+export interface NfsePreviewPayload {
+  tomador: {
+    cpf: string;
+    nome: string;
+  };
+  servico: {
+    descricao: string;
+    valorReais: number;
+    dataPagamento: string;
+  };
+  observacao: string;
+}
+
+export async function previewNfseForTransaction(
+  transactionId: string,
+): Promise<ActionResult<NfsePreviewPayload>> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return { success: false, error: "Não autenticado." };
+
+  const tx = await prisma.financialTransaction.findFirst({
+    where: { id: transactionId, professionalUserId: userId, kind: "INCOME" },
+    select: {
+      amountCents: true,
+      occurredAt: true,
+      description: true,
+      patient: { select: { name: true, cpf: true, fiscalDataConsentAt: true } },
+    },
+  });
+  if (!tx?.patient) return { success: false, error: "Receita ou paciente não encontrado." };
+
+  return {
+    success: true,
+    data: {
+      tomador: {
+        cpf: tx.patient.cpf ?? "(informar CPF na ficha)",
+        nome: tx.patient.name,
+      },
+      servico: {
+        descricao: tx.description ?? "Serviços de saúde",
+        valorReais: tx.amountCents / 100,
+        dataPagamento: tx.occurredAt.toISOString().slice(0, 10),
+      },
+      observacao:
+        "Pré-visualização apenas — emissão NFS-e automática disponível em versão futura (Fase 1).",
+    },
+  };
+}

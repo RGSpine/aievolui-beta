@@ -81,7 +81,6 @@ export async function POST(request: NextRequest) {
     {
       id: result.data?.id,
       createdPatient: result.createdPatient ?? false,
-      suggestedSlots: result.suggestedSlots,
     },
     { status: 201 },
   );

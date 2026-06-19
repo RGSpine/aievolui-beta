@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
+import { ProfileFiscalSection } from "@/components/dashboard/ProfileFiscalSection";
 import {
   getMyProfile,
   updateMyProfile,
@@ -406,6 +407,8 @@ export default function ProfilePage() {
             </form>
           </CardContent>
         </Card>
+
+        <ProfileFiscalSection profession={profession ?? profile?.profession ?? null} />
 
         {/* Logo profissional — mesma URL usada em Nova Evolução / gerar documento */}
         <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">

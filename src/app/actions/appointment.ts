@@ -10,6 +10,15 @@ import {
   updateAppointmentForUser,
   type AppointmentListItem,
 } from "@/server/services/appointments";
+import {
+  getAppointmentEvolutionBootstrapForUser,
+  type AppointmentEvolutionBootstrap,
+} from "@/server/services/appointment-evolution-link";
+import {
+  generateTreatmentPlanAppointmentsForUser,
+  listTreatmentPlanBatchCandidatesForUser,
+} from "@/server/services/appointment-batch";
+import type { TreatmentPlanBatchCandidate } from "@/lib/appointment-treatment-plan-batch";
 import type { SuggestedSlot } from "@/lib/appointment-suggested-slots";
 
 async function getAuthenticatedUserId(): Promise<string | null> {
@@ -66,7 +75,12 @@ export async function createAppointment(
 
 export async function updateAppointment(
   input: unknown,
-): Promise<AppointmentActionResult<{ id: string }>> {
+): Promise<
+  AppointmentActionResult<{
+    id: string;
+    completionEffects?: import("@/lib/finance/appointment-income").AppointmentCompletionEffects;
+  }>
+> {
   const userId = await getAuthenticatedUserId();
   if (!userId) {
     return { success: false, error: "Não autenticado." };
@@ -87,7 +101,13 @@ export async function updateAppointment(
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/agenda");
 
-  return { success: true, data: { id: result.data!.id } };
+  return {
+    success: true,
+    data: {
+      id: result.data!.id,
+      completionEffects: result.data?.completionEffects,
+    },
+  };
 }
 
 export async function cancelAppointment(
@@ -111,19 +131,7 @@ export async function cancelAppointment(
 
 export async function listAppointmentsInRange(
   input: unknown,
-): Promise<
-  AppointmentActionResult<
-    Array<{
-      id: string;
-      patientId: string;
-      patientName: string;
-      startAt: Date;
-      endAt: Date;
-      status: AppointmentListItem["status"];
-      title: string | null;
-    }>
-  >
-> {
+): Promise<AppointmentActionResult<AppointmentListItem[]>> {
   const userId = await getAuthenticatedUserId();
   if (!userId) {
     return { success: false, error: "Não autenticado." };
@@ -134,10 +142,7 @@ export async function listAppointmentsInRange(
     return { success: false, error: result.error };
   }
 
-  return {
-    success: true,
-    data: (result.data ?? []).map(({ timezoneAtBooking: _tz, source: _src, ...rest }) => rest),
-  };
+  return { success: true, data: result.data };
 }
 
 export async function listAppointmentPatients(): Promise<
@@ -154,4 +159,130 @@ export async function listAppointmentPatients(): Promise<
   }
 
   return { success: true, data: result.data };
+}
+
+export async function getAppointmentEvolutionBootstrap(
+  appointmentId: string,
+): Promise<AppointmentActionResult<AppointmentEvolutionBootstrap>> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return { success: false, error: "Não autenticado." };
+  }
+
+  return getAppointmentEvolutionBootstrapForUser(userId, appointmentId);
+}
+
+export async function listPendingTreatmentPlanSessions(
+  patientId: string,
+  appointmentId?: string,
+): Promise<
+  AppointmentActionResult<
+    Array<{
+      id: string;
+      sequence: number;
+      totalSessions: number;
+      serviceName: string;
+      allocatedPriceCents: number;
+      professionalServiceId: string;
+    }>
+  >
+> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return { success: false, error: "Não autenticado." };
+  }
+
+  const { prisma } = await import("@/lib/prisma");
+  const own = await prisma.patient.findFirst({
+    where: { id: patientId, userId },
+    select: { id: true },
+  });
+  if (!own) {
+    return { success: false, error: "Paciente não encontrado." };
+  }
+
+  const { listPendingTreatmentPlanSessionsForPatient } = await import(
+    "@/lib/appointment-plan-session"
+  );
+  const sessions = await listPendingTreatmentPlanSessionsForPatient(
+    userId,
+    patientId,
+    appointmentId,
+  );
+
+  return {
+    success: true,
+    data: sessions.map((s) => ({
+      id: s.id,
+      sequence: s.sequence,
+      totalSessions: s.totalSessions,
+      serviceName: s.serviceName,
+      allocatedPriceCents: s.allocatedPriceCents,
+      professionalServiceId: s.professionalServiceId,
+    })),
+  };
+}
+
+export async function listTreatmentPlanBatchCandidates(
+  patientId?: string,
+): Promise<AppointmentActionResult<TreatmentPlanBatchCandidate[]>> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return { success: false, error: "Não autenticado." };
+  }
+
+  return listTreatmentPlanBatchCandidatesForUser(userId, patientId);
+}
+
+export async function generateTreatmentPlanAppointments(
+  input: unknown,
+): Promise<
+  AppointmentActionResult<{
+    createdIds: string[];
+    createdCount: number;
+    firstStartAt: Date;
+    lastStartAt: Date;
+  }>
+> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return { success: false, error: "Não autenticado." };
+  }
+
+  const result = await generateTreatmentPlanAppointmentsForUser(userId, input);
+  if (!result.success) {
+    return {
+      success: false,
+      error: result.error,
+      suggestedSlots: result.suggestedSlots,
+    };
+  }
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/agenda");
+  revalidatePath("/dashboard/finances");
+
+  return { success: true, data: result.data };
+}
+
+export async function registerAppointmentFinanceInAgenda(
+  input: unknown,
+): Promise<AppointmentActionResult<{ message: string }>> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return { success: false, error: "Não autenticado." };
+  }
+
+  const { registerAgendaAppointmentFinanceForUser } = await import(
+    "@/server/services/appointment-finance"
+  );
+  const result = await registerAgendaAppointmentFinanceForUser(userId, input);
+  if (!result.success) {
+    return { success: false, error: result.error };
+  }
+
+  revalidatePath("/dashboard/finances");
+  revalidatePath("/dashboard/agenda");
+
+  return { success: true, data: { message: result.message } };
 }
