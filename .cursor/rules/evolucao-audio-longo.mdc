@@ -1,0 +1,25 @@
+---
+description: Gravação e transcrição de evoluções com áudio longo (>4 min) — modo assíncrono, worker e generateEvolution
+globs: "{src/app/dashboard/new-evolution/**,src/app/dashboard/generate-document/**,src/lib/evolution-hybrid.ts,src/lib/evolution-async-client.ts,src/lib/evolution-job-worker.ts,src/lib/audio-recording-mime.ts,src/app/api/evolution/**,src/app/api/cron/evolution-jobs/**,src/server/services/evolution-process.ts,apps/mobile/app/(app)/evolution.tsx}"
+alwaysApply: false
+---
+
+# Áudio longo na evolução (>4 min)
+
+Antes de alterar estes ficheiros, carregar a skill **evolucao-audio-longo-transcricao** (`.cursor/skills/evolucao-audio-longo-transcricao/SKILL.md`).
+
+## Regras duras
+
+- Cliente **sempre** envia `audioDurationSec` no FormData quando a gravação parou com duração conhecida.
+- Áudio ≥ `EVOLUTION_ASYNC_AUDIO_THRESHOLD_SECONDS` (default 180 s) → **202 + jobId**, nunca processamento síncrono na mesma request.
+- `GET /api/evolution/jobs/:id` é **somente leitura** — não invocar IA.
+- Polling apenas no browser via `pollEvolutionJobUntilDone`.
+- PRO permite até **6 min** (`plan-limits.ts`); faixa 4–6 min depende do worker assíncrono.
+- Transcrição: preservar contrato `technicalTranscription` / `transcricao_corrigida` na UI.
+- Validar body com Zod; rate limit em rotas de IA; nunca expor service role no cliente.
+
+## Ao debugar timeouts
+
+1. Confirmar se `audioDurationSec` chegou ao servidor.
+2. Confirmar `shouldUseAsyncAudioMode` → enqueue.
+3. Confirmar kick + `CRON_SECRET` + job SUCCEEDED no Prisma.

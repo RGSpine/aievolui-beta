@@ -51,6 +51,8 @@ import {
 } from "@/lib/media-recorder-safe";
 import { cn } from "@/lib/utils";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
+import { hasUsableEvolutionTranscription } from "@/lib/evolution-long-audio";
+import { uploadEvolutionAudioBlob } from "@/lib/uploads/direct-upload-client";
 import { formatAudioLimitPhraseFromSeconds } from "@/lib/plan-limits";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
@@ -87,6 +89,18 @@ function applyEvolutionArtifactsFromApi(data: {
     professionalActions,
     patientHandout,
   };
+}
+
+function evolutionTranscriptionFromApi(data: EvolutionApiSuccess): string {
+  return (data.technicalTranscription || data.transcricao_corrigida || "").trim();
+}
+
+function requireEvolutionTranscription(data: EvolutionApiSuccess): void {
+  if (!hasUsableEvolutionTranscription(data)) {
+    throw new Error(
+      "A transcrição do áudio não foi gerada. Tente gravar novamente ou divida a consulta em partes menores.",
+    );
+  }
 }
 
 function isoToPtBrDate(isoDate: string): string {
@@ -941,10 +955,24 @@ function NewEvolutionPage() {
     processAbortRef.current = abortController;
     const { signal } = abortController;
     try {
-      // Criar FormData para enviar áudio e arquivos de exame
+      const uploadToastId = toast.loading("Enviando áudio…", {
+        description: "0%",
+      });
+
+      const uploaded = await uploadEvolutionAudioBlob(audioBlob, {
+        signal,
+        onProgress: (pct) => {
+          toast.loading("Enviando áudio…", {
+            id: uploadToastId,
+            description: `${pct}%`,
+          });
+        },
+      });
+      toast.dismiss(uploadToastId);
+
       const formData = new FormData();
-      const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
-      formData.append("audio", audioBlob, `recording.${ext}`);
+      formData.append("audioStoragePath", uploaded.storagePath);
+      formData.append("audioSizeBytes", String(uploaded.sizeBytes));
       if (typeof audioDurationSec === "number" && audioDurationSec > 0) {
         formData.append("audioDurationSec", String(audioDurationSec));
       }
@@ -975,6 +1003,7 @@ function NewEvolutionPage() {
         const asyncResult = (await pollEvolutionJobUntilDone(jobId, signal)) as EvolutionApiSuccess;
         if (signal.aborted) return;
         const data = asyncResult;
+        requireEvolutionTranscription(data);
 
         setPatientData(prev => ({
           ...prev,
@@ -985,7 +1014,7 @@ function NewEvolutionPage() {
           diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
           conduta: data.conduta || prev.conduta
         }));
-        setTranscription(data.technicalTranscription || data.transcricao_corrigida || "");
+        setTranscription(evolutionTranscriptionFromApi(data));
         setExamsText(data.examsAnalysis || "");
         evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
         setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
@@ -1013,6 +1042,8 @@ function NewEvolutionPage() {
         return;
       }
 
+      requireEvolutionTranscription(data as EvolutionApiSuccess);
+
       // Preencher automaticamente os campos estruturados
       // Se veio da página de um paciente, preservar nome/idade/diagnóstico já preenchidos
       setPatientData(prev => ({
@@ -1026,7 +1057,7 @@ function NewEvolutionPage() {
       }));
       
       // Preencher transcrição técnica (evolução)
-      setTranscription(data.technicalTranscription || data.transcricao_corrigida || "");
+      setTranscription(evolutionTranscriptionFromApi(data as EvolutionApiSuccess));
       
       // Preencher análise de exames (separado)
       setExamsText(data.examsAnalysis || "");
@@ -1434,9 +1465,22 @@ function NewEvolutionPage() {
   // Processar áudio adicional e mesclar com texto existente
   const processAdditionalAudio = async (audioBlob: Blob, audioDurationSec?: number) => {
     try {
+      const uploadToastId = toast.loading("Enviando áudio adicional…", {
+        description: "0%",
+      });
+      const uploaded = await uploadEvolutionAudioBlob(audioBlob, {
+        onProgress: (pct) => {
+          toast.loading("Enviando áudio adicional…", {
+            id: uploadToastId,
+            description: `${pct}%`,
+          });
+        },
+      });
+      toast.dismiss(uploadToastId);
+
       const formData = new FormData();
-      const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
-      formData.append("audio", audioBlob, `recording.${ext}`);
+      formData.append("audioStoragePath", uploaded.storagePath);
+      formData.append("audioSizeBytes", String(uploaded.sizeBytes));
       formData.append('existingContent', transcription || "");
       formData.append('mergeMode', 'true');
       if (typeof audioDurationSec === "number" && audioDurationSec > 0) {
@@ -1458,6 +1502,7 @@ function NewEvolutionPage() {
           description: "A IA está processando em segundo plano.",
         });
         const data = (await pollEvolutionJobUntilDone(jobId)) as EvolutionApiSuccess;
+        requireEvolutionTranscription(data);
         setPatientData(prev => ({
           ...prev,
           nome: prev.nome || data.nome || "",
@@ -1467,7 +1512,7 @@ function NewEvolutionPage() {
           diagnostico: prev.diagnostico || data.diagnostico || "",
           conduta: prev.conduta || data.conduta || ""
         }));
-        const newTranscription = data.technicalTranscription || data.transcricao_corrigida || "";
+        const newTranscription = evolutionTranscriptionFromApi(data);
         if (newTranscription) {
           setTranscription((prev) => {
             if (!prev?.trim()) return newTranscription;
@@ -1500,6 +1545,7 @@ function NewEvolutionPage() {
       }
       
       const data = await response.json();
+      requireEvolutionTranscription(data as EvolutionApiSuccess);
 
       // Mesclar dados do paciente (não sobrescrever se já existir)
       setPatientData(prev => ({
@@ -1513,7 +1559,7 @@ function NewEvolutionPage() {
       }));
       
       // Mesclar transcrição (adicionar ao existente)
-      const newTranscription = data.technicalTranscription || data.transcricao_corrigida || "";
+      const newTranscription = evolutionTranscriptionFromApi(data as EvolutionApiSuccess);
       if (newTranscription) {
         setTranscription((prev) => {
           if (!prev?.trim()) return newTranscription;

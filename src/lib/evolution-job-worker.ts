@@ -7,19 +7,26 @@ import {
   runEvolutionFromPayload,
 } from "@/lib/evolution-hybrid";
 
-export const EvolutionJobPayloadSchema = z.object({
-  mergeMode: z.boolean(),
-  existingContent: z.string().optional(),
-  audioBase64: z.string().nullable(),
-  audioMimeForModel: z.string().nullable(),
-  examFiles: z.array(
-    z.object({
-      base64: z.string(),
-      mimeType: z.string(),
-      fileName: z.string(),
-    }),
-  ),
-});
+export const EvolutionJobPayloadSchema = z
+  .object({
+    mergeMode: z.boolean(),
+    existingContent: z.string().optional(),
+    audioBase64: z.string().nullable(),
+    audioStoragePath: z.string().max(300).optional().nullable(),
+    audioMimeForModel: z.string().nullable(),
+    audioDurationSec: z.number().int().min(0).optional().nullable(),
+    examFiles: z.array(
+      z.object({
+        base64: z.string(),
+        mimeType: z.string(),
+        fileName: z.string(),
+      }),
+    ),
+  })
+  .refine(
+    (p) => !(p.audioStoragePath?.trim() && p.audioBase64),
+    { message: "Job não pode ter audioStoragePath e audioBase64 simultaneamente." },
+  );
 
 /**
  * Claim atómico do próximo job QUEUED (Postgres SKIP LOCKED).
@@ -54,6 +61,7 @@ export async function processEvolutionJobById(jobId: string): Promise<void> {
       id: true,
       status: true,
       requestData: true,
+      userId: true,
       user: { select: { authUserId: true, email: true } },
     },
   });
@@ -95,6 +103,7 @@ export async function processEvolutionJobById(jobId: string): Promise<void> {
     const result = await runEvolutionFromPayload(
       { id: authUserId, email: job.user.email ?? "" },
       payload,
+      job.userId,
     );
 
     if ("error" in result) {

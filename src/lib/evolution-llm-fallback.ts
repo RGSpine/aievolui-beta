@@ -3,8 +3,10 @@ import {
   generateContentSafeWithModelFallback,
   getAudioMultimodalModelIds,
   isRetryableOverloadError,
+  isTimeoutLikeError,
 } from "@/lib/gemini";
 import { generateTextWithDeepSeek, isDeepSeekConfigured } from "@/lib/deepseek";
+import { evolutionTranscribePhaseTimeoutMs } from "@/lib/evolution-long-audio";
 import { logger } from "@/lib/logger";
 
 const TRANSCRIBE_PROMPT =
@@ -91,5 +93,38 @@ export async function structureEvolutionJsonFromParts(
 }
 
 export function shouldTryEvolutionTwoPhaseFallback(err: unknown): boolean {
-  return isRetryableOverloadError(err);
+  return isRetryableOverloadError(err) || isTimeoutLikeError(err);
+}
+
+export type EvolutionTwoPhaseInput = {
+  systemInstruction: string;
+  prompt: string;
+  audioPart: Part;
+  examFileParts: Part[];
+  multimodalTimeoutMs: number;
+};
+
+/**
+ * Pipeline 2 fases: transcrever áudio → estruturar JSON (sem reenviar áudio ao modelo).
+ * Mais fiável para consultas longas (>4 min).
+ */
+export async function generateEvolutionResponseViaTwoPhase(
+  input: EvolutionTwoPhaseInput,
+): Promise<string> {
+  const transcribeTimeout = evolutionTranscribePhaseTimeoutMs(input.multimodalTimeoutMs);
+  const transcript = await transcribeEvolutionAudioWithGeminiFlash(
+    input.audioPart,
+    transcribeTimeout,
+  );
+  const phase2Parts: Part[] = [
+    {
+      text: `${input.prompt}\n\n--- TRANSCRIÇÃO DO ÁUDIO (fonte primária para technicalTranscription e campos extraídos) ---\n${transcript}`,
+    },
+    ...input.examFileParts,
+  ];
+  return structureEvolutionJsonFromParts(
+    input.systemInstruction,
+    phase2Parts,
+    input.multimodalTimeoutMs,
+  );
 }

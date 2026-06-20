@@ -14,9 +14,14 @@ import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import {
   shouldTryEvolutionTwoPhaseFallback,
-  structureEvolutionJsonFromParts,
-  transcribeEvolutionAudioWithGeminiFlash,
+  generateEvolutionResponseViaTwoPhase,
 } from "@/lib/evolution-llm-fallback";
+import {
+  approxBytesFromBase64,
+  evolutionMultimodalTimeoutMs,
+  hasUsableEvolutionTranscription,
+  isLongEvolutionAudio,
+} from "@/lib/evolution-long-audio";
 import { generateTextWithDeepSeek, isDeepSeekConfigured } from "@/lib/deepseek";
 import {
   parseAndSanitizeEvolutionArtifacts,
@@ -423,6 +428,7 @@ export async function generateEvolution(
   examFiles?: { base64: string; mimeType: string; fileName: string }[] | string[],
   existingContent?: string, // Conteudo existente para merge inteligente
   audioMimeType?: string | null,
+  audioDurationSec?: number | null,
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
   try {
     const currentDateBr = new Date().toLocaleDateString("pt-BR");
@@ -951,13 +957,9 @@ Audio fornecido`;
 
     // Evita timeout artificial em áudios mais longos (relato recorrente ~3 min).
     // Mantemos teto abaixo do maxDuration da rota para não estourar o serverless.
-    const approxAudioBytes = audioBase64 ? Math.floor((audioBase64.length * 3) / 4) : 0;
+    const approxAudioBytes = approxBytesFromBase64(audioBase64);
     const multimodalTimeoutMs = audioBase64
-      ? approxAudioBytes >= 12 * 1024 * 1024
-        ? 285_000
-        : approxAudioBytes >= 6 * 1024 * 1024
-          ? 255_000
-          : 210_000
+      ? evolutionMultimodalTimeoutMs(approxAudioBytes)
       : 180_000;
     const useJsonMime = process.env.GEMINI_EVOLUTION_JSON_MIME === "1";
 
@@ -970,58 +972,68 @@ Audio fornecido`;
         : preferFastModelForLongAudio
           ? getDocumentMergeVisionModelIds()
           : undefined;
+
+    const examFileParts: Part[] = filesToProcess.map((file) => {
+      const rawMime = (file.mimeType || "image/jpeg").toLowerCase().split(";")[0].trim();
+      const mimeForApi = rawMime === "image/jpg" ? "image/jpeg" : rawMime || "image/jpeg";
+      return {
+        inlineData: { data: file.base64, mimeType: mimeForApi },
+      };
+    });
+
+    const preferTwoPhasePipeline =
+      !!evolutionAudioPart &&
+      isLongEvolutionAudio({ approxAudioBytes, audioDurationSec });
+
     if (audioBase64) {
       console.log(
-        `[generateEvolution] audioBytes≈${approxAudioBytes} timeoutMs=${multimodalTimeoutMs} preferFast=${preferFastModelForLongAudio}`,
+        `[generateEvolution] audioBytes≈${approxAudioBytes} durationSec=${audioDurationSec ?? "?"} timeoutMs=${multimodalTimeoutMs} twoPhase=${preferTwoPhasePipeline}`,
       );
     }
 
     let responseText: string;
-    try {
-      const { result, modelUsed } = await generateContentSafeWithModelFallback(
-        {
-          systemInstruction,
-          generationConfig: {
-            maxOutputTokens: 8192,
-            ...(useJsonMime ? { responseMimeType: "application/json" as const } : {}),
-          },
-        },
-        parts,
+    if (preferTwoPhasePipeline && evolutionAudioPart) {
+      console.log("[generateEvolution] Áudio longo — pipeline 2 fases (transcrever → estruturar)");
+      responseText = await generateEvolutionResponseViaTwoPhase({
+        systemInstruction,
+        prompt,
+        audioPart: evolutionAudioPart,
+        examFileParts,
         multimodalTimeoutMs,
-        visionModelOrder,
-      );
-      console.log(`[generateEvolution] Multimodal OK com modelo: ${modelUsed}`);
-      responseText = result.response.text();
-    } catch (multimodalErr) {
-      if (evolutionAudioPart && shouldTryEvolutionTwoPhaseFallback(multimodalErr)) {
-        console.warn(
-          "[generateEvolution] Multimodal falhou (sobrecarga/503); tentativa em 2 fases (Flash + fallback texto)…",
-          multimodalErr instanceof Error ? multimodalErr.message : multimodalErr,
-        );
-        const transcript = await transcribeEvolutionAudioWithGeminiFlash(
-          evolutionAudioPart,
-          Math.min(multimodalTimeoutMs, 150_000),
-        );
-        const phase2Parts: Part[] = [
+      });
+    } else {
+      try {
+        const { result, modelUsed } = await generateContentSafeWithModelFallback(
           {
-            text: `${prompt}\n\n--- TRANSCRIÇÃO DO ÁUDIO (fonte primária para technicalTranscription e campos extraídos) ---\n${transcript}`,
+            systemInstruction,
+            generationConfig: {
+              maxOutputTokens: 8192,
+              ...(useJsonMime ? { responseMimeType: "application/json" as const } : {}),
+            },
           },
-        ];
-        for (const file of filesToProcess) {
-          const rawMime = (file.mimeType || "image/jpeg").toLowerCase().split(";")[0].trim();
-          const mimeForApi = rawMime === "image/jpg" ? "image/jpeg" : rawMime || "image/jpeg";
-          phase2Parts.push({
-            inlineData: { data: file.base64, mimeType: mimeForApi },
-          });
-        }
-        responseText = await structureEvolutionJsonFromParts(
-          systemInstruction,
-          phase2Parts,
+          parts,
           multimodalTimeoutMs,
+          visionModelOrder,
         );
-        console.log("[generateEvolution] Sucesso via fallback 2 fases");
-      } else {
-        throw multimodalErr;
+        console.log(`[generateEvolution] Multimodal OK com modelo: ${modelUsed}`);
+        responseText = result.response.text();
+      } catch (multimodalErr) {
+        if (evolutionAudioPart && shouldTryEvolutionTwoPhaseFallback(multimodalErr)) {
+          console.warn(
+            "[generateEvolution] Multimodal falhou; tentativa em 2 fases…",
+            multimodalErr instanceof Error ? multimodalErr.message : multimodalErr,
+          );
+          responseText = await generateEvolutionResponseViaTwoPhase({
+            systemInstruction,
+            prompt,
+            audioPart: evolutionAudioPart,
+            examFileParts,
+            multimodalTimeoutMs,
+          });
+          console.log("[generateEvolution] Sucesso via fallback 2 fases");
+        } else {
+          throw multimodalErr;
+        }
       }
     }
     const cleanedText = responseText
@@ -1062,6 +1074,53 @@ Audio fornecido`;
       data.transcricao_corrigida = data.technicalTranscription;
     } else if (!data.technicalTranscription && data.transcricao_corrigida) {
       data.technicalTranscription = data.transcricao_corrigida;
+    }
+
+    // Áudio longo: se a IA devolveu JSON sem transcrição útil, tentar pipeline 2 fases uma vez.
+    if (
+      audioBase64 &&
+      evolutionAudioPart &&
+      !hasUsableEvolutionTranscription(data) &&
+      !preferTwoPhasePipeline
+    ) {
+      console.warn(
+        "[generateEvolution] Resposta sem transcrição útil — retry via pipeline 2 fases",
+      );
+      const retryText = await generateEvolutionResponseViaTwoPhase({
+        systemInstruction,
+        prompt,
+        audioPart: evolutionAudioPart,
+        examFileParts,
+        multimodalTimeoutMs,
+      });
+      const retryCleaned = retryText
+        .replace(/```json\n?/g, "")
+        .replace(/```\n?/g, "")
+        .replace(/^\s*```\s*\n?/gm, "")
+        .trim();
+      const retrySlice =
+        extractFirstJsonObject(retryCleaned) ?? retryCleaned.match(/\{[\s\S]*\}/)?.[0] ?? null;
+      if (retrySlice) {
+        try {
+          const retryData = JSON.parse(retrySlice) as ExtractedPatientData & Record<string, unknown>;
+          if (hasUsableEvolutionTranscription(retryData)) {
+            data = retryData;
+            if (data.technicalTranscription && !data.transcricao_corrigida) {
+              data.transcricao_corrigida = data.technicalTranscription;
+            } else if (!data.technicalTranscription && data.transcricao_corrigida) {
+              data.technicalTranscription = data.transcricao_corrigida;
+            }
+          }
+        } catch {
+          /* mantém data original */
+        }
+      }
+    }
+
+    if (audioBase64 && !hasUsableEvolutionTranscription(data)) {
+      throw new Error(
+        "A transcrição do áudio não foi gerada. Tente gravar novamente ou divida a consulta em partes menores.",
+      );
     }
     
     // Garantir que examsAnalysis exista (mesmo que vazio)

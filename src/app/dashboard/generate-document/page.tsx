@@ -45,6 +45,7 @@ import {
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
+import { uploadEvolutionAudioBlob } from "@/lib/uploads/direct-upload-client";
 
 type DocumentExamSlot = {
   key: string;
@@ -329,9 +330,17 @@ function GenerateDocumentContent() {
 
   const processAdditionalAudio = async (audioBlob: Blob) => {
     try {
+      const uploadToastId = toast.loading("Enviando áudio…", { description: "0%" });
+      const uploaded = await uploadEvolutionAudioBlob(audioBlob, {
+        onProgress: (pct) => {
+          toast.loading("Enviando áudio…", { id: uploadToastId, description: `${pct}%` });
+        },
+      });
+      toast.dismiss(uploadToastId);
+
       const formData = new FormData();
-      const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
-      formData.append("audio", audioBlob, `recording.${ext}`);
+      formData.append("audioStoragePath", uploaded.storagePath);
+      formData.append("audioSizeBytes", String(uploaded.sizeBytes));
       formData.append("existingContent", transcription || "");
       formData.append("mergeMode", "true");
       const dur = lastAdditionalRecordingDurationSecRef.current;

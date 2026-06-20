@@ -23,15 +23,17 @@ export const SIGNED_UPLOAD_EXPIRES_IN_SECONDS = 2 * 60 * 60;
 
 export type DirectUploadKind = "audio" | "exam";
 
-export const SignUploadSchema = z.object({
-  kind: z.enum(["audio", "exam"]),
-  contentType: z.string().min(3).max(120),
-  sizeBytes: z
-    .number()
-    .int()
-    .positive()
-    .max(MAX_AUDIO_BYTES),
-});
+export const SignUploadSchema = z
+  .object({
+    kind: z.enum(["audio", "exam"]),
+    contentType: z.string().min(3).max(120),
+    sizeBytes: z.number().int().positive(),
+  })
+  .refine(
+    (input) =>
+      input.sizeBytes <= (input.kind === "audio" ? MAX_AUDIO_BYTES : MAX_EXAM_BYTES),
+    { message: "Arquivo excede o tamanho máximo permitido.", path: ["sizeBytes"] },
+  );
 
 export type SignUploadInput = z.infer<typeof SignUploadSchema>;
 
@@ -52,6 +54,13 @@ const EXTENSION_BY_MIME: Record<string, string> = {
 const MIME_BY_EXTENSION: Record<string, string> = Object.fromEntries(
   Object.entries(EXTENSION_BY_MIME).map(([mime, ext]) => [ext, mime]),
 );
+
+export function inferMimeFromStoragePath(storagePath: string, kind: DirectUploadKind): string {
+  const ext = storagePath.slice(storagePath.lastIndexOf(".") + 1).toLowerCase();
+  const mime = MIME_BY_EXTENSION[ext];
+  if (mime) return mime;
+  return kind === "audio" ? "audio/webm" : "image/jpeg";
+}
 
 /** Paths gerados pelo servidor: `<userId>/<uuid>.<ext>` — nunca aceitar do cliente. */
 const STORAGE_PATH_REGEX = /^[A-Za-z0-9_-]+\/[0-9a-f-]{36}\.[a-z0-9]{2,5}$/;

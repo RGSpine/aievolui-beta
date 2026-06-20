@@ -93,6 +93,7 @@ O bloco de artefactos **deve manter-se alinhado** com a skill [`evolution-profes
 
 ## Skills relacionadas
 
+- **Áudio longo (>4 min, assíncrono, transcrição)**: [`evolucao-audio-longo-transcricao`](../evolucao-audio-longo-transcricao/SKILL.md)
 - **Action items / handout**: [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md)
 - **Merge áudio na geração de documentos** (referência cruzada): [`clinical-document-generation`](../clinical-document-generation/SKILL.md) (secção que cita POST `/api/evolution` e `generateEvolution`)
 - **Resumo paciente (outro fluxo)**: [`evolution-clinical-case-highlights`](../evolution-clinical-case-highlights/SKILL.md)
