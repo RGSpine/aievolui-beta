@@ -28,6 +28,11 @@
     "test:appointment-libs": "tsx --test src/lib/brazil-national-holidays.test.ts src/lib/schedule-temporal-parse.test.ts src/lib/appointment-availability.test.ts src/lib/agenda-reports.test.ts src/lib/appointment-suggested-slots.test.ts src/lib/scheduling-booking.test.ts src/lib/google-calendar-import.test.ts src/lib/appointment-visit-meta.test.ts src/lib/appointment-service-meta.test.ts src/lib/appointment-service-resolve.test.ts src/lib/appointment-package-link.test.ts src/lib/appointment-confirmation.test.ts src/lib/appointment-treatment-plan-batch.test.ts src/lib/agenda-finance-projection.test.ts src/lib/office-finance-ai-extract.test.ts src/lib/office-finance-extract-target.test.ts src/lib/clinical-chat/agenda-finance-chat-triggers.test.ts src/lib/patient-agenda-color.test.ts src/lib/fiscal/receita-saude-csv.test.ts",
     "verify:patient-hub": "tsx scripts/verify-patient-hub-e2e.ts",
     "test:auth-libs": "tsx --test src/lib/auth/request-auth.test.ts",
+    "test:evolution-audio-e2e-staging": "tsx scripts/test-pro-audio-async-e2e.ts",
+    "test:evolution-audio-e2e-playwright": "playwright test e2e/evolution-long-audio.spec.ts",
+    "test:evolution-audio-daily": "tsx scripts/run-evolution-audio-daily-suite.ts",
+    "test:evolution-audio-daily:loop": "bash scripts/evolution-audio-daily-loop.sh",
+    "test:evolution-long-audio": "tsx --test src/lib/evolution-long-audio.test.ts src/lib/evolution-storage-job.test.ts src/lib/evolution-audio-edge-cases.test.ts src/lib/evolution-transcription-sanitize.test.ts src/lib/evolution-upload-toast.test.ts",
     "test:api-v1": "tsx --test src/lib/api-v1/response.test.ts src/lib/uploads/direct-upload.test.ts src/server/services/evolution-save.schemas.test.ts src/server/services/appointments.schemas.test.ts src/server/services/appointment-evolution-link.test.ts src/server/services/clinical-documents.schemas.test.ts src/server/services/evolution-process.schemas.test.ts",
     "test:api-v1-local": "bash scripts/test-api-v1-local.sh",
     "pwa:icons": "bash scripts/generate-pwa-icons.sh",
@@ -72,6 +77,7 @@
     "zod": "^4.3.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.51.0",
     "@tailwindcss/postcss": "^4",
     "@types/estree": "^1.0.8",
     "@types/jspdf": "^1.3.3",

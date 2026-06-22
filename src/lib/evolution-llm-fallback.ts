@@ -3,13 +3,17 @@ import {
   generateContentSafeWithModelFallback,
   getAudioMultimodalModelIds,
   isRetryableOverloadError,
+  isTimeoutLikeError,
 } from "@/lib/gemini";
 import { generateTextWithDeepSeek, isDeepSeekConfigured } from "@/lib/deepseek";
+import { evolutionTranscribePhaseTimeoutMs } from "@/lib/evolution-long-audio";
 import { logger } from "@/lib/logger";
 
 const TRANSCRIBE_PROMPT =
   "Transcreva integralmente o áudio em português brasileiro (pt-BR), linguagem clínica quando aplicável. " +
-  "Não resuma. Não invente dados que não estejam no áudio. Devolva apenas o texto da transcrição, sem JSON.";
+  "Não resuma. Não invente dados que não estejam no áudio. " +
+  "Não inclua título de documento (ex.: EVOLUÇÃO FISIOTERAPÊUTICA) nem bloco de IDENTIFICAÇÃO com dados demográficos — apenas o relato clínico. " +
+  "Devolva apenas o texto da transcrição, sem JSON.";
 
 /**
  * Fase 1: só transcrição com modelos Flash (carga menor que evolução completa multimodal).
@@ -91,5 +95,38 @@ export async function structureEvolutionJsonFromParts(
 }
 
 export function shouldTryEvolutionTwoPhaseFallback(err: unknown): boolean {
-  return isRetryableOverloadError(err);
+  return isRetryableOverloadError(err) || isTimeoutLikeError(err);
+}
+
+export type EvolutionTwoPhaseInput = {
+  systemInstruction: string;
+  prompt: string;
+  audioPart: Part;
+  examFileParts: Part[];
+  multimodalTimeoutMs: number;
+};
+
+/**
+ * Pipeline 2 fases: transcrever áudio → estruturar JSON (sem reenviar áudio ao modelo).
+ * Mais fiável para consultas longas (>4 min).
+ */
+export async function generateEvolutionResponseViaTwoPhase(
+  input: EvolutionTwoPhaseInput,
+): Promise<string> {
+  const transcribeTimeout = evolutionTranscribePhaseTimeoutMs(input.multimodalTimeoutMs);
+  const transcript = await transcribeEvolutionAudioWithGeminiFlash(
+    input.audioPart,
+    transcribeTimeout,
+  );
+  const phase2Parts: Part[] = [
+    {
+      text: `${input.prompt}\n\n--- TRANSCRIÇÃO DO ÁUDIO (fonte primária para technicalTranscription e campos extraídos) ---\n${transcript}`,
+    },
+    ...input.examFileParts,
+  ];
+  return structureEvolutionJsonFromParts(
+    input.systemInstruction,
+    phase2Parts,
+    input.multimodalTimeoutMs,
+  );
 }

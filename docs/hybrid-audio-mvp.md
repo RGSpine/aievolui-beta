@@ -14,7 +14,7 @@ Manter o fluxo **síncrono** para áudios curtos e **enfileirar** áudios longos
 Threshold configurável por env:
 
 - `EVOLUTION_ASYNC_AUDIO_THRESHOLD_SECONDS` (default `180`)
-- `EVOLUTION_ASYNC_AUDIO_THRESHOLD_BYTES` (default `6291456` ~ 6 MB)
+- `EVOLUTION_ASYNC_AUDIO_THRESHOLD_BYTES` (default `4194304` ~ 4 MB)
 
 ## Variáveis de ambiente (Fase 2)
 
@@ -29,13 +29,17 @@ Threshold configurável por env:
 
 - `prisma/schema.prisma` — model `EvolutionProcessingJob`
 - `prisma/migrations/20260501170000_evolution_processing_job/migration.sql`
-- `src/lib/evolution-hybrid.ts` — threshold + `runEvolutionFromPayload`
+- `src/lib/evolution-hybrid.ts` — threshold + `runEvolutionFromPayload` + `resolveEvolutionAudioForProcessing`
+- `src/lib/uploads/direct-upload.ts` — signed URL + download server-side
+- `src/lib/uploads/direct-upload-client.ts` — upload browser → Storage (web)
+- `src/app/api/uploads/sign/route.ts` — sign URL sessão cookie (dashboard web)
+- `src/app/api/v1/uploads/sign/route.ts` — sign URL mobile/API v1
 - `src/lib/evolution-job-worker.ts` — claim `SKIP LOCKED`, execução do job, kick opcional
 - `src/lib/evolution-async-client.ts` — polling só no browser
 - `src/app/api/evolution/route.ts` — síncrono vs `202`, kick após enqueue
 - `src/app/api/evolution/jobs/[jobId]/route.ts` — **somente leitura** de estado/resultado
 - `src/app/api/cron/evolution-jobs/route.ts` — worker (cron ou chamada manual)
-- `src/app/dashboard/new-evolution/page.tsx` — `audioDurationSec`, `202`, polling
+- `src/app/dashboard/new-evolution/page.tsx` — upload Storage + `audioStoragePath`, `202`, polling
 - `src/app/dashboard/generate-document/page.tsx` — merge por áudio longo + polling
 - `vercel.json` — cron **1× por dia** (`0 0 * * *`, UTC) para cumprir Vercel Hobby; processamento rápido normal via **kick** (`kickEvolutionWorkerBestEffort`) após `202`
 
@@ -45,6 +49,8 @@ Threshold configurável por env:
 
 - **200**: resultado final síncrono (formato atual)
 - **202**: `{ async: true, jobId, status, createdAt }`
+
+Áudio longo (web/mobile): cliente envia `audioStoragePath` + `audioSizeBytes` + `audioDurationSec` após PUT ao Storage. O handler **não** descarrega nem converte para base64 antes do **202** — o job guarda só o path (~KB). O worker descarrega, transcreve e apaga o objeto (LGPD).
 
 ### Poll (`GET /api/evolution/jobs/:jobId`)
 

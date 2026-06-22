@@ -209,7 +209,7 @@ function isLikelyWrongModelOrEndpointError(err: unknown): boolean {
   );
 }
 
-function isTimeoutLikeError(err: unknown): boolean {
+export function isTimeoutLikeError(err: unknown): boolean {
   const m = String(err instanceof Error ? err.message : err);
   return /timeout após|timeout after|timed out|deadline exceeded|ETIMEDOUT/i.test(m);
 }

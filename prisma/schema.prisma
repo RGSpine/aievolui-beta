@@ -515,6 +515,23 @@ model EvolutionProcessingJob {
   @@map("EvolutionProcessingJob")
 }
 
+/** Histórico da suite diária de integridade — áudio evolução (cron/scheduler interno). */
+model EvolutionAudioDailyRun {
+  id         String    @id @default(cuid())
+  startedAt  DateTime  @default(now()) @map("started_at")
+  finishedAt DateTime? @map("finished_at")
+  passed     Boolean   @default(false)
+  skipped    Boolean   @default(false)
+  skipReason String?   @map("skip_reason") @db.Text
+  source     String    @default("cron")
+  results    Json      @default("[]")
+  envReport  Json?     @map("env_report")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([startedAt(sort: Desc)])
+  @@map("EvolutionAudioDailyRun")
+}
+
 /**
  * Job assíncrono quando o áudio de extração financeira excede o limiar (vide `shouldUseAsyncAudioMode`).
  */

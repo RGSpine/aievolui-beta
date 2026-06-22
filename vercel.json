@@ -9,6 +9,10 @@
     {
       "path": "/api/cron/google-calendar-sync",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/evolution-audio-daily-tests",
+      "schedule": "0 4 * * *"
     }
   ]
 }

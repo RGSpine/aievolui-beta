@@ -1,6 +1,11 @@
 import { generateEvolution } from "@/app/actions/ai";
 import { prisma } from "@/lib/prisma";
 import { canAnalyzeImages, canUseVisionInDocumentMerge } from "@/lib/plan-limits";
+import {
+  downloadDirectUpload,
+  inferMimeFromStoragePath,
+  removeDirectUploadBestEffort,
+} from "@/lib/uploads/direct-upload";
 
 export const ALLOWED_AUDIO_MIME = new Set([
   "audio/webm",
@@ -26,7 +31,7 @@ export const ASYNC_AUDIO_THRESHOLD_SECONDS = Number(
   process.env.EVOLUTION_ASYNC_AUDIO_THRESHOLD_SECONDS || 180,
 );
 export const ASYNC_AUDIO_THRESHOLD_BYTES = Number(
-  process.env.EVOLUTION_ASYNC_AUDIO_THRESHOLD_BYTES || 6 * 1024 * 1024,
+  process.env.EVOLUTION_ASYNC_AUDIO_THRESHOLD_BYTES || 4 * 1024 * 1024,
 );
 
 export type EvolutionExamPayload = {
@@ -38,8 +43,13 @@ export type EvolutionExamPayload = {
 export type EvolutionAsyncRequestPayload = {
   mergeMode: boolean;
   existingContent?: string;
+  /** Inline (legacy / sync curto). Mutuamente exclusivo com audioStoragePath no enqueue. */
   audioBase64: string | null;
+  /** Referência no bucket direct-uploads — worker descarrega e remove após consumo. */
+  audioStoragePath?: string | null;
   audioMimeForModel: string | null;
+  /** Duração reportada pelo cliente — orienta pipeline 2 fases no worker. */
+  audioDurationSec?: number | null;
   examFiles: EvolutionExamPayload[];
 };
 
@@ -82,6 +92,20 @@ export async function normalizeExamFiles(files: File[]): Promise<EvolutionExamPa
   return out;
 }
 
+/** Converte upload direto (mobile/PWA signed URL) em payload para a IA. */
+export function examPayloadFromDirectUpload(
+  storagePath: string,
+  buffer: Buffer,
+  mime: string,
+): EvolutionExamPayload {
+  const fileName = storagePath.slice(storagePath.lastIndexOf("/") + 1) || "exame";
+  return {
+    base64: buffer.toString("base64"),
+    mimeType: mime,
+    fileName,
+  };
+}
+
 export function shouldUseAsyncAudioMode(args: {
   hasAudio: boolean;
   audioDurationSec?: number | null;
@@ -97,11 +121,59 @@ export function shouldUseAsyncAudioMode(args: {
   return false;
 }
 
+/**
+ * Resolve áudio inline ou via Storage (worker / sync após defer).
+ * Remove o objeto do Storage após download bem-sucedido (LGPD).
+ */
+export async function resolveEvolutionAudioForProcessing(
+  dbUserId: string,
+  payload: Pick<
+    EvolutionAsyncRequestPayload,
+    "audioBase64" | "audioStoragePath" | "audioMimeForModel"
+  >,
+): Promise<{ audioBase64: string | null; audioMimeForModel: string | null }> {
+  if (payload.audioBase64) {
+    return {
+      audioBase64: payload.audioBase64,
+      audioMimeForModel: payload.audioMimeForModel,
+    };
+  }
+
+  const storagePath = payload.audioStoragePath?.trim();
+  if (!storagePath) {
+    return { audioBase64: null, audioMimeForModel: payload.audioMimeForModel };
+  }
+
+  const download = await downloadDirectUpload(dbUserId, storagePath, "audio");
+  if (!download.ok) {
+    throw new Error(download.error);
+  }
+
+  void removeDirectUploadBestEffort(storagePath);
+  return {
+    audioBase64: download.buffer.toString("base64"),
+    audioMimeForModel: payload.audioMimeForModel || download.mime,
+  };
+}
+
 export async function runEvolutionFromPayload(
   authUser: { id: string; email: string },
   payload: EvolutionAsyncRequestPayload,
+  dbUserId?: string,
 ) {
-  const { mergeMode, existingContent, audioBase64, audioMimeForModel, examFiles } = payload;
+  let audioBase64 = payload.audioBase64;
+  let audioMimeForModel = payload.audioMimeForModel;
+
+  if (!audioBase64 && payload.audioStoragePath) {
+    if (!dbUserId) {
+      throw new Error("Referência de áudio no Storage requer conta local.");
+    }
+    const resolved = await resolveEvolutionAudioForProcessing(dbUserId, payload);
+    audioBase64 = resolved.audioBase64;
+    audioMimeForModel = resolved.audioMimeForModel;
+  }
+
+  const { mergeMode, existingContent, examFiles } = payload;
   let planAllowsImageAnalysis = true;
 
   if (examFiles.length > 0) {
@@ -135,5 +207,6 @@ export async function runEvolutionFromPayload(
     examFilesForAI,
     mergeMode && existingContent ? existingContent : undefined,
     audioMimeForModel,
+    payload.audioDurationSec ?? undefined,
   );
 }

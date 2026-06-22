@@ -10,5 +10,5 @@ export async function GET(request: NextRequest) {
     return auth.response;
   }
 
-  return apiV1Ok(buildApiUserProfile(auth.ctx));
+  return apiV1Ok(await buildApiUserProfile(auth.ctx));
 }

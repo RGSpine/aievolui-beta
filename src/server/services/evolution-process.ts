@@ -8,6 +8,7 @@ import {
   MAX_AUDIO_BYTES,
   MAX_EXAM_BYTES,
   MAX_EXAM_FILES,
+  examPayloadFromDirectUpload,
   normalizeExamFiles,
   resolveAudioMime,
   runEvolutionFromPayload,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/evolution-job-worker";
 import {
   downloadDirectUpload,
+  inferMimeFromStoragePath,
   removeDirectUploadBestEffort,
 } from "@/lib/uploads/direct-upload";
 
@@ -28,7 +30,9 @@ export const EvolutionFormSchema = z.object({
   existingContent: z.string().max(200_000).optional().nullable(),
   revisionContent: z.string().max(200_000).optional().nullable(),
   audioDurationSec: z.number().int().min(0).optional().nullable(),
-  /** Path no bucket de uploads diretos (ver /api/v1/uploads/sign) — alternativa ao campo `audio`. */
+  /** Tamanho em bytes reportado pelo cliente após upload directo ao Storage. */
+  audioSizeBytes: z.number().int().positive().optional().nullable(),
+  /** Path no bucket de uploads diretos (ver /api/uploads/sign) — alternativa ao campo `audio`. */
   audioStoragePath: z.string().max(300).optional().nullable(),
 });
 
@@ -66,6 +70,47 @@ export type EvolutionProcessResult =
   | EvolutionProcessAsync
   | EvolutionProcessError;
 
+function parseExamStoragePaths(formData: FormData): string[] {
+  const paths: string[] = [];
+  const repeated = formData.getAll("examStoragePath");
+  for (const item of repeated) {
+    if (typeof item === "string" && item.trim()) paths.push(item.trim());
+  }
+  const rawJson = formData.get("examStoragePaths");
+  if (typeof rawJson === "string" && rawJson.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(rawJson);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item === "string" && item.trim()) paths.push(item.trim());
+        }
+      }
+    } catch {
+      // ignore malformed JSON — paths individuais ainda podem ser válidos
+    }
+  }
+  return [...new Set(paths)];
+}
+
+async function loadExamFilesFromStorage(
+  dbUserId: string,
+  storagePaths: string[],
+): Promise<
+  | { ok: true; files: Awaited<ReturnType<typeof normalizeExamFiles>> }
+  | { ok: false; message: string; httpStatus: number }
+> {
+  const files = [];
+  for (const storagePath of storagePaths) {
+    const download = await downloadDirectUpload(dbUserId, storagePath, "exam");
+    if (!download.ok) {
+      return { ok: false, message: download.error, httpStatus: download.httpStatus };
+    }
+    files.push(examPayloadFromDirectUpload(storagePath, download.buffer, download.mime));
+    void removeDirectUploadBestEffort(storagePath);
+  }
+  return { ok: true, files };
+}
+
 function parseEvolutionFormData(formData: FormData) {
   return EvolutionFormSchema.safeParse({
     mergeMode: formData.get("mergeMode") === "true",
@@ -75,6 +120,10 @@ function parseEvolutionFormData(formData: FormData) {
     audioDurationSec:
       typeof formData.get("audioDurationSec") === "string"
         ? Number(formData.get("audioDurationSec"))
+        : undefined,
+    audioSizeBytes:
+      typeof formData.get("audioSizeBytes") === "string"
+        ? Number(formData.get("audioSizeBytes"))
         : undefined,
     audioStoragePath:
       typeof formData.get("audioStoragePath") === "string"
@@ -107,6 +156,7 @@ export async function processEvolutionFormData(
     existingContent,
     revisionContent,
     audioDurationSec,
+    audioSizeBytes,
     audioStoragePath,
   } = parsedForm.data;
 
@@ -122,6 +172,8 @@ export async function processEvolutionFormData(
   let audioBase64: string | null = null;
   let audioMimeForModel: string | null = null;
   let audioBytes: number | undefined;
+  /** Áudio no Storage — download adiado para o worker quando assíncrono. */
+  let deferredAudioStoragePath: string | null = null;
 
   if (audioFile && audioFile.size > 0) {
     if (audioFile.size > MAX_AUDIO_BYTES) {
@@ -145,7 +197,6 @@ export async function processEvolutionFormData(
     audioBytes = audioFile.size;
   }
 
-  // Upload direto (mobile/PWA): áudio já enviado ao Storage via signed URL.
   if (!audioBase64 && audioStoragePath) {
     if (!dbUserId) {
       return {
@@ -154,19 +205,38 @@ export async function processEvolutionFormData(
         httpStatus: 400,
       };
     }
-    const download = await downloadDirectUpload(dbUserId, audioStoragePath, "audio");
-    if (!download.ok) {
-      return { kind: "error", message: download.error, httpStatus: download.httpStatus };
+    audioBytes =
+      typeof audioSizeBytes === "number" && audioSizeBytes > 0
+        ? audioSizeBytes
+        : undefined;
+    audioMimeForModel =
+      audioMimeForModel || inferMimeFromStoragePath(audioStoragePath, "audio");
+
+    const willDeferToWorker =
+      shouldUseAsyncAudioMode({
+        hasAudio: true,
+        audioDurationSec: audioDurationSec ?? null,
+        audioBytes,
+      }) && !!dbUserId;
+
+    if (willDeferToWorker) {
+      deferredAudioStoragePath = audioStoragePath;
+    } else {
+      const download = await downloadDirectUpload(dbUserId, audioStoragePath, "audio");
+      if (!download.ok) {
+        return { kind: "error", message: download.error, httpStatus: download.httpStatus };
+      }
+      audioBase64 = download.buffer.toString("base64");
+      audioMimeForModel = download.mime;
+      audioBytes = download.buffer.byteLength;
+      void removeDirectUploadBestEffort(audioStoragePath);
     }
-    audioBase64 = download.buffer.toString("base64");
-    audioMimeForModel = download.mime;
-    audioBytes = download.buffer.byteLength;
-    // Conteúdo já em memória — remover o objeto bruto do Storage (LGPD).
-    void removeDirectUploadBestEffort(audioStoragePath);
   }
 
+  const examStoragePaths = parseExamStoragePaths(formData);
   const examFilesData = formData.getAll("examFiles") as File[];
-  if (examFilesData.length > MAX_EXAM_FILES) {
+  const totalExamCount = examFilesData.length + examStoragePaths.length;
+  if (totalExamCount > MAX_EXAM_FILES) {
     return {
       kind: "error",
       message: `Máximo de ${MAX_EXAM_FILES} arquivos de exame por requisição.`,
@@ -193,7 +263,7 @@ export async function processEvolutionFormData(
     }
   }
 
-  if (!audioBase64 && examFilesData.length === 0) {
+  if (!audioBase64 && !deferredAudioStoragePath && totalExamCount === 0) {
     return {
       kind: "error",
       message: "Forneça um áudio ou pelo menos um arquivo de exame",
@@ -201,12 +271,27 @@ export async function processEvolutionFormData(
     };
   }
 
-  const processedExamFiles = await normalizeExamFiles(examFilesData);
+  let processedExamFiles = await normalizeExamFiles(examFilesData);
+  if (examStoragePaths.length > 0) {
+    if (!dbUserId) {
+      return {
+        kind: "error",
+        message: "Conta sem registro local — upload direto de exames indisponível.",
+        httpStatus: 400,
+      };
+    }
+    const fromStorage = await loadExamFilesFromStorage(dbUserId, examStoragePaths);
+    if (!fromStorage.ok) {
+      return { kind: "error", message: fromStorage.message, httpStatus: fromStorage.httpStatus };
+    }
+    processedExamFiles = [...processedExamFiles, ...fromStorage.files];
+  }
 
+  const hasAudio = !!audioBase64 || !!deferredAudioStoragePath;
   const shouldUseAsync =
     !revisionMode &&
     shouldUseAsyncAudioMode({
-      hasAudio: !!audioBase64,
+      hasAudio,
       audioDurationSec: audioDurationSec ?? null,
       audioBytes,
     });
@@ -219,8 +304,10 @@ export async function processEvolutionFormData(
         requestData: {
           mergeMode,
           existingContent: mergeMode && existingContent ? existingContent : undefined,
-          audioBase64,
+          audioBase64: deferredAudioStoragePath ? null : audioBase64,
+          audioStoragePath: deferredAudioStoragePath ?? undefined,
           audioMimeForModel,
+          audioDurationSec: audioDurationSec ?? undefined,
           examFiles: processedExamFiles,
         },
       },
@@ -261,13 +348,19 @@ export async function processEvolutionFormData(
     });
   }
 
-  const result = await runEvolutionFromPayload(authUser, {
-    mergeMode,
-    existingContent: mergeMode && existingContent ? existingContent : undefined,
-    audioBase64,
-    audioMimeForModel,
-    examFiles: processedExamFiles,
-  });
+  const result = await runEvolutionFromPayload(
+    authUser,
+    {
+      mergeMode,
+      existingContent: mergeMode && existingContent ? existingContent : undefined,
+      audioBase64,
+      audioStoragePath: null,
+      audioMimeForModel,
+      audioDurationSec: audioDurationSec ?? undefined,
+      examFiles: processedExamFiles,
+    },
+    dbUserId ?? undefined,
+  );
 
   if ("error" in result) {
     return {

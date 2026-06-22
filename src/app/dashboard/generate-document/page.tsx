@@ -45,6 +45,14 @@ import {
   getSupportedRecorderMimeOptions,
 } from "@/lib/audio-recording-mime";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
+import { uploadEvolutionAudioBlob } from "@/lib/uploads/direct-upload-client";
+import {
+  dismissAllEvolutionUploadToasts,
+  evolutionUploadToastDismiss,
+  evolutionUploadToastProgress,
+  evolutionUploadToastStart,
+  EVOLUTION_UPLOAD_TOAST_ADDITIONAL,
+} from "@/lib/evolution-upload-toast";
 
 type DocumentExamSlot = {
   key: string;
@@ -280,6 +288,12 @@ function GenerateDocumentContent() {
   }, []);
 
   useEffect(() => {
+    return () => {
+      dismissAllEvolutionUploadToasts();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!patientIdFromUrl || patients.length === 0) return;
     if (patients.some((p) => p.id === patientIdFromUrl)) {
       setPatientId(patientIdFromUrl);
@@ -328,10 +342,23 @@ function GenerateDocumentContent() {
   };
 
   const processAdditionalAudio = async (audioBlob: Blob) => {
+    const uploadLabel = "Enviando áudio…";
     try {
+      evolutionUploadToastStart(EVOLUTION_UPLOAD_TOAST_ADDITIONAL, uploadLabel);
+      const uploaded = await uploadEvolutionAudioBlob(audioBlob, {
+        onProgress: (pct) => {
+          evolutionUploadToastProgress(
+            EVOLUTION_UPLOAD_TOAST_ADDITIONAL,
+            uploadLabel,
+            pct,
+          );
+        },
+      });
+      evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_ADDITIONAL);
+
       const formData = new FormData();
-      const ext = fileExtensionForAudioBlob(audioBlob.type || "audio/webm");
-      formData.append("audio", audioBlob, `recording.${ext}`);
+      formData.append("audioStoragePath", uploaded.storagePath);
+      formData.append("audioSizeBytes", String(uploaded.sizeBytes));
       formData.append("existingContent", transcription || "");
       formData.append("mergeMode", "true");
       const dur = lastAdditionalRecordingDurationSecRef.current;
@@ -395,6 +422,7 @@ function GenerateDocumentContent() {
       console.error(e);
       toast.error(formatAiProviderErrorForUser(e));
     } finally {
+      evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_ADDITIONAL);
       setIsProcessingAdditional(false);
     }
   };

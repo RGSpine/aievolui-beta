@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
+import { PatientExamFolder } from "@/components/PatientExamFolder";
 import { ApiClientError, fetchPatientDetail, type PatientDetail } from "@/lib/api-client";
 import { getAccessToken } from "@/lib/auth";
 
@@ -112,20 +113,40 @@ export default function PatientDetailScreen() {
       ) : null}
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Evoluções recentes</Text>
+        <Text style={styles.cardTitle}>Evoluções ({patient.evolutions.length})</Text>
         {patient.evolutions.length === 0 ? (
           <Text style={styles.body}>Nenhuma evolução salva ainda.</Text>
         ) : (
-          patient.evolutions.slice(0, 5).map((evo) => (
+          patient.evolutions.map((evo) => (
             <View key={evo.id} style={styles.evoRow}>
               <Text style={styles.evoDate}>{formatDate(evo.date)}</Text>
-              <Text style={styles.evoPreview} numberOfLines={3}>
+              <Text style={styles.evoPreview} numberOfLines={4}>
                 {evo.content?.replace(/\s+/g, " ").trim() ?? "—"}
               </Text>
             </View>
           ))
         )}
       </View>
+
+      <PatientExamFolder patientId={patient.id} />
+
+      {patient.evolutionCount > 0 ? (
+        <Pressable
+          style={styles.secondaryBtn}
+          onPress={() =>
+            router.push({
+              pathname: "/evolution",
+              params: {
+                linkedPatientId: patient.id,
+                linkedPatientName: patient.name,
+                copyLast: "1",
+              },
+            } as Href)
+          }
+        >
+          <Text style={styles.secondaryBtnText}>Continuar da última evolução</Text>
+        </Pressable>
+      ) : null}
 
       <Pressable
         style={styles.primaryBtn}
@@ -170,5 +191,12 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   primaryBtnText: { color: "#fff", fontWeight: "700", textAlign: "center" },
+  secondaryBtn: {
+    backgroundColor: "#7c3aed",
+    borderRadius: 10,
+    padding: 16,
+    alignItems: "center",
+  },
+  secondaryBtnText: { color: "#fff", fontWeight: "700", textAlign: "center" },
   error: { color: "#b91c1c", textAlign: "center" },
 });
