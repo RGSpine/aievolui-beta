@@ -130,6 +130,7 @@ Ao melhorar transcrição longa, preferir ajustes em **prompt/systemInstruction*
 
 ## Skills relacionadas
 
+- **Testes diários (suite 10 categorias, loop 24 h):** [`evolucao-audio-testes-diarios`](../evolucao-audio-testes-diarios/SKILL.md)
 - Pipeline geral: [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md)
 - Documento merge áudio: [`clinical-document-generation`](../clinical-document-generation/SKILL.md)
 - Action items pós-transcrição: [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md)
