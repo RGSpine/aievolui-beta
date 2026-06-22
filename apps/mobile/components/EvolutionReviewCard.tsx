@@ -66,6 +66,13 @@ export function EvolutionReviewCard({ review, saved }: Props) {
         </View>
       ) : null}
 
+      {review.examsAnalysis ? (
+        <View style={styles.field}>
+          <Text style={styles.fieldLabel}>Exames complementares</Text>
+          <Text style={styles.fieldValue}>{review.examsAnalysis}</Text>
+        </View>
+      ) : null}
+
       {review.transcription ? (
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>Transcrição</Text>

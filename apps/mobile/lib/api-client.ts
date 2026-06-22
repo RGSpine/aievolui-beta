@@ -76,6 +76,12 @@ export type MeProfile = {
       canAnalyzeImages: boolean;
     };
   };
+  usage: {
+    evolutionsUsedThisMonth: number;
+    evolutionsLimit: number;
+    patientsUsed: number;
+    patientsLimit: number;
+  };
   billing: {
     managedOnWeb: true;
     subscriptionUrl: string;
@@ -137,8 +143,9 @@ export function fetchMe() {
   return apiFetch<MeProfile>("/me");
 }
 
-export async function fetchPatients(): Promise<PatientSummary[]> {
-  const data = await apiFetch<{ patients: PatientSummary[] }>("/patients");
+export async function fetchPatients(search?: string): Promise<PatientSummary[]> {
+  const q = search?.trim() ? `?q=${encodeURIComponent(search.trim())}` : "";
+  const data = await apiFetch<{ patients: PatientSummary[] }>(`/patients${q}`);
   return data.patients;
 }
 
@@ -265,6 +272,58 @@ export type SaveEvolutionResponse = {
   isNewPatient: boolean;
 };
 
+export type EvolutionCopyDraft = {
+  evolutionId: string;
+  dateLabel: string;
+  preview: string;
+  content: string;
+};
+
+export type AppointmentEvolutionBootstrap = {
+  appointmentId: string;
+  patientId: string;
+  patientName: string;
+  slotLabel: string;
+  attendanceDatePtBr: string;
+  canStartEvolution: boolean;
+  blockReason?: string;
+};
+
+export type PatientExamItem = {
+  id: string;
+  patientId: string;
+  title: string | null;
+  fileUrl: string;
+  fileType: string;
+  aiSummary: string | null;
+  source: string;
+  documentType: string | null;
+  createdAt: string;
+};
+
+export async function fetchLastEvolutionCopy(
+  patientId: string,
+): Promise<EvolutionCopyDraft | null> {
+  const data = await apiFetch<{ draft: EvolutionCopyDraft | null }>(
+    `/patients/${patientId}/last-evolution-copy`,
+  );
+  return data.draft;
+}
+
+export async function fetchAppointmentEvolutionBootstrap(
+  appointmentId: string,
+): Promise<AppointmentEvolutionBootstrap> {
+  const data = await apiFetch<{ bootstrap: AppointmentEvolutionBootstrap }>(
+    `/agenda/appointments/${appointmentId}/evolution-bootstrap`,
+  );
+  return data.bootstrap;
+}
+
+export async function fetchPatientExams(patientId: string): Promise<PatientExamItem[]> {
+  const data = await apiFetch<{ exams: PatientExamItem[] }>(`/patients/${patientId}/exams`);
+  return data.exams;
+}
+
 export async function saveEvolutionReview(body: {
   patientName: string;
   patientAge?: string;
@@ -273,11 +332,30 @@ export async function saveEvolutionReview(body: {
   content: string;
   examsAnalysis?: string;
   linkedPatientId?: string;
+  appointmentId?: string;
   clinicalMeta?: Record<string, string | undefined>;
   professionalActions?: { v: 1; items: unknown[] };
   patientHandout?: { v: 1; bullets: string[]; summary?: string };
 }): Promise<SaveEvolutionResponse> {
   return apiFetch<SaveEvolutionResponse>("/evolution/save", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function generateEvolutionPdf(body: {
+  patientName: string;
+  patientAge?: string;
+  patientDiagnosis?: string;
+  attendanceDate?: string;
+  queixa?: string;
+  diagnostico?: string;
+  conduta?: string;
+  content: string;
+  examsAnalysis?: string;
+}): Promise<{ pdfBase64: string; fileName: string }> {
+  return apiFetch("/evolution/pdf", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

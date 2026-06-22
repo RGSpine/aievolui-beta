@@ -92,6 +92,7 @@ export type SaveEvolutionRequest = {
   content: string;
   examsAnalysis?: string;
   linkedPatientId?: string;
+  appointmentId?: string;
   clinicalMeta?: Record<string, string | undefined>;
   professionalActions?: { v: 1; items: unknown[] };
   patientHandout?: { v: 1; bullets: string[]; summary?: string };
@@ -102,6 +103,7 @@ export function buildSavePayload(
   review: EvolutionReview,
   raw: unknown,
   linkedPatientId?: string,
+  appointmentId?: string,
 ): SaveEvolutionRequest {
   const d = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
 
@@ -114,6 +116,7 @@ export function buildSavePayload(
     examsAnalysis: review.examsAnalysis || undefined,
     clinicalMeta: review.clinicalMeta,
     linkedPatientId,
+    appointmentId,
   };
 
   if (

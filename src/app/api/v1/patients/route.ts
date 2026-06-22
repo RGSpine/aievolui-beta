@@ -14,6 +14,17 @@ export async function GET(request: NextRequest) {
     return auth.response;
   }
 
+  const q = request.nextUrl.searchParams.get("q")?.trim().toLowerCase() ?? "";
   const patients = await listPatientsForUser(auth.ctx.dbUser.id);
-  return apiV1Ok({ patients });
+  const filtered = q
+    ? patients.filter((p) => p.name.toLowerCase().includes(q))
+    : patients;
+  return apiV1Ok({
+    patients: filtered.map((p) => ({
+      id: p.id,
+      name: p.name,
+      lastEvolutionDate: p.lastEvolutionDate?.toISOString() ?? null,
+      evolutionCount: p.evolutionCount,
+    })),
+  });
 }

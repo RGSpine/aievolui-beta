@@ -35,6 +35,15 @@ describe("SignUploadSchema (POST /api/v1/uploads/sign)", () => {
     assert.equal(r.success, false);
   });
 
+  it("rejeita sizeBytes acima do limite de exame", () => {
+    const r = SignUploadSchema.safeParse({
+      kind: "exam",
+      contentType: "image/jpeg",
+      sizeBytes: MAX_EXAM_BYTES + 1,
+    });
+    assert.equal(r.success, false);
+  });
+
   it("rejeita sizeBytes acima do limite de áudio", () => {
     const r = SignUploadSchema.safeParse({
       kind: "audio",

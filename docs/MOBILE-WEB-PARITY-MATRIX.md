@@ -47,16 +47,16 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 | Salvar evolução no histórico | ✅ PDF+DB | ✅ `POST /evolution/save` | ✅ | — |
 | Selecionar paciente existente | ✅ | ✅ PatientPicker | ✅ | — |
 | Detecção nome similar / novo paciente | ✅ | ❌ | 🔌 | P2 |
-| Evoluir a partir da agenda (slot) | ✅ | ❌ | 🟡 `appointmentId` no save | P2 |
-| Copiar última evolução | ✅ | ❌ | 🔌 | P2 |
-| Anexos de exame (imagem/PDF) | ✅ | ❌ | 🟡 sign `kind:exam` | P1 |
-| Modo só exames | ✅ | ❌ | ✅ evolution | P2 |
-| Merge / exames adicionais | ✅ | ❌ | ✅ FormData | P2 |
+| Evoluir a partir da agenda (slot) | ✅ | ✅ deep link + banner | ✅ bootstrap + save | P2 |
+| Copiar última evolução | ✅ | ✅ panel + merge | ✅ `/last-evolution-copy` | P2 |
+| Anexos de exame (imagem/PDF) | ✅ | ✅ signed URL + picker | ✅ | — |
+| Modo só exames | ✅ | ✅ botão dedicado | ✅ evolution | P2 |
+| Merge / exames adicionais | ✅ | ✅ mergeMode + existingContent | ✅ FormData | P2 |
 | Revisão por texto (revisionMode) | ✅ | ❌ | ✅ | P3 |
 | Speech-to-text live (Web Speech) | ✅ browser | N/A | — | Opcional nativo depois |
-| Gerar PDF + download/email | ✅ | ❌ | 🔌 | P1 |
+| Gerar PDF + download/email | ✅ | ✅ share PDF pós-save | ✅ `/evolution/pdf` | — |
 | Enrichment tools (áudio extra pós-gravação) | ✅ | ❌ | ✅ | P3 |
-| Banner limites plano + upgrade | ✅ | 🟡 mensagens API | ✅ | P1 |
+| Banner limites plano + upgrade | ✅ | ✅ PlanLimitsBanner | ✅ `/me` usage | — |
 
 ---
 
@@ -64,14 +64,14 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Sub-feature | Web | Mobile | API v1 | Prioridade |
 |-------------|-----|--------|--------|------------|
-| Lista + busca | ✅ | 🟡 lista sem busca | ✅ | P1 busca |
+| Lista + busca | ✅ | ✅ TextInput + filtro | ✅ `?q=` | P1 busca |
 | Ficha resumo clínico | ✅ | 🟡 | ✅ detail | P1 |
 | Tópicos do caso (highlights) | ✅ | 🟡 | ✅ | — |
 | Action items checklist | ✅ | 🟡 só leitura | 🔌 PATCH evolução | P1 |
 | Handout paciente | ✅ | 🟡 | ✅ | — |
-| Tab histórico evoluções | ✅ | 🟡 5 recentes | ✅ | P1 lista completa |
+| Tab histórico evoluções | ✅ | ✅ lista completa | ✅ | P1 lista completa |
 | Tab evolução visual (timeline) | ✅ | ❌ | 🔌 | P2 |
-| Tab exames/documentos pasta | ✅ PRO | ❌ | 🔌 | P1 |
+| Tab exames/documentos pasta | ✅ PRO | ✅ PatientExamFolder | ✅ `/patients/:id/exams` | P1 |
 | Métricas paciente | ✅ | ❌ | 🔌 | P2 |
 | Cor agenda paciente | ✅ | ❌ | 🔌 | P2 |
 | Painel fiscal paciente | ✅ | ❌ | 🔌 | P3 |
@@ -94,7 +94,7 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 | Lote plano tratamento | ✅ | ❌ | 🔌 | P3 |
 | Projeção financeira semana | ✅ STARTER+ | ❌ | 🔌 | P3 |
 | Intake voz/OCR (agendar por áudio) | ✅ STARTER+ | ❌ | 🔌 | P2 |
-| Evoluir do slot | ✅ | ❌ | 🟡 | P2 |
+| Evoluir do slot | ✅ | ✅ botão Evoluir | ✅ bootstrap | P2 |
 | Google Calendar sync | ✅ | ❌ | 🔌 OAuth web | P3 🌐 OAuth |
 | Relatórios agenda voz (PRO) | ✅ | ❌ | 🔌 | P3 |
 
@@ -187,13 +187,13 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 | Área | ✅ Mobile | 🟡 Parcial | ❌ Pendente |
 |------|-----------|------------|-------------|
 | Auth + sessão | login, logout | refresh | OAuth Google |
-| Pacientes + evolução core | lista, ficha, áudio, save | revisão, picker | PDF, exames, merge |
-| Agenda | cancel, list MVP | criar rápido | UI semanal completa |
+| Pacientes + evolução core | lista, ficha, áudio, save, exames, PDF, merge, slot, copiar | revisão card | enrichment, revisionMode |
+| Agenda | cancel, list MVP, evoluir slot | criar rápido | UI semanal completa |
 | Documentos | gerar + share | quota/tipos | templates, revisão |
 | Chat / Finanças / Stats | — | — | **100% pendente** |
 | Planos | link web | plano em `/me` | comparativo in-app |
 
-**Estimativa:** ~15–20% paridade funcional hoje; meta lojas = **≥95%** (exceção documentada: checkout Stripe via browser).
+**Estimativa:** ~35–40% paridade funcional (M2.6 + M2.6b + M2.7 parcial); meta lojas = **≥95%** (exceção documentada: checkout Stripe via browser).
 
 ---
 
@@ -204,6 +204,7 @@ Ordem sugerida — cada fase exige **API v1** antes ou junto da UI:
 | Fase | Entrega | Paridade alvo |
 |------|---------|---------------|
 | **M2.6** | Deploy API atual + polish evolução (exames, PDF, limites UI) | Nova evolução ~80% |
+| **M2.6b** | Merge, copiar última, evoluir do slot agenda | Nova evolução ~90% |
 | **M2.7** | Ficha paciente completa + pasta exames + busca | Pacientes ~85% |
 | **M2.8** | Agenda paridade PWA (semana, editar, intake) | Agenda ~80% |
 | **M2.9** | Documentos paridade (templates, revisão) | Documentos ~90% |

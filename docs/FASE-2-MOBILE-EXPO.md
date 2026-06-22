@@ -61,8 +61,10 @@ src/                  ← backend Next.js (inalterado na web)
 ### 2.2 — Pacientes + evolução (MVP atual) 🟡
 
 - [x] Lista, ficha resumida, áudio, revisão, save, picker paciente
-- [ ] Paridade com `/dashboard/new-evolution` (exames, PDF, merge, agenda slot, limites UI)
-- [ ] Paridade ficha paciente (exames, timeline, action items editáveis)
+- [x] **M2.6 (parcial):** exames via signed URL, modo só exames, banner limites, PDF share (`POST /api/v1/evolution/pdf`)
+- [x] **M2.6b:** merge pós-gravação, copiar última evolução, `appointmentId` no save, evoluir do slot agenda
+- [x] **M2.7 (parcial):** busca pacientes, ficha com todas evoluções, pasta exames PRO
+- [ ] Paridade restante: enrichment, revisionMode, action items editáveis
 
 ### 2.3 — Agenda 🟡
 

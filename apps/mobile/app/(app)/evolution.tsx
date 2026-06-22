@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,37 +13,68 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Audio, InterruptionModeIOS } from "expo-av";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
+import { ExamAttachmentPicker, type ExamAttachment } from "@/components/ExamAttachmentPicker";
+import { AppointmentEvolutionBanner } from "@/components/AppointmentEvolutionBanner";
+import { CopyLastEvolutionPanel } from "@/components/CopyLastEvolutionPanel";
 import { EvolutionReviewCard } from "@/components/EvolutionReviewCard";
 import { PatientPicker, type SelectedPatient } from "@/components/PatientPicker";
+import { PlanLimitsBanner } from "@/components/PlanLimitsBanner";
 import {
   ApiClientError,
   fetchEvolutionJob,
+  fetchMe,
+  fetchAppointmentEvolutionBootstrap,
   generateEvolution,
+  generateEvolutionPdf,
   saveEvolutionReview,
   signUpload,
   type EvolutionAsyncPayload,
+  type AppointmentEvolutionBootstrap,
+  type MeProfile,
 } from "@/lib/api-client";
 import {
   buildSavePayload,
   parseEvolutionResult,
   type EvolutionReview,
 } from "@/lib/evolution-review";
+import { uploadExamAttachments } from "@/lib/exam-upload";
 import { getLocalFileSize, putLocalFileToSignedUrl } from "@/lib/local-file-upload";
 import { mimeFromAudioUri } from "@/lib/mime-audio";
+import { sharePdfFromBase64 } from "@/lib/share-pdf";
 
 type UiState = "idle" | "recording" | "uploading" | "processing" | "done";
+
+const DEFAULT_MAX_AUDIO_SECONDS = 30;
 
 function secondsFromMillis(ms: number): number {
   return Math.max(0, Math.floor(ms / 1000));
 }
 
+function maxAudioSecondsFromMinutes(minutes: number): number {
+  if (!Number.isFinite(minutes)) return Number.POSITIVE_INFINITY;
+  return Math.max(1, Math.round(minutes * 60));
+}
+
 export default function EvolutionScreen() {
-  const params = useLocalSearchParams<{ linkedPatientId?: string; linkedPatientName?: string }>();
+  const params = useLocalSearchParams<{
+    linkedPatientId?: string;
+    linkedPatientName?: string;
+    appointmentId?: string;
+    copyLast?: string;
+  }>();
+  const appointmentIdParam =
+    typeof params.appointmentId === "string" ? params.appointmentId : undefined;
+  const autoCopyLast = params.copyLast === "1";
+  const [profile, setProfile] = useState<MeProfile | null>(null);
+  const [appointmentBootstrap, setAppointmentBootstrap] =
+    useState<AppointmentEvolutionBootstrap | null>(null);
+  const [mergeBaseContent, setMergeBaseContent] = useState<string | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<SelectedPatient>(() =>
     params.linkedPatientId && params.linkedPatientName
       ? { id: params.linkedPatientId, name: params.linkedPatientName }
       : null,
   );
+  const [examAttachments, setExamAttachments] = useState<ExamAttachment[]>([]);
   const [uiState, setUiState] = useState<UiState>("idle");
   const [durationSec, setDurationSec] = useState(0);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
@@ -49,9 +82,39 @@ export default function EvolutionScreen() {
   const [review, setReview] = useState<EvolutionReview | null>(null);
   const [saved, setSaved] = useState<{ isNewPatient: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [sharingPdf, setSharingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const maxAudioSecondsRef = useRef(DEFAULT_MAX_AUDIO_SECONDS);
+
+  useEffect(() => {
+    void fetchMe()
+      .then((me) => {
+        setProfile(me);
+        maxAudioSecondsRef.current = maxAudioSecondsFromMinutes(me.plan.limits.maxAudioMinutes);
+      })
+      .catch(() => {
+        // banner opcional — fluxo de gravação continua com default FREE
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!appointmentIdParam) return;
+    void fetchAppointmentEvolutionBootstrap(appointmentIdParam)
+      .then((bootstrap) => {
+        setAppointmentBootstrap(bootstrap);
+        setSelectedPatient({ id: bootstrap.patientId, name: bootstrap.patientName });
+        if (!bootstrap.canStartEvolution && bootstrap.blockReason) {
+          setError(bootstrap.blockReason);
+        }
+      })
+      .catch((e) => {
+        setError(
+          e instanceof ApiClientError ? e.message : "Erro ao carregar consulta da agenda.",
+        );
+      });
+  }, [appointmentIdParam]);
 
   useEffect(() => {
     return () => {
@@ -59,9 +122,7 @@ export default function EvolutionScreen() {
       void (async () => {
         try {
           const active = recordingRef.current;
-          if (active) {
-            await active.stopAndUnloadAsync();
-          }
+          if (active) await active.stopAndUnloadAsync();
         } catch {
           // ignore
         }
@@ -74,11 +135,94 @@ export default function EvolutionScreen() {
     [uiState, saved],
   );
 
+  const busy = uiState === "recording" || uiState === "uploading" || uiState === "processing";
+
   function applyGenerationResult(result: unknown) {
     setRawResult(result);
     setReview(parseEvolutionResult(result));
     setSaved(null);
     setUiState("done");
+  }
+
+  function handleApiError(e: unknown) {
+    if (e instanceof ApiClientError) {
+      setError(`${e.code}: ${e.message}`);
+      if (e.code === "PLAN_LIMIT" && profile?.billing.subscriptionUrl) {
+        Alert.alert(
+          "Limite do plano",
+          e.message,
+          [
+            { text: "Fechar", style: "cancel" },
+            {
+              text: "Ver planos",
+              onPress: () => void Linking.openURL(profile.billing.subscriptionUrl),
+            },
+          ],
+        );
+      }
+    } else {
+      setError(e instanceof Error ? e.message : "Erro ao processar evolução.");
+    }
+  }
+
+  async function pollEvolutionJob(jobId: string) {
+    const started = Date.now();
+    const maxMs = 2 * 60 * 1000;
+    let job = await fetchEvolutionJob(jobId);
+    while (Date.now() - started < maxMs) {
+      if (job.status === "SUCCEEDED") {
+        applyGenerationResult(job.result);
+        return;
+      }
+      if (job.status === "FAILED") {
+        setError(job.error);
+        setUiState("done");
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+      job = await fetchEvolutionJob(jobId);
+    }
+    setError("Tempo limite ao aguardar processamento da evolução.");
+    setUiState("done");
+  }
+
+  async function submitEvolutionFormData(buildForm: () => Promise<FormData> | FormData) {
+    setError(null);
+    setUiState("uploading");
+    try {
+      const fd = await buildForm();
+      setUiState("processing");
+      const evolution = await generateEvolution(fd);
+      const maybeAsync = evolution as EvolutionAsyncPayload;
+      if ("async" in evolution && maybeAsync.async === true) {
+        await pollEvolutionJob(maybeAsync.jobId);
+        return;
+      }
+      applyGenerationResult(evolution);
+    } catch (e) {
+      handleApiError(e);
+      setUiState("done");
+    }
+  }
+
+  async function buildFormWithExams(extra?: { audioStoragePath?: string; audioDurationSec?: number; audioSizeBytes?: number }) {
+    const fd = new FormData();
+    if (extra?.audioStoragePath) {
+      fd.append("audioStoragePath", extra.audioStoragePath);
+      fd.append("audioDurationSec", String(extra.audioDurationSec ?? 0));
+      if (extra.audioSizeBytes && extra.audioSizeBytes > 0) {
+        fd.append("audioSizeBytes", String(extra.audioSizeBytes));
+      }
+    }
+    if (mergeBaseContent) {
+      fd.append("mergeMode", "true");
+      fd.append("existingContent", mergeBaseContent);
+    }
+    if (examAttachments.length > 0) {
+      const paths = await uploadExamAttachments(examAttachments);
+      fd.append("examStoragePaths", JSON.stringify(paths));
+    }
+    return fd;
   }
 
   async function startRecording() {
@@ -112,14 +256,16 @@ export default function EvolutionScreen() {
 
     const startedAt = Date.now();
     intervalRef.current = setInterval(() => {
-      setDurationSec(secondsFromMillis(Date.now() - startedAt));
+      const elapsed = secondsFromMillis(Date.now() - startedAt);
+      setDurationSec(elapsed);
+      if (elapsed >= maxAudioSecondsRef.current) {
+        void stopRecordingAndSubmit(true);
+      }
     }, 250);
   }
 
-  async function stopRecordingAndSubmit() {
+  async function stopRecordingAndSubmit(forcedByLimit = false) {
     if (!recording) return;
-    setUiState("uploading");
-
     if (intervalRef.current) clearInterval(intervalRef.current);
     intervalRef.current = null;
 
@@ -140,61 +286,40 @@ export default function EvolutionScreen() {
       return;
     }
 
-    try {
+    if (forcedByLimit) {
+      const limitLabel =
+        maxAudioSecondsRef.current < 60
+          ? `${maxAudioSecondsRef.current} seg`
+          : `${Math.round(maxAudioSecondsRef.current / 60)} min`;
+      Alert.alert(
+        "Limite de áudio",
+        `Seu plano permite até ${limitLabel} de gravação. O áudio será enviado agora.`,
+      );
+    }
+
+    await submitEvolutionFormData(async () => {
       const sizeBytes = await getLocalFileSize(uri);
       const contentType = mimeFromAudioUri(uri);
-
-      const signed = await signUpload({
-        kind: "audio",
-        contentType,
-        sizeBytes,
-      });
-
+      const signed = await signUpload({ kind: "audio", contentType, sizeBytes });
       await putLocalFileToSignedUrl({
         uri,
         signedUrl: signed.signedUrl,
         contentType: signed.contentType,
       });
+      return buildFormWithExams({
+        audioStoragePath: signed.path,
+        audioDurationSec: durationSec,
+        audioSizeBytes: sizeBytes,
+      });
+    });
+  }
 
-      const fd = new FormData();
-      fd.append("audioStoragePath", signed.path);
-      fd.append("audioDurationSec", String(Math.max(0, Math.floor(durationSec))));
-
-      setUiState("processing");
-      const evolution = await generateEvolution(fd);
-
-      const maybeAsync = evolution as EvolutionAsyncPayload;
-      if ("async" in evolution && maybeAsync.async === true) {
-        const started = Date.now();
-        const maxMs = 2 * 60 * 1000;
-        let job = await fetchEvolutionJob(maybeAsync.jobId);
-        while (Date.now() - started < maxMs) {
-          if (job.status === "SUCCEEDED") {
-            applyGenerationResult(job.result);
-            return;
-          }
-          if (job.status === "FAILED") {
-            setError(job.error);
-            setUiState("done");
-            return;
-          }
-          await new Promise((r) => setTimeout(r, 2000));
-          job = await fetchEvolutionJob(maybeAsync.jobId);
-        }
-        setError("Tempo limite ao aguardar processamento da evolução.");
-        setUiState("done");
-        return;
-      }
-
-      applyGenerationResult(evolution);
-    } catch (e) {
-      if (e instanceof ApiClientError) {
-        setError(`${e.code}: ${e.message}`);
-      } else {
-        setError(e instanceof Error ? e.message : "Erro ao processar evolução.");
-      }
-      setUiState("done");
+  async function processExamsOnly() {
+    if (examAttachments.length === 0) {
+      Alert.alert("Exames", "Anexe pelo menos um exame (imagem ou PDF).");
+      return;
     }
+    await submitEvolutionFormData(() => buildFormWithExams());
   }
 
   async function handleSave() {
@@ -202,17 +327,42 @@ export default function EvolutionScreen() {
     setSaving(true);
     setError(null);
     try {
-      const payload = buildSavePayload(review, rawResult, selectedPatient?.id);
+      const payload = buildSavePayload(
+        review,
+        rawResult,
+        selectedPatient?.id,
+        appointmentIdParam,
+      );
       const result = await saveEvolutionReview(payload);
       setSaved({ isNewPatient: result.isNewPatient });
     } catch (e) {
-      if (e instanceof ApiClientError) {
-        setError(`${e.code}: ${e.message}`);
-      } else {
-        setError(e instanceof Error ? e.message : "Erro ao salvar evolução.");
-      }
+      handleApiError(e);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSharePdf() {
+    if (!review) return;
+    setSharingPdf(true);
+    setError(null);
+    try {
+      const pdf = await generateEvolutionPdf({
+        patientName: review.nome,
+        patientAge: review.idade || undefined,
+        patientDiagnosis: review.diagnostico || undefined,
+        attendanceDate: review.dataAtendimento || undefined,
+        queixa: review.queixa,
+        diagnostico: review.diagnostico,
+        conduta: review.conduta,
+        content: review.transcription,
+        examsAnalysis: review.examsAnalysis || undefined,
+      });
+      await sharePdfFromBase64(pdf.fileName, pdf.pdfBase64);
+    } catch (e) {
+      handleApiError(e);
+    } finally {
+      setSharingPdf(false);
     }
   }
 
@@ -222,23 +372,56 @@ export default function EvolutionScreen() {
     setRawResult(null);
     setReview(null);
     setSaved(null);
+    setExamAttachments([]);
+    setMergeBaseContent(null);
     setError(null);
   }
+
+  const evolutionBlocked =
+    appointmentBootstrap != null && !appointmentBootstrap.canStartEvolution;
 
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.header}>
           <Text style={styles.title}>Nova Evolução</Text>
-          <Text style={styles.subtitle}>Grave e gere uma evolução clínica por áudio.</Text>
+          <Text style={styles.subtitle}>Grave áudio, anexe exames e gere a evolução clínica.</Text>
         </View>
+
+        {profile ? <PlanLimitsBanner profile={profile} /> : null}
+
+        {appointmentBootstrap ? (
+          <AppointmentEvolutionBanner
+            slotLabel={appointmentBootstrap.slotLabel}
+            patientName={appointmentBootstrap.patientName}
+          />
+        ) : null}
 
         <View style={styles.card}>
           <PatientPicker
             value={selectedPatient}
             onChange={setSelectedPatient}
-            disabled={uiState === "recording" || uiState === "uploading" || uiState === "processing"}
+            disabled={busy || saving || Boolean(appointmentIdParam)}
           />
+
+          <CopyLastEvolutionPanel
+            patientId={selectedPatient?.id ?? null}
+            autoApply={autoCopyLast}
+            onApply={setMergeBaseContent}
+          />
+
+          {mergeBaseContent ? (
+            <Text style={styles.mergeHint}>
+              Mesclar ativo — grave só o que mudou hoje; a IA integra com a base anterior.
+            </Text>
+          ) : null}
+
+          <ExamAttachmentPicker
+            value={examAttachments}
+            onChange={setExamAttachments}
+            disabled={busy || saving || Boolean(saved)}
+          />
+
           <Text style={styles.label}>Status</Text>
           <View style={styles.rowBetween}>
             <Text style={styles.value}>
@@ -247,20 +430,25 @@ export default function EvolutionScreen() {
                 : uiState === "recording"
                   ? "Gravando…"
                   : uiState === "uploading"
-                    ? "Enviando áudio…"
+                    ? "Enviando…"
                     : uiState === "processing"
                       ? "Processando…"
                       : "Finalizado"}
             </Text>
-            {uiState === "uploading" || uiState === "processing" || saving ? (
+            {uiState === "uploading" || uiState === "processing" || saving || sharingPdf ? (
               <ActivityIndicator size="small" color="#2563eb" />
             ) : null}
           </View>
 
-          <Text style={styles.help}>Duração: {durationSec}s</Text>
+          <Text style={styles.help}>
+            Duração: {durationSec}s
+            {Number.isFinite(maxAudioSecondsRef.current)
+              ? ` · limite ${maxAudioSecondsRef.current}s`
+              : ""}
+          </Text>
 
           <View style={styles.actions}>
-            {canRecord ? (
+            {canRecord && !evolutionBlocked ? (
               <Pressable
                 style={[styles.circleBtn, styles.primary]}
                 onPress={() => void startRecording()}
@@ -273,13 +461,21 @@ export default function EvolutionScreen() {
             {uiState === "recording" ? (
               <Pressable
                 style={[styles.circleBtn, styles.danger]}
-                onPress={() => void stopRecordingAndSubmit()}
+                onPress={() => void stopRecordingAndSubmit(false)}
               >
                 <Ionicons name="square" size={28} color="#fff" />
                 <Text style={styles.circleBtnText}>Parar</Text>
               </Pressable>
             ) : null}
           </View>
+
+          {examAttachments.length > 0 && canRecord && !evolutionBlocked ? (
+            <Pressable style={styles.examOnlyBtn} onPress={() => void processExamsOnly()}>
+              <Text style={styles.examOnlyBtnText}>
+                Evoluir só com exame ({examAttachments.length})
+              </Text>
+            </Pressable>
+          ) : null}
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
         </View>
@@ -299,9 +495,20 @@ export default function EvolutionScreen() {
                   </Text>
                 </Pressable>
               ) : (
-                <Pressable style={styles.secondaryBtn} onPress={() => router.push("/patients")}>
-                  <Text style={styles.secondaryBtnText}>Ver pacientes</Text>
-                </Pressable>
+                <>
+                  <Pressable style={styles.secondaryBtn} onPress={() => router.push("/patients")}>
+                    <Text style={styles.secondaryBtnText}>Ver pacientes</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.pdfBtn, sharingPdf && styles.btnDisabled]}
+                    onPress={() => void handleSharePdf()}
+                    disabled={sharingPdf}
+                  >
+                    <Text style={styles.pdfBtnText}>
+                      {sharingPdf ? "Gerando PDF…" : "Compartilhar PDF"}
+                    </Text>
+                  </Pressable>
+                </>
               )}
               <Pressable style={styles.outlineBtn} onPress={resetUi}>
                 <Text style={styles.outlineBtnText}>Nova gravação</Text>
@@ -324,18 +531,30 @@ const styles = StyleSheet.create({
   label: { color: "#cbd5e1", fontWeight: "700" },
   value: { color: "#f1f5f9", fontWeight: "600" },
   help: { color: "#94a3b8" },
+  mergeHint: { color: "#c4b5fd", fontSize: 12, lineHeight: 18 },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   actions: { flexDirection: "row", gap: 12, marginTop: 8 },
   circleBtn: { flex: 1, borderRadius: 999, paddingVertical: 16, alignItems: "center", gap: 6 },
   primary: { backgroundColor: "#2563eb" },
   danger: { backgroundColor: "#ef4444" },
   circleBtnText: { color: "#fff", fontWeight: "800", fontSize: 14 },
+  examOnlyBtn: {
+    marginTop: 4,
+    paddingVertical: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#475569",
+    alignItems: "center",
+  },
+  examOnlyBtnText: { color: "#cbd5e1", fontWeight: "700" },
   error: { color: "#fca5a5", marginTop: 8 },
   footerActions: { gap: 10 },
   smallBtn: { paddingVertical: 14, borderRadius: 10, backgroundColor: "#16a34a", alignItems: "center" },
   smallBtnText: { color: "#fff", fontWeight: "800" },
   secondaryBtn: { paddingVertical: 14, borderRadius: 10, backgroundColor: "#2563eb", alignItems: "center" },
   secondaryBtnText: { color: "#fff", fontWeight: "800" },
+  pdfBtn: { paddingVertical: 14, borderRadius: 10, backgroundColor: "#7c3aed", alignItems: "center" },
+  pdfBtnText: { color: "#fff", fontWeight: "800" },
   outlineBtn: {
     paddingVertical: 14,
     borderRadius: 10,

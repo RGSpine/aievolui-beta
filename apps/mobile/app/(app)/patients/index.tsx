@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -6,6 +6,7 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { router, type Href } from "expo-router";
@@ -21,9 +22,16 @@ function formatDate(iso: string | null): string {
 
 export default function PatientsScreen() {
   const [patients, setPatients] = useState<PatientSummary[]>([]);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const filteredPatients = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return patients;
+    return patients.filter((p) => p.name.toLowerCase().includes(q));
+  }, [patients, search]);
 
   const load = useCallback(async (isRefresh = false) => {
     setError(null);
@@ -61,16 +69,28 @@ export default function PatientsScreen() {
 
   return (
     <View style={styles.container}>
+      <TextInput
+        style={styles.search}
+        placeholder="Buscar paciente…"
+        placeholderTextColor="#94a3b8"
+        value={search}
+        onChangeText={setSearch}
+        autoCapitalize="words"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+      />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <FlatList
-        data={patients}
+        data={filteredPatients}
         keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />
         }
         ListEmptyComponent={
           <Text style={styles.empty}>
-            Nenhum paciente cadastrado. Grave uma evolução na aba Evolução.
+            {search.trim()
+              ? "Nenhum paciente encontrado para esta busca."
+              : "Nenhum paciente cadastrado. Grave uma evolução na aba Evolução."}
           </Text>
         }
         renderItem={({ item }) => (
@@ -95,6 +115,19 @@ export default function PatientsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#f8fafc" },
   center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  search: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 4,
+    backgroundColor: "#fff",
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: "#0f172a",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#e2e8f0",
+  },
   error: { color: "#b91c1c", padding: 16 },
   empty: { textAlign: "center", color: "#64748b", marginTop: 48, paddingHorizontal: 24 },
   row: {

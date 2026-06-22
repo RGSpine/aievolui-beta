@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import {
   ApiClientError,
   cancelAppointment,
@@ -176,6 +176,21 @@ export default function AgendaScreen() {
               <Text style={styles.slot}>{formatSlot(item.startAt, item.endAt)}</Text>
               {item.title ? <Text style={styles.title}>{item.title}</Text> : null}
             </View>
+            <Pressable
+              style={styles.evolveBtn}
+              onPress={() =>
+                router.push({
+                  pathname: "/evolution",
+                  params: {
+                    appointmentId: item.id,
+                    linkedPatientId: item.patientId,
+                    linkedPatientName: item.patientName,
+                  },
+                } as Href)
+              }
+            >
+              <Text style={styles.evolveBtnText}>Evoluir</Text>
+            </Pressable>
             <Pressable onPress={() => void handleCancel(item.id)}>
               <Text style={styles.cancel}>Cancelar</Text>
             </Pressable>
@@ -206,6 +221,13 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontWeight: "600", color: "#0f172a" },
   slot: { fontSize: 13, color: "#64748b", marginTop: 2 },
   title: { fontSize: 13, color: "#475569", marginTop: 2 },
+  evolveBtn: {
+    backgroundColor: "#2563eb",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  evolveBtnText: { color: "#fff", fontWeight: "700", fontSize: 12 },
   cancel: { color: "#b91c1c", fontWeight: "600", fontSize: 13 },
   fab: {
     margin: 16,
