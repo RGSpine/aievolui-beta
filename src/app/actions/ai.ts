@@ -24,11 +24,13 @@ import {
 } from "@/lib/evolution-long-audio";
 import { generateTextWithDeepSeek, isDeepSeekConfigured } from "@/lib/deepseek";
 import {
+  postProcessEvolutionTranscriptionFields,
+} from "@/lib/evolution-transcription-sanitize";
+import {
   parseAndSanitizeEvolutionArtifacts,
   type PatientHandoutStored,
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
-// extractTagFromMeta removido - tags agora são extraídas apenas em saveEvolution (patient.ts)
 
 export interface ClinicalMeta {
   // Fisioterapia/Ed. Fisica/TO
@@ -101,61 +103,6 @@ function extractFirstJsonObject(text: string): string | null {
   return null;
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Remove blocos/linhas de identificação do paciente do corpo da evolução técnica.
- * Esses dados já são expostos nos campos estruturados (nome, idade, etc.).
- */
-function sanitizeTechnicalNarrative(
-  raw: string | undefined,
-  nome?: string,
-  idade?: string,
-): string {
-  if (!raw) return "";
-  const lines = raw
-    .split(/\r?\n/)
-    .map((l) => l.trimEnd())
-    .filter((line) => {
-      const normalized = line
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .trim();
-      if (!normalized) return true;
-      if (/^evolucao clinica/i.test(normalized)) return false;
-      if (/^evolucao clinica fisioterapeutica/i.test(normalized)) return false;
-      if (/^identificacao do paciente/i.test(normalized)) return false;
-      if (/^paciente:\s*/i.test(normalized)) return false;
-      if (/^idade:\s*/i.test(normalized)) return false;
-      if (/^perfil:\s*/i.test(normalized)) return false;
-      return true;
-    });
-  let out = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-
-  // Remove frase inicial de identificação (ex.: "Paciente X, 42 anos, ...")
-  if (nome?.trim()) {
-    const nomeEsc = escapeRegExp(nome.trim());
-    out = out.replace(new RegExp(`^paciente\\s+${nomeEsc}\\s*,?\\s*`, "i"), "");
-    out = out.replace(new RegExp(`^${nomeEsc}\\s*,?\\s*`, "i"), "");
-  }
-  // Remove padrões comuns no início: "Paciente, 42 anos, ..." / "Paciente de 42 anos, ..."
-  out = out.replace(/^paciente\s*,\s*\d{1,3}\s*anos\s*,?\s*/i, "");
-  out = out.replace(/^paciente\s+de\s+\d{1,3}\s*anos\s*,?\s*/i, "");
-  if (idade?.trim()) {
-    const idadeEsc = escapeRegExp(idade.trim());
-    out = out.replace(new RegExp(`^${idadeEsc}\\s*,?\\s*`, "i"), "");
-    out = out.replace(new RegExp(`^paciente\\s*,?\\s*${idadeEsc}\\s*,?\\s*`, "i"), "");
-    out = out.replace(new RegExp(`^paciente\\s+de\\s+${idadeEsc}\\s*,?\\s*`, "i"), "");
-  } else {
-    out = out.replace(/^\d{1,3}\s*anos\s*,?\s*/i, "");
-  }
-
-  return out.trim();
-}
-
 // Métricas clínicas estruturadas para a "Evolução Visual"
 export interface VisualMetric {
   name: string; // Ex.: "Dor (EVA)", "Total SF-36", "Carga (kg)"
@@ -180,7 +127,7 @@ REGRAS CRITICAS PARA CLINICAL TAGGER:
    - "Gonartrose bilateral grau III" -> "Artrose"
    - "Transtorno depressivo maior" -> "Depressao"
    - "Fascite plantar cronica" -> "Fasciopatia Plantar"
-5. Remova codigos CID-10 (ex: "Lombalgia" e nao "Lombalgia M54.5")
+5. Remova codigos CID-10 APENAS nos campos curtos do clinicalMeta (patologia, diagnostico_meta) — use termo guarda-chuva sem codigo
 6. Use 1-2 palavras (maximo 20 caracteres)
 7. NAO COLOQUE no diagnostico: nomes de musculos, regioes anatomicas puras, tratamentos
 8. Se nao houver diagnostico claro, deixe o campo VAZIO
@@ -352,7 +299,7 @@ Responda APENAS com um objeto JSON valido:
   "nome": "string ou vazio",
   "idade": "string ou vazio",
   "queixa": "string ou vazio",
-  "diagnostico": "string ou vazio",
+  "diagnostico": "string ou vazio — OBRIGATORIO incluir CID-10 entre parenteses apos cada condicao (ex: Ruptura do LCA (S83.5); Lesao meniscal (S83.2))",
   "conduta": "string ou vazio",
   "transcricao_corrigida": "texto revisado e organizado",
   "technicalTranscription": "texto revisado completo, profissional, sem markdown",
@@ -390,24 +337,9 @@ Responda APENAS com um objeto JSON valido:
       cleanedText = jsonMatch[0];
     }
 
-    const data = JSON.parse(cleanedText) as ExtractedPatientData;
-    
-    // Garantir compatibilidade
-    if (data.technicalTranscription && !data.transcricao_corrigida) {
-      data.transcricao_corrigida = data.technicalTranscription;
-    } else if (!data.technicalTranscription && data.transcricao_corrigida) {
-      data.technicalTranscription = data.transcricao_corrigida;
-    }
-
-    const cleanedTechnical = sanitizeTechnicalNarrative(
-      data.technicalTranscription,
-      data.nome,
-      data.idade,
+    const data = postProcessEvolutionTranscriptionFields(
+      JSON.parse(cleanedText) as ExtractedPatientData,
     );
-    if (cleanedTechnical) {
-      data.technicalTranscription = cleanedTechnical;
-      data.transcricao_corrigida = cleanedTechnical;
-    }
     
     if (!data.examsAnalysis) {
       data.examsAnalysis = '';
@@ -677,13 +609,31 @@ REGRA DE DESEMPATE (SAFEGUARD):
 REGRA DE CODIFICACAO CID-10 (IMPORTANTE):
 Ao identificar diagnosticos, sintomas ou condicoes medicas, insira o codigo CID-10 correspondente entre parenteses. Use o padrao brasileiro (DATASUS).
 
+CAMPO JSON "diagnostico" (OBRIGATORIO):
+- Liste cada condicao ou hipotese diagnostica mencionada no audio com CID-10 entre parenteses.
+- Formato: "Condicao clinica (CID); Outra condicao (CID)" — separar por ponto e virgula quando houver mais de uma.
+- Exemplo: "Ruptura do ligamento cruzado anterior (S83.5); Lesao do menisco medial (S83.2); Pos-operatorio de joelho (Z96.6)"
+
+NARRATIVA tecnica (technicalTranscription):
+- Ao mencionar diagnosticos na narrativa, inclua o CID-10 entre parenteses apos o termo.
+
 Exemplos obrigatorios:
 - Falado: 'Paciente com muita dor na lombar' -> Transcreva: 'Paciente com Lombalgia (M54.5)'
 - Falado: 'Sofreu um AVC ano passado' -> Transcreva: 'Sofreu um Acidente Vascular Cerebral (I64)'
 - Falado: 'Rompimento de LCA' -> Transcreva: 'Ruptura do Ligamento Cruzado Anterior (S83.5)'
-- Falado: 'Dor no ombro / manguito rotador' -> Transcreva: 'Sindrome do Manguito Rotador (M75.1)'
+- Falado: 'Lesao em alca de balde do menisco' -> Transcreva: 'Lesao do menisco em alca de balde (S83.2)'
+- Falado: 'Pos-operatorio de LCA' -> Transcreva: 'Pos-operatorio de reconstrucao do LCA (Z96.6 ou S83.5 conforme contexto)'
 
 Se o termo for generico demais e voce nao tiver certeza absoluta do codigo, transcreva apenas o termo medico sem inventar codigos.
+
+REGRA DE SEPARACAO CABECALHO vs CORPO (OBRIGATORIA):
+Os campos JSON nome, idade, queixa, diagnostico e conduta preenchem o CABECALHO do formulario.
+O campo technicalTranscription e APENAS o CORPO narrativo clinico (anamnese, HMA, exame, evolucao, conduta detalhada).
+PROIBIDO em technicalTranscription/transcricao_corrigida:
+- Titulos de documento ("EVOLUCAO FISIOTERAPUTICA", "EVOLUCAO CLINICA")
+- Secao "IDENTIFICACAO" ou dados demograficos (nome, idade, sexo, ocupacao, esporte/hobby)
+- Repetir nome ou idade do paciente no inicio do texto
+Comece direto pela HMA/anamnese ou pelo relato clinico principal.
 
 REGRA DE DATA DO ATENDIMENTO (OBRIGATORIA):
 - Extraia a data do atendimento quando houver mencao explicita no audio/relato/anexos (ex.: "23/04/2026", "23-04-2026", "23 de abril de 2026", "ontem", "anteontem", "hoje").
@@ -800,8 +750,9 @@ REGRA DE TEXTO LIMPO:
 - Use texto limpo e profissional
 - Se alguma informacao nao estiver presente, use string vazia ""
 - Nao invente informacoes que nao estao nos exames
-- Nao inclua bloco de identificacao do paciente (nome/idade/perfil) em technicalTranscription/transcricao_corrigida; isso vai nos campos estruturados.
-- NUNCA inicie technicalTranscription/transcricao_corrigida com "Paciente, X anos" ou variantes; comece direto pela anamnese/evolucao.
+- Nao inclua titulo de documento, secao IDENTIFICACAO nem dados demograficos em technicalTranscription/transcricao_corrigida; nome/idade/queixa/diagnostico/conduta vao nos campos JSON estruturados.
+- NUNCA inicie technicalTranscription/transcricao_corrigida com "Paciente, X anos", "EVOLUCAO FISIOTERAPUTICA" ou "IDENTIFICACAO"; comece direto pela HMA/anamnese/evolucao.
+- OBRIGATORIO no campo "diagnostico": cada condicao com CID-10 entre parenteses quando houver base no audio.
 - OBRIGATORIO: Preencha o campo "clinicalMeta" conforme instrucao do CLINICAL TAGGER`;
 
     /** Modo documento: só anexos + merge — prompt curto e JSON mínimo (menos falhas e timeout). */
@@ -837,10 +788,8 @@ TAREFAS:
    - Nome do paciente (se mencionado)
    - Idade do paciente (se mencionada)
    - Queixa Principal (o motivo da consulta ou sintoma principal)
-   - Diagnóstico Sugerido (se houver menção a diagnóstico, hipótese ou impressão diagnóstica)
+   - Diagnóstico Sugerido (se houver menção a diagnóstico, hipótese ou impressão diagnóstica) — **com CID-10 entre parênteses em cada condição**
    - Conduta Sugerida (se houver menção a tratamento, prescrição ou orientação)
-
-2. CORRIGIR E REESCREVER O TEXTO:
    - Analise o texto transcrito, que pode conter erros de fonética
    - Corrija erros gramaticais
    - Corrija termos médicos errados pelo contexto (ex: 'dormir facial' para 'dor miofacial', 'dor lombar' para 'lombalgia')
@@ -848,6 +797,8 @@ TAREFAS:
    - Mantenha todas as informações clínicas importantes
    - Use terminologia médica correta e formal
    - Estruture o texto de forma clara e profissional
+   - **NÃO** inclua título do documento, seção IDENTIFICAÇÃO nem dados demográficos (já estão no cabeçalho do formulário)
+   - Comece direto pela HMA/anamnese ou evolução clínica
 
 ${filesToProcess.length > 0 ? `3. ANÁLISE OBRIGATÓRIA DE EXAME COMPLEMENTAR:
    IMPORTANTE: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram fornecidos` : 'Um arquivo de exame/laudo foi fornecido'} (PDF ou imagem). Você OBRIGATORIAMENTE deve:
@@ -875,10 +826,10 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "idade": "string ou vazio",
   "dataAtendimento": "DD/MM/AAAA (se houver data mencionada no audio/anexos; senao, use ${currentDateBr})",
   "queixa": "string ou vazio",
-  "diagnostico": "string ou vazio",
+  "diagnostico": "string ou vazio — OBRIGATORIO incluir CID-10 entre parenteses apos cada condicao (ex: Ruptura do LCA (S83.5); Lesao meniscal (S83.2))",
   "conduta": "string ou vazio",
   "transcricao_corrigida": "texto da evolucao tecnica (para compatibilidade - use o mesmo texto de technicalTranscription)",
-  "technicalTranscription": "texto completo da evolucao reescrito e corrigido em portugues formal e tecnico, SEM markdown, SEM negrito, SEM titulos com ##. Apenas texto limpo e profissional. Nao repetir bloco de identificacao do paciente (nome/idade/perfil).",
+  "technicalTranscription": "texto completo da evolucao reescrito e corrigido em portugues formal e tecnico, SEM markdown, SEM negrito, SEM titulos com ##. Apenas texto limpo e profissional. CORPO narrativo apenas: sem titulo EVOLUCAO FISIOTERAPUTICA, sem secao IDENTIFICACAO, sem nome/idade/sexo/ocupacao. Comece pela HMA/anamnese. Inclua CID-10 ao mencionar diagnosticos.",
   "examsAnalysis": "${filesToProcess.length > 0 ? 'resumo conciso dos achados clinicos dos exames anexados, valores de referencia, conclusoes dos laudos e correlacao com o audio. SEM markdown, texto limpo e profissional. Se os arquivos nao forem legiveis, use string vazia' : 'string vazia se nao houver exames anexados'}",
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER ... },
   "hasProfessionalActions": false,
@@ -893,8 +844,9 @@ REGRA DE TEXTO LIMPO:
 - Use texto limpo e profissional
 - Se alguma informacao nao estiver presente, use string vazia ""
 - Nao invente informacoes que nao estao no texto original
-- Nao inclua bloco de identificacao do paciente (nome/idade/perfil) em technicalTranscription/transcricao_corrigida; isso vai nos campos estruturados.
-- NUNCA inicie technicalTranscription/transcricao_corrigida com "Paciente, X anos" ou variantes; comece direto pela anamnese/evolucao.
+- Nao inclua titulo de documento, secao IDENTIFICACAO nem dados demograficos em technicalTranscription/transcricao_corrigida; nome/idade/queixa/diagnostico/conduta vao nos campos JSON estruturados.
+- NUNCA inicie technicalTranscription/transcricao_corrigida com "Paciente, X anos", "EVOLUCAO FISIOTERAPUTICA" ou "IDENTIFICACAO"; comece direto pela HMA/anamnese/evolucao.
+- OBRIGATORIO no campo "diagnostico": cada condicao com CID-10 entre parenteses quando houver base no audio.
 ${filesToProcess.length > 0 ? `- OBRIGATORIO: Se houver ${filesToProcess.length > 1 ? 'exames anexos' : 'exame anexo'}, preencha o campo "examsAnalysis" com os dados extraidos ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}. Mantenha "technicalTranscription" apenas com a evolucao do audio.` : ''}
 - OBRIGATORIO: Preencha o campo "clinicalMeta" conforme instrucao do CLINICAL TAGGER no System Prompt
 
@@ -1068,13 +1020,14 @@ Audio fornecido`;
       );
     }
     
-    // Garantir compatibilidade: se technicalTranscription existir, use-o para transcricao_corrigida
-    // Senão, use o formato antigo (transcricao_corrigida)
+    // Garantir compatibilidade transcricao_corrigida / technicalTranscription
     if (data.technicalTranscription && !data.transcricao_corrigida) {
       data.transcricao_corrigida = data.technicalTranscription;
     } else if (!data.technicalTranscription && data.transcricao_corrigida) {
       data.technicalTranscription = data.transcricao_corrigida;
     }
+
+    data = postProcessEvolutionTranscriptionFields(data);
 
     // Áudio longo: se a IA devolveu JSON sem transcrição útil, tentar pipeline 2 fases uma vez.
     if (
@@ -1104,12 +1057,7 @@ Audio fornecido`;
         try {
           const retryData = JSON.parse(retrySlice) as ExtractedPatientData & Record<string, unknown>;
           if (hasUsableEvolutionTranscription(retryData)) {
-            data = retryData;
-            if (data.technicalTranscription && !data.transcricao_corrigida) {
-              data.transcricao_corrigida = data.technicalTranscription;
-            } else if (!data.technicalTranscription && data.transcricao_corrigida) {
-              data.technicalTranscription = data.transcricao_corrigida;
-            }
+            data = postProcessEvolutionTranscriptionFields(retryData);
           }
         } catch {
           /* mantém data original */

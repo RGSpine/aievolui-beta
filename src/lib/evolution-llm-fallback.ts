@@ -11,7 +11,9 @@ import { logger } from "@/lib/logger";
 
 const TRANSCRIBE_PROMPT =
   "Transcreva integralmente o áudio em português brasileiro (pt-BR), linguagem clínica quando aplicável. " +
-  "Não resuma. Não invente dados que não estejam no áudio. Devolva apenas o texto da transcrição, sem JSON.";
+  "Não resuma. Não invente dados que não estejam no áudio. " +
+  "Não inclua título de documento (ex.: EVOLUÇÃO FISIOTERAPÊUTICA) nem bloco de IDENTIFICAÇÃO com dados demográficos — apenas o relato clínico. " +
+  "Devolva apenas o texto da transcrição, sem JSON.";
 
 /**
  * Fase 1: só transcrição com modelos Flash (carga menor que evolução completa multimodal).

@@ -76,7 +76,8 @@ Nunca fazer **`JSON.stringify` de objetos com base64** no fluxo de evolução (c
 
 ## System instruction vs prompt de utilizador
 
-- **`systemInstruction`**: papel do assistente, **segurança humano vs veterinário**, **CID-10**, **data de atendimento**, separação áudio vs `examsAnalysis`, bloco **`getClinicalTaggingInstruction(userProfession)`**.
+- **`systemInstruction`**: papel do assistente, **segurança humano vs veterinário**, **CID-10** (campo `diagnostico` + narrativa), **separação cabeçalho vs corpo** (sem IDENTIFICAÇÃO em `technicalTranscription`), **data de atendimento**, separação áudio vs `examsAnalysis`, bloco **`getClinicalTaggingInstruction(userProfession)`**.
+- **Pós-processamento:** [`evolution-transcription-sanitize.ts`](../../../src/lib/evolution-transcription-sanitize.ts) remove título/identificação redundantes após parse JSON em `generateEvolution`.
 - **Prompt de utilizador** (`promptWithAudio` / `promptExamsOnly` / …): tarefa concreta, **formato JSON obrigatório**, texto limpo sem Markdown, **`evolutionArtefactosPromptBlock`**.
 
 O bloco de artefactos **deve manter-se alinhado** com a skill [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md) (o próprio `ai.ts` referencia essa skill no comentário acima de `evolutionArtefactosPromptBlock`).

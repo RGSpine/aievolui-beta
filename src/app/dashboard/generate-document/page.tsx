@@ -46,6 +46,13 @@ import {
 } from "@/lib/audio-recording-mime";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
 import { uploadEvolutionAudioBlob } from "@/lib/uploads/direct-upload-client";
+import {
+  dismissAllEvolutionUploadToasts,
+  evolutionUploadToastDismiss,
+  evolutionUploadToastProgress,
+  evolutionUploadToastStart,
+  EVOLUTION_UPLOAD_TOAST_ADDITIONAL,
+} from "@/lib/evolution-upload-toast";
 
 type DocumentExamSlot = {
   key: string;
@@ -281,6 +288,12 @@ function GenerateDocumentContent() {
   }, []);
 
   useEffect(() => {
+    return () => {
+      dismissAllEvolutionUploadToasts();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!patientIdFromUrl || patients.length === 0) return;
     if (patients.some((p) => p.id === patientIdFromUrl)) {
       setPatientId(patientIdFromUrl);
@@ -329,14 +342,19 @@ function GenerateDocumentContent() {
   };
 
   const processAdditionalAudio = async (audioBlob: Blob) => {
+    const uploadLabel = "Enviando áudio…";
     try {
-      const uploadToastId = toast.loading("Enviando áudio…", { description: "0%" });
+      evolutionUploadToastStart(EVOLUTION_UPLOAD_TOAST_ADDITIONAL, uploadLabel);
       const uploaded = await uploadEvolutionAudioBlob(audioBlob, {
         onProgress: (pct) => {
-          toast.loading("Enviando áudio…", { id: uploadToastId, description: `${pct}%` });
+          evolutionUploadToastProgress(
+            EVOLUTION_UPLOAD_TOAST_ADDITIONAL,
+            uploadLabel,
+            pct,
+          );
         },
       });
-      toast.dismiss(uploadToastId);
+      evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_ADDITIONAL);
 
       const formData = new FormData();
       formData.append("audioStoragePath", uploaded.storagePath);
@@ -404,6 +422,7 @@ function GenerateDocumentContent() {
       console.error(e);
       toast.error(formatAiProviderErrorForUser(e));
     } finally {
+      evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_ADDITIONAL);
       setIsProcessingAdditional(false);
     }
   };

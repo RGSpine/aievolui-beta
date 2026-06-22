@@ -53,6 +53,14 @@ import { cn } from "@/lib/utils";
 import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
 import { hasUsableEvolutionTranscription } from "@/lib/evolution-long-audio";
 import { uploadEvolutionAudioBlob } from "@/lib/uploads/direct-upload-client";
+import {
+  dismissAllEvolutionUploadToasts,
+  evolutionUploadToastDismiss,
+  evolutionUploadToastProgress,
+  evolutionUploadToastStart,
+  EVOLUTION_UPLOAD_TOAST_ADDITIONAL,
+  EVOLUTION_UPLOAD_TOAST_MAIN,
+} from "@/lib/evolution-upload-toast";
 import { formatAudioLimitPhraseFromSeconds } from "@/lib/plan-limits";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 // import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
@@ -450,6 +458,13 @@ function NewEvolutionPage() {
         }
       }
     });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      processAbortRef.current?.abort();
+      dismissAllEvolutionUploadToasts();
+    };
   }, []);
 
   const maxAudioMinutesForTips = useMemo(() => {
@@ -940,6 +955,7 @@ function NewEvolutionPage() {
   const cancelProcessing = () => {
     processAbortRef.current?.abort();
     processAbortRef.current = null;
+    evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_MAIN);
     setIsProcessing(false);
     setIsExamsOnlyMode(false);
     setState("initial");
@@ -951,24 +967,21 @@ function NewEvolutionPage() {
   const processAudio = async (audioBlob: Blob, audioDurationSec?: number) => {
     setIsExamsOnlyMode(false);
     processAbortRef.current?.abort();
+    dismissAllEvolutionUploadToasts();
     const abortController = new AbortController();
     processAbortRef.current = abortController;
     const { signal } = abortController;
+    const uploadLabel = "Enviando áudio…";
     try {
-      const uploadToastId = toast.loading("Enviando áudio…", {
-        description: "0%",
-      });
+      evolutionUploadToastStart(EVOLUTION_UPLOAD_TOAST_MAIN, uploadLabel);
 
       const uploaded = await uploadEvolutionAudioBlob(audioBlob, {
         signal,
         onProgress: (pct) => {
-          toast.loading("Enviando áudio…", {
-            id: uploadToastId,
-            description: `${pct}%`,
-          });
+          evolutionUploadToastProgress(EVOLUTION_UPLOAD_TOAST_MAIN, uploadLabel, pct);
         },
       });
-      toast.dismiss(uploadToastId);
+      evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_MAIN);
 
       const formData = new FormData();
       formData.append("audioStoragePath", uploaded.storagePath);
@@ -1075,6 +1088,7 @@ function NewEvolutionPage() {
       checkSimilarPatients(nomeFinal);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
+        evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_MAIN);
         return;
       }
       console.error(error);
@@ -1088,6 +1102,7 @@ function NewEvolutionPage() {
       setIsProcessing(false);
       setState("initial");
     } finally {
+      evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_MAIN);
       if (processAbortRef.current === abortController) {
         processAbortRef.current = null;
       }
@@ -1464,19 +1479,20 @@ function NewEvolutionPage() {
 
   // Processar áudio adicional e mesclar com texto existente
   const processAdditionalAudio = async (audioBlob: Blob, audioDurationSec?: number) => {
+    evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_MAIN);
+    const uploadLabel = "Enviando áudio adicional…";
     try {
-      const uploadToastId = toast.loading("Enviando áudio adicional…", {
-        description: "0%",
-      });
+      evolutionUploadToastStart(EVOLUTION_UPLOAD_TOAST_ADDITIONAL, uploadLabel);
       const uploaded = await uploadEvolutionAudioBlob(audioBlob, {
         onProgress: (pct) => {
-          toast.loading("Enviando áudio adicional…", {
-            id: uploadToastId,
-            description: `${pct}%`,
-          });
+          evolutionUploadToastProgress(
+            EVOLUTION_UPLOAD_TOAST_ADDITIONAL,
+            uploadLabel,
+            pct,
+          );
         },
       });
-      toast.dismiss(uploadToastId);
+      evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_ADDITIONAL);
 
       const formData = new FormData();
       formData.append("audioStoragePath", uploaded.storagePath);
@@ -1592,6 +1608,7 @@ function NewEvolutionPage() {
         { duration: 12_000 },
       );
     } finally {
+      evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_ADDITIONAL);
       setIsProcessingAdditional(false);
     }
   };

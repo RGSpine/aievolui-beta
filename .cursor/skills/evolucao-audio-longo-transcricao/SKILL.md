@@ -77,14 +77,17 @@ Detalhe do contrato assíncrono: [`docs/hybrid-audio-mvp.md`](../../../docs/hybr
 
 ## Transcrição (qualidade >4 min)
 
-Em `generateEvolution` (`promptWithAudio`):
+Em `generateEvolution` (`promptWithAudio` + `systemInstruction`):
 
 - Áudio vai como `inlineData` **depois** do prompt; ordem das `parts` importa.
+- **`technicalTranscription` = corpo narrativo apenas** — sem título "EVOLUÇÃO FISIOTERAPÊUTICA", sem bloco IDENTIFICAÇÃO/demografia (já no cabeçalho do formulário).
+- **Pós-processamento obrigatório:** `postProcessEvolutionTranscriptionFields` em [`evolution-transcription-sanitize.ts`](../../../src/lib/evolution-transcription-sanitize.ts) — aplicado em `generateEvolution` após parse JSON.
+- **Campo `diagnostico`:** cada condição com **CID-10** entre parênteses (DATASUS); narrativa também codifica ao mencionar diagnósticos.
 - Timeout escala com `approxAudioBytes` (≥6 MB → 255 s; ≥12 MB → 285 s).
 - Modelos: `getAudioMultimodalModelIds()` quando há áudio; fallback documentado em [`gemini.ts`](../../../src/lib/gemini.ts).
-- **Não** usar `gemini-2.0-flash` como default global.
+- Pipeline 2 fases: fase 1 (`TRANSCRIBE_PROMPT`) também proíbe IDENTIFICAÇÃO redundante.
 
-Ao melhorar transcrição longa, preferir ajustes em **prompt/systemInstruction** e **timeout/modelo** antes de fragmentar áudio (não implementado no MVP).
+Ao melhorar transcrição longa, preferir ajustes em **prompt/systemInstruction** + **sanitize pós-IA** antes de fragmentar áudio.
 
 ## Env vars críticas
 
