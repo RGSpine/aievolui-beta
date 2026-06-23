@@ -8,6 +8,8 @@ import {
   Loader2,
   AlertTriangle,
   Info,
+  FileCheck2,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,8 +22,13 @@ import {
   type FiscalTransactionRow,
 } from "@/app/actions/fiscal-export";
 import { getMyFiscalProfile } from "@/app/actions/fiscal-profile";
+import {
+  emitNfseForTransaction,
+  isNfseEmissionEnabled,
+  refreshNfseDocumentStatus,
+} from "@/app/actions/fiscal-nfse";
 import { FISCAL_EXTERNAL_LINKS } from "@/lib/fiscal/receita-saude-csv";
-import { FISCAL_STATUS_LABEL } from "@/lib/fiscal/transaction-fiscal-status";
+import { FISCAL_STATUS_LABEL, NFSE_DOCUMENT_STATUS_LABEL } from "@/lib/fiscal/transaction-fiscal-status";
 import type { FiscalRegime } from "@prisma/client";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
@@ -69,14 +76,19 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
   const [rows, setRows] = useState<FiscalTransactionRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [previewJson, setPreviewJson] = useState<string | null>(null);
+  const [nfseEnabled, setNfseEnabled] = useState(false);
+  const [emittingId, setEmittingId] = useState<string | null>(null);
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [profileRes, txRes] = await Promise.all([
+      const [profileRes, txRes, nfseRes] = await Promise.all([
         getMyFiscalProfile(),
         listFiscalTransactions({ start: periodStart, end: periodEnd }),
+        isNfseEmissionEnabled(),
       ]);
+      setNfseEnabled(nfseRes);
       if (profileRes.success && profileRes.data) {
         setRegime(profileRes.data.fiscalRegime);
       }
@@ -136,6 +148,36 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
     }
   }
 
+  async function handleEmitNfse(id: string) {
+    setEmittingId(id);
+    try {
+      const res = await emitNfseForTransaction({ transactionId: id });
+      if (!res.success || !res.data) {
+        toast.error(res.success ? "Emissão falhou." : res.error);
+        return;
+      }
+      toast.success("NFS-e enfileirada. Aguarde confirmação (webhook).");
+      await load();
+    } finally {
+      setEmittingId(null);
+    }
+  }
+
+  async function handleRefreshNfse(id: string) {
+    setRefreshingId(id);
+    try {
+      const res = await refreshNfseDocumentStatus(id);
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Status: ${NFSE_DOCUMENT_STATUS_LABEL[res.data!.status] ?? res.data!.status}`);
+      await load();
+    } finally {
+      setRefreshingId(null);
+    }
+  }
+
   async function handlePreviewNfse(id: string) {
     const res = await previewNfseForTransaction(id);
     if (!res.success || !res.data) {
@@ -185,7 +227,8 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
 
         {isPj && (
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            Regime PJ: use «Pré-visualizar NFS-e» por receita. Emissão automática — em breve (Fase 1).
+            Regime PJ: emita NFS-e por receita
+            {nfseEnabled ? " (Notaas configurado)." : " — emissão automática indisponível no servidor."}
           </p>
         )}
 
@@ -253,7 +296,10 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                   )}
                   {t.fiscal.status !== "NOT_APPLICABLE" && (
                     <Badge variant="outline" className={cn("text-xs", statusBadgeClass(t.fiscal.status))}>
-                      {FISCAL_STATUS_LABEL[t.fiscal.status]}
+                      {isPj && t.fiscal.nfseDocumentStatus
+                        ? (NFSE_DOCUMENT_STATUS_LABEL[t.fiscal.nfseDocumentStatus] ??
+                          FISCAL_STATUS_LABEL[t.fiscal.status])
+                        : FISCAL_STATUS_LABEL[t.fiscal.status]}
                       {t.fiscal.needsReexport ? " · reexportar" : ""}
                     </Badge>
                   )}
@@ -262,16 +308,55 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                       Falta: {t.fiscal.missingFields.join(", ")}
                     </span>
                   )}
-                  {isPj && t.fiscal.canPreviewNfse && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="ml-auto h-7 gap-1 px-2"
-                      onClick={() => void handlePreviewNfse(t.id)}
-                    >
-                      <FileJson className="h-3 w-3" /> NFS-e
-                    </Button>
+                  {isPj && (
+                    <div className="ml-auto flex flex-wrap gap-1">
+                      {t.fiscal.canEmitNfse && nfseEnabled && (
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          className="h-7 gap-1 px-2"
+                          disabled={emittingId === t.id}
+                          onClick={() => void handleEmitNfse(t.id)}
+                        >
+                          {emittingId === t.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <FileCheck2 className="h-3 w-3" />
+                          )}
+                          Emitir NFS-e
+                        </Button>
+                      )}
+                      {(t.fiscal.nfseDocumentStatus === "QUEUED" ||
+                        t.fiscal.nfseDocumentStatus === "PROCESSING") && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 gap-1 px-2"
+                          disabled={refreshingId === t.id}
+                          onClick={() => void handleRefreshNfse(t.id)}
+                        >
+                          {refreshingId === t.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3 w-3" />
+                          )}
+                          Atualizar
+                        </Button>
+                      )}
+                      {t.fiscal.canPreviewNfse && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 gap-1 px-2"
+                          onClick={() => void handlePreviewNfse(t.id)}
+                        >
+                          <FileJson className="h-3 w-3" /> Ver JSON
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </li>
               ))}

@@ -84,16 +84,16 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Sub-feature | Web | Mobile | API v1 | Prioridade |
 |-------------|-----|--------|--------|------------|
-| Vista semanal + feriados BR | ✅ | ❌ | ✅ GET range | P1 |
-| Criar/editar marcação | ✅ | 🟡 criar rápido | 🟡 POST/PATCH | P1 |
-| Cancelar | ✅ | 🟡 | ✅ cancel | — |
-| Picker paciente / novo paciente | ✅ | ❌ | ✅ agenda/patients | P1 |
-| Conflito + slots sugeridos | ✅ | ❌ | ✅ 409 | P2 |
+| Vista semanal + feriados BR | ✅ | ✅ semana + feriados API | ✅ GET range + holidays | P1 |
+| Criar/editar marcação | ✅ | ✅ modal criar/editar | ✅ POST/PATCH | P1 |
+| Cancelar | ✅ | ✅ | ✅ cancel | — |
+| Picker paciente / novo paciente | ✅ | ✅ modal | ✅ agenda/patients | P1 |
+| Conflito + slots sugeridos | ✅ | ✅ Alert 409 | ✅ 409 + details | P2 |
 | Cores confirmação (amarelo/verde) | ✅ STARTER+ | ❌ | 🔌 | P2 |
 | Meta consulta (tipo, preço, serviço) | ✅ | ❌ | 🔌 | P2 |
 | Lote plano tratamento | ✅ | ❌ | 🔌 | P3 |
 | Projeção financeira semana | ✅ STARTER+ | ❌ | 🔌 | P3 |
-| Intake voz/OCR (agendar por áudio) | ✅ STARTER+ | ❌ | 🔌 | P2 |
+| Intake voz/OCR (agendar por áudio) | ✅ STARTER+ | ✅ AgendaIntakePanel | ✅ `/agenda/intake` | P2 |
 | Evoluir do slot | ✅ | ✅ botão Evoluir | ✅ bootstrap | P2 |
 | Google Calendar sync | ✅ | ❌ | 🔌 OAuth web | P3 🌐 OAuth |
 | Relatórios agenda voz (PRO) | ✅ | ❌ | 🔌 | P3 |
@@ -107,11 +107,11 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 | Tipos de documento | ✅ | 🟡 chips | ✅ types | — |
 | Quota mensal | ✅ | 🟡 texto | ✅ quota | — |
 | Gerar PDF IA | ✅ | 🟡 + share | ✅ generate | P1 |
-| Templates upload/gestão | ✅ | ❌ | 🟡 templates GET | P2 |
-| Revisão rascunho IA | ✅ | ❌ | 🔌 | P2 |
-| Extração resumo evoluções | ✅ | ❌ | 🔌 | P2 |
-| Enrichment áudio/OCR | ✅ | ❌ | 🔌 | P2 |
-| Email destino | ✅ | ❌ | ✅ campo JSON | P2 |
+| Templates upload/gestão | ✅ | 🟡 lista modelos | ✅ templates GET | P2 |
+| Revisão rascunho IA | ✅ | ✅ revisar com IA | ✅ `/documents/revise` | P2 |
+| Extração resumo evoluções | ✅ | ✅ das evoluções | ✅ extract-summary | P2 |
+| Enrichment áudio/OCR | ✅ | ✅ áudio + anexo | ✅ evolution merge | P2 |
+| Email destino | ✅ | ✅ campo e-mail | ✅ campo JSON | P2 |
 | Pasta paciente (examId) | ✅ | ❌ | ✅ examId resposta | P1 |
 
 ---
@@ -188,12 +188,12 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 |------|-----------|------------|-------------|
 | Auth + sessão | login, logout | refresh | OAuth Google |
 | Pacientes + evolução core | lista, ficha, áudio, save, exames, PDF, merge, slot, copiar | revisão card | enrichment, revisionMode |
-| Agenda | cancel, list MVP, evoluir slot | criar rápido | UI semanal completa |
-| Documentos | gerar + share | quota/tipos | templates, revisão |
+| Agenda | semana, feriados, criar/editar, intake, evoluir | cores meta | lote, projeção financeira |
+| Documentos | gerar, share, revisão, templates, enrichment | — | upload templates |
 | Chat / Finanças / Stats | — | — | **100% pendente** |
 | Planos | link web | plano em `/me` | comparativo in-app |
 
-**Estimativa:** ~35–40% paridade funcional (M2.6 + M2.6b + M2.7 parcial); meta lojas = **≥95%** (exceção documentada: checkout Stripe via browser).
+**Estimativa:** ~50–55% paridade funcional (M2.8 + M2.9); meta lojas = **≥95%** (exceção documentada: checkout Stripe via browser).
 
 ---
 
@@ -206,8 +206,8 @@ Ordem sugerida — cada fase exige **API v1** antes ou junto da UI:
 | **M2.6** | Deploy API atual + polish evolução (exames, PDF, limites UI) | Nova evolução ~80% |
 | **M2.6b** | Merge, copiar última, evoluir do slot agenda | Nova evolução ~90% |
 | **M2.7** | Ficha paciente completa + pasta exames + busca | Pacientes ~85% |
-| **M2.8** | Agenda paridade PWA (semana, editar, intake) | Agenda ~80% |
-| **M2.9** | Documentos paridade (templates, revisão) | Documentos ~90% |
+| **M2.8** | Agenda paridade PWA (semana, editar, intake) | Agenda ~80% ✅ |
+| **M2.9** | Documentos paridade (templates, revisão) | Documentos ~90% ✅ |
 | **M3.0** | Chat clínico PRO (API v1 + streaming) | Chat 100% |
 | **M3.1** | Financeiro consultório (API v1 + agente) | Finanças 100% |
 | **M3.2** | Dashboard home, stats, suporte, planos UI, perfil edit | Restante ~95% |

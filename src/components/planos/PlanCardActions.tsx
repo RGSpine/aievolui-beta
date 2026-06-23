@@ -10,6 +10,8 @@ import {
   isCurrentPlanTier,
   isDowngradeTarget,
   isUpgradeTarget,
+  planDisplayName,
+  type CheckoutPlanType,
   type PlanTier,
 } from "@/lib/plan-tier";
 
@@ -54,7 +56,7 @@ export function PlanCardActions({
       );
     }
 
-    if (cardPlan === "PRO" && isInfluencer) {
+    if ((cardPlan === "PRO" || cardPlan === "PRO_CLINICA") && isInfluencer) {
       return (
         <p className="py-2 text-center text-sm text-emerald-700 dark:text-emerald-400">
           Seu PRO é via parceria (Influencer).
@@ -62,7 +64,7 @@ export function PlanCardActions({
       );
     }
 
-    if (cardPlan === "PRO" && isOwnerLifetimePro) {
+    if ((cardPlan === "PRO" || cardPlan === "PRO_CLINICA") && isOwnerLifetimePro) {
       return (
         <p className="py-2 text-center text-sm text-green-800 dark:text-green-300">
           Plano PRO vitalício — sem assinatura Stripe.
@@ -81,9 +83,8 @@ export function PlanCardActions({
   if (isUpgradeTarget(currentPlan, cardPlan)) {
     if (cardPlan === "FREE") return null;
 
-    const planType = cardPlan as "STARTER" | "PRO";
-    const upgradeLabel =
-      planType === "STARTER" ? "Upgrade para o Starter" : "Upgrade para o PRO";
+    const planType = cardPlan as CheckoutPlanType;
+    const upgradeLabel = `Upgrade para ${planDisplayName(planType)}`;
 
     return (
       <div className="space-y-2">
@@ -132,6 +133,7 @@ export function PlanCardActions({
 
     const targetPlan = cardPlan === "FREE" ? "FREE" : "STARTER";
     if (currentPlan === "STARTER" && cardPlan === "STARTER") return null;
+    if (currentPlan === "STARTER_CLINICA" && cardPlan === "STARTER_CLINICA") return null;
 
     return (
       <div className="space-y-2">

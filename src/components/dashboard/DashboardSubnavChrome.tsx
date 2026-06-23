@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { DashboardPagesMenu } from "@/components/dashboard/DashboardPagesMenu";
+import { AccessSessionGuard } from "@/components/auth/AccessSessionGuard";
 
 function isDashboardRoot(pathname: string | null): boolean {
   if (!pathname) return false;
@@ -16,7 +17,7 @@ export function DashboardSubnavChrome({ children }: { children: React.ReactNode 
   const router = useRouter();
 
   if (isDashboardRoot(pathname)) {
-    return <>{children}</>;
+    return <AccessSessionGuard>{children}</AccessSessionGuard>;
   }
 
   const handleBack = () => {
@@ -29,8 +30,9 @@ export function DashboardSubnavChrome({ children }: { children: React.ReactNode 
   };
 
   return (
-    <>
-      <header className="sticky top-0 z-50 border-b border-slate-200/90 bg-slate-50/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95">
+    <AccessSessionGuard>
+      <>
+        <header className="sticky top-0 z-50 border-b border-slate-200/90 bg-slate-50/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95">
         <div className="container mx-auto max-w-7xl px-4 py-3">
           <div className="flex w-full min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
@@ -54,6 +56,7 @@ export function DashboardSubnavChrome({ children }: { children: React.ReactNode 
         </div>
       </header>
       {children}
-    </>
+      </>
+    </AccessSessionGuard>
   );
 }

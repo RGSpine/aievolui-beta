@@ -309,8 +309,7 @@ export default function PatientDetailsPage() {
                 href={`/dashboard/new-evolution?patientId=${encodeURIComponent(patient.id)}&copyLast=1`}
               >
                 <Button
-                  variant="outline"
-                  className="h-auto w-full gap-2 whitespace-normal border-violet-300 px-3 py-2.5 text-left text-sm font-semibold leading-tight text-violet-900 hover:bg-violet-50 dark:border-violet-500/40 dark:text-violet-100 dark:hover:bg-violet-950/40 sm:text-center"
+                  className="h-auto w-full gap-2 whitespace-normal bg-violet-600 px-3 py-2.5 text-left text-sm font-semibold leading-tight text-white hover:bg-violet-700 sm:text-center"
                 >
                   <Copy className="h-4 w-4 shrink-0" />
                   Continuar da última

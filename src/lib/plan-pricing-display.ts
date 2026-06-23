@@ -9,6 +9,8 @@ import { PRO_PRIORITY_SUPPORT_SLA_LABEL } from "@/lib/pro-priority-support";
 export const PRICING = {
   STARTER: { monthly: "49,90", annualPerMonth: "39,90", annualTotal: "478,80" },
   PRO: { monthly: "87,90", annualPerMonth: "69,90", annualTotal: "838,80" },
+  STARTER_CLINICA: { monthly: "159,80", annualPerMonth: "127,84", annualTotal: "1.534,08" },
+  PRO_CLINICA: { monthly: "273,70", annualPerMonth: "218,96", annualTotal: "2.627,52" },
 } as const;
 
 export function formatLimit(value: number): string {
@@ -58,6 +60,20 @@ export function proPlanFeatures(limits: PlanLimits): string[] {
     "Relatórios da agenda por voz ou texto (ex.: quantos pacientes amanhã)",
     "Assistente financeiro",
     `Suporte prioritário via WhatsApp (resposta ${PRO_PRIORITY_SUPPORT_SLA_LABEL})`,
+  ];
+}
+
+export function starterClinicaPlanFeatures(limits: PlanLimits): string[] {
+  return [
+    ...proPlanFeatures(limits),
+    "Até 3 acessos simultâneos (equipe da clínica)",
+  ];
+}
+
+export function proClinicaPlanFeatures(limits: PlanLimits): string[] {
+  return [
+    ...proPlanFeatures(limits),
+    "Até 6 acessos simultâneos (equipe da clínica)",
   ];
 }
 

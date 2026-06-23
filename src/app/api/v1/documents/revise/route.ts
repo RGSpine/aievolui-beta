@@ -1,0 +1,40 @@
+import type { NextRequest } from "next/server";
+import { reviseClinicalDocumentDraft } from "@/app/actions/generated-documents";
+import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
+import { DOCUMENT_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+
+/** Revisão do rascunho com IA (modelos, evoluções ou gramática). */
+export async function POST(request: NextRequest) {
+  const auth = await requireApiV1Auth(
+    request,
+    DOCUMENT_GENERATION_RATE_LIMIT,
+    "api/v1/documents:revise",
+  );
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return apiV1Error("INVALID_JSON", "Corpo JSON inválido.", 400);
+  }
+
+  const user = {
+    id: auth.ctx.dbUser.id,
+    plan: auth.ctx.dbUser.plan,
+    email: auth.ctx.dbUser.email,
+    sessionEmail: auth.ctx.email,
+    isInfluencer: auth.ctx.dbUser.isInfluencer,
+    name: auth.ctx.dbUser.name,
+  };
+
+  const result = await reviseClinicalDocumentDraft(body, user);
+  if ("error" in result) {
+    return apiV1Error("DOCUMENT_REVISE_FAILED", result.error, 400);
+  }
+
+  return apiV1Ok({
+    body: result.body,
+    usedEvolutionContext: result.usedEvolutionContext ?? false,
+  });
+}

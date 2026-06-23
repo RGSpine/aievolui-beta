@@ -11,11 +11,20 @@ import { ManageMySubscriptionButton } from "@/components/planos/ManageMySubscrip
 import { canUseCheckoutCoupon } from "@/lib/coupon-eligibility";
 import { getPlanLimits } from "@/lib/plan-limits";
 import {
+  planDisplayName,
+  planSegment,
+  type PlanSegment,
+  type PlanTier,
+} from "@/lib/plan-tier";
+import {
   PRICING,
   freePlanFeatures,
+  proClinicaPlanFeatures,
   proPlanFeatures,
+  starterClinicaPlanFeatures,
   starterPlanFeatures,
 } from "@/lib/plan-pricing-display";
+import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
 import { Check, Loader2, Zap, Crown } from "lucide-react";
 
 function formatRenewalDate(date: Date | null | undefined): string {
@@ -45,6 +54,7 @@ function PlanosContent() {
   const searchParams = useSearchParams();
   const fromSignup = searchParams.get("from") === "signup";
   const [result, setResult] = useState<GetCurrentPlanResult | null>(null);
+  const [segment, setSegment] = useState<PlanSegment>("INDIVIDUAL");
   const [isAnnual, setIsAnnual] = useState(false);
   const [couponCode, setCouponCode] = useState("");
   const [couponErrorMessage, setCouponErrorMessage] = useState("");
@@ -59,7 +69,7 @@ function PlanosContent() {
     }
   }, [searchParams]);
 
-  const plan = result?.plan ?? "FREE";
+  const plan: PlanTier = (result?.plan ?? "FREE") as PlanTier;
   const couponEligible = canUseCheckoutCoupon(plan, fromSignup);
 
   useEffect(() => {
@@ -108,6 +118,23 @@ function PlanosContent() {
   const hasStripeSubscription = result?.hasStripeSubscription === true;
   const currentPeriodEnd = result?.currentPeriodEnd ?? null;
   const isLoading = result === null;
+  useEffect(() => {
+    if (plan !== "FREE") {
+      setSegment(planSegment(plan));
+    }
+  }, [plan]);
+
+  const isClinicaView = segment === "CLINICA";
+  const starterCardPlan: PlanTier = isClinicaView ? "STARTER_CLINICA" : "STARTER";
+  const proCardPlan: PlanTier = isClinicaView ? "PRO_CLINICA" : "PRO";
+  const starterPricing = isClinicaView ? PRICING.STARTER_CLINICA : PRICING.STARTER;
+  const proPricing = isClinicaView ? PRICING.PRO_CLINICA : PRICING.PRO;
+  const starterFeatures = isClinicaView
+    ? starterClinicaPlanFeatures(getPlanLimits("PRO"))
+    : starterPlanFeatures(getPlanLimits("STARTER"));
+  const proFeatures = isClinicaView
+    ? proClinicaPlanFeatures(getPlanLimits("PRO"))
+    : proPlanFeatures(getPlanLimits("PRO"));
   const interval = isAnnual ? "ANNUAL" : "MONTHLY";
 
   return (
@@ -121,34 +148,12 @@ function PlanosContent() {
             Escolha o plano ideal para seu uso do AI.Evolui
           </p>
 
-          {/* Toggle Mensal / Anual */}
-          <div className="inline-flex items-center gap-3 p-1.5 bg-slate-200 dark:bg-slate-800 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setIsAnnual(false)}
-              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                !isAnnual
-                  ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow"
-                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-              }`}
-            >
-              Mensal
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsAnnual(true)}
-              className={`relative px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                isAnnual
-                  ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow"
-                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-              }`}
-            >
-              Anual
-              <span className="absolute -top-1 -right-1 bg-emerald-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
-                -20%
-              </span>
-            </button>
-          </div>
+          <PlanBillingToggles
+            segment={segment}
+            isAnnual={isAnnual}
+            onSegmentChange={setSegment}
+            onBillingChange={setIsAnnual}
+          />
         </div>
 
         {isLoading ? (
@@ -187,14 +192,14 @@ function PlanosContent() {
                     Seu plano atual:
                   </span>
                   <span className="inline-flex items-center gap-2 rounded-lg border border-green-600/40 bg-green-100 px-3 py-1.5 font-semibold text-green-900 dark:border-green-500/35 dark:bg-green-500/20 dark:text-green-300">
-                    {plan === "PRO" ? (
+                    {plan === "PRO" || plan === "PRO_CLINICA" ? (
                       <Crown className="h-4 w-4" />
-                    ) : plan === "STARTER" ? (
+                    ) : plan === "STARTER" || plan === "STARTER_CLINICA" ? (
                       <Zap className="h-4 w-4" />
                     ) : (
                       <Check className="h-4 w-4" />
                     )}
-                    {plan}
+                    {planDisplayName(plan)}
                     {planInterval && (
                       <span className="text-xs font-normal opacity-90">
                         ({planInterval === "ANNUAL" ? "Anual" : "Mensal"})
@@ -226,8 +231,8 @@ function PlanosContent() {
             </Card>
 
             {/* Pricing cards */}
-            <div className="grid md:grid-cols-3 gap-6">
-              {/* FREE */}
+            <div className={`grid gap-6 ${isClinicaView ? "md:grid-cols-2 md:max-w-3xl md:mx-auto" : "md:grid-cols-3"}`}>
+              {!isClinicaView ? (
               <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 flex flex-col">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
@@ -273,29 +278,32 @@ function PlanosContent() {
                   </div>
                 </CardContent>
               </Card>
+              ) : null}
 
-              {/* STARTER */}
+              {/* STARTER / STARTER CLÍNICA */}
               <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 flex flex-col">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
                     <Zap className="w-5 h-5 text-green-600 dark:text-green-400" />
-                    Starter
+                    {planDisplayName(starterCardPlan)}
                   </CardTitle>
                   <CardDescription className="text-slate-600 dark:text-slate-400">
-                    Tração e engajamento na prática clínica
+                    {isClinicaView
+                      ? "Recursos Pro completos para equipes com até 3 acessos"
+                      : "Tração e engajamento na prática clínica"}
                   </CardDescription>
                   <PlanPriceDisplay
                     perMonthPrice={
-                      isAnnual ? PRICING.STARTER.annualPerMonth : PRICING.STARTER.monthly
+                      isAnnual ? starterPricing.annualPerMonth : starterPricing.monthly
                     }
-                    annualTotalPrice={isAnnual ? PRICING.STARTER.annualTotal : undefined}
+                    annualTotalPrice={isAnnual ? starterPricing.annualTotal : undefined}
                     isAnnual={isAnnual}
                     discountPercent={couponEligible ? couponDiscountPercent : null}
                   />
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
                   <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
-                    {starterPlanFeatures(getPlanLimits("STARTER")).map((f) => (
+                    {starterFeatures.map((f) => (
                       <li key={f} className="flex items-start gap-2 text-sm">
                         <Check className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
                         <span>{f}</span>
@@ -304,7 +312,7 @@ function PlanosContent() {
                   </ul>
                   <div className="mt-auto pt-4">
                     <PlanCardActions
-                      cardPlan="STARTER"
+                      cardPlan={starterCardPlan}
                       currentPlan={plan}
                       fromSignup={fromSignup}
                       isInfluencer={isInfluencer}
@@ -323,7 +331,7 @@ function PlanosContent() {
                 </CardContent>
               </Card>
 
-              {/* PRO - Destaque */}
+              {/* PRO / PRO CLÍNICA - Destaque */}
               <Card className="bg-white dark:bg-slate-900 border-2 border-green-600 dark:border-green-500 flex flex-col shadow-lg shadow-green-600/15 relative">
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-green-600 text-white text-xs font-bold px-3 py-1 rounded-full">
                   Recomendado
@@ -331,21 +339,23 @@ function PlanosContent() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
                     <Crown className="w-5 h-5 text-green-600 dark:text-green-400" />
-                    Pro
+                    {planDisplayName(proCardPlan)}
                   </CardTitle>
                   <CardDescription className="text-slate-600 dark:text-slate-400">
-                    Escala e clínica inteligente
+                    {isClinicaView
+                      ? "Clínica em escala com até 6 acessos simultâneos"
+                      : "Escala e clínica inteligente"}
                   </CardDescription>
                   <PlanPriceDisplay
-                    perMonthPrice={isAnnual ? PRICING.PRO.annualPerMonth : PRICING.PRO.monthly}
-                    annualTotalPrice={isAnnual ? PRICING.PRO.annualTotal : undefined}
+                    perMonthPrice={isAnnual ? proPricing.annualPerMonth : proPricing.monthly}
+                    annualTotalPrice={isAnnual ? proPricing.annualTotal : undefined}
                     isAnnual={isAnnual}
                     discountPercent={couponEligible ? couponDiscountPercent : null}
                   />
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
                   <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
-                    {proPlanFeatures(getPlanLimits("PRO")).map((f) => (
+                    {proFeatures.map((f) => (
                       <li key={f} className="flex items-start gap-2 text-sm">
                         <Check className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
                         <span>{f}</span>
@@ -354,7 +364,7 @@ function PlanosContent() {
                   </ul>
                   <div className="mt-auto pt-4">
                     <PlanCardActions
-                      cardPlan="PRO"
+                      cardPlan={proCardPlan}
                       currentPlan={plan}
                       fromSignup={fromSignup}
                       isInfluencer={isInfluencer}

@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
+import { serializeSuggestedSlots } from "@/lib/api-v1/serialize-appointment";
 import { updateAppointmentForUser } from "@/server/services/appointments";
 import { API_V1_WRITE_RATE_LIMIT } from "@/lib/rate-limit";
 
@@ -33,6 +34,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       result.suggestedSlots ? "SCHEDULE_CONFLICT" : "AGENDA_UPDATE_FAILED",
       result.error,
       result.suggestedSlots ? 409 : 400,
+      result.suggestedSlots
+        ? { suggestedSlots: serializeSuggestedSlots(result.suggestedSlots) }
+        : undefined,
     );
   }
 

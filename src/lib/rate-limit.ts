@@ -161,6 +161,12 @@ export const FISCAL_EXPORT_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 3600,
 };
 
+/** Emissão NFS-e (Fase 1) — por utilizador. */
+export const FISCAL_EMIT_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 30,
+  windowSeconds: 3600,
+};
+
 /** Polling de jobs async (evolução / finanças) — por utilizador. */
 export const JOB_POLL_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 120,

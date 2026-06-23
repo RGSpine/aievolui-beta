@@ -168,6 +168,22 @@ enum FiscalExportStatus {
   EXPORTED
 }
 
+/**
+ * Estado de emissão NFS-e (Fase 1 — provedor externo).
+ */
+enum FiscalDocumentStatus {
+  QUEUED
+  PROCESSING
+  ISSUED
+  ERROR
+  CANCELLED
+}
+
+enum FiscalProviderKind {
+  NOTAAS
+  FOCUS
+}
+
 model User {
   id            String    @id @default(cuid())
   authUserId    String?   @unique @map("auth_user_id") // UUID do Supabase Auth; usado por RLS/PostgREST quando habilitado
@@ -198,13 +214,21 @@ model User {
   professionalCpf         String?      @map("professional_cpf") @db.VarChar(11)
   professionalCnpj        String?      @map("professional_cnpj") @db.VarChar(14)
   carneLeaoOccupationCode String?      @map("carne_leao_occupation_code") @db.VarChar(3)
+  /**
+   * NFS-e (PJ): código de serviço municipal / LC 116 (ex.: 04.01). Validado pelo contador.
+   */
+  nfseServiceCode         String?      @map("nfse_service_code") @db.VarChar(20)
+  /**
+   * NFS-e (PJ): alíquota ISS em percentual (ex.: 2.0 = 2%).
+   */
+  nfseIssAliquotaPercent  Float?       @map("nfse_iss_aliquota_percent")
 
   // --- Campos de Billing (Stripe) ---
   stripeCustomerId      String?   @unique @map("stripe_customer_id")
   stripeSubscriptionId  String?   @unique @map("stripe_subscription_id")
   stripePriceId         String?   @map("stripe_price_id")
   currentPeriodEnd      DateTime? @map("current_period_end")
-  plan                  String    @default("FREE") // "FREE", "STARTER", "PRO"
+  plan                  String    @default("FREE") // "FREE", "STARTER", "PRO", "STARTER_CLINICA", "PRO_CLINICA"
   planInterval          String?   @map("plan_interval") // "MONTHLY" ou "ANNUAL"
   // Controle de cupom: cada usuário pode resgatar no máximo 1 cupom no ciclo de vida.
   couponRedemptionCode  String?   @map("coupon_redemption_code")
@@ -260,9 +284,28 @@ model User {
    * Sessões do chat clínico por paciente (PRO).
    */
   patientChatSessions         PatientChatSession[]
+  accessSessions              UserAccessSession[]
+  fiscalDocuments             FiscalDocument[]
 
   accounts Account[]
   sessions Session[]
+}
+
+/// Sessões ativas por dispositivo (controle de acessos simultâneos por plano).
+model UserAccessSession {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  deviceId    String   @map("device_id")
+  platform    String   @default("web") // web | mobile | desktop
+  deviceLabel String?  @map("device_label")
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId, lastSeenAt])
+  @@map("user_access_session")
 }
 
 model Account {
@@ -845,6 +888,7 @@ model FinancialTransaction {
   patientServiceSession PatientServiceSession?  @relation(fields: [patientServiceSessionId], references: [id], onDelete: SetNull)
   appointment           Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   recurringExpense      RecurringExpense?       @relation(fields: [recurringExpenseId], references: [id], onDelete: SetNull)
+  fiscalDocument        FiscalDocument?
 
   @@unique([recurringExpenseId, periodKey])
   @@index([professionalUserId, occurredAt])
@@ -881,4 +925,34 @@ model RecurringExpense {
 
   @@index([professionalUserId, active])
   @@map("RecurringExpense")
+}
+
+/**
+ * NFS-e emitida via provedor externo (Fase 1). Uma nota por receita INCOME.
+ */
+model FiscalDocument {
+  id                 String               @id @default(cuid())
+  professionalUserId String               @map("professional_user_id")
+  transactionId      String               @unique @map("transaction_id")
+  provider           FiscalProviderKind   @default(NOTAAS)
+  status             FiscalDocumentStatus @default(QUEUED)
+  externalInvoiceId  String?              @map("external_invoice_id")
+  nfseNumber         String?              @map("nfse_number")
+  nfseAccessKey      String?              @map("nfse_access_key")
+  errorCode          String?              @map("error_code")
+  errorMessage       String?              @map("error_message") @db.Text
+  pdfUrl             String?              @map("pdf_url")
+  xmlUrl             String?              @map("xml_url")
+  idempotencyKey     String               @unique @map("idempotency_key")
+  webhookDeliveryIds String[]             @default([]) @map("webhook_delivery_ids")
+  issuedAt           DateTime?            @map("issued_at") @db.Timestamptz(6)
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+
+  professional User                 @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  transaction  FinancialTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([professionalUserId, status])
+  @@index([externalInvoiceId])
+  @@map("FiscalDocument")
 }

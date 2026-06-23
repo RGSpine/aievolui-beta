@@ -3,12 +3,15 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import type { PlanSegment } from "@/lib/plan-tier";
+import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
 import {
   PLAN_SIGNUP_HERO_CTA_CLASS,
   PlanPricingCardsPublic,
 } from "@/components/planos/PlanPricingCardsPublic";
 
 export default function PublicPlanosPage() {
+  const [segment, setSegment] = useState<PlanSegment>("INDIVIDUAL");
   const [isAnnual, setIsAnnual] = useState(false);
 
   return (
@@ -45,36 +48,15 @@ export default function PublicPlanosPage() {
             </Button>
           </div>
 
-          <div className="inline-flex items-center gap-3 rounded-lg bg-slate-200 p-1.5 dark:bg-slate-800">
-            <button
-              type="button"
-              onClick={() => setIsAnnual(false)}
-              className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${
-                !isAnnual
-                  ? "bg-white text-slate-900 shadow dark:bg-slate-700 dark:text-slate-100"
-                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-              }`}
-            >
-              Mensal
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsAnnual(true)}
-              className={`relative rounded-md px-4 py-2 text-sm font-medium transition-colors ${
-                isAnnual
-                  ? "bg-white text-slate-900 shadow dark:bg-slate-700 dark:text-slate-100"
-                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-              }`}
-            >
-              Anual
-              <span className="absolute -top-1 -right-1 rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                -20%
-              </span>
-            </button>
-          </div>
+          <PlanBillingToggles
+            segment={segment}
+            isAnnual={isAnnual}
+            onSegmentChange={setSegment}
+            onBillingChange={setIsAnnual}
+          />
         </div>
 
-        <PlanPricingCardsPublic isAnnual={isAnnual} />
+        <PlanPricingCardsPublic segment={segment} isAnnual={isAnnual} />
 
         <p className="mt-8 text-center text-sm text-slate-500 dark:text-slate-400">
           Já tem conta?{" "}

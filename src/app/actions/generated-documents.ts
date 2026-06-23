@@ -552,12 +552,20 @@ const ReviseClinicalDocumentDraftSchema = z.object({
  * caso contrário Flash (só texto) ou gramática mínima.
  */
 export async function reviseClinicalDocumentDraft(
-  raw: unknown
+  raw: unknown,
+  userOverride?: {
+    id: string;
+    plan: string;
+    email: string | null;
+    sessionEmail: string | null;
+    isInfluencer: boolean;
+    name: string | null;
+  },
 ): Promise<
   { body: string; usedEvolutionContext?: boolean } | { error: string }
 > {
   try {
-    const u = await getDbUserForDocs();
+    const u = userOverride ?? (await getDbUserForDocs());
     if (!u) return { error: "Não autenticado." };
 
     const key = u.sessionEmail || u.id;
@@ -737,10 +745,18 @@ const ExtractClinicalSummaryFromEvolutionsSchema = z.object({
  * Gera texto-base a partir das evoluções do paciente, com estrutura alinhada ao tipo de documento.
  */
 export async function extractClinicalSummaryFromPatientEvolutions(
-  raw: unknown
+  raw: unknown,
+  userOverride?: {
+    id: string;
+    plan: string;
+    email: string | null;
+    sessionEmail: string | null;
+    isInfluencer: boolean;
+    name: string | null;
+  },
 ): Promise<{ body: string } | { error: string }> {
   try {
-    const u = await getDbUserForDocs();
+    const u = userOverride ?? (await getDbUserForDocs());
     if (!u) return { error: "Não autenticado." };
 
     const key = u.sessionEmail || u.id;

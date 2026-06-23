@@ -68,13 +68,15 @@ src/                  ← backend Next.js (inalterado na web)
 
 ### 2.3 — Agenda 🟡
 
-- [x] Listar semana, criar/cancelar MVP
-- [ ] Paridade PWA: vista semanal, editar, intake voz/OCR, cores, meta consulta
+- [x] Listar semana, criar/cancelar, evoluir do slot
+- [x] **M2.8:** vista semanal + feriados, criar/editar modal, picker paciente, conflito 409, intake voz/foto
+- [ ] Paridade restante: cores meta consulta, lote plano, projeção financeira, relatórios voz PRO
 
 ### 2.4 — Documentos 🟡
 
 - [x] Tipos, quota, gerar + share PDF
-- [ ] Templates, revisão rascunho, enrichment, pasta paciente
+- [x] **M2.9:** templates listagem, revisão IA, extrair evoluções, enrichment áudio/anexo, e-mail
+- [ ] Upload/gestão de templates no mobile (web-only por ora)
 
 ### 2.5 — Lojas (só após paridade ≥95%)
 

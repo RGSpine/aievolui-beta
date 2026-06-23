@@ -11,6 +11,7 @@ type ApiErrorBody = {
   error: {
     code: string;
     message: string;
+    details?: unknown;
   };
   meta: {
     apiVersion: typeof API_V1_VERSION;
@@ -64,11 +65,16 @@ export function apiV1Error(
   code: string,
   message: string,
   status = 400,
+  details?: unknown,
 ): NextResponse<ApiErrorBody> {
   return NextResponse.json(
     {
       ok: false as const,
-      error: { code, message },
+      error: {
+        code,
+        message,
+        ...(details !== undefined ? { details } : {}),
+      },
       meta: { apiVersion: API_V1_VERSION },
     },
     { status },
