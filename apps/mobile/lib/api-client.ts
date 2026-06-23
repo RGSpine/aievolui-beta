@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "@/lib/config";
 import { getAccessToken } from "@/lib/auth";
+import { getDeviceIdHeader } from "@/lib/access-session";
 
 type ApiSuccess<T> = {
   ok: true;
@@ -9,7 +10,11 @@ type ApiSuccess<T> = {
 
 type ApiError = {
   ok: false;
-  error: { code: string; message: string };
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
   meta: { apiVersion: string };
 };
 
@@ -18,27 +23,20 @@ export class ApiClientError extends Error {
     message: string,
     readonly code: string,
     readonly status: number,
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = "ApiClientError";
   }
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = await getAccessToken();
-  if (!token) {
-    throw new ApiClientError("Sessão expirada. Faça login novamente.", "UNAUTHORIZED", 401);
-  }
+type ApiErrorPayload = {
+  code: string;
+  message: string;
+  details?: unknown;
+};
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${token}`,
-      ...(init?.headers ?? {}),
-    },
-  });
-
+async function parseApiResponse<T>(res: Response): Promise<T> {
   let body: ApiSuccess<T> | ApiError;
   try {
     body = (await res.json()) as ApiSuccess<T> | ApiError;
@@ -51,10 +49,53 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!body.ok) {
-    throw new ApiClientError(body.error.message, body.error.code, res.status);
+    const err = body.error as ApiErrorPayload;
+    throw new ApiClientError(err.message, err.code, res.status, err.details);
   }
 
   return body.data;
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new ApiClientError("Sessão expirada. Faça login novamente.", "UNAUTHORIZED", 401);
+  }
+
+  const deviceHeaders = await getDeviceIdHeader().catch(() => ({}));
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      ...deviceHeaders,
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  return parseApiResponse<T>(res);
+}
+
+async function apiFetchMultipart<T>(path: string, formData: FormData): Promise<T> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new ApiClientError("Sessão expirada. Faça login novamente.", "UNAUTHORIZED", 401);
+  }
+
+  const deviceHeaders = await getDeviceIdHeader().catch(() => ({}));
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      ...deviceHeaders,
+    },
+    body: formData,
+  });
+
+  return parseApiResponse<T>(res);
 }
 
 export type MeProfile = {
@@ -124,10 +165,40 @@ export type AppointmentRow = {
   id: string;
   patientId: string;
   patientName: string;
+  patientAgendaColor: string;
   startAt: string;
   endAt: string;
   status: string;
   title: string | null;
+  timezoneAtBooking?: string;
+  source?: string;
+  confirmationStatus?: string;
+  hasEvolution?: boolean;
+  serviceName?: string | null;
+};
+
+export type AgendaPatientOption = { id: string; name: string };
+
+export type SuggestedSlotRow = { startAt: string; endAt: string; label: string };
+
+export type BrazilHolidayRow = { date: string; name: string };
+
+export type AgendaIntakeResult = {
+  created: Array<{ id: string; patientName: string; startAt: string; endAt: string }>;
+  errors: string[];
+  newPatientNames: string[];
+  issues: Array<{ message: string; suggestedSlots?: SuggestedSlotRow[] }>;
+  summary: string | null;
+  confidenceOverall: number | null;
+};
+
+export type DocumentTemplateRow = {
+  id: string;
+  documentType: string;
+  label: string | null;
+  fileUrl: string;
+  fileType: string;
+  createdAt: string;
 };
 
 export type DocumentTypeRow = { key: string; label: string };
@@ -161,16 +232,51 @@ export async function fetchAppointments(start: string, end: string): Promise<App
 }
 
 export async function createAppointment(body: {
-  patientId: string;
+  patientId?: string;
+  newPatientName?: string;
   startAt: string;
   endAt: string;
   title?: string;
+  confirmationStatus?: string;
 }): Promise<{ id: string; createdPatient: boolean }> {
   return apiFetch("/agenda/appointments", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export async function updateAppointment(
+  appointmentId: string,
+  body: {
+    patientId?: string;
+    newPatientName?: string;
+    startAt?: string;
+    endAt?: string;
+    title?: string | null;
+    status?: string;
+    confirmationStatus?: string;
+  },
+): Promise<{ id: string; becameCompleted: boolean }> {
+  return apiFetch(`/agenda/appointments/${appointmentId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchAgendaPatients(): Promise<AgendaPatientOption[]> {
+  const data = await apiFetch<{ patients: AgendaPatientOption[] }>("/agenda/patients");
+  return data.patients;
+}
+
+export async function fetchAgendaHolidays(year: number): Promise<BrazilHolidayRow[]> {
+  const data = await apiFetch<{ holidays: BrazilHolidayRow[] }>(`/agenda/holidays?year=${year}`);
+  return data.holidays;
+}
+
+export async function submitAgendaIntake(formData: FormData): Promise<AgendaIntakeResult> {
+  return apiFetchMultipart<AgendaIntakeResult>("/agenda/intake", formData);
 }
 
 export async function cancelAppointment(appointmentId: string): Promise<void> {
@@ -184,6 +290,35 @@ export async function fetchDocumentTypes(): Promise<DocumentTypeRow[]> {
 
 export async function fetchDocumentQuota(): Promise<DocumentQuota> {
   return apiFetch<DocumentQuota>("/documents/quota");
+}
+
+export async function fetchDocumentTemplates(): Promise<DocumentTemplateRow[]> {
+  const data = await apiFetch<{ templates: DocumentTemplateRow[] }>("/documents/templates");
+  return data.templates;
+}
+
+export async function reviseDocumentDraft(body: {
+  content: string;
+  documentType: string;
+  patientId?: string;
+  hasMergedAudioOrFileSections?: boolean;
+}): Promise<{ body: string; usedEvolutionContext: boolean }> {
+  return apiFetch("/documents/revise", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function extractDocumentSummary(body: {
+  patientId: string;
+  documentType: string;
+}): Promise<{ body: string }> {
+  return apiFetch("/documents/extract-summary", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 export async function generateDocument(body: {

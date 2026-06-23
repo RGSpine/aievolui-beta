@@ -25,7 +25,7 @@ export const INSTALL_TUTORIALS: readonly InstallTutorialDef[] = [
     id: "ios",
     title: "iOS (iPhone / iPad)",
     buttonLabel: "Como baixar para o iOS",
-    videoSrc: "/videos/tutorials/ios.mp4",
+    videoSrc: "/videos/tutorials/iphone.mp4",
   },
   {
     id: "windows",

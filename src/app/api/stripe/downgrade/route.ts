@@ -4,6 +4,7 @@ import Stripe from "stripe";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { normalizePlanTier } from "@/lib/plan-tier";
 import {
   planIntervalFromStripePriceId,
   resolveStripePriceId,
@@ -73,8 +74,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const currentPlan =
-      dbUser.plan === "PRO" ? "PRO" : dbUser.plan === "STARTER" ? "STARTER" : "FREE";
+    const currentPlan = normalizePlanTier(dbUser.plan);
     const { targetPlan } = parsed.data;
 
     if (currentPlan === "FREE") {

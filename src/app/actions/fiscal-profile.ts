@@ -20,6 +20,8 @@ export interface FiscalProfileData {
   professionalCnpjMasked: string;
   carneLeaoOccupationCode: string | null;
   profession: string | null;
+  nfseServiceCode: string | null;
+  nfseIssAliquotaPercent: number | null;
 }
 
 type ActionResult<T = void> = { success: true; data?: T } | { success: false; error: string };
@@ -50,6 +52,8 @@ export async function getMyFiscalProfile(): Promise<ActionResult<FiscalProfileDa
       professionalCnpj: true,
       carneLeaoOccupationCode: true,
       profession: true,
+      nfseServiceCode: true,
+      nfseIssAliquotaPercent: true,
     },
   });
   if (!user) return { success: false, error: "Usuário não encontrado." };
@@ -68,6 +72,8 @@ export async function getMyFiscalProfile(): Promise<ActionResult<FiscalProfileDa
         user.carneLeaoOccupationCode ??
         resolveCarneLeaoOccupationCode(user.profession, null),
       profession: user.profession,
+      nfseServiceCode: user.nfseServiceCode,
+      nfseIssAliquotaPercent: user.nfseIssAliquotaPercent,
     },
   };
 }
@@ -84,8 +90,14 @@ export async function updateMyFiscalProfile(input: unknown): Promise<ActionResul
     };
   }
 
-  const { fiscalRegime, professionalCpf, professionalCnpj, carneLeaoOccupationCode } =
-    parsed.data;
+  const {
+    fiscalRegime,
+    professionalCpf,
+    professionalCnpj,
+    carneLeaoOccupationCode,
+    nfseServiceCode,
+    nfseIssAliquotaPercent,
+  } = parsed.data;
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -98,17 +110,18 @@ export async function updateMyFiscalProfile(input: unknown): Promise<ActionResul
           resolveCarneLeaoOccupationCode(user?.profession, null))
       : null;
 
+  const isPj = fiscalRegime === "PJ_SIMPLES" || fiscalRegime === "PJ_PRESUMIDO";
+
   await prisma.user.update({
     where: { id: userId },
     data: {
       fiscalRegime,
       professionalCpf:
         fiscalRegime === "PF_CARNE_LEAO" ? normalizeTaxId(professionalCpf) : null,
-      professionalCnpj:
-        fiscalRegime === "PJ_SIMPLES" || fiscalRegime === "PJ_PRESUMIDO"
-          ? normalizeTaxId(professionalCnpj)
-          : null,
+      professionalCnpj: isPj ? normalizeTaxId(professionalCnpj) : null,
       carneLeaoOccupationCode: occupation,
+      nfseServiceCode: isPj ? nfseServiceCode?.trim() || null : null,
+      nfseIssAliquotaPercent: isPj ? nfseIssAliquotaPercent ?? null : null,
     },
   });
 

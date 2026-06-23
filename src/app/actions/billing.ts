@@ -24,7 +24,9 @@ import {
   type PlanUsageMetrics,
 } from "@/lib/plan-usage-banner";
 
-export type PlanType = "FREE" | "STARTER" | "PRO";
+import { normalizePlanTier, type PlanTier } from "@/lib/plan-tier";
+
+export type PlanType = PlanTier;
 
 export interface GetCurrentPlanResult {
   success: boolean;
@@ -94,12 +96,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       };
     }
 
-    const plan: PlanType =
-      dbUser.plan === "PRO"
-        ? "PRO"
-        : dbUser.plan === "STARTER"
-          ? "STARTER"
-          : "FREE";
+    const plan: PlanType = normalizePlanTier(dbUser.plan);
     const planInterval =
       dbUser.planInterval === "MONTHLY" || dbUser.planInterval === "ANNUAL"
         ? dbUser.planInterval
@@ -211,11 +208,7 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
       ? "PRO"
       : dbUser.isInfluencer
         ? "PRO"
-        : dbUser.plan === "PRO"
-          ? "PRO"
-          : dbUser.plan === "STARTER"
-            ? "STARTER"
-            : "FREE";
+        : normalizePlanTier(dbUser.plan);
 
     const isAdmin = hasAdminRole(dbUser.role, sessionEmail);
 
@@ -295,11 +288,7 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
       ? "PRO"
       : dbUser.isInfluencer
         ? "PRO"
-        : dbUser.plan === "PRO"
-          ? "PRO"
-          : dbUser.plan === "STARTER"
-            ? "STARTER"
-            : "FREE";
+        : normalizePlanTier(dbUser.plan);
     const limits = getPlanLimits(dbUser.plan, dbUser.email, dbUser.isInfluencer);
     return {
       success: true,

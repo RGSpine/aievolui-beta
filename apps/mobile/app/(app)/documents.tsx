@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -10,30 +10,66 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
+import { Audio, InterruptionModeIOS } from "expo-av";
+import * as DocumentPicker from "expo-document-picker";
 import {
   ApiClientError,
+  extractDocumentSummary,
   fetchDocumentQuota,
+  fetchDocumentTemplates,
   fetchDocumentTypes,
+  fetchEvolutionJob,
   fetchMe,
   fetchPatients,
+  generateEvolution,
   generateDocument,
+  reviseDocumentDraft,
+  signUpload,
+  type DocumentTemplateRow,
   type DocumentTypeRow,
+  type EvolutionAsyncPayload,
   type PatientSummary,
 } from "@/lib/api-client";
 import { getAccessToken } from "@/lib/auth";
+import { getLocalFileSize, putLocalFileToSignedUrl } from "@/lib/local-file-upload";
+import { mimeFromAudioUri } from "@/lib/mime-audio";
 import { sharePdfFromBase64 } from "@/lib/share-pdf";
+
+const MERGE_AUDIO_MARKER = "\n\n--- Informações adicionais (áudio) ---\n";
+
+function parseEvolutionText(raw: unknown): string {
+  if (!raw || typeof raw !== "object") return "";
+  const d = raw as Record<string, unknown>;
+  const parts = [
+    typeof d.transcricao_corrigida === "string" ? d.transcricao_corrigida : "",
+    typeof d.queixa === "string" ? d.queixa : "",
+    typeof d.conduta === "string" ? d.conduta : "",
+  ].filter(Boolean);
+  return parts.join("\n\n").trim();
+}
 
 export default function DocumentsScreen() {
   const [types, setTypes] = useState<DocumentTypeRow[]>([]);
   const [patients, setPatients] = useState<PatientSummary[]>([]);
+  const [templates, setTemplates] = useState<DocumentTemplateRow[]>([]);
   const [quota, setQuota] = useState<string>("");
   const [selectedType, setSelectedType] = useState<string>("");
   const [selectedPatientId, setSelectedPatientId] = useState<string>("");
   const [transcription, setTranscription] = useState("");
+  const [destinationEmail, setDestinationEmail] = useState("");
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [revising, setRevising] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [enriching, setEnriching] = useState(false);
+  const [docRecording, setDocRecording] = useState<Audio.Recording | null>(null);
   const [profileName, setProfileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const templatesForType = useMemo(
+    () => templates.filter((t) => t.documentType === selectedType),
+    [templates, selectedType],
+  );
 
   const load = useCallback(async () => {
     setError(null);
@@ -43,15 +79,17 @@ export default function DocumentsScreen() {
         router.replace("/login");
         return;
       }
-      const [me, t, p, q] = await Promise.all([
+      const [me, t, p, q, tpl] = await Promise.all([
         fetchMe(),
         fetchDocumentTypes(),
         fetchPatients(),
         fetchDocumentQuota(),
+        fetchDocumentTemplates(),
       ]);
       setProfileName(me.name);
       setTypes(t);
       setPatients(p);
+      setTemplates(tpl);
       setSelectedType(t[0]?.key ?? "");
       setSelectedPatientId(p[0]?.id ?? "");
       setQuota(
@@ -74,6 +112,179 @@ export default function DocumentsScreen() {
     void load();
   }, [load]);
 
+  async function handleRevise() {
+    if (!selectedType || transcription.trim().length < 1) {
+      Alert.alert("Documento", "Informe um rascunho para revisar.");
+      return;
+    }
+    setRevising(true);
+    try {
+      const result = await reviseDocumentDraft({
+        content: transcription.trim(),
+        documentType: selectedType,
+        patientId: selectedPatientId || undefined,
+        hasMergedAudioOrFileSections: transcription.includes(MERGE_AUDIO_MARKER),
+      });
+      setTranscription(result.body);
+      Alert.alert(
+        "Revisão IA",
+        result.usedEvolutionContext
+          ? "Texto expandido com base nas evoluções do paciente."
+          : "Rascunho revisado.",
+      );
+    } catch (e) {
+      Alert.alert("Revisão IA", e instanceof ApiClientError ? e.message : "Erro na revisão.");
+    } finally {
+      setRevising(false);
+    }
+  }
+
+  async function handleExtractSummary() {
+    if (!selectedPatientId || !selectedType) {
+      Alert.alert("Documento", "Selecione paciente e tipo.");
+      return;
+    }
+    setExtracting(true);
+    try {
+      const result = await extractDocumentSummary({
+        patientId: selectedPatientId,
+        documentType: selectedType,
+      });
+      setTranscription(result.body);
+      Alert.alert("Resumo clínico", "Texto-base gerado a partir das evoluções.");
+    } catch (e) {
+      Alert.alert("Resumo clínico", e instanceof ApiClientError ? e.message : "Erro ao extrair.");
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  async function pollEvolutionJob(jobId: string): Promise<string> {
+    const started = Date.now();
+    while (Date.now() - started < 120_000) {
+      const job = await fetchEvolutionJob(jobId);
+      if (job.status === "SUCCEEDED") return parseEvolutionText(job.result);
+      if (job.status === "FAILED") throw new Error(job.error);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    throw new Error("Tempo limite ao processar áudio.");
+  }
+
+  async function processAudioUri(uri: string) {
+    setEnriching(true);
+    try {
+      const sizeBytes = await getLocalFileSize(uri);
+      const contentType = mimeFromAudioUri(uri);
+      const signed = await signUpload({ kind: "audio", contentType, sizeBytes });
+      await putLocalFileToSignedUrl({
+        uri,
+        signedUrl: signed.signedUrl,
+        contentType: signed.contentType,
+      });
+
+      const fd = new FormData();
+      fd.append("audioStoragePath", signed.path);
+      fd.append("mergeMode", "true");
+      fd.append("existingContent", transcription || "");
+      const evolution = await generateEvolution(fd);
+      let merged = "";
+      if ("async" in evolution && (evolution as EvolutionAsyncPayload).async) {
+        merged = await pollEvolutionJob((evolution as EvolutionAsyncPayload).jobId);
+      } else {
+        merged = parseEvolutionText(evolution);
+      }
+      if (!merged) throw new Error("IA não retornou texto.");
+      setTranscription((prev) =>
+        prev.trim()
+          ? `${prev.trim()}${MERGE_AUDIO_MARKER}${merged}`
+          : merged,
+      );
+      Alert.alert("Áudio", "Conteúdo integrado ao rascunho.");
+    } catch (e) {
+      Alert.alert("Áudio", e instanceof Error ? e.message : "Erro ao enriquecer.");
+    } finally {
+      setEnriching(false);
+    }
+  }
+
+  async function handleAudioEnrichment() {
+    if (docRecording) {
+      try {
+        await docRecording.stopAndUnloadAsync();
+      } catch {
+        // ignore
+      }
+      const uri = docRecording.getURI();
+      setDocRecording(null);
+      if (!uri) {
+        Alert.alert("Áudio", "Gravação inválida.");
+        return;
+      }
+      await processAudioUri(uri);
+      return;
+    }
+
+    const perm = await Audio.requestPermissionsAsync();
+    if (perm.status !== "granted") {
+      Alert.alert("Microfone", "Permissão negada.");
+      return;
+    }
+    await Audio.setAudioModeAsync({
+      allowsRecordingIOS: true,
+      playsInSilentModeIOS: true,
+      interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
+      shouldDuckAndroid: true,
+    });
+    const rec = new Audio.Recording();
+    await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
+    await rec.startAsync();
+    setDocRecording(rec);
+  }
+
+  async function handleFileEnrichment() {
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: ["image/*", "application/pdf"],
+      copyToCacheDirectory: true,
+    });
+    if (picked.canceled || !picked.assets?.[0]) return;
+
+    setEnriching(true);
+    try {
+      const asset = picked.assets[0];
+      const sizeBytes = asset.size ?? (await getLocalFileSize(asset.uri));
+      const contentType = asset.mimeType ?? "image/jpeg";
+      const signed = await signUpload({ kind: "exam", contentType, sizeBytes });
+      await putLocalFileToSignedUrl({
+        uri: asset.uri,
+        signedUrl: signed.signedUrl,
+        contentType: signed.contentType,
+      });
+
+      const fd = new FormData();
+      fd.append("examStoragePaths", JSON.stringify([signed.path]));
+      fd.append("mergeMode", "true");
+      fd.append("existingContent", transcription || "");
+      const evolution = await generateEvolution(fd);
+      let merged = "";
+      if ("async" in evolution && (evolution as EvolutionAsyncPayload).async) {
+        merged = await pollEvolutionJob((evolution as EvolutionAsyncPayload).jobId);
+      } else {
+        merged = parseEvolutionText(evolution);
+      }
+      if (!merged) throw new Error("IA não retornou texto.");
+      setTranscription((prev) =>
+        prev.trim()
+          ? `${prev.trim()}\n\n--- Exames / anexos ---\n${merged}`
+          : merged,
+      );
+      Alert.alert("Anexo", "Conteúdo integrado ao rascunho.");
+    } catch (e) {
+      Alert.alert("Anexo", e instanceof Error ? e.message : "Erro ao processar arquivo.");
+    } finally {
+      setEnriching(false);
+    }
+  }
+
   async function handleGenerate() {
     if (!selectedPatientId || !selectedType || transcription.trim().length < 10) {
       Alert.alert("Documento", "Selecione paciente, tipo e informe o texto clínico (mín. 10 caracteres).");
@@ -85,6 +296,7 @@ export default function DocumentsScreen() {
         patientId: selectedPatientId,
         documentType: selectedType,
         transcription: transcription.trim(),
+        destinationEmail: destinationEmail.trim() || undefined,
         professionalName: profileName ?? undefined,
       });
       await sharePdfFromBase64(result.fileName, result.pdfBase64);
@@ -142,6 +354,17 @@ export default function DocumentsScreen() {
         ))}
       </View>
 
+      {templatesForType.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Modelos de referência ({templatesForType.length})</Text>
+          {templatesForType.map((tpl) => (
+            <Text key={tpl.id} style={styles.templateRow} numberOfLines={1}>
+              • {tpl.label ?? tpl.fileType} — usado na revisão/geração
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
       <Text style={styles.label}>Texto / transcrição clínica</Text>
       <TextInput
         style={styles.input}
@@ -151,6 +374,55 @@ export default function DocumentsScreen() {
         value={transcription}
         onChangeText={setTranscription}
         textAlignVertical="top"
+      />
+
+      <View style={styles.toolRow}>
+        <Pressable
+          style={[styles.toolBtn, revising && styles.btnDisabled]}
+          onPress={() => void handleRevise()}
+          disabled={revising}
+        >
+          <Text style={styles.toolBtnText}>{revising ? "Revisando…" : "Revisar com IA"}</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.toolBtn, extracting && styles.btnDisabled]}
+          onPress={() => void handleExtractSummary()}
+          disabled={extracting}
+        >
+          <Text style={styles.toolBtnText}>
+            {extracting ? "Extraindo…" : "Das evoluções"}
+          </Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.toolRow}>
+        <Pressable
+          style={[styles.toolBtnSecondary, (enriching || docRecording) && styles.btnDisabled]}
+          onPress={() => void handleAudioEnrichment()}
+          disabled={enriching}
+        >
+          <Text style={styles.toolBtnSecondaryText}>
+            {docRecording ? "Parar áudio" : enriching ? "Processando…" : "+ Áudio"}
+          </Text>
+        </Pressable>
+        <Pressable
+          style={[styles.toolBtnSecondary, enriching && styles.btnDisabled]}
+          onPress={() => void handleFileEnrichment()}
+          disabled={enriching}
+        >
+          <Text style={styles.toolBtnSecondaryText}>+ Anexo</Text>
+        </Pressable>
+      </View>
+
+      <Text style={styles.label}>E-mail de destino (opcional)</Text>
+      <TextInput
+        style={styles.emailInput}
+        placeholder="enviar@exemplo.com"
+        placeholderTextColor="#94a3b8"
+        value={destinationEmail}
+        onChangeText={setDestinationEmail}
+        keyboardType="email-address"
+        autoCapitalize="none"
       />
 
       <Pressable
@@ -181,6 +453,16 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: "#2563eb" },
   chipText: { color: "#334155", fontSize: 13, fontWeight: "600" },
   chipTextActive: { color: "#fff" },
+  card: {
+    backgroundColor: "#fff",
+    borderRadius: 10,
+    padding: 12,
+    gap: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#e2e8f0",
+  },
+  cardTitle: { fontSize: 12, fontWeight: "700", color: "#64748b", textTransform: "uppercase" },
+  templateRow: { fontSize: 13, color: "#334155" },
   input: {
     minHeight: 140,
     backgroundColor: "#fff",
@@ -191,6 +473,32 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: "#0f172a",
   },
+  emailInput: {
+    backgroundColor: "#fff",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    padding: 12,
+    fontSize: 15,
+    color: "#0f172a",
+  },
+  toolRow: { flexDirection: "row", gap: 8 },
+  toolBtn: {
+    flex: 1,
+    backgroundColor: "#7c3aed",
+    borderRadius: 10,
+    padding: 12,
+    alignItems: "center",
+  },
+  toolBtnText: { color: "#fff", fontWeight: "700", fontSize: 13 },
+  toolBtnSecondary: {
+    flex: 1,
+    backgroundColor: "#e2e8f0",
+    borderRadius: 10,
+    padding: 12,
+    alignItems: "center",
+  },
+  toolBtnSecondaryText: { color: "#334155", fontWeight: "700", fontSize: 13 },
   btn: {
     backgroundColor: "#2563eb",
     borderRadius: 10,

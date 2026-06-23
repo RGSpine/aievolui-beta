@@ -5,6 +5,7 @@ import {
   planIntervalFromStripePriceId,
   planTierFromStripePriceId,
 } from "@/lib/stripe-price-map";
+import { normalizePlanTier, type PlanTier } from "@/lib/plan-tier";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest) {
             );
             break;
           }
-          const planType = session.metadata?.planType === "STARTER" ? "STARTER" : "PRO";
+          const planType: PlanTier = normalizePlanTier(session.metadata?.planType);
           const planInterval =
             session.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY";
           const couponCode = (session.metadata?.couponCode ?? "").trim().toUpperCase();
@@ -184,12 +185,10 @@ export async function POST(request: NextRequest) {
             : null;
           const planFromPrice = planTierFromStripePriceId(priceId);
           const intervalFromPrice = planIntervalFromStripePriceId(priceId);
-          const planType =
+          const planType: PlanTier =
             planFromPrice !== "FREE"
               ? planFromPrice
-              : subscription.metadata?.planType === "STARTER"
-                ? "STARTER"
-                : "PRO";
+              : normalizePlanTier(subscription.metadata?.planType);
           const planInterval =
             intervalFromPrice ??
             (subscription.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY");

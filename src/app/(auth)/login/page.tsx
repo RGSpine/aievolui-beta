@@ -68,6 +68,12 @@ export default function LoginPage() {
     if (p.get("reason") === "blocked") {
       toast.error("Sua conta está bloqueada. Entre em contato com o suporte.");
     }
+    if (p.get("reason") === "access_limit") {
+      toast.error(
+        "Limite de acessos simultâneos atingido para este plano. Encerre a sessão em outro dispositivo e tente novamente.",
+        { duration: 9000 },
+      );
+    }
   }, []);
 
   const onSubmit = async (data: LoginFormValues) => {

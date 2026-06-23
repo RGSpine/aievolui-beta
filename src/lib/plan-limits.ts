@@ -106,6 +106,8 @@ export function effectivePlanForFeatures(
   isInfluencer: boolean
 ): PlanType {
   if (isInfluencer) return "PRO";
+  if (storedPlan === "STARTER_CLINICA") return "PRO";
+  if (storedPlan === "PRO_CLINICA") return "PRO";
   return (storedPlan === "STARTER" || storedPlan === "PRO" ? storedPlan : "FREE") as PlanType;
 }
 

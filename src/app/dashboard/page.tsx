@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, MessageSquareText, FileStack, CalendarDays, Lightbulb, Check, Zap, Crown, Wallet, Bot } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
+import { releaseAccessSessionClient } from "@/lib/access-session-client";
 import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -100,6 +101,7 @@ function DashboardContent() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
+      await releaseAccessSessionClient();
       const result = await logoutAction();
       if (result.success) {
         toast.success("Logout realizado com sucesso!");

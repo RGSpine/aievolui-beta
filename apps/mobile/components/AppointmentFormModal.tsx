@@ -1,0 +1,339 @@
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import {
+  ApiClientError,
+  createAppointment,
+  updateAppointment,
+  type AgendaPatientOption,
+  type AppointmentRow,
+  type SuggestedSlotRow,
+} from "@/lib/api-client";
+import { parseTimeOnDate, suggestedSlotsFromError, toIsoDateLocal } from "@/lib/agenda-week";
+
+type Props = {
+  visible: boolean;
+  mode: "create" | "edit";
+  appointment: AppointmentRow | null;
+  patients: AgendaPatientOption[];
+  defaultDate?: string;
+  onClose: () => void;
+  onSaved: () => void;
+};
+
+function isoToTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+export function AppointmentFormModal({
+  visible,
+  mode,
+  appointment,
+  patients,
+  defaultDate,
+  onClose,
+  onSaved,
+}: Props) {
+  const [patientId, setPatientId] = useState("");
+  const [newPatientName, setNewPatientName] = useState("");
+  const [useNewPatient, setUseNewPatient] = useState(false);
+  const [dateIso, setDateIso] = useState(defaultDate ?? toIsoDateLocal(new Date()));
+  const [startTime, setStartTime] = useState("09:00");
+  const [endTime, setEndTime] = useState("10:00");
+  const [title, setTitle] = useState("");
+  const [confirmationStatus, setConfirmationStatus] = useState("PENDING_CONFIRMATION");
+  const [status, setStatus] = useState("SCHEDULED");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (mode === "edit" && appointment) {
+      setPatientId(appointment.patientId);
+      setUseNewPatient(false);
+      setNewPatientName("");
+      setDateIso(toIsoDateLocal(new Date(appointment.startAt)));
+      setStartTime(isoToTime(appointment.startAt));
+      setEndTime(isoToTime(appointment.endAt));
+      setTitle(appointment.title ?? "");
+      setConfirmationStatus(appointment.confirmationStatus ?? "PENDING_CONFIRMATION");
+      setStatus(appointment.status);
+    } else {
+      setPatientId(patients[0]?.id ?? "");
+      setUseNewPatient(false);
+      setNewPatientName("");
+      setDateIso(defaultDate ?? toIsoDateLocal(new Date()));
+      setStartTime("09:00");
+      setEndTime("10:00");
+      setTitle("Consulta");
+      setConfirmationStatus("PENDING_CONFIRMATION");
+      setStatus("SCHEDULED");
+    }
+  }, [visible, mode, appointment, patients, defaultDate]);
+
+  function applySuggestedSlot(slot: SuggestedSlotRow) {
+    const start = new Date(slot.startAt);
+    setDateIso(toIsoDateLocal(start));
+    setStartTime(isoToTime(slot.startAt));
+    setEndTime(isoToTime(slot.endAt));
+  }
+
+  function showConflictAlert(message: string, slots: SuggestedSlotRow[]) {
+    if (slots.length === 0) {
+      Alert.alert("Conflito de horário", message);
+      return;
+    }
+    Alert.alert(
+      "Conflito de horário",
+      `${message}\n\nHorários sugeridos:`,
+      [
+        ...slots.map((slot) => ({
+          text: slot.label,
+          onPress: () => applySuggestedSlot(slot),
+        })),
+        { text: "Fechar", style: "cancel" as const },
+      ],
+    );
+  }
+
+  async function handleSave() {
+    const start = parseTimeOnDate(dateIso, startTime);
+    const end = parseTimeOnDate(dateIso, endTime);
+    if (!start || !end || end <= start) {
+      Alert.alert("Agenda", "Informe horários válidos (início antes do fim).");
+      return;
+    }
+    if (!useNewPatient && !patientId) {
+      Alert.alert("Agenda", "Selecione um paciente ou informe um nome novo.");
+      return;
+    }
+    if (useNewPatient && newPatientName.trim().length < 2) {
+      Alert.alert("Agenda", "Nome do novo paciente muito curto.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (mode === "edit" && appointment) {
+        await updateAppointment(appointment.id, {
+          ...(useNewPatient
+            ? { newPatientName: newPatientName.trim() }
+            : { patientId }),
+          startAt: start.toISOString(),
+          endAt: end.toISOString(),
+          title: title.trim() || null,
+          status,
+          confirmationStatus,
+        });
+      } else {
+        await createAppointment({
+          ...(useNewPatient
+            ? { newPatientName: newPatientName.trim() }
+            : { patientId }),
+          startAt: start.toISOString(),
+          endAt: end.toISOString(),
+          title: title.trim() || undefined,
+          confirmationStatus,
+        });
+      }
+      onSaved();
+      onClose();
+    } catch (e) {
+      if (e instanceof ApiClientError && e.code === "SCHEDULE_CONFLICT") {
+        const slots = suggestedSlotsFromError(e);
+        showConflictAlert(e.message, slots);
+      } else {
+        Alert.alert("Agenda", e instanceof ApiClientError ? e.message : "Erro ao salvar.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <View style={styles.sheet}>
+          <Text style={styles.title}>
+            {mode === "edit" ? "Editar marcação" : "Nova marcação"}
+          </Text>
+          <ScrollView style={{ maxHeight: 480 }} contentContainerStyle={{ gap: 10 }}>
+            <Pressable
+              style={styles.toggle}
+              onPress={() => setUseNewPatient((v) => !v)}
+            >
+              <Text style={styles.toggleText}>
+                {useNewPatient ? "Usar paciente existente" : "Cadastrar paciente novo"}
+              </Text>
+            </Pressable>
+
+            {useNewPatient ? (
+              <TextInput
+                style={styles.input}
+                placeholder="Nome do paciente"
+                value={newPatientName}
+                onChangeText={setNewPatientName}
+              />
+            ) : (
+              <View style={styles.chips}>
+                {patients.map((p) => (
+                  <Pressable
+                    key={p.id}
+                    style={[styles.chip, patientId === p.id && styles.chipActive]}
+                    onPress={() => setPatientId(p.id)}
+                  >
+                    <Text style={[styles.chipText, patientId === p.id && styles.chipTextActive]}>
+                      {p.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+
+            <TextInput
+              style={styles.input}
+              placeholder="Data (AAAA-MM-DD)"
+              value={dateIso}
+              onChangeText={setDateIso}
+            />
+            <View style={styles.row}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Início (HH:MM)"
+                value={startTime}
+                onChangeText={setStartTime}
+              />
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="Fim (HH:MM)"
+                value={endTime}
+                onChangeText={setEndTime}
+              />
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder="Título (opcional)"
+              value={title}
+              onChangeText={setTitle}
+            />
+
+            <Text style={styles.label}>Confirmação</Text>
+            <View style={styles.row}>
+              {(["PENDING_CONFIRMATION", "CONFIRMED"] as const).map((key) => (
+                <Pressable
+                  key={key}
+                  style={[styles.chip, confirmationStatus === key && styles.chipActive]}
+                  onPress={() => setConfirmationStatus(key)}
+                >
+                  <Text
+                    style={[styles.chipText, confirmationStatus === key && styles.chipTextActive]}
+                  >
+                    {key === "CONFIRMED" ? "Confirmado" : "Pendente"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {mode === "edit" ? (
+              <>
+                <Text style={styles.label}>Status</Text>
+                <View style={styles.chips}>
+                  {(["SCHEDULED", "COMPLETED", "CANCELLED"] as const).map((key) => (
+                    <Pressable
+                      key={key}
+                      style={[styles.chip, status === key && styles.chipActive]}
+                      onPress={() => setStatus(key)}
+                    >
+                      <Text style={[styles.chipText, status === key && styles.chipTextActive]}>
+                        {key === "SCHEDULED"
+                          ? "Agendado"
+                          : key === "COMPLETED"
+                            ? "Realizado"
+                            : "Cancelado"}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : null}
+          </ScrollView>
+
+          <View style={styles.footer}>
+            <Pressable style={styles.cancelBtn} onPress={onClose} disabled={saving}>
+              <Text style={styles.cancelBtnText}>Cancelar</Text>
+            </Pressable>
+            <Pressable style={styles.saveBtn} onPress={() => void handleSave()} disabled={saving}>
+              {saving ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.saveBtnText}>Salvar</Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+  sheet: {
+    backgroundColor: "#fff",
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    padding: 16,
+    gap: 12,
+  },
+  title: { fontSize: 18, fontWeight: "800", color: "#0f172a" },
+  label: { fontSize: 13, fontWeight: "700", color: "#475569" },
+  input: {
+    backgroundColor: "#f8fafc",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    padding: 12,
+    fontSize: 15,
+    color: "#0f172a",
+  },
+  row: { flexDirection: "row", gap: 8 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: "#e2e8f0",
+  },
+  chipActive: { backgroundColor: "#2563eb" },
+  chipText: { color: "#334155", fontSize: 13, fontWeight: "600" },
+  chipTextActive: { color: "#fff" },
+  toggle: { paddingVertical: 6 },
+  toggleText: { color: "#2563eb", fontWeight: "700", fontSize: 13 },
+  footer: { flexDirection: "row", gap: 10 },
+  cancelBtn: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    alignItems: "center",
+  },
+  cancelBtnText: { color: "#64748b", fontWeight: "700" },
+  saveBtn: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 10,
+    backgroundColor: "#2563eb",
+    alignItems: "center",
+  },
+  saveBtnText: { color: "#fff", fontWeight: "800" },
+});

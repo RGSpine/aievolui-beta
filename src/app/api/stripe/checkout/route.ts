@@ -6,10 +6,14 @@ import { prisma } from "@/lib/prisma";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { canUseCheckoutCoupon } from "@/lib/coupon-eligibility";
 import { resolveStripePromotionCode } from "@/lib/stripe-promotion-code";
-import type { PlanTier } from "@/lib/plan-tier";
+import type { CheckoutPlanType, PlanTier } from "@/lib/plan-tier";
+import { normalizePlanTier } from "@/lib/plan-tier";
+import { resolveStripePriceId } from "@/lib/stripe-price-map";
 
 const CheckoutSchema = z.object({
-  planType: z.enum(["STARTER", "PRO"], { error: "planType deve ser 'STARTER' ou 'PRO'" }),
+  planType: z.enum(["STARTER", "PRO", "STARTER_CLINICA", "PRO_CLINICA"], {
+    error: "planType inválido.",
+  }),
   interval: z.enum(["MONTHLY", "ANNUAL"], { error: "interval deve ser 'MONTHLY' ou 'ANNUAL'" }),
   couponCode: z
     .string()
@@ -21,13 +25,6 @@ const CheckoutSchema = z.object({
 
 // Limite conservador para checkout: 5 tentativas por 10 minutos por IP/email
 const CHECKOUT_RATE_LIMIT = { maxRequests: 5, windowSeconds: 600 };
-
-const PRICE_KEYS = {
-  STARTER_MONTHLY: "STRIPE_STARTER_MONTHLY_PRICE_ID",
-  STARTER_ANNUAL: "STRIPE_STARTER_ANNUAL_PRICE_ID",
-  PRO_MONTHLY: "STRIPE_PRO_MONTHLY_PRICE_ID",
-  PRO_ANNUAL: "STRIPE_PRO_ANNUAL_PRICE_ID",
-} as const;
 
 export async function POST(request: NextRequest) {
   try {
@@ -56,20 +53,12 @@ export async function POST(request: NextRequest) {
     }
     const { planType, interval, couponCode } = parsed.data;
 
-    const key =
-      planType === "STARTER"
-        ? interval === "MONTHLY"
-          ? PRICE_KEYS.STARTER_MONTHLY
-          : PRICE_KEYS.STARTER_ANNUAL
-        : interval === "MONTHLY"
-          ? PRICE_KEYS.PRO_MONTHLY
-          : PRICE_KEYS.PRO_ANNUAL;
-    const priceId = process.env[key];
+    const priceId = resolveStripePriceId(planType as CheckoutPlanType, interval);
 
     if (!priceId) {
       return NextResponse.json(
-        { error: `Preço não configurado (${key}).` },
-        { status: 500 }
+        { error: `Preço não configurado para ${planType} (${interval}).` },
+        { status: 500 },
       );
     }
 
@@ -134,8 +123,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const currentPlan: PlanTier =
-      dbUser.plan === "PRO" ? "PRO" : dbUser.plan === "STARTER" ? "STARTER" : "FREE";
+    const currentPlan: PlanTier = normalizePlanTier(dbUser.plan);
 
     if (couponCode && !canUseCheckoutCoupon(currentPlan)) {
       return NextResponse.json(

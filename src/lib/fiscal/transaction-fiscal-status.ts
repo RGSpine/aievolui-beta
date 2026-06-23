@@ -4,8 +4,12 @@ import { isPfCarneLeaoRegime } from "@/lib/fiscal/receita-saude-csv";
 export interface FiscalProfessionalContext {
   fiscalRegime: FiscalRegime;
   professionalCpf: string | null;
+  professionalCnpj: string | null;
   carneLeaoOccupationCode: string | null;
   councilNumber: string | null;
+  nfseServiceCode: string | null;
+  nfseIssAliquotaPercent: number | null;
+  profession: string | null;
 }
 
 export interface FiscalPatientContext {
@@ -29,6 +33,8 @@ export interface ResolvedFiscalStatus {
   needsReexport: boolean;
   canExportReceitaSaude: boolean;
   canPreviewNfse: boolean;
+  canEmitNfse: boolean;
+  nfseDocumentStatus: string | null;
 }
 
 function hasPatientFiscalReady(patient: FiscalPatientContext | null | undefined): boolean {
@@ -53,6 +59,18 @@ export function listMissingFiscalFields(
     if (!professional.councilNumber) missing.push("Número do conselho (recomendado)");
   }
 
+  const isPj =
+    professional.fiscalRegime === "PJ_SIMPLES" || professional.fiscalRegime === "PJ_PRESUMIDO";
+  if (isPj) {
+    if (!professional.professionalCnpj) missing.push("CNPJ do consultório no perfil");
+    if (!professional.nfseServiceCode && !professional.profession) {
+      missing.push("Código de serviço NFS-e no perfil");
+    }
+    if (professional.nfseIssAliquotaPercent == null) {
+      missing.push("Alíquota ISS (%) no perfil");
+    }
+  }
+
   if (!hasPatient) {
     missing.push("Paciente vinculado à receita");
   } else if (!hasPatientFiscalReady(patient)) {
@@ -67,6 +85,7 @@ export function resolveTransactionFiscalStatus(
   tx: FiscalTransactionContext,
   professional: FiscalProfessionalContext,
   patient: FiscalPatientContext | null | undefined,
+  nfseDocumentStatus: string | null = null,
 ): ResolvedFiscalStatus {
   if (tx.kind !== "INCOME") {
     return {
@@ -75,6 +94,8 @@ export function resolveTransactionFiscalStatus(
       needsReexport: false,
       canExportReceitaSaude: false,
       canPreviewNfse: false,
+      canEmitNfse: false,
+      nfseDocumentStatus: null,
     };
   }
 
@@ -83,12 +104,19 @@ export function resolveTransactionFiscalStatus(
 
   if (isPj) {
     const missingFields = listMissingFiscalFields(professional, patient, Boolean(tx.patientId));
+    const ready = missingFields.length === 0 && Boolean(tx.patientId);
+    const alreadyIssued = nfseDocumentStatus === "ISSUED";
+    const inFlight =
+      nfseDocumentStatus === "QUEUED" ||
+      nfseDocumentStatus === "PROCESSING";
     return {
-      status: missingFields.length === 0 && tx.patientId ? "READY" : "PENDING",
+      status: alreadyIssued ? "EXPORTED" : ready ? "READY" : "PENDING",
       missingFields,
       needsReexport: false,
       canExportReceitaSaude: false,
       canPreviewNfse: Boolean(tx.patientId),
+      canEmitNfse: ready && !alreadyIssued && !inFlight,
+      nfseDocumentStatus,
     };
   }
 
@@ -99,6 +127,8 @@ export function resolveTransactionFiscalStatus(
       needsReexport: false,
       canExportReceitaSaude: false,
       canPreviewNfse: false,
+      canEmitNfse: false,
+      nfseDocumentStatus: null,
     };
   }
 
@@ -126,6 +156,8 @@ export function resolveTransactionFiscalStatus(
     needsReexport,
     canExportReceitaSaude: ready,
     canPreviewNfse: false,
+    canEmitNfse: false,
+    nfseDocumentStatus: null,
   };
 }
 
@@ -134,4 +166,12 @@ export const FISCAL_STATUS_LABEL: Record<FiscalExportStatus, string> = {
   PENDING: "Fiscal pendente",
   READY: "Pronto p/ export",
   EXPORTED: "CSV exportado",
+};
+
+export const NFSE_DOCUMENT_STATUS_LABEL: Record<string, string> = {
+  QUEUED: "NFS-e na fila",
+  PROCESSING: "NFS-e processando",
+  ISSUED: "NFS-e emitida",
+  ERROR: "Erro NFS-e",
+  CANCELLED: "NFS-e cancelada",
 };

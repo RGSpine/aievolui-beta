@@ -99,6 +99,8 @@ export const updateFiscalProfileSchema = z
     professionalCpf: z.string().optional().or(z.literal("")),
     professionalCnpj: z.string().optional().or(z.literal("")),
     carneLeaoOccupationCode: z.string().optional().or(z.literal("")),
+    nfseServiceCode: z.string().optional().or(z.literal("")),
+    nfseIssAliquotaPercent: z.coerce.number().optional(),
   })
   .superRefine((data, ctx) => {
     const cpf = normalizeTaxId(data.professionalCpf);
@@ -138,6 +140,22 @@ export const updateFiscalProfileSchema = z
           code: z.ZodIssueCode.custom,
           message: "CNPJ inválido.",
           path: ["professionalCnpj"],
+        });
+      }
+      const serviceCode = data.nfseServiceCode?.trim();
+      if (!serviceCode || serviceCode.length < 3) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Informe o código de serviço NFS-e (ex.: 04.01).",
+          path: ["nfseServiceCode"],
+        });
+      }
+      const iss = data.nfseIssAliquotaPercent;
+      if (iss == null || Number.isNaN(iss) || iss < 0 || iss > 20) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Informe a alíquota ISS (0–20%).",
+          path: ["nfseIssAliquotaPercent"],
         });
       }
     }

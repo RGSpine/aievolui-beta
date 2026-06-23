@@ -122,8 +122,12 @@ describe("resolveTransactionFiscalStatus", () => {
   const professionalPf = {
     fiscalRegime: "PF_CARNE_LEAO" as const,
     professionalCpf: "52998224725",
+    professionalCnpj: null,
     carneLeaoOccupationCode: "231",
     councilNumber: "999",
+    nfseServiceCode: null,
+    nfseIssAliquotaPercent: null,
+    profession: "Fisioterapeuta" as const,
   };
 
   it("despesa é NOT_APPLICABLE", () => {

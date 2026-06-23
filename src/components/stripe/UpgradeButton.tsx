@@ -15,7 +15,7 @@ export function UpgradeButton({
 }: {
   className?: string;
   children?: React.ReactNode;
-  planType?: "STARTER" | "PRO";
+  planType?: "STARTER" | "PRO" | "STARTER_CLINICA" | "PRO_CLINICA";
   interval?: "MONTHLY" | "ANNUAL";
   couponCode?: string;
   onCouponAlreadyUsed?: () => void;

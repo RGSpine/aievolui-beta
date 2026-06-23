@@ -1,0 +1,65 @@
+export type NotaasEmitPayload = {
+  tomador: {
+    nome: string;
+    cpf?: string;
+    cnpj?: string;
+    email?: string;
+  };
+  servico: {
+    codigo: string;
+    descricao: string;
+  };
+  valores: {
+    total: number;
+    aliquotaIss: number;
+  };
+};
+
+export type EmitNfseResult = {
+  externalInvoiceId: string;
+  status: "queued" | "processing";
+};
+
+export type InvoiceStatusResult = {
+  status: "queued" | "processing" | "issued" | "error" | "cancelled";
+  nfseNumber?: string | null;
+  nfseAccessKey?: string | null;
+  issuedAt?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  pdfUrl?: string | null;
+  xmlUrl?: string | null;
+};
+
+export type NotaasWebhookEvent =
+  | {
+      event: "nfse.issued";
+      deliveryId: string;
+      data: { invoiceId: string; chNFSe?: string; nNFSe?: string };
+    }
+  | {
+      event: "nfse.error";
+      deliveryId: string;
+      data: { invoiceId: string; errorCode?: string; errorMessage?: string };
+    }
+  | {
+      event: "nfse.documents_ready";
+      deliveryId: string;
+      data: {
+        invoiceId: string;
+        pdfUrl?: string;
+        xmlUrl?: string;
+      };
+    }
+  | {
+      event: "nfse.cancelled";
+      deliveryId: string;
+      data: { invoiceId: string };
+    };
+
+export interface FiscalProvider {
+  readonly name: "notaas" | "focus";
+  emitNfse(payload: NotaasEmitPayload, idempotencyKey: string): Promise<EmitNfseResult>;
+  getInvoiceStatus(externalInvoiceId: string): Promise<InvoiceStatusResult>;
+  parseWebhook(rawBody: string, headers: Record<string, string | null>): NotaasWebhookEvent | null;
+}

@@ -1,28 +1,14 @@
 import type { NextRequest } from "next/server";
 import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
 import {
+  serializeAppointmentRow,
+  serializeSuggestedSlots,
+} from "@/lib/api-v1/serialize-appointment";
+import {
   createAppointmentForUser,
   listAppointmentsInRangeForUser,
 } from "@/server/services/appointments";
 import { API_V1_READ_RATE_LIMIT, API_V1_WRITE_RATE_LIMIT } from "@/lib/rate-limit";
-
-function serializeAppointment(row: {
-  id: string;
-  patientId: string;
-  patientName: string;
-  startAt: Date;
-  endAt: Date;
-  status: string;
-  title: string | null;
-  timezoneAtBooking: string;
-  source: string;
-}) {
-  return {
-    ...row,
-    startAt: row.startAt.toISOString(),
-    endAt: row.endAt.toISOString(),
-  };
-}
 
 /** Lista marcações no intervalo [start, end) — query: ?start=ISO&end=ISO */
 export async function GET(request: NextRequest) {
@@ -48,7 +34,7 @@ export async function GET(request: NextRequest) {
   }
 
   return apiV1Ok({
-    appointments: (result.data ?? []).map(serializeAppointment),
+    appointments: (result.data ?? []).map(serializeAppointmentRow),
   });
 }
 
@@ -74,6 +60,9 @@ export async function POST(request: NextRequest) {
       result.suggestedSlots ? "SCHEDULE_CONFLICT" : "AGENDA_CREATE_FAILED",
       result.error,
       result.suggestedSlots ? 409 : 400,
+      result.suggestedSlots
+        ? { suggestedSlots: serializeSuggestedSlots(result.suggestedSlots) }
+        : undefined,
     );
   }
 

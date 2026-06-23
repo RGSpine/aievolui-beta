@@ -1,4 +1,5 @@
 import { createClient, type Session } from "@supabase/supabase-js";
+import { registerMobileAccessSession, releaseMobileAccessSession } from "@/lib/access-session";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/config";
 import { chunkedSecureStorage } from "@/lib/secure-storage-chunked";
 
@@ -32,10 +33,12 @@ export async function signIn(email: string, password: string) {
     password,
   });
   if (error) throw error;
+  await registerMobileAccessSession();
   return data.session;
 }
 
 export async function signOut() {
+  await releaseMobileAccessSession();
   await getSupabase().auth.signOut();
 }
 

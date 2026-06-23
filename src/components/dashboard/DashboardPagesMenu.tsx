@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { logoutAction } from "@/app/actions/auth";
+import { releaseAccessSessionClient } from "@/lib/access-session-client";
 import { toast } from "sonner";
 import {
   DASHBOARD_NAV_PAGES,
@@ -62,6 +63,7 @@ export function DashboardPagesMenu() {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
     try {
+      await releaseAccessSessionClient();
       const result = await logoutAction();
       if (result.success) {
         close();

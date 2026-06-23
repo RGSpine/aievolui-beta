@@ -14,6 +14,7 @@ import {
   resolveTransactionFiscalStatus,
   type ResolvedFiscalStatus,
 } from "@/lib/fiscal/transaction-fiscal-status";
+import { buildNfseEmitPayload } from "@/lib/fiscal/build-nfse-payload";
 import { fiscalExportBatchSchema } from "@/lib/fiscal/validation";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
@@ -62,8 +63,12 @@ export async function listFiscalTransactions(input: {
       select: {
         fiscalRegime: true,
         professionalCpf: true,
+        professionalCnpj: true,
         carneLeaoOccupationCode: true,
         councilNumber: true,
+        nfseServiceCode: true,
+        nfseIssAliquotaPercent: true,
+        profession: true,
       },
     }),
     prisma.financialTransaction.findMany({
@@ -88,6 +93,14 @@ export async function listFiscalTransactions(input: {
             cpf: true,
             payerCpf: true,
             fiscalDataConsentAt: true,
+          },
+        },
+        fiscalDocument: {
+          select: {
+            status: true,
+            nfseNumber: true,
+            pdfUrl: true,
+            errorMessage: true,
           },
         },
       },
@@ -130,6 +143,7 @@ export async function listFiscalTransactions(input: {
       },
       professional,
       tx.patient,
+      tx.fiscalDocument?.status ?? null,
     );
 
     return {
@@ -180,8 +194,12 @@ export async function exportReceitaSaudeCsv(input: unknown): Promise<
     select: {
       fiscalRegime: true,
       professionalCpf: true,
+      professionalCnpj: true,
       carneLeaoOccupationCode: true,
       councilNumber: true,
+      nfseServiceCode: true,
+      nfseIssAliquotaPercent: true,
+      profession: true,
     },
   });
   if (!professional?.professionalCpf || !professional.carneLeaoOccupationCode) {
@@ -329,16 +347,44 @@ export async function previewNfseForTransaction(
   const userId = await getAuthenticatedUserId();
   if (!userId) return { success: false, error: "Não autenticado." };
 
-  const tx = await prisma.financialTransaction.findFirst({
-    where: { id: transactionId, professionalUserId: userId, kind: "INCOME" },
-    select: {
-      amountCents: true,
-      occurredAt: true,
-      description: true,
-      patient: { select: { name: true, cpf: true, fiscalDataConsentAt: true } },
-    },
-  });
+  const [tx, professional] = await Promise.all([
+    prisma.financialTransaction.findFirst({
+      where: { id: transactionId, professionalUserId: userId, kind: "INCOME" },
+      select: {
+        amountCents: true,
+        occurredAt: true,
+        description: true,
+        patient: { select: { name: true, cpf: true, fiscalDataConsentAt: true } },
+      },
+    }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        profession: true,
+        nfseServiceCode: true,
+        nfseIssAliquotaPercent: true,
+      },
+    }),
+  ]);
   if (!tx?.patient) return { success: false, error: "Receita ou paciente não encontrado." };
+  if (!professional) return { success: false, error: "Usuário não encontrado." };
+
+  let payloadPreview: ReturnType<typeof buildNfseEmitPayload> | null = null;
+  if (tx.patient.cpf) {
+    try {
+      payloadPreview = buildNfseEmitPayload({
+        patientName: tx.patient.name,
+        patientCpf: tx.patient.cpf,
+        amountCents: tx.amountCents,
+        description: tx.description,
+        profession: professional.profession,
+        nfseServiceCode: professional.nfseServiceCode,
+        nfseIssAliquotaPercent: professional.nfseIssAliquotaPercent,
+      });
+    } catch {
+      payloadPreview = null;
+    }
+  }
 
   return {
     success: true,
@@ -348,12 +394,13 @@ export async function previewNfseForTransaction(
         nome: tx.patient.name,
       },
       servico: {
-        descricao: tx.description ?? "Serviços de saúde",
+        descricao: payloadPreview?.servico.descricao ?? tx.description ?? "Serviços de saúde",
         valorReais: tx.amountCents / 100,
         dataPagamento: tx.occurredAt.toISOString().slice(0, 10),
       },
-      observacao:
-        "Pré-visualização apenas — emissão NFS-e automática disponível em versão futura (Fase 1).",
+      observacao: payloadPreview
+        ? `Código serviço: ${payloadPreview.servico.codigo} · ISS ${payloadPreview.valores.aliquotaIss}%`
+        : "Complete CPF do paciente e dados NFS-e no perfil para pré-visualização completa.",
     },
   };
 }

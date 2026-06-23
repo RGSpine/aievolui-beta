@@ -12,6 +12,7 @@ import {
   CARNE_LEAO_OCCUPATION_OPTIONS,
   resolveCarneLeaoOccupationCode,
 } from "@/lib/fiscal/carne-leao-occupation";
+import { resolveDefaultNfseServiceCode } from "@/lib/fiscal/nfse-service-codes";
 import { formatCnpjInput, formatCpfInput } from "@/lib/fiscal/validation";
 import type { FiscalRegime } from "@prisma/client";
 
@@ -26,6 +27,8 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
   const [cpf, setCpf] = useState("");
   const [cnpj, setCnpj] = useState("");
   const [occupationCode, setOccupationCode] = useState("");
+  const [nfseServiceCode, setNfseServiceCode] = useState("");
+  const [nfseIssAliquotaPercent, setNfseIssAliquotaPercent] = useState("2");
   const [cpfMasked, setCpfMasked] = useState("—");
 
   useEffect(() => {
@@ -41,6 +44,16 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
             resolveCarneLeaoOccupationCode(profession, null) ??
             "",
         );
+        setNfseServiceCode(
+          res.data.nfseServiceCode ??
+            resolveDefaultNfseServiceCode(profession, null) ??
+            "",
+        );
+        setNfseIssAliquotaPercent(
+          res.data.nfseIssAliquotaPercent != null
+            ? String(res.data.nfseIssAliquotaPercent)
+            : "2",
+        );
       } finally {
         setLoading(false);
       }
@@ -52,7 +65,11 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
       const auto = resolveCarneLeaoOccupationCode(profession, null);
       if (auto) setOccupationCode(auto);
     }
-  }, [regime, profession, occupationCode]);
+    if ((regime === "PJ_SIMPLES" || regime === "PJ_PRESUMIDO") && !nfseServiceCode) {
+      const auto = resolveDefaultNfseServiceCode(profession, null);
+      if (auto) setNfseServiceCode(auto);
+    }
+  }, [regime, profession, occupationCode, nfseServiceCode]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -63,6 +80,8 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
         professionalCpf: cpf,
         professionalCnpj: cnpj,
         carneLeaoOccupationCode: occupationCode,
+        nfseServiceCode,
+        nfseIssAliquotaPercent: Number.parseFloat(nfseIssAliquotaPercent),
       });
       if (!res.success) {
         toast.error(res.error);
@@ -95,8 +114,9 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              O AI.Evolui prepara exportação para Receita Saúde (PF) ou NFS-e (PJ).{" "}
-              <strong>Não substitui contador</strong> nem emite documento fiscal automaticamente nesta versão.
+              O AI.Evolui prepara exportação para Receita Saúde (PF) ou emissão de NFS-e (PJ).{" "}
+              <strong>Não substitui contador</strong> — valide códigos de serviço e alíquota ISS com
+              seu contador.
             </p>
 
             <fieldset className="space-y-2">
@@ -158,20 +178,50 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
             )}
 
             {isPj && (
-              <div className="space-y-2">
-                <Label htmlFor="fiscal-cnpj">CNPJ do consultório</Label>
-                <Input
-                  id="fiscal-cnpj"
-                  inputMode="numeric"
-                  placeholder="00.000.000/0000-00"
-                  value={cnpj}
-                  onChange={(e) => setCnpj(formatCnpjInput(e.target.value))}
-                  autoComplete="off"
-                />
-                <p className="text-xs text-amber-700 dark:text-amber-400">
-                  Emissão automática de NFS-e — em breve (Fase 1). Por agora use a pré-visualização no financeiro.
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="fiscal-cnpj">CNPJ do consultório</Label>
+                  <Input
+                    id="fiscal-cnpj"
+                    inputMode="numeric"
+                    placeholder="00.000.000/0000-00"
+                    value={cnpj}
+                    onChange={(e) => setCnpj(formatCnpjInput(e.target.value))}
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="fiscal-nfse-code">Código de serviço NFS-e (LC 116)</Label>
+                    <Input
+                      id="fiscal-nfse-code"
+                      placeholder="04.01"
+                      value={nfseServiceCode}
+                      onChange={(e) => setNfseServiceCode(e.target.value)}
+                      autoComplete="off"
+                    />
+                    <p className="text-xs text-slate-500">
+                      Sugestão por profissão — confirme com o contador e prefeitura.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="fiscal-iss">Alíquota ISS (%)</Label>
+                    <Input
+                      id="fiscal-iss"
+                      type="number"
+                      min={0}
+                      max={20}
+                      step={0.01}
+                      value={nfseIssAliquotaPercent}
+                      onChange={(e) => setNfseIssAliquotaPercent(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-slate-500">
+                  Com CNPJ e dados acima, emita NFS-e por receita em Consultório Financeiro → Documentação
+                  fiscal.
                 </p>
-              </div>
+              </>
             )}
 
             <Button type="submit" disabled={saving} className="gap-2">
