@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { enforceRateLimit, JOB_POLL_RATE_LIMIT } from "@/lib/rate-limit";
+import { maybeKickStaleQueuedEvolutionJob } from "@/lib/evolution-job-worker";
 import { prisma } from "@/lib/prisma";
 import { getEvolutionJobForUser } from "@/server/services/evolution-jobs";
 
@@ -43,6 +44,10 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     if (!job.ok) {
       const status = job.reason === "invalid_id" ? 400 : 404;
       return NextResponse.json({ error: job.message }, { status });
+    }
+
+    if (job.payload.status === "QUEUED" || job.payload.status === "PROCESSING") {
+      maybeKickStaleQueuedEvolutionJob(job.jobId, job.payload.status, job.createdAt);
     }
 
     return NextResponse.json(job.payload);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo, Suspense } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, X, Wand2, Upload, Lightbulb, Users, LayoutDashboard, CalendarDays, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,21 @@ import {
   stopMediaRecorderSafely,
 } from "@/lib/media-recorder-safe";
 import { cn } from "@/lib/utils";
-import { pollEvolutionJobUntilDone } from "@/lib/evolution-async-client";
+import {
+  resolveEvolutionJobResult,
+  isEvolutionPollTimeoutError,
+  pollEvolutionJobUntilDone,
+} from "@/lib/evolution-async-client";
+import {
+  dismissEvolutionJobId,
+} from "@/lib/evolution-job-dismissed";
+import {
+  clearPendingEvolutionJob,
+  loadPendingEvolutionJob,
+  savePendingEvolutionJob,
+  type EvolutionPendingJobSource,
+} from "@/lib/evolution-pending-job";
+import { requestScreenWakeLock, type ScreenWakeLockHandle } from "@/lib/screen-wake-lock";
 import { hasUsableEvolutionTranscription } from "@/lib/evolution-long-audio";
 import { uploadEvolutionAudioBlob } from "@/lib/uploads/direct-upload-client";
 import {
@@ -230,6 +244,10 @@ function NewEvolutionPage() {
   const [examsText, setExamsText] = useState("");
   const [rawTranscription, setRawTranscription] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [recoverableJobId, setRecoverableJobId] = useState<string | null>(null);
+  const [isRecoveringJob, setIsRecoveringJob] = useState(false);
+  const [recoverableJobSource, setRecoverableJobSource] =
+    useState<EvolutionPendingJobSource>("main");
   const [isExamsOnlyMode, setIsExamsOnlyMode] = useState(false); // Para mensagem de processamento
   const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
   const finalTranscriptRef = useRef("");
@@ -439,6 +457,9 @@ function NewEvolutionPage() {
   /** Quando true, o próximo `onstop` do MediaRecorder principal só limpa o stream e volta à tela inicial — sem `processAudio`. */
   const discardMainRecordingRef = useRef(false);
   const processAbortRef = useRef<AbortController | null>(null);
+  const recoveryAbortRef = useRef<AbortController | null>(null);
+  const userCancelledProcessingRef = useRef(false);
+  const wakeLockRef = useRef<ScreenWakeLockHandle | null>(null);
   /** Idem para o gravador de áudio adicional no formulário (merge). */
   const discardAdditionalRecordingRef = useRef(false);
   /** Permite retentativas da Web Speech só enquanto a gravação principal está ativa. */
@@ -460,12 +481,28 @@ function NewEvolutionPage() {
     });
   }, []);
 
+  const releaseScreenWakeLock = useCallback(async () => {
+    const handle = wakeLockRef.current;
+    wakeLockRef.current = null;
+    if (handle) {
+      await handle.release();
+    }
+  }, []);
+
+  const acquireScreenWakeLock = useCallback(async () => {
+    await releaseScreenWakeLock();
+    wakeLockRef.current = await requestScreenWakeLock();
+  }, [releaseScreenWakeLock]);
+
   useEffect(() => {
     return () => {
+      userCancelledProcessingRef.current = false;
       processAbortRef.current?.abort();
+      recoveryAbortRef.current?.abort();
       dismissAllEvolutionUploadToasts();
+      void releaseScreenWakeLock();
     };
-  }, []);
+  }, [releaseScreenWakeLock]);
 
   const maxAudioMinutesForTips = useMemo(() => {
     if (!Number.isFinite(maxAudioSeconds)) return Number.POSITIVE_INFINITY;
@@ -485,6 +522,14 @@ function NewEvolutionPage() {
   const additionalFinalTranscriptRef = useRef("");
   const [isProcessingAdditional, setIsProcessingAdditional] = useState(false);
   const [isRevisingWithAI, setIsRevisingWithAI] = useState(false);
+
+  useEffect(() => {
+    if (!isProcessing && !isProcessingAdditional) {
+      void releaseScreenWakeLock();
+      return;
+    }
+    void acquireScreenWakeLock();
+  }, [isProcessing, isProcessingAdditional, acquireScreenWakeLock, releaseScreenWakeLock]);
   const [additionalExamFiles, setAdditionalExamFiles] = useState<File[]>([]);
   const [attachFileInputKey, setAttachFileInputKey] = useState(0);
 
@@ -952,9 +997,213 @@ function NewEvolutionPage() {
     });
   };
 
+  const applyMainEvolutionFromApi = useCallback((data: EvolutionApiSuccess) => {
+    requireEvolutionTranscription(data);
+    setPatientData((prev) => ({
+      ...prev,
+      nome: cameFromPatientPage.current && prev.nome ? prev.nome : data.nome || prev.nome,
+      idade: cameFromPatientPage.current && prev.idade ? prev.idade : data.idade || prev.idade,
+      dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
+      queixa: data.queixa || prev.queixa,
+      diagnostico:
+        cameFromPatientPage.current && prev.diagnostico
+          ? prev.diagnostico
+          : data.diagnostico || prev.diagnostico,
+      conduta: data.conduta || prev.conduta,
+    }));
+    setTranscription(evolutionTranscriptionFromApi(data));
+    setExamsText(data.examsAnalysis || "");
+    evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
+    setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+    setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+    setIsProcessing(false);
+    setState("review");
+    setStep("form");
+    const nomeFinal =
+      cameFromPatientPage.current && patientData.nome ? patientData.nome : data.nome || patientData.nome;
+    checkSimilarPatients(nomeFinal);
+  }, [patientData.nome]);
+
+  const applyAdditionalEvolutionFromApi = useCallback((data: EvolutionApiSuccess) => {
+    requireEvolutionTranscription(data);
+    setPatientData((prev) => ({
+      ...prev,
+      nome: prev.nome || data.nome || "",
+      idade: prev.idade || data.idade || "",
+      dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
+      queixa: prev.queixa || data.queixa || "",
+      diagnostico: prev.diagnostico || data.diagnostico || "",
+      conduta: prev.conduta || data.conduta || "",
+    }));
+    const newTranscription = evolutionTranscriptionFromApi(data);
+    if (newTranscription) {
+      setTranscription((prev) => {
+        if (!prev?.trim()) return newTranscription;
+        const prevHead = prev.trim().slice(0, 180);
+        if (prevHead && newTranscription.includes(prevHead)) {
+          return newTranscription;
+        }
+        return `${prev}\n\n--- Informações adicionais (áudio) ---\n\n${newTranscription}`;
+      });
+    }
+    evolutionExtrasRef.current = applyEvolutionArtifactsFromApi({
+      clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
+      professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
+      patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
+    });
+    setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+    setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+    setAdditionalRawTranscription("");
+  }, []);
+
+  const resumeEvolutionJob = useCallback(
+    async (
+      jobId: string,
+      source: EvolutionPendingJobSource,
+      externalSignal?: AbortSignal,
+    ) => {
+      setRecoverableJobId(null);
+      setIsRecoveringJob(true);
+      recoveryAbortRef.current?.abort();
+      const ownedController = externalSignal ? null : new AbortController();
+      if (ownedController) {
+        recoveryAbortRef.current = ownedController;
+      }
+      const signal = externalSignal ?? ownedController!.signal;
+
+      if (source === "main") {
+        setIsExamsOnlyMode(false);
+        setIsProcessing(true);
+        setState("processing");
+      } else {
+        setIsProcessingAdditional(true);
+      }
+
+      try {
+        const polled = await resolveEvolutionJobResult(jobId, signal);
+        if (signal.aborted) return;
+        clearPendingEvolutionJob();
+        dismissEvolutionJobId(jobId);
+        const data = polled as EvolutionApiSuccess;
+        if (source === "main") {
+          applyMainEvolutionFromApi(data);
+          toast.success("Evolução recuperada com sucesso!");
+        } else {
+          applyAdditionalEvolutionFromApi(data);
+          setIsProcessingAdditional(false);
+          toast.success("Áudio adicional recuperado!");
+        }
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          if (!userCancelledProcessingRef.current) {
+            if (source === "main") {
+              setIsProcessing(false);
+              setState("initial");
+            } else {
+              setIsProcessingAdditional(false);
+            }
+            setRecoverableJobId(jobId);
+            setRecoverableJobSource(source);
+          }
+          return;
+        }
+        if (isEvolutionPollTimeoutError(error)) {
+          setRecoverableJobId(error.jobId);
+          setRecoverableJobSource(source);
+          if (source === "main") {
+            setIsProcessing(false);
+            setState("initial");
+          } else {
+            setIsProcessingAdditional(false);
+          }
+          toast.warning("Ainda processando no servidor", {
+            description:
+              "O áudio continua na fila. Toque em «Recuperar evolução» ou volte a esta página em alguns minutos.",
+            duration: 14_000,
+          });
+          return;
+        }
+        clearPendingEvolutionJob();
+        const msg = error instanceof Error ? error.message : "Erro ao recuperar evolução.";
+        if (source === "main") {
+          setIsProcessing(false);
+          setState("initial");
+          toast.error(msg);
+        } else {
+          setIsProcessingAdditional(false);
+          toast.error(msg);
+        }
+      } finally {
+        setIsRecoveringJob(false);
+        if (ownedController && recoveryAbortRef.current === ownedController) {
+          recoveryAbortRef.current = null;
+        }
+      }
+    },
+    [applyAdditionalEvolutionFromApi, applyMainEvolutionFromApi],
+  );
+
+  useEffect(() => {
+    let recoverJobId = searchParams.get("recoverJobId");
+    if (!recoverJobId && typeof window !== "undefined") {
+      recoverJobId = new URLSearchParams(window.location.search).get("recoverJobId");
+    }
+
+    const pending = recoverJobId ? null : loadPendingEvolutionJob();
+    const jobId = recoverJobId ?? pending?.jobId;
+    if (!jobId) return;
+
+    const source: EvolutionPendingJobSource =
+      recoverJobId != null ? "main" : (pending?.source ?? "main");
+
+    if (recoverJobId) {
+      savePendingEvolutionJob({
+        jobId: recoverJobId,
+        createdAt: pending?.createdAt ?? new Date().toISOString(),
+        patientId: activePatientId ?? linkedPatientIdRef.current,
+        source: "main",
+      });
+    }
+
+    const ac = new AbortController();
+    void resumeEvolutionJob(jobId, source, ac.signal);
+
+    return () => {
+      ac.abort();
+    };
+  }, [resumeEvolutionJob, searchParams, activePatientId]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      const pending = loadPendingEvolutionJob();
+      if (!pending) return;
+      if (isProcessing || isProcessingAdditional) return;
+      void resolveEvolutionJobResult(pending.jobId)
+        .then((result) => {
+          dismissEvolutionJobId(pending.jobId);
+          clearPendingEvolutionJob();
+          if (pending.source === "main") {
+            applyMainEvolutionFromApi(result as EvolutionApiSuccess);
+          } else {
+            applyAdditionalEvolutionFromApi(result as EvolutionApiSuccess);
+          }
+          toast.success("Evolução recuperada!");
+        })
+        .catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [isProcessing, isProcessingAdditional, applyMainEvolutionFromApi, applyAdditionalEvolutionFromApi]);
+
   const cancelProcessing = () => {
+    userCancelledProcessingRef.current = true;
     processAbortRef.current?.abort();
+    recoveryAbortRef.current?.abort();
     processAbortRef.current = null;
+    recoveryAbortRef.current = null;
+    clearPendingEvolutionJob();
+    setRecoverableJobId(null);
     evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_MAIN);
     setIsProcessing(false);
     setIsExamsOnlyMode(false);
@@ -965,6 +1214,7 @@ function NewEvolutionPage() {
   };
 
   const processAudio = async (audioBlob: Blob, audioDurationSec?: number) => {
+    userCancelledProcessingRef.current = false;
     setIsExamsOnlyMode(false);
     processAbortRef.current?.abort();
     dismissAllEvolutionUploadToasts();
@@ -1010,33 +1260,21 @@ function NewEvolutionPage() {
         if (!jobId) {
           throw new Error("Job assíncrono não retornou identificador.");
         }
+        savePendingEvolutionJob({
+          jobId,
+          createdAt: new Date().toISOString(),
+          patientId: activePatientId ?? linkedPatientIdRef.current,
+          source: "main",
+        });
+        setRecoverableJobId(null);
         toast.info("Áudio longo enviado", {
-          description: "Processando em segundo plano. Aguarde alguns instantes.",
+          description: "Processando em segundo plano. Mantenha esta aba aberta ou use «Recuperar evolução» se sair.",
         });
         const asyncResult = (await pollEvolutionJobUntilDone(jobId, signal)) as EvolutionApiSuccess;
         if (signal.aborted) return;
-        const data = asyncResult;
-        requireEvolutionTranscription(data);
-
-        setPatientData(prev => ({
-          ...prev,
-          nome: (cameFromPatientPage.current && prev.nome) ? prev.nome : (data.nome || prev.nome),
-          idade: (cameFromPatientPage.current && prev.idade) ? prev.idade : (data.idade || prev.idade),
-          dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
-          queixa: data.queixa || prev.queixa,
-          diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
-          conduta: data.conduta || prev.conduta
-        }));
-        setTranscription(evolutionTranscriptionFromApi(data));
-        setExamsText(data.examsAnalysis || "");
-        evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
-        setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-        setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
-        setIsProcessing(false);
-        setState("review");
-        setStep('form');
-        const nomeFinal = (cameFromPatientPage.current && patientData.nome) ? patientData.nome : (data.nome || patientData.nome);
-        checkSimilarPatients(nomeFinal);
+        clearPendingEvolutionJob();
+        dismissEvolutionJobId(jobId);
+        applyMainEvolutionFromApi(asyncResult);
         return;
       }
       
@@ -1056,6 +1294,7 @@ function NewEvolutionPage() {
       }
 
       requireEvolutionTranscription(data as EvolutionApiSuccess);
+      clearPendingEvolutionJob();
 
       // Preencher automaticamente os campos estruturados
       // Se veio da página de um paciente, preservar nome/idade/diagnóstico já preenchidos
@@ -1092,11 +1331,24 @@ function NewEvolutionPage() {
         return;
       }
       console.error(error);
+      if (isEvolutionPollTimeoutError(error)) {
+        setRecoverableJobId(error.jobId);
+        setRecoverableJobSource("main");
+        setIsProcessing(false);
+        setState("initial");
+        toast.warning("Ainda processando no servidor", {
+          description:
+            "O tempo de espera deste navegador acabou (~20 min), mas o áudio pode continuar na fila. Toque em «Recuperar evolução» abaixo ou recarregue esta página.",
+          duration: 16_000,
+        });
+        return;
+      }
+      clearPendingEvolutionJob();
       const msg =
         error instanceof Error ? error.message : "Erro ao processar áudio.";
       toast.error(msg, {
         description:
-          "Áudio longo pode demorar vários minutos. Se viu limite de espera, o servidor pode ainda estar a processar.",
+          "Áudio longo pode demorar vários minutos. Se viu limite de espera, use «Recuperar evolução».",
         duration: 12_000,
       });
       setIsProcessing(false);
@@ -1514,41 +1766,18 @@ function NewEvolutionPage() {
         if (!jobId) {
           throw new Error("Job assíncrono não retornou identificador.");
         }
+        savePendingEvolutionJob({
+          jobId,
+          createdAt: new Date().toISOString(),
+          patientId: activePatientId ?? linkedPatientIdRef.current,
+          source: "additional",
+        });
         toast.info("Áudio adicional longo enviado", {
-          description: "A IA está processando em segundo plano.",
+          description: "Processando em segundo plano. Mantenha esta aba aberta ou use «Recuperar evolução».",
         });
         const data = (await pollEvolutionJobUntilDone(jobId)) as EvolutionApiSuccess;
-        requireEvolutionTranscription(data);
-        setPatientData(prev => ({
-          ...prev,
-          nome: prev.nome || data.nome || "",
-          idade: prev.idade || data.idade || "",
-          dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
-          queixa: prev.queixa || data.queixa || "",
-          diagnostico: prev.diagnostico || data.diagnostico || "",
-          conduta: prev.conduta || data.conduta || ""
-        }));
-        const newTranscription = evolutionTranscriptionFromApi(data);
-        if (newTranscription) {
-          setTranscription((prev) => {
-            if (!prev?.trim()) return newTranscription;
-            // Se o modelo devolveu o texto completo mesclado, substitui (evita duplicação).
-            const prevHead = prev.trim().slice(0, 180);
-            if (prevHead && newTranscription.includes(prevHead)) {
-              return newTranscription;
-            }
-            // Fallback: quando vier apenas o delta, mantém comportamento de append.
-            return `${prev}\n\n--- Informações adicionais (áudio) ---\n\n${newTranscription}`;
-          });
-        }
-        evolutionExtrasRef.current = applyEvolutionArtifactsFromApi({
-          clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
-          professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
-          patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
-        });
-        setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-        setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
-        setAdditionalRawTranscription("");
+        clearPendingEvolutionJob();
+        applyAdditionalEvolutionFromApi(data);
         toast.success("Áudio processado!", {
           description: "As informações foram adicionadas à evolução.",
         });
@@ -1603,6 +1832,16 @@ function NewEvolutionPage() {
       });
     } catch (error) {
       console.error(error);
+      if (isEvolutionPollTimeoutError(error)) {
+        setRecoverableJobId(error.jobId);
+        setRecoverableJobSource("additional");
+        toast.warning("Áudio adicional ainda em processamento", {
+          description: "Use «Recuperar evolução» quando o servidor terminar.",
+          duration: 14_000,
+        });
+        return;
+      }
+      clearPendingEvolutionJob();
       toast.error(
         error instanceof Error ? error.message : "Erro ao processar áudio adicional",
         { duration: 12_000 },
@@ -1932,6 +2171,35 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             />
           )}
 
+          {recoverableJobId && !isProcessing && !isProcessingAdditional && (
+            <Card className="mb-6 w-full border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40">
+              <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <p className="font-medium text-amber-950 dark:text-amber-100">
+                    Evolução por áudio em processamento ou pronta para recuperar
+                  </p>
+                  <p className="text-sm text-amber-900/80 dark:text-amber-200/80">
+                    Se você saiu desta página ou o tempo de espera acabou, o servidor pode ainda estar
+                    processando ou já ter terminado. Toque abaixo para verificar e carregar o resultado.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  className="shrink-0 gap-2 bg-amber-600 text-white hover:bg-amber-700"
+                  onClick={() =>
+                    void resumeEvolutionJob(
+                      recoverableJobId,
+                      recoverableJobSource,
+                    )
+                  }
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden />
+                  Recuperar evolução
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
           {activePatientId && (
             <CopyLastEvolutionPanel
               patientId={activePatientId}
@@ -2248,14 +2516,26 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 <Loader2 className="h-16 w-16 animate-spin text-sky-500" />
                 <div className="text-center space-y-2">
                   <p className="text-slate-700 dark:text-slate-300 font-medium text-lg">
-                    {isExamsOnlyMode 
-                      ? "Analisando exames e gerando evolução..." 
-                      : "Processando, limpando e estruturando os dados..."}
+                    {isRecoveringJob
+                      ? "Recuperando evolução pronta…"
+                      : isExamsOnlyMode
+                        ? "Analisando exames e gerando evolução..."
+                        : "Processando, limpando e estruturando os dados..."}
                   </p>
                   <p className="text-slate-500 dark:text-slate-400 text-sm">
                     {isExamsOnlyMode 
                       ? "A IA está lendo e extraindo informações dos arquivos anexados" 
                       : "A IA está analisando o áudio e organizando as informações"}
+                  </p>
+                </div>
+                <div
+                  className="w-full max-w-lg rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-left text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                  role="status"
+                >
+                  <p className="font-medium">Mantenha esta aba aberta</p>
+                  <p className="mt-1 text-amber-900/90 dark:text-amber-200/90">
+                    Consultas longas podem levar vários minutos. Evite fechar o navegador ou mudar de
+                    app — se precisar sair, você poderá usar «Recuperar evolução» ao voltar a esta página.
                   </p>
                 </div>
                 <Button

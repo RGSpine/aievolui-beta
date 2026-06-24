@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { after } from "next/server";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import {
@@ -167,7 +168,12 @@ export async function tryProcessQueuedEvolutionJobInline(
  */
 export function kickEvolutionWorkerBestEffort(): void {
   const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) return;
+  if (!secret) {
+    logger.warn("kickEvolutionWorkerBestEffort: CRON_SECRET ausente — worker HTTP não disparado", {
+      feature: "evolution-job-worker",
+    });
+    return;
+  }
 
   let origin = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") ?? "";
   const vercelUrl = process.env.VERCEL_URL?.trim();
@@ -179,7 +185,12 @@ export function kickEvolutionWorkerBestEffort(): void {
     const port = process.env.PORT?.trim() || "3000";
     origin = `http://127.0.0.1:${port}`;
   }
-  if (!origin) return;
+  if (!origin) {
+    logger.warn("kickEvolutionWorkerBestEffort: origem indisponível (NEXT_PUBLIC_APP_URL / VERCEL_URL)", {
+      feature: "evolution-job-worker",
+    });
+    return;
+  }
 
   void fetch(`${origin}/api/cron/evolution-jobs`, {
     method: "GET",
@@ -191,5 +202,49 @@ export function kickEvolutionWorkerBestEffort(): void {
       origin,
       error: err instanceof Error ? err.message : String(err),
     });
+  });
+}
+
+const staleKickLastAt = new Map<string, number>();
+
+/**
+ * Se o job continua QUEUED além do limiar, re-dispara o worker (debounce 60s por job).
+ */
+export function maybeKickStaleQueuedEvolutionJob(
+  jobId: string,
+  status: string,
+  createdAt: Date,
+): void {
+  if (status !== "QUEUED") return;
+  const ageMs = Date.now() - createdAt.getTime();
+  if (ageMs < 30_000) return;
+  const last = staleKickLastAt.get(jobId) ?? 0;
+  if (Date.now() - last < 60_000) return;
+  staleKickLastAt.set(jobId, Date.now());
+  logger.info("maybeKickStaleQueuedEvolutionJob: re-kick worker", {
+    feature: "evolution-job-worker",
+    jobId,
+    ageSec: Math.round(ageMs / 1000),
+  });
+  kickEvolutionWorkerBestEffort();
+}
+
+/**
+ * Após responder 202 ao cliente, processa o job inline (Fluid Compute / `after`)
+ * e mantém kick HTTP como reserva.
+ */
+export function scheduleEvolutionJobProcessing(jobId: string): void {
+  kickEvolutionWorkerBestEffort();
+  after(async () => {
+    try {
+      await tryProcessQueuedEvolutionJobInline(jobId);
+    } catch (err) {
+      logger.warn("scheduleEvolutionJobProcessing: inline falhou; kick de reserva", {
+        feature: "evolution-job-worker",
+        jobId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      kickEvolutionWorkerBestEffort();
+    }
   });
 }

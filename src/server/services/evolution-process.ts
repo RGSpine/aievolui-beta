@@ -15,8 +15,7 @@ import {
   shouldUseAsyncAudioMode,
 } from "@/lib/evolution-hybrid";
 import {
-  kickEvolutionWorkerBestEffort,
-  tryProcessQueuedEvolutionJobInline,
+  scheduleEvolutionJobProcessing,
 } from "@/lib/evolution-job-worker";
 import {
   downloadDirectUpload,
@@ -314,17 +313,7 @@ export async function processEvolutionFormData(
       select: { id: true, status: true, createdAt: true },
     });
 
-    if (process.env.NODE_ENV === "development") {
-      void tryProcessQueuedEvolutionJobInline(job.id).catch((err: unknown) => {
-        logger.error("Evolution service: processamento inline (dev) do job falhou", {
-          feature: "evolution-process",
-          jobId: job.id,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-    }
-
-    kickEvolutionWorkerBestEffort();
+    scheduleEvolutionJobProcessing(job.id);
 
     if (!process.env.CRON_SECRET?.trim()) {
       logger.warn(

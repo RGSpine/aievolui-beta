@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { Suspense } from "react";
 import { DashboardSubnavChrome } from "@/components/dashboard/DashboardSubnavChrome";
+import { EvolutionJobRecoveryBanner } from "@/components/dashboard/EvolutionJobRecoveryBanner";
 
 export default async function DashboardLayout({
   children,
@@ -32,5 +34,12 @@ export default async function DashboardLayout({
     redirect("/login?reason=blocked");
   }
 
-  return <DashboardSubnavChrome>{children}</DashboardSubnavChrome>;
+  return (
+    <DashboardSubnavChrome>
+      <Suspense fallback={null}>
+        <EvolutionJobRecoveryBanner />
+      </Suspense>
+      {children}
+    </DashboardSubnavChrome>
+  );
 }
