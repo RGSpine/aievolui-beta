@@ -25,9 +25,9 @@ function baseUrl(): string {
 
 async function notaasFetch<T>(
   path: string,
-  init: RequestInit & { idempotencyKey?: string } = {},
+  init: RequestInit & { idempotencyKey?: string; apiKey?: string } = {},
 ): Promise<T> {
-  const apiKey = getApiKey();
+  const apiKey = init.apiKey?.trim() || getApiKey();
   if (!apiKey) {
     throw new Error("NOTAAS_API_KEY não configurada no servidor.");
   }
@@ -41,8 +41,10 @@ async function notaasFetch<T>(
     headers["Idempotency-Key"] = init.idempotencyKey;
   }
 
+  const { idempotencyKey: _ik, apiKey: _ak, ...fetchInit } = init;
+
   const res = await fetch(`${baseUrl()}${path}`, {
-    ...init,
+    ...fetchInit,
     headers,
   });
 
@@ -97,7 +99,11 @@ export function isNotaasConfigured(): boolean {
 export const notaasProvider: FiscalProvider = {
   name: "notaas",
 
-  async emitNfse(payload: NotaasEmitPayload, idempotencyKey: string): Promise<EmitNfseResult> {
+  async emitNfse(
+    payload: NotaasEmitPayload,
+    idempotencyKey: string,
+    options?: { apiKey?: string },
+  ): Promise<EmitNfseResult> {
     const data = await notaasFetch<{
       invoiceId?: string;
       status?: string;
@@ -105,6 +111,7 @@ export const notaasProvider: FiscalProvider = {
       method: "POST",
       body: JSON.stringify(payload),
       idempotencyKey,
+      apiKey: options?.apiKey,
     });
 
     if (!data.invoiceId) {
@@ -117,7 +124,10 @@ export const notaasProvider: FiscalProvider = {
     };
   },
 
-  async getInvoiceStatus(externalInvoiceId: string): Promise<InvoiceStatusResult> {
+  async getInvoiceStatus(
+    externalInvoiceId: string,
+    options?: { apiKey?: string },
+  ): Promise<InvoiceStatusResult> {
     const data = await notaasFetch<{
       status?: string;
       nNFSe?: string;
@@ -127,7 +137,9 @@ export const notaasProvider: FiscalProvider = {
       errorMessage?: string;
       pdfUrl?: string;
       xmlUrl?: string;
-    }>(`/invoices/${encodeURIComponent(externalInvoiceId)}/status`);
+    }>(`/invoices/${encodeURIComponent(externalInvoiceId)}/status`, {
+      apiKey: options?.apiKey,
+    });
 
     const status = (data.status ?? "queued") as InvoiceStatusResult["status"];
     return {

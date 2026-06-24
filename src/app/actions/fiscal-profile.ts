@@ -22,6 +22,15 @@ export interface FiscalProfileData {
   profession: string | null;
   nfseServiceCode: string | null;
   nfseIssAliquotaPercent: number | null;
+  issuerRazaoSocial: string | null;
+  issuerInscricaoMunicipal: string | null;
+  issuerCodigoMunicipio: string | null;
+  issuerAddressLogradouro: string | null;
+  issuerAddressNumero: string | null;
+  issuerAddressBairro: string | null;
+  issuerAddressCidade: string | null;
+  issuerAddressUf: string | null;
+  issuerAddressCep: string | null;
 }
 
 type ActionResult<T = void> = { success: true; data?: T } | { success: false; error: string };
@@ -54,9 +63,24 @@ export async function getMyFiscalProfile(): Promise<ActionResult<FiscalProfileDa
       profession: true,
       nfseServiceCode: true,
       nfseIssAliquotaPercent: true,
+      fiscalIssuerProfile: {
+        select: {
+          razaoSocial: true,
+          inscricaoMunicipal: true,
+          codigoMunicipio: true,
+          addressLogradouro: true,
+          addressNumero: true,
+          addressBairro: true,
+          addressCidade: true,
+          addressUf: true,
+          addressCep: true,
+        },
+      },
     },
   });
   if (!user) return { success: false, error: "Usuário não encontrado." };
+
+  const issuer = user.fiscalIssuerProfile;
 
   return {
     success: true,
@@ -74,6 +98,15 @@ export async function getMyFiscalProfile(): Promise<ActionResult<FiscalProfileDa
       profession: user.profession,
       nfseServiceCode: user.nfseServiceCode,
       nfseIssAliquotaPercent: user.nfseIssAliquotaPercent,
+      issuerRazaoSocial: issuer?.razaoSocial ?? null,
+      issuerInscricaoMunicipal: issuer?.inscricaoMunicipal ?? null,
+      issuerCodigoMunicipio: issuer?.codigoMunicipio ?? null,
+      issuerAddressLogradouro: issuer?.addressLogradouro ?? null,
+      issuerAddressNumero: issuer?.addressNumero ?? null,
+      issuerAddressBairro: issuer?.addressBairro ?? null,
+      issuerAddressCidade: issuer?.addressCidade ?? null,
+      issuerAddressUf: issuer?.addressUf ?? null,
+      issuerAddressCep: issuer?.addressCep ?? null,
     },
   };
 }
@@ -97,6 +130,15 @@ export async function updateMyFiscalProfile(input: unknown): Promise<ActionResul
     carneLeaoOccupationCode,
     nfseServiceCode,
     nfseIssAliquotaPercent,
+    issuerRazaoSocial,
+    issuerInscricaoMunicipal,
+    issuerCodigoMunicipio,
+    issuerAddressLogradouro,
+    issuerAddressNumero,
+    issuerAddressBairro,
+    issuerAddressCidade,
+    issuerAddressUf,
+    issuerAddressCep,
   } = parsed.data;
 
   const user = await prisma.user.findUnique({
@@ -124,6 +166,37 @@ export async function updateMyFiscalProfile(input: unknown): Promise<ActionResul
       nfseIssAliquotaPercent: isPj ? nfseIssAliquotaPercent ?? null : null,
     },
   });
+
+  if (isPj) {
+    await prisma.fiscalIssuerProfile.upsert({
+      where: { userId },
+      create: {
+        userId,
+        razaoSocial: issuerRazaoSocial?.trim() || null,
+        inscricaoMunicipal: issuerInscricaoMunicipal?.trim() || null,
+        codigoMunicipio: issuerCodigoMunicipio?.replace(/\D/g, "").slice(0, 7) || null,
+        addressLogradouro: issuerAddressLogradouro?.trim() || null,
+        addressNumero: issuerAddressNumero?.trim() || null,
+        addressBairro: issuerAddressBairro?.trim() || null,
+        addressCidade: issuerAddressCidade?.trim() || null,
+        addressUf: issuerAddressUf?.trim().toUpperCase().slice(0, 2) || null,
+        addressCep: normalizeTaxId(issuerAddressCep),
+      },
+      update: {
+        razaoSocial: issuerRazaoSocial?.trim() || null,
+        inscricaoMunicipal: issuerInscricaoMunicipal?.trim() || null,
+        codigoMunicipio: issuerCodigoMunicipio?.replace(/\D/g, "").slice(0, 7) || null,
+        addressLogradouro: issuerAddressLogradouro?.trim() || null,
+        addressNumero: issuerAddressNumero?.trim() || null,
+        addressBairro: issuerAddressBairro?.trim() || null,
+        addressCidade: issuerAddressCidade?.trim() || null,
+        addressUf: issuerAddressUf?.trim().toUpperCase().slice(0, 2) || null,
+        addressCep: normalizeTaxId(issuerAddressCep),
+      },
+    });
+  } else {
+    await prisma.fiscalIssuerProfile.deleteMany({ where: { userId } });
+  }
 
   revalidatePath("/dashboard/profile");
   revalidatePath("/dashboard/finances");

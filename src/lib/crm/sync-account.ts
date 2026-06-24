@@ -1,0 +1,394 @@
+import {
+  CrmAhaMomentType,
+  CrmPlanChangeReason,
+  type Prisma,
+} from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { buildCrmAlertsForAccount } from "@/lib/crm/alerts";
+import { resolveCommercialStage } from "@/lib/crm/commercial-stage";
+import {
+  computeChurnRisk,
+  computeHealthBreakdown,
+  estimateLtvCents,
+} from "@/lib/crm/health-score";
+import type {
+  CrmAccountSignals,
+  CrmAhaMomentCandidate,
+  CrmFeaturesActivated,
+} from "@/lib/crm/types";
+import { comparePlanTiers, normalizePlanTier } from "@/lib/plan-tier";
+
+const AHA_PRIORITY: CrmAhaMomentType[] = [
+  "FIRST_EVOLUTION",
+  "FIRST_PATIENT",
+  "FIRST_AGENDA",
+  "FIRST_FINANCE",
+  "FIRST_CHAT",
+  "FIRST_DOCUMENT",
+];
+
+function daysBetween(from: Date, to = new Date()): number {
+  return Math.floor((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000));
+}
+
+function pickAhaMoment(candidates: CrmAhaMomentCandidate[]): {
+  ahaMomentAt: Date | null;
+  ahaMomentType: CrmAhaMomentType | null;
+} {
+  const sorted = candidates
+    .filter((c) => c.at)
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  if (sorted.length === 0) return { ahaMomentAt: null, ahaMomentType: null };
+  const first = sorted[0];
+  return { ahaMomentAt: first.at, ahaMomentType: first.type };
+}
+
+export async function ensureCrmProfile(userId: string) {
+  return prisma.crmAccountProfile.upsert({
+    where: { userId },
+    create: { userId },
+    update: {},
+  });
+}
+
+async function loadProductSignals(userId: string): Promise<CrmAccountSignals | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      phone: true,
+      profession: true,
+      plan: true,
+      planInterval: true,
+      isInfluencer: true,
+      createdAt: true,
+      currentPeriodEnd: true,
+      evolutionCount: true,
+      patientCount: true,
+      googleCalendarLastSyncedAt: true,
+    },
+  });
+  if (!user) return null;
+
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+  const [
+    firstEvolution,
+    firstPatient,
+    firstAgenda,
+    firstFinance,
+    firstChat,
+    firstDocument,
+    lastAccess,
+    lastEvolution,
+    evolutionsLast30Days,
+    totalEvolutions,
+    paidSince,
+  ] = await Promise.all([
+    prisma.evolution.findFirst({
+      where: { patient: { userId } },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    }),
+    prisma.patient.findFirst({
+      where: { userId, agendaOnly: false },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    }),
+    prisma.appointment.findFirst({
+      where: { professionalUserId: userId },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    }),
+    prisma.financialTransaction.findFirst({
+      where: { professionalUserId: userId },
+      orderBy: { occurredAt: "asc" },
+      select: { occurredAt: true },
+    }),
+    prisma.patientChatSession.findFirst({
+      where: { userId },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    }),
+    prisma.patientExam.findFirst({
+      where: { patient: { userId } },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    }),
+    prisma.userAccessSession.findFirst({
+      where: { userId },
+      orderBy: { lastSeenAt: "desc" },
+      select: { lastSeenAt: true },
+    }),
+    prisma.evolution.findFirst({
+      where: { patient: { userId } },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    }),
+    prisma.evolution.count({
+      where: {
+        patient: { userId },
+        createdAt: { gte: thirtyDaysAgo },
+      },
+    }),
+    prisma.evolution.count({
+      where: { patient: { userId } },
+    }),
+    prisma.crmPlanChangeEvent.findFirst({
+      where: {
+        profile: { userId },
+        toPlan: { not: "FREE" },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    }),
+  ]);
+
+  const firstEvolutionAt = firstEvolution?.createdAt ?? null;
+  const firstPatientAt = firstPatient?.createdAt ?? null;
+  const firstAgendaAt = firstAgenda?.createdAt ?? null;
+  const firstFinanceAt = firstFinance?.occurredAt ?? null;
+  const firstChatAt = firstChat?.createdAt ?? null;
+  const firstDocumentAt = firstDocument?.createdAt ?? null;
+
+  const lastActiveAt = [lastAccess?.lastSeenAt, lastEvolution?.createdAt, firstEvolutionAt]
+    .filter((d): d is Date => d instanceof Date)
+    .sort((a, b) => b.getTime() - a.getTime())[0] ?? user.createdAt;
+
+  const features: CrmFeaturesActivated = {
+    evolution: totalEvolutions > 0,
+    patients: user.patientCount > 0,
+    agenda: Boolean(firstAgendaAt),
+    finance: Boolean(firstFinanceAt),
+    chat: Boolean(firstChatAt),
+    documents: Boolean(firstDocumentAt),
+    googleCalendar: Boolean(user.googleCalendarLastSyncedAt),
+  };
+
+  const daysSinceActive = lastActiveAt ? daysBetween(lastActiveAt) : null;
+
+  return {
+    userId: user.id,
+    email: user.email,
+    name: user.name,
+    phone: user.phone,
+    profession: user.profession,
+    plan: user.plan,
+    planInterval: user.planInterval,
+    isInfluencer: user.isInfluencer,
+    createdAt: user.createdAt,
+    currentPeriodEnd: user.currentPeriodEnd,
+    evolutionCount: user.evolutionCount,
+    patientCount: user.patientCount,
+    googleCalendarLastSyncedAt: user.googleCalendarLastSyncedAt,
+    daysSinceSignup: daysBetween(user.createdAt),
+    daysSinceActive,
+    evolutionsLast30Days,
+    totalEvolutions,
+    features,
+    firstEvolutionAt,
+    firstPatientAt,
+    firstAgendaAt,
+    firstFinanceAt,
+    firstChatAt,
+    firstDocumentAt,
+    lastActiveAt,
+    paidSinceAt: paidSince?.createdAt ?? null,
+  };
+}
+
+async function syncAlerts(
+  profileId: string,
+  userId: string,
+  signals: CrmAccountSignals,
+) {
+  const definitions = buildCrmAlertsForAccount(signals);
+
+  for (const def of definitions) {
+    const existing = await prisma.crmAlert.findFirst({
+      where: {
+        profileId,
+        alertType: def.alertType,
+        status: { in: ["OPEN", "ACKNOWLEDGED"] },
+      },
+    });
+    if (existing) continue;
+
+    await prisma.crmAlert.create({
+      data: {
+        profileId,
+        userId,
+        alertType: def.alertType,
+        severity: def.severity,
+        title: def.title,
+        message: def.message,
+        suggestedChannel: def.suggestedChannel,
+        suggestedMessage: def.suggestedMessage,
+        metadata: def.metadata as Prisma.InputJsonValue | undefined,
+      },
+    });
+  }
+}
+
+export async function syncCrmAccount(userId: string) {
+  const signals = await loadProductSignals(userId);
+  if (!signals) return null;
+
+  const profile = await ensureCrmProfile(userId);
+
+  const ahaCandidates: CrmAhaMomentCandidate[] = [];
+  if (signals.firstEvolutionAt) {
+    ahaCandidates.push({ type: "FIRST_EVOLUTION", at: signals.firstEvolutionAt });
+  }
+  if (signals.firstPatientAt) {
+    ahaCandidates.push({ type: "FIRST_PATIENT", at: signals.firstPatientAt });
+  }
+  if (signals.firstAgendaAt) {
+    ahaCandidates.push({ type: "FIRST_AGENDA", at: signals.firstAgendaAt });
+  }
+  if (signals.firstFinanceAt) {
+    ahaCandidates.push({ type: "FIRST_FINANCE", at: signals.firstFinanceAt });
+  }
+  if (signals.firstChatAt) {
+    ahaCandidates.push({ type: "FIRST_CHAT", at: signals.firstChatAt });
+  }
+  if (signals.firstDocumentAt) {
+    ahaCandidates.push({ type: "FIRST_DOCUMENT", at: signals.firstDocumentAt });
+  }
+
+  const { ahaMomentAt, ahaMomentType } = pickAhaMoment(ahaCandidates);
+  void AHA_PRIORITY;
+
+  const health = computeHealthBreakdown(signals);
+  const churnRisk = computeChurnRisk(signals, health.total);
+
+  const recentChurn = await prisma.crmPlanChangeEvent.findFirst({
+    where: {
+      profileId: profile.id,
+      reason: { in: ["CHURN_VOLUNTARY", "CHURN_PAYMENT_FAILED"] },
+      createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+    },
+  });
+
+  const commercialStage = resolveCommercialStage(
+    signals,
+    churnRisk,
+    Boolean(recentChurn),
+  );
+
+  const ltvCents = estimateLtvCents(signals, signals.paidSinceAt);
+
+  if (signals.isInfluencer) {
+    await prisma.crmAlert.updateMany({
+      where: {
+        profileId: profile.id,
+        alertType: { in: ["INACTIVE_14D_PAID", "RENEWAL_7D"] },
+        status: { in: ["OPEN", "ACKNOWLEDGED"] },
+      },
+      data: { status: "DISMISSED", resolvedAt: new Date() },
+    });
+  }
+
+  const updated = await prisma.crmAccountProfile.update({
+    where: { id: profile.id },
+    data: {
+      commercialStage,
+      firstEvolutionAt: signals.firstEvolutionAt,
+      firstPatientAt: signals.firstPatientAt,
+      firstAgendaAt: signals.firstAgendaAt,
+      firstFinanceAt: signals.firstFinanceAt,
+      firstChatAt: signals.firstChatAt,
+      firstDocumentAt: signals.firstDocumentAt,
+      ahaMomentAt,
+      ahaMomentType,
+      featuresActivated: signals.features as Prisma.InputJsonValue,
+      healthScore: health.total,
+      churnRisk,
+      ltvCents,
+      lastActiveAt: signals.lastActiveAt,
+      metricsComputedAt: new Date(),
+    },
+  });
+
+  await syncAlerts(profile.id, userId, signals);
+
+  return { profile: updated, signals, health };
+}
+
+export async function syncAllCrmAccounts() {
+  const users = await prisma.user.findMany({ select: { id: true } });
+  let synced = 0;
+  const errors: string[] = [];
+  for (const { id } of users) {
+    try {
+      await syncCrmAccount(id);
+      synced += 1;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[crm] sync failed for user", id, err);
+      errors.push(msg);
+    }
+  }
+  if (synced === 0 && errors.length > 0) {
+    throw new Error(errors[0]);
+  }
+  return synced;
+}
+
+export function isCrmSchemaMissingError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("crm_account_profile") ||
+    msg.includes("does not exist") ||
+    msg.includes("P2021")
+  );
+}
+
+export async function recordCrmPlanChange(input: {
+  userId: string;
+  fromPlan: string;
+  toPlan: string;
+  reason?: CrmPlanChangeReason;
+  reasonNote?: string;
+  source?: string;
+  stripeEventId?: string;
+}) {
+  const from = normalizePlanTier(input.fromPlan);
+  const to = normalizePlanTier(input.toPlan);
+  if (from === to) return null;
+
+  const profile = await ensureCrmProfile(input.userId);
+
+  const existing = input.stripeEventId
+    ? await prisma.crmPlanChangeEvent.findFirst({
+        where: { stripeEventId: input.stripeEventId },
+      })
+    : null;
+  if (existing) return existing;
+
+  let reason = input.reason ?? "UNKNOWN";
+  if (reason === "UNKNOWN") {
+    const cmp = comparePlanTiers(from, to);
+    if (cmp < 0) reason = "UPGRADE_USAGE";
+    else if (cmp > 0) reason = "DOWNGRADE_COST";
+  }
+
+  const event = await prisma.crmPlanChangeEvent.create({
+    data: {
+      profileId: profile.id,
+      fromPlan: from,
+      toPlan: to,
+      reason,
+      reasonNote: input.reasonNote,
+      source: input.source ?? "SYSTEM",
+      stripeEventId: input.stripeEventId,
+    },
+  });
+
+  await syncCrmAccount(input.userId);
+  return event;
+}
+
+export { loadProductSignals };

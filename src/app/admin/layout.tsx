@@ -3,6 +3,7 @@ import { Role } from "@prisma/client";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { hasAdminRole, resolveSessionEmail } from "@/lib/plan-limits";
+import { AdminNav } from "@/components/admin/AdminNav";
 
 export default async function AdminLayout({
   children,
@@ -37,5 +38,12 @@ export default async function AdminLayout({
     redirect("/dashboard");
   }
 
-  return <>{children}</>;
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      <div className="container mx-auto px-4 py-8">
+        <AdminNav />
+        {children}
+      </div>
+    </div>
+  );
 }

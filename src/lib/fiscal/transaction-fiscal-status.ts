@@ -46,6 +46,7 @@ export function listMissingFiscalFields(
   professional: FiscalProfessionalContext,
   patient: FiscalPatientContext | null | undefined,
   hasPatient: boolean,
+  issuerMissing: string[] = [],
 ): string[] {
   const missing: string[] = [];
 
@@ -69,6 +70,7 @@ export function listMissingFiscalFields(
     if (professional.nfseIssAliquotaPercent == null) {
       missing.push("Alíquota ISS (%) no perfil");
     }
+    missing.push(...issuerMissing);
   }
 
   if (!hasPatient) {
@@ -86,6 +88,8 @@ export function resolveTransactionFiscalStatus(
   professional: FiscalProfessionalContext,
   patient: FiscalPatientContext | null | undefined,
   nfseDocumentStatus: string | null = null,
+  issuerMissing: string[] = [],
+  issuerCanEmit = false,
 ): ResolvedFiscalStatus {
   if (tx.kind !== "INCOME") {
     return {
@@ -103,8 +107,13 @@ export function resolveTransactionFiscalStatus(
     professional.fiscalRegime === "PJ_SIMPLES" || professional.fiscalRegime === "PJ_PRESUMIDO";
 
   if (isPj) {
-    const missingFields = listMissingFiscalFields(professional, patient, Boolean(tx.patientId));
-    const ready = missingFields.length === 0 && Boolean(tx.patientId);
+    const missingFields = listMissingFiscalFields(
+      professional,
+      patient,
+      Boolean(tx.patientId),
+      issuerMissing,
+    );
+    const ready = missingFields.length === 0 && Boolean(tx.patientId) && issuerCanEmit;
     const alreadyIssued = nfseDocumentStatus === "ISSUED";
     const inFlight =
       nfseDocumentStatus === "QUEUED" ||

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FiscalIssuerPanel } from "@/components/dashboard/FiscalIssuerPanel";
 import { getMyFiscalProfile, updateMyFiscalProfile } from "@/app/actions/fiscal-profile";
 import {
   CARNE_LEAO_OCCUPATION_OPTIONS,
@@ -23,6 +24,7 @@ interface ProfileFiscalSectionProps {
 export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [issuerReloadKey, setIssuerReloadKey] = useState(0);
   const [regime, setRegime] = useState<FiscalRegime>("UNSPECIFIED");
   const [cpf, setCpf] = useState("");
   const [cnpj, setCnpj] = useState("");
@@ -30,6 +32,15 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
   const [nfseServiceCode, setNfseServiceCode] = useState("");
   const [nfseIssAliquotaPercent, setNfseIssAliquotaPercent] = useState("2");
   const [cpfMasked, setCpfMasked] = useState("—");
+  const [issuerRazaoSocial, setIssuerRazaoSocial] = useState("");
+  const [issuerInscricaoMunicipal, setIssuerInscricaoMunicipal] = useState("");
+  const [issuerCodigoMunicipio, setIssuerCodigoMunicipio] = useState("");
+  const [issuerAddressLogradouro, setIssuerAddressLogradouro] = useState("");
+  const [issuerAddressNumero, setIssuerAddressNumero] = useState("");
+  const [issuerAddressBairro, setIssuerAddressBairro] = useState("");
+  const [issuerAddressCidade, setIssuerAddressCidade] = useState("");
+  const [issuerAddressUf, setIssuerAddressUf] = useState("");
+  const [issuerAddressCep, setIssuerAddressCep] = useState("");
 
   useEffect(() => {
     void (async () => {
@@ -37,23 +48,29 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
       try {
         const res = await getMyFiscalProfile();
         if (!res.success || !res.data) return;
-        setRegime(res.data.fiscalRegime);
-        setCpfMasked(res.data.professionalCpfMasked);
+        const d = res.data;
+        setRegime(d.fiscalRegime);
+        setCpfMasked(d.professionalCpfMasked);
         setOccupationCode(
-          res.data.carneLeaoOccupationCode ??
+          d.carneLeaoOccupationCode ??
             resolveCarneLeaoOccupationCode(profession, null) ??
             "",
         );
         setNfseServiceCode(
-          res.data.nfseServiceCode ??
-            resolveDefaultNfseServiceCode(profession, null) ??
-            "",
+          d.nfseServiceCode ?? resolveDefaultNfseServiceCode(profession, null) ?? "",
         );
         setNfseIssAliquotaPercent(
-          res.data.nfseIssAliquotaPercent != null
-            ? String(res.data.nfseIssAliquotaPercent)
-            : "2",
+          d.nfseIssAliquotaPercent != null ? String(d.nfseIssAliquotaPercent) : "2",
         );
+        setIssuerRazaoSocial(d.issuerRazaoSocial ?? "");
+        setIssuerInscricaoMunicipal(d.issuerInscricaoMunicipal ?? "");
+        setIssuerCodigoMunicipio(d.issuerCodigoMunicipio ?? "");
+        setIssuerAddressLogradouro(d.issuerAddressLogradouro ?? "");
+        setIssuerAddressNumero(d.issuerAddressNumero ?? "");
+        setIssuerAddressBairro(d.issuerAddressBairro ?? "");
+        setIssuerAddressCidade(d.issuerAddressCidade ?? "");
+        setIssuerAddressUf(d.issuerAddressUf ?? "");
+        setIssuerAddressCep(d.issuerAddressCep ?? "");
       } finally {
         setLoading(false);
       }
@@ -82,6 +99,15 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
         carneLeaoOccupationCode: occupationCode,
         nfseServiceCode,
         nfseIssAliquotaPercent: Number.parseFloat(nfseIssAliquotaPercent),
+        issuerRazaoSocial,
+        issuerInscricaoMunicipal,
+        issuerCodigoMunicipio,
+        issuerAddressLogradouro,
+        issuerAddressNumero,
+        issuerAddressBairro,
+        issuerAddressCidade,
+        issuerAddressUf,
+        issuerAddressCep,
       });
       if (!res.success) {
         toast.error(res.error);
@@ -90,6 +116,7 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
       toast.success("Dados fiscais guardados.");
       setCpf("");
       setCnpj("");
+      setIssuerReloadKey((k) => k + 1);
       const refreshed = await getMyFiscalProfile();
       if (refreshed.success && refreshed.data) {
         setCpfMasked(refreshed.data.professionalCpfMasked);
@@ -200,9 +227,6 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
                       onChange={(e) => setNfseServiceCode(e.target.value)}
                       autoComplete="off"
                     />
-                    <p className="text-xs text-slate-500">
-                      Sugestão por profissão — confirme com o contador e prefeitura.
-                    </p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="fiscal-iss">Alíquota ISS (%)</Label>
@@ -217,10 +241,89 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
                     />
                   </div>
                 </div>
-                <p className="text-xs text-slate-500">
-                  Com CNPJ e dados acima, emita NFS-e por receita em Consultório Financeiro → Documentação
-                  fiscal.
-                </p>
+                <div className="space-y-2">
+                  <Label htmlFor="issuer-razao">Razão social do consultório</Label>
+                  <Input
+                    id="issuer-razao"
+                    value={issuerRazaoSocial}
+                    onChange={(e) => setIssuerRazaoSocial(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="issuer-im">Inscrição municipal</Label>
+                    <Input
+                      id="issuer-im"
+                      value={issuerInscricaoMunicipal}
+                      onChange={(e) => setIssuerInscricaoMunicipal(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="issuer-ibge">Código município IBGE (7 dígitos)</Label>
+                    <Input
+                      id="issuer-ibge"
+                      inputMode="numeric"
+                      placeholder="3550308"
+                      value={issuerCodigoMunicipio}
+                      onChange={(e) => setIssuerCodigoMunicipio(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="issuer-rua">Logradouro</Label>
+                    <Input
+                      id="issuer-rua"
+                      value={issuerAddressLogradouro}
+                      onChange={(e) => setIssuerAddressLogradouro(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="issuer-num">Número</Label>
+                    <Input
+                      id="issuer-num"
+                      value={issuerAddressNumero}
+                      onChange={(e) => setIssuerAddressNumero(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="issuer-bairro">Bairro</Label>
+                    <Input
+                      id="issuer-bairro"
+                      value={issuerAddressBairro}
+                      onChange={(e) => setIssuerAddressBairro(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="issuer-cidade">Cidade</Label>
+                    <Input
+                      id="issuer-cidade"
+                      value={issuerAddressCidade}
+                      onChange={(e) => setIssuerAddressCidade(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="issuer-uf">UF</Label>
+                    <Input
+                      id="issuer-uf"
+                      maxLength={2}
+                      value={issuerAddressUf}
+                      onChange={(e) => setIssuerAddressUf(e.target.value.toUpperCase())}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2 sm:max-w-xs">
+                  <Label htmlFor="issuer-cep">CEP</Label>
+                  <Input
+                    id="issuer-cep"
+                    inputMode="numeric"
+                    placeholder="00000-000"
+                    value={issuerAddressCep}
+                    onChange={(e) => setIssuerAddressCep(e.target.value)}
+                  />
+                </div>
               </>
             )}
 
@@ -229,6 +332,12 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
               Guardar dados fiscais
             </Button>
           </form>
+        )}
+
+        {isPj && !loading && (
+          <div className="mt-6">
+            <FiscalIssuerPanel enabled={isPj} reloadKey={issuerReloadKey} />
+          </div>
         )}
       </CardContent>
     </Card>

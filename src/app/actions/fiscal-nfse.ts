@@ -5,11 +5,22 @@ import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { enforceRateLimit, FISCAL_EMIT_RATE_LIMIT } from "@/lib/rate-limit";
 import { buildNfseEmitPayload } from "@/lib/fiscal/build-nfse-payload";
-import { resolveFiscalProvider, isNotaasConfigured } from "@/lib/fiscal/providers";
+import { resolveFiscalProvider, isNotaasConfigured, isNotaasOrgConfigured } from "@/lib/fiscal/providers";
+import { getIssuerApiKeyForUser } from "@/lib/fiscal/issuer-api-key";
+import { listIssuerMissingSteps, resolveIssuerReadiness } from "@/lib/fiscal/issuer-readiness";
 import {
   listMissingFiscalFields,
   type FiscalProfessionalContext,
 } from "@/lib/fiscal/transaction-fiscal-status";
+import {
+  isNfsePublicEnabled,
+  isNfseServerEmitAllowed,
+  isNfseLegacyDevEnabled,
+  isNfseEligibleStoredPlan,
+  shouldShowNfseComingSoon,
+  NFSE_COMING_SOON_MESSAGE,
+  isNfseOrgTokenConfigured,
+} from "@/lib/fiscal/nfse-feature-flags";
 import { z } from "zod";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
@@ -37,6 +48,10 @@ export async function emitNfseForTransaction(
 ): Promise<ActionResult<{ documentId: string; externalInvoiceId: string }>> {
   const userId = await getAuthenticatedUserId();
   if (!userId) return { success: false, error: "Não autenticado." };
+
+  if (!isNfseServerEmitAllowed()) {
+    return { success: false, error: NFSE_COMING_SOON_MESSAGE };
+  }
 
   const parsed = emitSchema.safeParse(input);
   if (!parsed.success) {
@@ -131,6 +146,34 @@ export async function emitNfseForTransaction(
     };
   }
 
+  const issuer = await prisma.fiscalIssuerProfile.findUnique({ where: { userId } });
+  const issuerReadiness = resolveIssuerReadiness(issuer);
+  const orgMode = isNotaasOrgConfigured() && isNfsePublicEnabled();
+
+  if (orgMode) {
+    const issuerMissing = listIssuerMissingSteps(issuer);
+    if (issuerMissing.length > 0) {
+      return {
+        success: false,
+        error: `Configure o emitente NFS-e: ${issuerMissing.join(", ")}.`,
+      };
+    }
+    if (!issuerReadiness.canEmit) {
+      return {
+        success: false,
+        error: "Emitente NFS-e ainda não está pronto. Envie o certificado A1 no perfil.",
+      };
+    }
+  }
+
+  const projectApiKey = orgMode ? await getIssuerApiKeyForUser(userId) : null;
+  if (orgMode && !projectApiKey) {
+    return {
+      success: false,
+      error: "Chave de emissão do consultório indisponível. Reenvie o certificado no perfil.",
+    };
+  }
+
   if (!tx.patient.cpf) {
     return { success: false, error: "CPF do paciente em falta na ficha." };
   }
@@ -157,7 +200,9 @@ export async function emitNfseForTransaction(
 
   let emitResult;
   try {
-    emitResult = await provider.emitNfse(payload, idempotencyKey);
+    emitResult = await provider.emitNfse(payload, idempotencyKey, {
+      apiKey: projectApiKey ?? undefined,
+    });
   } catch (err) {
     return {
       success: false,
@@ -202,6 +247,10 @@ export async function refreshNfseDocumentStatus(
   const userId = await getAuthenticatedUserId();
   if (!userId) return { success: false, error: "Não autenticado." };
 
+  if (!isNfseServerEmitAllowed()) {
+    return { success: false, error: NFSE_COMING_SOON_MESSAGE };
+  }
+
   const doc = await prisma.fiscalDocument.findFirst({
     where: { transactionId, professionalUserId: userId },
   });
@@ -214,7 +263,9 @@ export async function refreshNfseDocumentStatus(
     return { success: false, error: "Provedor fiscal indisponível." };
   }
 
-  const statusResult = await provider.getInvoiceStatus(doc.externalInvoiceId);
+  const statusResult = await provider.getInvoiceStatus(doc.externalInvoiceId, {
+    apiKey: (await getIssuerApiKeyForUser(userId)) ?? undefined,
+  });
 
   const updates: Parameters<typeof prisma.fiscalDocument.update>[0]["data"] = {
     status:
@@ -257,5 +308,43 @@ export async function refreshNfseDocumentStatus(
 }
 
 export async function isNfseEmissionEnabled(): Promise<boolean> {
-  return isNotaasConfigured();
+  if (!isNotaasConfigured() && !isNotaasOrgConfigured()) return false;
+  return isNfseServerEmitAllowed();
+}
+
+export type FiscalNfseClientConfig = {
+  comingSoon: boolean;
+  userFacingActive: boolean;
+  eligiblePlan: boolean;
+  message: string;
+  legacyDev: boolean;
+  orgTokenConfigured: boolean;
+};
+
+export async function getFiscalNfseClientConfig(): Promise<FiscalNfseClientConfig> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  let storedPlan: string | null = null;
+  if (user?.email) {
+    const dbUser = await prisma.user.findUnique({
+      where: { email: user.email },
+      select: { plan: true },
+    });
+    storedPlan = dbUser?.plan ?? null;
+  }
+
+  const eligiblePlan = isNfseEligibleStoredPlan(storedPlan);
+  const comingSoon = shouldShowNfseComingSoon(storedPlan);
+  const userFacingActive = eligiblePlan && isNfsePublicEnabled();
+
+  return {
+    comingSoon,
+    userFacingActive,
+    eligiblePlan,
+    message: NFSE_COMING_SOON_MESSAGE,
+    legacyDev: isNfseLegacyDevEnabled(),
+    orgTokenConfigured: isNfseOrgTokenConfigured(),
+  };
 }

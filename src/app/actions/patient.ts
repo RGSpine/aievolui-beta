@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { clinicalPatientWhere, isAgendaPlaceholderPatient } from "@/lib/patient-clinical-scope";
+import { scheduleCrmAccountSync } from "@/lib/crm/touch";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
@@ -661,6 +662,8 @@ export async function saveEvolution(
     });
 
     console.log(`✅ [saveEvolution] Evolução salva: ${evolution.id}`);
+
+    scheduleCrmAccountSync(dbUser.id);
 
     // Atualizar lastVisit do paciente IMEDIATAMENTE (não depende do background task)
     await prisma.patient.update({

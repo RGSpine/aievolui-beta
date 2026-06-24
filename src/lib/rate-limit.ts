@@ -167,6 +167,12 @@ export const FISCAL_EMIT_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 3600,
 };
 
+/** Upload certificado A1 (Fase 1.1) — por utilizador. */
+export const FISCAL_CERTIFICATE_UPLOAD_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 5,
+  windowSeconds: 3600,
+};
+
 /** Polling de jobs async (evolução / finanças) — por utilizador. */
 export const JOB_POLL_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 120,

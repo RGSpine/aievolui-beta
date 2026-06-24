@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { Role } from "@prisma/client";
 import { hasAdminRole, isPlatformOwnerEmail, resolveSessionEmail } from "@/lib/plan-limits";
+import { getUserActivityStatsMap } from "@/lib/admin-user-activity";
 
 export interface AdminUser {
   id: string;
@@ -22,6 +23,10 @@ export interface AdminUser {
   /** Acesso PRO via parceria (sem Stripe) */
   isInfluencer: boolean;
   createdAt: Date;
+  /** Total de evoluções salvas (todas). */
+  totalEvolutions: number;
+  /** Último acesso ao app ou última evolução. */
+  lastActiveAt: Date | null;
 }
 
 export interface AdminStats {
@@ -66,6 +71,8 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
       return { success: false, isAdmin: false, error: "Usuário não autenticado" };
     }
 
+    const sessionEmail = resolveSessionEmail(authUser.email, null);
+
     const dbUser = await prisma.user.findFirst({
       where: {
         OR: [
@@ -92,24 +99,84 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
     });
 
     if (!dbUser) {
+      if (isPlatformOwnerEmail(sessionEmail)) {
+        console.warn("[getCurrentAdmin] Dono sem registro Prisma; acesso admin concedido.");
+        return {
+          success: true,
+          isAdmin: true,
+          user: {
+            id: authUser.id,
+            name: null,
+            email: sessionEmail,
+            image: null,
+            avatarUrl: null,
+            role: Role.ADMIN,
+            isBlocked: false,
+            profession: null,
+            councilType: null,
+            councilNumber: null,
+            phone: null,
+            plan: "PRO",
+            isInfluencer: false,
+            createdAt: new Date(),
+            totalEvolutions: 0,
+            lastActiveAt: null,
+          },
+        };
+      }
       console.warn("[getCurrentAdmin] Usuário não encontrado. authId:", authUser.id, "authEmail:", authUser.email);
       return { success: false, isAdmin: false, error: "Usuário não encontrado no banco" };
     }
 
-    const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
-    console.log("[getCurrentAdmin] authEmail:", authUser.email, "dbEmail:", dbUser.email, "resolved:", sessionEmail, "role:", dbUser.role);
+    const resolvedEmail = resolveSessionEmail(authUser.email, dbUser.email);
+    console.log("[getCurrentAdmin] authEmail:", authUser.email, "dbEmail:", dbUser.email, "resolved:", resolvedEmail, "role:", dbUser.role);
 
-    if (!hasAdminRole(dbUser.role, sessionEmail)) {
+    if (!hasAdminRole(dbUser.role, resolvedEmail)) {
       return { success: true, isAdmin: false };
     }
 
     return {
       success: true,
       isAdmin: true,
-      user: { ...dbUser, role: Role.ADMIN },
+      user: {
+        ...dbUser,
+        role: Role.ADMIN,
+        totalEvolutions: 0,
+        lastActiveAt: null,
+      },
     };
   } catch (error) {
     console.error("[getCurrentAdmin] Erro ao verificar admin:", error);
+    try {
+      const supabase = await createSupabaseServerClient();
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (isPlatformOwnerEmail(authUser?.email)) {
+        return {
+          success: true,
+          isAdmin: true,
+          user: {
+            id: authUser!.id,
+            name: null,
+            email: authUser!.email ?? null,
+            image: null,
+            avatarUrl: null,
+            role: Role.ADMIN,
+            isBlocked: false,
+            profession: null,
+            councilType: null,
+            councilNumber: null,
+            phone: null,
+            plan: "PRO",
+            isInfluencer: false,
+            createdAt: new Date(),
+            totalEvolutions: 0,
+            lastActiveAt: null,
+          },
+        };
+      }
+    } catch {
+      // ignore fallback errors
+    }
     return { success: false, isAdmin: false, error: "Erro ao verificar permissões" };
   }
 }
@@ -119,7 +186,7 @@ export async function getAllUsers(): Promise<GetAllUsersResult> {
   try {
     // Primeiro verifica se é admin
     const adminCheck = await getCurrentAdmin();
-    if (!adminCheck.isAdmin) {
+    if (!adminCheck.success || !adminCheck.isAdmin) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 
@@ -145,7 +212,19 @@ export async function getAllUsers(): Promise<GetAllUsersResult> {
       },
     });
 
-    return { success: true, users };
+    const activityMap = await getUserActivityStatsMap(users.map((u) => u.id));
+
+    return {
+      success: true,
+      users: users.map((u) => {
+        const activity = activityMap.get(u.id);
+        return {
+          ...u,
+          totalEvolutions: activity?.totalEvolutions ?? 0,
+          lastActiveAt: activity?.lastActiveAt ?? null,
+        };
+      }),
+    };
   } catch (error) {
     console.error("Erro ao buscar usuários:", error);
     return { success: false, error: "Erro ao buscar usuários" };
@@ -157,7 +236,7 @@ export async function getAdminStats(): Promise<GetAdminStatsResult> {
   try {
     // Primeiro verifica se é admin
     const adminCheck = await getCurrentAdmin();
-    if (!adminCheck.isAdmin) {
+    if (!adminCheck.success || !adminCheck.isAdmin) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 
@@ -188,7 +267,7 @@ export async function deleteUser(userId: string): Promise<DeleteUserResult> {
   try {
     // Primeiro verifica se é admin
     const adminCheck = await getCurrentAdmin();
-    if (!adminCheck.isAdmin) {
+    if (!adminCheck.success || !adminCheck.isAdmin) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 
@@ -253,7 +332,7 @@ export async function updateUserRole(userId: string, newRole: Role): Promise<Del
   try {
     // Primeiro verifica se é admin
     const adminCheck = await getCurrentAdmin();
-    if (!adminCheck.isAdmin) {
+    if (!adminCheck.success || !adminCheck.isAdmin) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 
@@ -291,7 +370,7 @@ export async function toggleUserBlockStatus(
   try {
     // Primeiro verifica se é admin
     const adminCheck = await getCurrentAdmin();
-    if (!adminCheck.isAdmin) {
+    if (!adminCheck.success || !adminCheck.isAdmin) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 
@@ -343,7 +422,7 @@ export async function setUserInfluencerStatus(
 ): Promise<DeleteUserResult> {
   try {
     const adminCheck = await getCurrentAdmin();
-    if (!adminCheck.isAdmin) {
+    if (!adminCheck.success || !adminCheck.isAdmin) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 
@@ -416,7 +495,7 @@ export interface ExportContactsResult {
 export async function getAvailableProfessions(): Promise<{ success: boolean; professions?: string[]; error?: string }> {
   try {
     const adminCheck = await getCurrentAdmin();
-    if (!adminCheck.isAdmin) {
+    if (!adminCheck.success || !adminCheck.isAdmin) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 
@@ -447,7 +526,7 @@ export async function exportContactsByProfession(
 ): Promise<ExportContactsResult> {
   try {
     const adminCheck = await getCurrentAdmin();
-    if (!adminCheck.isAdmin) {
+    if (!adminCheck.success || !adminCheck.isAdmin) {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 

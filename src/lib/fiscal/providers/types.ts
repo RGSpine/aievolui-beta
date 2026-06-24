@@ -57,9 +57,20 @@ export type NotaasWebhookEvent =
       data: { invoiceId: string };
     };
 
+export type EmitNfseOptions = {
+  apiKey?: string;
+};
+
 export interface FiscalProvider {
   readonly name: "notaas" | "focus";
-  emitNfse(payload: NotaasEmitPayload, idempotencyKey: string): Promise<EmitNfseResult>;
-  getInvoiceStatus(externalInvoiceId: string): Promise<InvoiceStatusResult>;
+  emitNfse(
+    payload: NotaasEmitPayload,
+    idempotencyKey: string,
+    options?: EmitNfseOptions,
+  ): Promise<EmitNfseResult>;
+  getInvoiceStatus(
+    externalInvoiceId: string,
+    options?: EmitNfseOptions,
+  ): Promise<InvoiceStatusResult>;
   parseWebhook(rawBody: string, headers: Record<string, string | null>): NotaasWebhookEvent | null;
 }

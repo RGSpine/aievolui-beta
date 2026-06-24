@@ -60,7 +60,7 @@ export async function sendFeedbackAction(data: {
       where: {
         OR: [{ authUserId: authUser.id }, { email: authUser.email }],
       },
-      select: { name: true, email: true, plan: true, profession: true },
+      select: { name: true, email: true, plan: true, profession: true, id: true },
     });
 
     const userName = dbUser?.name || authUser.email;
@@ -128,6 +128,16 @@ export async function sendFeedbackAction(data: {
         </div>
       `,
     });
+
+    if (dbUser?.id) {
+      const { createCrmSupportAlert } = await import("@/lib/crm/support-alert");
+      void createCrmSupportAlert({
+        userId: dbUser.id,
+        category,
+        subject,
+        message,
+      });
+    }
 
     return { success: true };
   } catch (error) {

@@ -101,6 +101,15 @@ export const updateFiscalProfileSchema = z
     carneLeaoOccupationCode: z.string().optional().or(z.literal("")),
     nfseServiceCode: z.string().optional().or(z.literal("")),
     nfseIssAliquotaPercent: z.coerce.number().optional(),
+    issuerRazaoSocial: z.string().optional().or(z.literal("")),
+    issuerInscricaoMunicipal: z.string().optional().or(z.literal("")),
+    issuerCodigoMunicipio: z.string().optional().or(z.literal("")),
+    issuerAddressLogradouro: z.string().optional().or(z.literal("")),
+    issuerAddressNumero: z.string().optional().or(z.literal("")),
+    issuerAddressBairro: z.string().optional().or(z.literal("")),
+    issuerAddressCidade: z.string().optional().or(z.literal("")),
+    issuerAddressUf: z.string().optional().or(z.literal("")),
+    issuerAddressCep: z.string().optional().or(z.literal("")),
   })
   .superRefine((data, ctx) => {
     const cpf = normalizeTaxId(data.professionalCpf);
@@ -158,6 +167,31 @@ export const updateFiscalProfileSchema = z
           path: ["nfseIssAliquotaPercent"],
         });
       }
+      const razao = data.issuerRazaoSocial?.trim();
+      if (!razao || razao.length < 3) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Informe a razão social do consultório.",
+          path: ["issuerRazaoSocial"],
+        });
+      }
+      const cidade = data.issuerAddressCidade?.trim();
+      const uf = data.issuerAddressUf?.trim();
+      if (!cidade || !uf || uf.length !== 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Informe cidade e UF do consultório.",
+          path: ["issuerAddressCidade"],
+        });
+      }
+      const cep = normalizeTaxId(data.issuerAddressCep);
+      if (!cep || cep.length !== 8) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Informe o CEP do consultório (8 dígitos).",
+          path: ["issuerAddressCep"],
+        });
+      }
     }
   });
 
@@ -189,4 +223,8 @@ export const updatePatientFiscalSchema = z
 
 export const fiscalExportBatchSchema = z.object({
   transactionIds: z.array(z.string().min(1)).min(1).max(1000),
+});
+
+export const fiscalIssuerCertificateSchema = z.object({
+  password: z.string().min(1, "Informe a senha do certificado."),
 });

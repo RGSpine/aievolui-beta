@@ -15,6 +15,12 @@ import {
   type ResolvedFiscalStatus,
 } from "@/lib/fiscal/transaction-fiscal-status";
 import { buildNfseEmitPayload } from "@/lib/fiscal/build-nfse-payload";
+import { isNotaasOrgConfigured, isNotaasConfigured } from "@/lib/fiscal/providers";
+import { isNfsePublicEnabled, NFSE_COMING_SOON_MESSAGE, isNfseServerEmitAllowed } from "@/lib/fiscal/nfse-feature-flags";
+import {
+  listIssuerMissingSteps,
+  resolveIssuerReadiness,
+} from "@/lib/fiscal/issuer-readiness";
 import { fiscalExportBatchSchema } from "@/lib/fiscal/validation";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
@@ -57,7 +63,7 @@ export async function listFiscalTransactions(input: {
     return { success: false, error: "Intervalo de datas inválido." };
   }
 
-  const [professional, rows] = await Promise.all([
+  const [professional, issuer, rows] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -71,6 +77,7 @@ export async function listFiscalTransactions(input: {
         profession: true,
       },
     }),
+    prisma.fiscalIssuerProfile.findUnique({ where: { userId } }),
     prisma.financialTransaction.findMany({
       where: {
         professionalUserId: userId,
@@ -109,6 +116,11 @@ export async function listFiscalTransactions(input: {
 
   if (!professional) return { success: false, error: "Usuário não encontrado." };
 
+  const orgMode = isNotaasOrgConfigured() && isNfsePublicEnabled();
+  const issuerReadiness = resolveIssuerReadiness(issuer);
+  const issuerMissing = orgMode ? listIssuerMissingSteps(issuer) : [];
+  const issuerCanEmit = orgMode ? issuerReadiness.canEmit : isNotaasConfigured();
+
   const data: FiscalTransactionRow[] = rows.map((tx) => {
     let currentContentHash: string | null = null;
     if (
@@ -144,6 +156,8 @@ export async function listFiscalTransactions(input: {
       professional,
       tx.patient,
       tx.fiscalDocument?.status ?? null,
+      issuerMissing,
+      issuerCanEmit,
     );
 
     return {
@@ -346,6 +360,10 @@ export async function previewNfseForTransaction(
 ): Promise<ActionResult<NfsePreviewPayload>> {
   const userId = await getAuthenticatedUserId();
   if (!userId) return { success: false, error: "Não autenticado." };
+
+  if (!isNfseServerEmitAllowed()) {
+    return { success: false, error: NFSE_COMING_SOON_MESSAGE };
+  }
 
   const [tx, professional] = await Promise.all([
     prisma.financialTransaction.findFirst({

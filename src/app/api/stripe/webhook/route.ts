@@ -6,6 +6,7 @@ import {
   planTierFromStripePriceId,
 } from "@/lib/stripe-price-map";
 import { normalizePlanTier, type PlanTier } from "@/lib/plan-tier";
+import { scheduleCrmAccountSync, scheduleCrmPlanChange } from "@/lib/crm/touch";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
         if (dbUserId) {
           const existing = await prisma.user.findUnique({
             where: { id: dbUserId },
-            select: { isInfluencer: true, couponRedeemedAt: true },
+            select: { isInfluencer: true, couponRedeemedAt: true, plan: true },
           });
           if (existing?.isInfluencer) {
             console.log(
@@ -129,6 +130,15 @@ export async function POST(request: NextRequest) {
             );
           }
           console.log(`[stripe/webhook] Plano ${planType} (${planInterval}) ativado para userId=${dbUserId}`);
+          scheduleCrmPlanChange({
+            userId: dbUserId,
+            fromPlan: existing?.plan ?? "FREE",
+            toPlan: planType,
+            reason: couponCode ? "COUPON" : "UPGRADE_USAGE",
+            source: "STRIPE_WEBHOOK",
+            stripeEventId: event.id,
+          });
+          scheduleCrmAccountSync(dbUserId);
         }
         break;
       }
@@ -164,6 +174,7 @@ export async function POST(request: NextRequest) {
               `[stripe/webhook] Assinatura cancelada; userId=${user.id} mantém PRO (influenciador)`
             );
           } else {
+            const fromPlan = user.plan;
             await prisma.user.update({
               where: { id: user.id },
               data: {
@@ -175,8 +186,18 @@ export async function POST(request: NextRequest) {
               },
             });
             console.log(`[stripe/webhook] Assinatura cancelada para userId=${user.id}`);
+            scheduleCrmPlanChange({
+              userId: user.id,
+              fromPlan,
+              toPlan: "FREE",
+              reason: "CHURN_VOLUNTARY",
+              source: "STRIPE_WEBHOOK",
+              stripeEventId: event.id,
+            });
           }
+          scheduleCrmAccountSync(user.id);
         } else {
+          const fromPlan = user.plan;
           const primaryItem = subscription.items.data?.[0];
           const priceId = primaryItem?.price?.id ?? null;
           const periodEndUnix = primaryItem?.current_period_end;
@@ -213,6 +234,17 @@ export async function POST(request: NextRequest) {
           console.log(
             `[stripe/webhook] Assinatura atualizada para userId=${user.id}, status=${subscription.status}`
           );
+          if (fromPlan !== nextPlan) {
+            scheduleCrmPlanChange({
+              userId: user.id,
+              fromPlan,
+              toPlan: nextPlan,
+              reason: active ? "UPGRADE_USAGE" : "CHURN_PAYMENT_FAILED",
+              source: "STRIPE_WEBHOOK",
+              stripeEventId: event.id,
+            });
+          }
+          scheduleCrmAccountSync(user.id);
         }
         break;
       }

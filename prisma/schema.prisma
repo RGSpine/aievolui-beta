@@ -184,6 +184,23 @@ enum FiscalProviderKind {
   FOCUS
 }
 
+/**
+ * Estado do emitente PJ no provedor (Fase 1.1 — multi-CNPJ).
+ */
+enum FiscalIssuerStatus {
+  PENDING_SETUP
+  PROJECT_REGISTERED
+  CERTIFICATE_ACTIVE
+  ERROR
+}
+
+enum FiscalCertificateStatus {
+  NONE
+  ACTIVE
+  EXPIRED
+  ERROR
+}
+
 model User {
   id            String    @id @default(cuid())
   authUserId    String?   @unique @map("auth_user_id") // UUID do Supabase Auth; usado por RLS/PostgREST quando habilitado
@@ -286,6 +303,12 @@ model User {
   patientChatSessions         PatientChatSession[]
   accessSessions              UserAccessSession[]
   fiscalDocuments             FiscalDocument[]
+  fiscalIssuerProfile         FiscalIssuerProfile?
+
+  /** CRM comercial (Camada B — pós-signup). */
+  crmProfile                  CrmAccountProfile?
+  crmReferralsMade            CrmAccountProfile[]      @relation("CrmReferrals")
+  crmAdminNotesAuthored       CrmAdminNote[]           @relation("CrmAdminNotes")
 
   accounts Account[]
   sessions Session[]
@@ -955,4 +978,244 @@ model FiscalDocument {
   @@index([professionalUserId, status])
   @@index([externalInvoiceId])
   @@map("FiscalDocument")
+}
+
+/**
+ * Emitente NFS-e por profissional PJ (projeto Notaas + API key encriptada).
+ * Certificado A1 NÃO é armazenado — apenas enviado ao Notaas via Org API.
+ */
+model FiscalIssuerProfile {
+  id                       String                  @id @default(cuid())
+  userId                   String                  @unique @map("user_id")
+  provider                 FiscalProviderKind      @default(NOTAAS)
+  status                   FiscalIssuerStatus      @default(PENDING_SETUP)
+  externalProjectId        String?                 @unique @map("external_project_id")
+  externalApiKeyId         String?                 @map("external_api_key_id")
+  encryptedProjectApiKey   String?                 @map("encrypted_project_api_key") @db.Text
+  apiKeyPrefix             String?                 @map("api_key_prefix") @db.VarChar(32)
+  razaoSocial              String?                 @map("razao_social")
+  inscricaoMunicipal       String?                 @map("inscricao_municipal") @db.VarChar(32)
+  codigoMunicipio          String?                 @map("codigo_municipio") @db.VarChar(7)
+  addressLogradouro        String?                 @map("address_logradouro")
+  addressNumero            String?                 @map("address_numero") @db.VarChar(20)
+  addressBairro            String?                 @map("address_bairro")
+  addressCidade            String?                 @map("address_cidade")
+  addressUf                String?                 @map("address_uf") @db.VarChar(2)
+  addressCep               String?                 @map("address_cep") @db.VarChar(8)
+  certificateStatus        FiscalCertificateStatus @default(NONE) @map("certificate_status")
+  certificateValidUntil    DateTime?               @map("certificate_valid_until") @db.Timestamptz(6)
+  certificateSubjectCn     String?                 @map("certificate_subject_cn")
+  certificateDaysUntilExp  Int?                    @map("certificate_days_until_exp")
+  lastError                String?                 @map("last_error") @db.Text
+  registeredAt             DateTime?               @map("registered_at") @db.Timestamptz(6)
+  certificateUploadedAt    DateTime?               @map("certificate_uploaded_at") @db.Timestamptz(6)
+  createdAt                DateTime                @default(now()) @map("created_at")
+  updatedAt                DateTime                @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("FiscalIssuerProfile")
+}
+
+// --- CRM comercial interno (Camada B: contas pós-signup) ---
+
+enum CrmCommercialStage {
+  TRIAL_ACTIVE
+  ENGAGED
+  OPPORTUNITY
+  CUSTOMER_PAID
+  AT_RISK
+  CHURNED
+  INFLUENCER
+}
+
+enum CrmChurnRisk {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum CrmAhaMomentType {
+  FIRST_EVOLUTION
+  FIRST_PATIENT
+  FIRST_AGENDA
+  FIRST_FINANCE
+  FIRST_CHAT
+  FIRST_DOCUMENT
+}
+
+enum CrmAlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum CrmAlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+  DISMISSED
+}
+
+enum CrmAlertChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+
+enum CrmPlanChangeReason {
+  UPGRADE_USAGE
+  DOWNGRADE_COST
+  CHURN_VOLUNTARY
+  CHURN_PAYMENT_FAILED
+  INFLUENCER_GRANT
+  ADMIN_ADJUSTMENT
+  COUPON
+  UNKNOWN
+}
+
+enum CrmSatisfactionType {
+  NPS_D7
+  NPS_D30
+  NPS_D90
+  CSAT_SUPPORT
+  CSAT_ONBOARDING
+}
+
+enum CrmConversationChannel {
+  WHATSAPP
+  EMAIL
+  INSTAGRAM
+  PHONE
+  IN_APP
+}
+
+model CrmAccountProfile {
+  id               String             @id @default(cuid())
+  userId           String             @unique @map("user_id")
+  commercialStage  CrmCommercialStage @default(TRIAL_ACTIVE) @map("commercial_stage")
+  referredByUserId String?            @map("referred_by_user_id")
+  referralCode     String?            @map("referral_code") @db.VarChar(32)
+
+  firstEvolutionAt DateTime?          @map("first_evolution_at") @db.Timestamptz(6)
+  firstPatientAt   DateTime?          @map("first_patient_at") @db.Timestamptz(6)
+  firstAgendaAt    DateTime?          @map("first_agenda_at") @db.Timestamptz(6)
+  firstFinanceAt   DateTime?          @map("first_finance_at") @db.Timestamptz(6)
+  firstChatAt      DateTime?          @map("first_chat_at") @db.Timestamptz(6)
+  firstDocumentAt  DateTime?          @map("first_document_at") @db.Timestamptz(6)
+  ahaMomentAt      DateTime?          @map("aha_moment_at") @db.Timestamptz(6)
+  ahaMomentType    CrmAhaMomentType?  @map("aha_moment_type")
+
+  featuresActivated Json?             @map("features_activated")
+
+  healthScore       Int               @default(0) @map("health_score")
+  churnRisk         CrmChurnRisk      @default(LOW) @map("churn_risk")
+  ltvCents          Int               @default(0) @map("ltv_cents")
+  lastActiveAt      DateTime?         @map("last_active_at") @db.Timestamptz(6)
+  metricsComputedAt DateTime?         @map("metrics_computed_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user       User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referredBy User? @relation("CrmReferrals", fields: [referredByUserId], references: [id], onDelete: SetNull)
+
+  planChanges         CrmPlanChangeEvent[]
+  satisfactionSurveys CrmSatisfactionSurvey[]
+  alerts              CrmAlert[]
+  notes               CrmAdminNote[]
+  conversations       CrmConversationLog[]
+
+  @@index([commercialStage])
+  @@index([churnRisk])
+  @@index([healthScore])
+  @@map("crm_account_profile")
+}
+
+model CrmPlanChangeEvent {
+  id            String              @id @default(cuid())
+  profileId     String              @map("profile_id")
+  fromPlan      String              @map("from_plan")
+  toPlan        String              @map("to_plan")
+  reason        CrmPlanChangeReason @default(UNKNOWN)
+  reasonNote    String?             @map("reason_note") @db.Text
+  source        String              @default("SYSTEM")
+  stripeEventId String?             @map("stripe_event_id")
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  profile CrmAccountProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, createdAt])
+  @@map("crm_plan_change_event")
+}
+
+model CrmSatisfactionSurvey {
+  id          String              @id @default(cuid())
+  profileId   String              @map("profile_id")
+  type        CrmSatisfactionType
+  score       Int
+  feedback    String?             @db.Text
+  milestoneAt DateTime?           @map("milestone_at") @db.Timestamptz(6)
+  createdAt   DateTime            @default(now()) @map("created_at")
+
+  profile CrmAccountProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, type])
+  @@map("crm_satisfaction_survey")
+}
+
+model CrmAlert {
+  id               String           @id @default(cuid())
+  profileId        String           @map("profile_id")
+  userId           String           @map("user_id")
+  alertType        String           @map("alert_type")
+  severity         CrmAlertSeverity
+  title            String
+  message          String           @db.Text
+  suggestedChannel CrmAlertChannel  @map("suggested_channel")
+  suggestedMessage String?          @map("suggested_message") @db.Text
+  status           CrmAlertStatus   @default(OPEN)
+  metadata         Json?
+  triggeredAt      DateTime         @default(now()) @map("triggered_at") @db.Timestamptz(6)
+  resolvedAt       DateTime?        @map("resolved_at") @db.Timestamptz(6)
+
+  profile CrmAccountProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([status, severity])
+  @@index([userId])
+  @@index([profileId, alertType, status])
+  @@map("crm_alert")
+}
+
+model CrmAdminNote {
+  id          String   @id @default(cuid())
+  profileId   String   @map("profile_id")
+  adminUserId String   @map("admin_user_id")
+  content     String   @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  profile CrmAccountProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  admin   User              @relation("CrmAdminNotes", fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, createdAt])
+  @@map("crm_admin_note")
+}
+
+model CrmConversationLog {
+  id              String                 @id @default(cuid())
+  profileId       String                 @map("profile_id")
+  channel         CrmConversationChannel
+  direction       String
+  content         String                 @db.Text
+  loggedByAdminId String?                @map("logged_by_admin_id")
+  occurredAt      DateTime               @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdAt       DateTime               @default(now()) @map("created_at")
+
+  profile CrmAccountProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, occurredAt])
+  @@map("crm_conversation_log")
 }

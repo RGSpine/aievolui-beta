@@ -449,7 +449,9 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
     }
 
     try {
-      await prisma.user.create({ data: userData });
+      const created = await prisma.user.create({ data: userData });
+      const { ensureCrmProfile } = await import("@/lib/crm/sync-account");
+      await ensureCrmProfile(created.id);
     } catch (dbError) {
       console.error("Erro ao criar usuário no banco de dados:", dbError);
       

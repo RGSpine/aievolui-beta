@@ -10,6 +10,7 @@ import {
   Info,
   FileCheck2,
   RefreshCw,
+  Clock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -24,8 +25,9 @@ import {
 import { getMyFiscalProfile } from "@/app/actions/fiscal-profile";
 import {
   emitNfseForTransaction,
-  isNfseEmissionEnabled,
+  getFiscalNfseClientConfig,
   refreshNfseDocumentStatus,
+  type FiscalNfseClientConfig,
 } from "@/app/actions/fiscal-nfse";
 import { FISCAL_EXTERNAL_LINKS } from "@/lib/fiscal/receita-saude-csv";
 import { FISCAL_STATUS_LABEL, NFSE_DOCUMENT_STATUS_LABEL } from "@/lib/fiscal/transaction-fiscal-status";
@@ -76,19 +78,19 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
   const [rows, setRows] = useState<FiscalTransactionRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [previewJson, setPreviewJson] = useState<string | null>(null);
-  const [nfseEnabled, setNfseEnabled] = useState(false);
+  const [nfseConfig, setNfseConfig] = useState<FiscalNfseClientConfig | null>(null);
   const [emittingId, setEmittingId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [profileRes, txRes, nfseRes] = await Promise.all([
+      const [profileRes, txRes, nfseCfg] = await Promise.all([
         getMyFiscalProfile(),
         listFiscalTransactions({ start: periodStart, end: periodEnd }),
-        isNfseEmissionEnabled(),
+        getFiscalNfseClientConfig(),
       ]);
-      setNfseEnabled(nfseRes);
+      setNfseConfig(nfseCfg);
       if (profileRes.success && profileRes.data) {
         setRegime(profileRes.data.fiscalRegime);
       }
@@ -112,6 +114,9 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
     () => incomeRows.filter((r) => r.fiscal.canExportReceitaSaude).map((r) => r.id),
     [incomeRows],
   );
+
+  const nfseUserActive = Boolean(nfseConfig?.userFacingActive);
+  const nfseComingSoon = Boolean(nfseConfig?.comingSoon);
 
   function toggleSelect(id: string) {
     setSelected((prev) => {
@@ -225,10 +230,19 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
           </div>
         )}
 
-        {isPj && (
+        {isPj && nfseComingSoon && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm dark:border-blue-500/30 dark:bg-blue-950/30">
+            <Clock className="h-4 w-4 shrink-0 text-blue-600" />
+            <span className="font-medium text-blue-900 dark:text-blue-200">
+              {nfseConfig?.message ?? "Função será ativada em breve"}
+            </span>
+          </div>
+        )}
+
+        {isPj && !nfseComingSoon && (
           <p className="text-sm text-slate-600 dark:text-slate-400">
             Regime PJ: emita NFS-e por receita
-            {nfseEnabled ? " (Notaas configurado)." : " — emissão automática indisponível no servidor."}
+            {nfseUserActive ? " (Notaas configurado)." : " — emissão automática indisponível no servidor."}
           </p>
         )}
 
@@ -308,9 +322,9 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                       Falta: {t.fiscal.missingFields.join(", ")}
                     </span>
                   )}
-                  {isPj && (
+                  {isPj && nfseUserActive && (
                     <div className="ml-auto flex flex-wrap gap-1">
-                      {t.fiscal.canEmitNfse && nfseEnabled && (
+                      {t.fiscal.canEmitNfse && (
                         <Button
                           type="button"
                           variant="default"

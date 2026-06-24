@@ -10,7 +10,6 @@ import {
   FileText, 
   Trash2, 
   Loader2, 
-  ArrowLeft,
   Crown,
   Zap,
   User as UserIcon,
@@ -50,6 +49,7 @@ import {
   CARD_ENTITY_TEXT_COLUMN_CLASS,
 } from "@/lib/card-entity-name";
 import { cn } from "@/lib/utils";
+import { formatAdminDateTime } from "@/lib/admin-user-activity";
 
 type BillingPlanLabel = "FREE" | "STARTER" | "PRO";
 
@@ -84,13 +84,21 @@ export default function AdminDashboard() {
       try {
         // Verificar se é admin
         const adminResult = await getCurrentAdmin();
-        
-        if (!adminResult.success || !adminResult.isAdmin) {
+
+        // Layout /admin já validou acesso no servidor — só redireciona se confirmado não-admin
+        if (adminResult.success && !adminResult.isAdmin) {
           toast.error("Acesso negado", {
             description: "Você não tem permissão para acessar esta página.",
           });
           router.push("/");
           return;
+        }
+
+        if (!adminResult.success) {
+          console.warn(
+            "[admin] getCurrentAdmin falhou (layout já autorizou):",
+            adminResult.error,
+          );
         }
 
         setIsAdmin(true);
@@ -342,7 +350,7 @@ export default function AdminDashboard() {
   // Loading state
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
+      <div className="flex items-center justify-center py-24">
         <div className="flex flex-col items-center gap-4">
           <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
           <p className="text-slate-600 dark:text-slate-400">Verificando permissões...</p>
@@ -357,29 +365,7 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <div className="container mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <div className="flex items-center gap-3 mb-2">
-              <button 
-                onClick={() => router.back()}
-                className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </button>
-              <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-3">
-                <Shield className="h-8 w-8 text-blue-500" />
-                Painel Administrativo
-              </h1>
-            </div>
-            <p className="text-slate-600 dark:text-slate-400 ml-10">
-              Gerencie usuários e visualize estatísticas do sistema
-            </p>
-          </div>
-        </div>
-
+    <>
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
@@ -725,6 +711,12 @@ export default function AdminDashboard() {
                     </span>
                   </div>
 
+                  <div className="text-xs text-slate-500 dark:text-slate-400 space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <p>Entrada: {formatAdminDateTime(user.createdAt)}</p>
+                    <p>Evoluções: {user.totalEvolutions ?? 0}</p>
+                    <p>Último uso: {formatAdminDateTime(user.lastActiveAt)}</p>
+                  </div>
+
                   {/* Conselho */}
                   {user.councilType && user.councilNumber && (
                     <p className="text-xs text-slate-500">
@@ -911,7 +903,6 @@ export default function AdminDashboard() {
             })}
           </div>
         )}
-      </div>
-    </div>
+    </>
   );
 }

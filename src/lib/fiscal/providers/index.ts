@@ -15,3 +15,7 @@ export function resolveFiscalProvider(): FiscalProvider | null {
 }
 
 export { isNotaasConfigured, notaasProvider, verifyNotaasWebhookSignature } from "@/lib/fiscal/providers/notaas";
+export {
+  isNotaasOrgConfigured,
+  getNotaasOrgToken,
+} from "@/lib/fiscal/providers/notaas-org";
