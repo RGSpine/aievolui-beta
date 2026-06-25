@@ -25,6 +25,7 @@ import {
   starterPlanFeatures,
 } from "@/lib/plan-pricing-display";
 import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
+import { PlanWhiteLabelHook } from "@/components/planos/PlanWhiteLabelHook";
 import { Check, Loader2, Zap, Crown } from "lucide-react";
 
 function formatRenewalDate(date: Date | null | undefined): string {
@@ -154,6 +155,8 @@ function PlanosContent() {
             onSegmentChange={setSegment}
             onBillingChange={setIsAnnual}
           />
+
+          <PlanWhiteLabelHook href="/dashboard/plataforma-personalizada" className="mt-6" />
         </div>
 
         {isLoading ? (

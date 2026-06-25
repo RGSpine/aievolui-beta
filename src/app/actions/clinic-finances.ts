@@ -15,6 +15,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { sanitizeText } from "@/lib/sanitize";
+import { normalizeCatalogServiceFields } from "@/lib/finance/catalog-service-name";
 import { splitCentsAcrossParts } from "@/lib/finance/split-cents";
 import { consumeSessionManually } from "@/lib/finance/reconcile-session";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
@@ -85,6 +86,7 @@ export async function upsertProfessionalService(
     };
   }
   const { id, name, description, defaultPriceCents, active } = parsed.data;
+  const normalized = normalizeCatalogServiceFields(name, description ?? null);
 
   if (id) {
     const existing = await prisma.professionalService.findFirst({
@@ -97,8 +99,8 @@ export async function upsertProfessionalService(
     await prisma.professionalService.update({
       where: { id },
       data: {
-        name,
-        description: description ? sanitizeText(description) : null,
+        name: normalized.name,
+        description: normalized.description ? sanitizeText(normalized.description) : null,
         defaultPriceCents,
         ...(active !== undefined ? { active } : {}),
       },
@@ -110,8 +112,8 @@ export async function upsertProfessionalService(
   const row = await prisma.professionalService.create({
     data: {
       userId,
-      name: sanitizeText(name),
-      description: description ? sanitizeText(description) : null,
+      name: sanitizeText(normalized.name),
+      description: normalized.description ? sanitizeText(normalized.description) : null,
       defaultPriceCents,
       active: active ?? true,
     },
@@ -119,6 +121,149 @@ export async function upsertProfessionalService(
   });
   revalidatePath("/dashboard/finances");
   return { success: true, data: { id: row.id } };
+}
+
+const deleteServiceSchema = z.object({
+  id: z.string().min(1),
+});
+
+export async function deleteProfessionalService(
+  input: unknown,
+): Promise<ClinicFinanceActionResult> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return { success: false, error: "Não autenticado." };
+  }
+  const parsed = deleteServiceSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" "),
+    };
+  }
+
+  const existing = await prisma.professionalService.findFirst({
+    where: { id: parsed.data.id, userId },
+    select: { id: true, name: true },
+  });
+  if (!existing) {
+    return { success: false, error: "Serviço não encontrado." };
+  }
+
+  const linkedPurchases = await prisma.patientServicePurchase.count({
+    where: { professionalServiceId: existing.id, professionalUserId: userId },
+  });
+  if (linkedPurchases > 0) {
+    return {
+      success: false,
+      error:
+        "Este serviço tem vendas vinculadas e não pode ser excluído. Desative-o no catálogo em vez disso.",
+    };
+  }
+
+  await prisma.professionalService.delete({ where: { id: existing.id } });
+  revalidatePath("/dashboard/finances");
+  return { success: true };
+}
+
+const bulkImportServicesSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(500),
+        description: z.string().trim().max(4000).optional(),
+        defaultPriceCents: z.coerce.number().int().min(0).max(100_000_000).default(0),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+
+function preprocessBulkCatalogImport(input: unknown): unknown {
+  if (!input || typeof input !== "object") return input;
+  const body = input as { items?: unknown[] };
+  if (!Array.isArray(body.items)) return input;
+  return {
+    items: body.items.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      const row = item as {
+        name?: unknown;
+        description?: unknown;
+        defaultPriceCents?: unknown;
+      };
+      if (typeof row.name !== "string") return item;
+      const { name, description } = normalizeCatalogServiceFields(
+        row.name,
+        typeof row.description === "string" ? row.description : null,
+      );
+      return {
+        ...row,
+        name,
+        description: description ?? undefined,
+      };
+    }),
+  };
+}
+
+export async function bulkImportProfessionalServices(
+  input: unknown,
+): Promise<ClinicFinanceActionResult<{ count: number }>> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return { success: false, error: "Não autenticado." };
+  }
+  const parsed = bulkImportServicesSchema.safeParse(preprocessBulkCatalogImport(input));
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" "),
+    };
+  }
+
+  const existing = await prisma.professionalService.findMany({
+    where: { userId },
+    select: { name: true },
+  });
+  const existingNames = new Set(
+    existing.map((row) =>
+      row.name
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim(),
+    ),
+  );
+
+  let created = 0;
+  for (const item of parsed.data.items) {
+    const key = item.name
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+    if (!key || existingNames.has(key)) continue;
+    existingNames.add(key);
+    await prisma.professionalService.create({
+      data: {
+        userId,
+        name: sanitizeText(item.name),
+        description: item.description ? sanitizeText(item.description) : null,
+        defaultPriceCents: item.defaultPriceCents,
+        active: true,
+      },
+    });
+    created += 1;
+  }
+
+  if (created === 0) {
+    return {
+      success: false,
+      error: "Nenhum serviço novo para importar (todos já existem no catálogo).",
+    };
+  }
+
+  revalidatePath("/dashboard/finances");
+  return { success: true, data: { count: created } };
 }
 
 export async function listProfessionalServices(): Promise<

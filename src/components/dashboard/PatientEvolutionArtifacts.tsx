@@ -159,8 +159,8 @@ export function PatientEvolutionArtifacts({
               Para você (profissional)
             </CardTitle>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Pontos de ação sugeridos com base na última evolução — lembretes
-              por push virão em uma atualização futura.
+              Pontos de ação sugeridos com base na última evolução. Ative as
+              notificações push no dashboard para receber lembretes.
             </p>
           </CardHeader>
           <CardContent className="space-y-3">

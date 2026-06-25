@@ -260,3 +260,82 @@ export async function sendConfirmationEmail(
   }
 }
 
+/** Notifica o SAC sobre pedido manual de integração Google Agenda (período de testes). */
+export async function sendGoogleCalendarManualEnrollmentEmail(input: {
+  professionalName: string;
+  professionalEmail: string;
+  professionalPlan: string;
+  googleEmail: string;
+  adminPhone: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const sacEmail = process.env.SAC_EMAIL;
+    const emailUser = process.env.EMAIL_USER;
+    const emailPass = process.env.EMAIL_PASS;
+
+    if (!sacEmail || !emailUser || !emailPass) {
+      console.error(
+        "[GCAL MANUAL] Variáveis de e-mail faltando (SAC_EMAIL, EMAIL_USER, EMAIL_PASS)",
+      );
+      return { success: false, error: "Sistema de notificação indisponível." };
+    }
+
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user: emailUser, pass: emailPass },
+    });
+
+    await transporter.sendMail({
+      from: `"AI.Evolui SAC" <${emailUser}>`,
+      to: sacEmail,
+      replyTo: input.professionalEmail,
+      subject: `[Google Agenda] Cadastro manual — ${input.professionalName}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto;">
+          <div style="background-color: #0f172a; padding: 24px; border-radius: 12px 12px 0 0;">
+            <h1 style="color: #3b82f6; margin: 0; font-size: 22px;">AI.Evolui — Google Agenda</h1>
+            <p style="color: #94a3b8; margin: 6px 0 0; font-size: 13px;">Pedido de cadastro manual (período de testes)</p>
+          </div>
+          <div style="background-color: #ffffff; border: 1px solid #e2e8f0; padding: 28px; border-radius: 0 0 12px 12px;">
+            <p style="font-size: 15px; color: #1e293b; margin: 0 0 16px 0;">
+              Um profissional solicitou a ligação manual com o Google Agenda.
+            </p>
+            <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+              <tr>
+                <td style="padding: 6px 12px 6px 0; color: #64748b;">Profissional:</td>
+                <td style="padding: 6px 0; color: #1e293b; font-weight: 600;">${input.professionalName}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 12px 6px 0; color: #64748b;">E-mail na plataforma:</td>
+                <td style="padding: 6px 0; color: #1e293b;">${input.professionalEmail}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 12px 6px 0; color: #64748b;">Plano:</td>
+                <td style="padding: 6px 0; color: #1e293b;">${input.professionalPlan}</td>
+              </tr>
+              <tr>
+                <td style="padding: 6px 12px 6px 0; color: #64748b;">E-mail Google (cadastro):</td>
+                <td style="padding: 6px 0; color: #1e293b; font-weight: 600;">${input.googleEmail}</td>
+              </tr>
+            </table>
+            <p style="margin-top: 20px; font-size: 13px; color: #64748b;">
+              WhatsApp admin: ${input.adminPhone}
+            </p>
+            <p style="margin-top: 16px; font-size: 13px; color: #64748b;">
+              Após concluir o OAuth manual, defina <code>google_calendar_manual_approved_at</code> no utilizador para liberar o botão «Conectar Google».
+            </p>
+          </div>
+        </div>
+      `,
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("❌ [GCAL MANUAL]", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao notificar SAC",
+    };
+  }
+}
+

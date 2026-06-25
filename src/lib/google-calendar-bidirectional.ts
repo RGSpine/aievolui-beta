@@ -121,7 +121,9 @@ export async function listUsersWithGoogleCalendarLinked(): Promise<string[]> {
     select: {
       userId: true,
       scope: true,
-      user: { select: { email: true } },
+      user: {
+        select: { email: true, googleCalendarManualApprovedAt: true },
+      },
     },
   });
 
@@ -131,7 +133,9 @@ export async function listUsersWithGoogleCalendarLinked(): Promise<string[]> {
         .filter(
           (a) =>
             (a.scope ?? "").includes("calendar") &&
-            canUseGoogleCalendarIntegration(a.user.email),
+            canUseGoogleCalendarIntegration(a.user.email, {
+              googleCalendarManualApprovedAt: a.user.googleCalendarManualApprovedAt,
+            }),
         )
         .map((a) => a.userId),
     ),

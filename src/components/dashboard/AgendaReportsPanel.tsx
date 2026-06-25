@@ -135,14 +135,17 @@ export function AgendaReportsPanel({
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2 justify-center">
+        <div className="grid grid-cols-2 gap-2">
           {TEXT_SHORTCUTS.map((s) => (
             <Button
               key={s.text}
               type="button"
               variant="outline"
               size="sm"
-              className={outlineBtnClass}
+              className={cn(
+                outlineBtnClass,
+                "!h-auto min-h-9 w-full justify-center text-center whitespace-normal break-words px-2 py-2 text-xs leading-snug",
+              )}
               disabled={processing}
               onClick={() => void runTextReport(s.text)}
             >

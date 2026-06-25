@@ -53,14 +53,22 @@ export async function GET(request: NextRequest) {
     where: {
       OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
     },
-    select: { id: true, email: true },
+    select: {
+      id: true,
+      email: true,
+      googleCalendarManualApprovedAt: true,
+    },
   });
 
   if (!dbUser) {
     return NextResponse.redirect(agendaUrl(request, { google: "no_user" }));
   }
 
-  if (!canUseGoogleCalendarIntegration(dbUser.email)) {
+  if (
+    !canUseGoogleCalendarIntegration(dbUser.email, {
+      googleCalendarManualApprovedAt: dbUser.googleCalendarManualApprovedAt,
+    })
+  ) {
     return NextResponse.redirect(agendaUrl(request, { google: "integration_disabled" }));
   }
 

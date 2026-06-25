@@ -5,6 +5,7 @@ import { ThemeProvider } from "next-themes";
 import { Toaster } from "sonner";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { PwaRegister } from "@/components/pwa/PwaRegister";
+import { PushNotificationPrompt } from "@/components/pwa/PushNotificationPrompt";
 import { PwaInstallProvider } from "@/components/pwa/PwaInstallProvider";
 
 /** Rotas `/dashboard/...` (exceto a raiz) usam o tema na barra do `DashboardSubnavChrome` — evita duplicar e ficar atrás do sticky header. */
@@ -30,9 +31,10 @@ function FloatingThemeToggle() {
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
+    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} storageKey="theme">
       <PwaInstallProvider>
         <PwaRegister />
+        <PushNotificationPrompt />
         <FloatingThemeToggle />
         {children}
         <Toaster position="top-right" richColors />

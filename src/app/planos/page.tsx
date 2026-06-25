@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { PlanSegment } from "@/lib/plan-tier";
 import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
+import { PlanWhiteLabelHook } from "@/components/planos/PlanWhiteLabelHook";
 import {
   PLAN_SIGNUP_HERO_CTA_CLASS,
   PlanPricingCardsPublic,
@@ -54,6 +55,8 @@ export default function PublicPlanosPage() {
             onSegmentChange={setSegment}
             onBillingChange={setIsAnnual}
           />
+
+          <PlanWhiteLabelHook href="/plataforma-personalizada" className="mt-6" />
         </div>
 
         <PlanPricingCardsPublic segment={segment} isAnnual={isAnnual} />

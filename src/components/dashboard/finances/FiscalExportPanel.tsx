@@ -16,6 +16,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   exportReceitaSaudeCsv,
   listFiscalTransactions,
@@ -30,9 +32,11 @@ import {
   type FiscalNfseClientConfig,
 } from "@/app/actions/fiscal-nfse";
 import { FISCAL_EXTERNAL_LINKS } from "@/lib/fiscal/receita-saude-csv";
+import { formatCnpjInput } from "@/lib/fiscal/validation";
 import { FISCAL_STATUS_LABEL, NFSE_DOCUMENT_STATUS_LABEL } from "@/lib/fiscal/transaction-fiscal-status";
 import type { FiscalRegime } from "@prisma/client";
 import { cn } from "@/lib/utils";
+import { financeOutlineBtnClass } from "./finance-outline-btn";
 import Link from "next/link";
 
 function formatBrlFromCents(cents: number): string {
@@ -81,6 +85,7 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
   const [nfseConfig, setNfseConfig] = useState<FiscalNfseClientConfig | null>(null);
   const [emittingId, setEmittingId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [cnpj, setCnpj] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -93,6 +98,11 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
       setNfseConfig(nfseCfg);
       if (profileRes.success && profileRes.data) {
         setRegime(profileRes.data.fiscalRegime);
+        setCnpj(
+          profileRes.data.professionalCnpj
+            ? formatCnpjInput(profileRes.data.professionalCnpj)
+            : "",
+        );
       }
       if (!txRes.success || !txRes.data) {
         toast.error(txRes.success ? "Erro ao carregar receitas." : txRes.error);
@@ -217,6 +227,50 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div className="rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/90 to-white p-4 shadow-sm dark:border-blue-500/30 dark:from-blue-950/35 dark:to-slate-900">
+          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Emissão de NFS-e (Notaas)
+          </p>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+            Informe o CNPJ do consultório para preparar a emissão de notas fiscais de serviço.
+          </p>
+          <div className="mt-4 space-y-3">
+            <div className="max-w-md">
+              <Label htmlFor="fiscal-tab-cnpj">CNPJ do consultório</Label>
+              <Input
+                id="fiscal-tab-cnpj"
+                inputMode="numeric"
+                placeholder="00.000.000/0000-00"
+                value={cnpj}
+                onChange={(e) => setCnpj(formatCnpjInput(e.target.value))}
+                autoComplete="off"
+                className="mt-1"
+              />
+              <p className="mt-1.5 text-xs text-slate-500">
+                Para guardar definitivamente, use{" "}
+                <Link href="/dashboard/profile" className="font-medium text-blue-600 underline dark:text-blue-400">
+                  Perfil → Dados fiscais
+                </Link>
+                .
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                disabled
+                className="gap-2 bg-blue-600 text-white shadow-md hover:bg-blue-600 disabled:opacity-100"
+                aria-disabled
+              >
+                <FileCheck2 className="h-4 w-4" aria-hidden />
+                Emitir eNotaa
+              </Button>
+              <Badge className="border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200">
+                Em Breve
+              </Badge>
+            </div>
+          </div>
+        </div>
+
         {regime === "UNSPECIFIED" && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm dark:border-amber-500/30 dark:bg-amber-950/30">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
@@ -256,7 +310,13 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
           <>
             {isPf && (
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={selectAllExportable}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={financeOutlineBtnClass}
+                  onClick={selectAllExportable}
+                >
                   Selecionar prontas ({exportableIds.length})
                 </Button>
                 <Button
@@ -347,7 +407,7 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="h-7 gap-1 px-2"
+                          className={cn("h-7 gap-1 px-2", financeOutlineBtnClass)}
                           disabled={refreshingId === t.id}
                           onClick={() => void handleRefreshNfse(t.id)}
                         >

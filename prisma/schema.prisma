@@ -258,6 +258,15 @@ model User {
    * Última sync automática Google Agenda ↔ AI.Evolui (cron).
    */
   googleCalendarLastSyncedAt DateTime? @map("google_calendar_last_synced_at") @db.Timestamptz(6)
+  /**
+   * Período de testes: e-mail Google informado pelo profissional para cadastro manual pelo admin.
+   */
+  googleCalendarManualEmail       String?   @map("google_calendar_manual_email")
+  googleCalendarManualRequestedAt DateTime? @map("google_calendar_manual_requested_at") @db.Timestamptz(6)
+  /**
+   * Quando o admin conclui o cadastro manual e libera OAuth para o profissional.
+   */
+  googleCalendarManualApprovedAt  DateTime? @map("google_calendar_manual_approved_at") @db.Timestamptz(6)
 
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt
@@ -302,6 +311,8 @@ model User {
    */
   patientChatSessions         PatientChatSession[]
   accessSessions              UserAccessSession[]
+  pushSubscriptions           PushSubscription[]
+  pushNotificationDeliveries  PushNotificationDelivery[]
   fiscalDocuments             FiscalDocument[]
   fiscalIssuerProfile         FiscalIssuerProfile?
 
@@ -329,6 +340,38 @@ model UserAccessSession {
   @@unique([userId, deviceId])
   @@index([userId, lastSeenAt])
   @@map("user_access_session")
+}
+
+/// Inscrição Web Push (PWA Android/iOS 16.4+) por dispositivo/navegador.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscription")
+}
+
+/// Evita reenvio da mesma notificação (action item ou lembrete de agenda).
+model PushNotificationDelivery {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  dedupeKey String   @map("dedupe_key")
+  kind      String
+  sentAt    DateTime @default(now()) @map("sent_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, sentAt])
+  @@map("push_notification_delivery")
 }
 
 model Account {

@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import {
   AgendaCardButtonLabel,
   agendaCardActionBtnClass,
+  agendaWeekBadgeClass,
 } from "@/components/dashboard/agenda-card-actions";
 import { AgendaAppointmentFinanceFab } from "@/components/dashboard/AgendaAppointmentFinanceFab";
 
@@ -34,7 +35,7 @@ export function agendaStatusBadgeClasses(
   status: AgendaWeekAppointmentItem["status"],
   colorsEnabled: boolean,
 ): string {
-  const base = "text-[10px] uppercase tracking-wide";
+  const base = "uppercase tracking-wide";
   if (!colorsEnabled) return base;
   if (status === "SCHEDULED") {
     return cn(
@@ -289,10 +290,10 @@ export function AgendaWeekAppointmentCard({
         </button>
       </div>
 
-      <p className="text-sm font-medium pr-1">
+      <p className="text-sm font-medium pr-1 break-words leading-snug">
         {formatLocalHour(item.startAt)}–{formatLocalHour(item.endAt)} · {item.patientName}
       </p>
-      <p className="text-xs text-slate-600 dark:text-slate-400">
+      <p className="text-xs text-slate-600 dark:text-slate-400 break-words leading-snug">
         {formatAppointmentMetaSubtitle({
           visitKind: item.visitKind,
           careSetting: item.careSetting,
@@ -309,7 +310,7 @@ export function AgendaWeekAppointmentCard({
         >
           {promptStep === "confirm" ? (
             <>
-              <p className="text-xs font-medium text-slate-800 dark:text-slate-100 mb-2">
+              <p className="text-[11px] font-medium leading-snug text-slate-800 dark:text-slate-100 mb-2 break-words">
                 Podemos confirmar esse paciente/evento?
               </p>
               <div className="flex gap-2">
@@ -371,7 +372,7 @@ export function AgendaWeekAppointmentCard({
           {canUseConfirmationColors && item.status !== "CANCELLED" && (
             <Badge
               variant="outline"
-              className={cn("text-[10px] tracking-wide", confirmationBadgeClasses(displayConfirmationStatus))}
+              className={cn(confirmationBadgeClasses(displayConfirmationStatus), agendaWeekBadgeClass)}
             >
               {formatConfirmationStatusLabel(displayConfirmationStatus)}
             </Badge>
@@ -384,7 +385,7 @@ export function AgendaWeekAppointmentCard({
                   ? "secondary"
                   : "outline"
             }
-            className={agendaStatusBadgeClasses(item.status, canUseConfirmationColors)}
+            className={cn(agendaStatusBadgeClasses(item.status, canUseConfirmationColors), agendaWeekBadgeClass)}
           >
             {item.status === "SCHEDULED"
               ? "Agendada"
@@ -395,7 +396,10 @@ export function AgendaWeekAppointmentCard({
           {item.hasEvolution && (
             <Badge
               variant="outline"
-              className="text-[10px] border-green-500/40 text-green-700 dark:text-green-300"
+              className={cn(
+                agendaWeekBadgeClass,
+                "border-green-500/40 text-green-700 dark:text-green-300",
+              )}
             >
               Evoluída
             </Badge>

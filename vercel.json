@@ -13,6 +13,10 @@
     {
       "path": "/api/cron/evolution-audio-daily-tests",
       "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/cron/push-notifications",
+      "schedule": "*/15 * * * *"
     }
   ]
 }

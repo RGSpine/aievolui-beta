@@ -30,11 +30,16 @@ import {
   AgendaWeekAppointmentCard,
   type AgendaWeekAppointmentItem,
 } from "@/components/dashboard/AgendaWeekAppointmentCard";
-import { agendaCardActionBtnClass } from "@/components/dashboard/agenda-card-actions";
+import { agendaCardActionBtnClass, agendaTopOutlineBtnClass } from "@/components/dashboard/agenda-card-actions";
 import { AgendaIntakePanel } from "@/components/dashboard/AgendaIntakePanel";
+import { AgendaGoogleCalendarPanel } from "@/components/dashboard/AgendaGoogleCalendarPanel";
 import { AgendaTreatmentPlanBatchPanel } from "@/components/dashboard/AgendaTreatmentPlanBatchPanel";
 import { AgendaReportsPanel } from "@/components/dashboard/AgendaReportsPanel";
 import { AgendaFinanceProjectionSummary } from "@/components/dashboard/AgendaFinanceProjectionSummary";
+import {
+  AgendaMobileToolSlide,
+  AgendaMobileToolsCarousel,
+} from "@/components/dashboard/AgendaMobileToolsCarousel";
 import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTeaserCard";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import type { PlanType } from "@/lib/plan-limits";
@@ -77,7 +82,7 @@ function formatDayColumnHeader(day: DateTime): string {
 }
 
 /** Botões outline nesta página: em dark o fundo claro herdado do tema deixa texto ilegível — força texto/ícone pretos. */
-const agendaOutlineBtnDark = agendaCardActionBtnClass;
+const agendaOutlineBtnDark = agendaTopOutlineBtnClass;
 
 /** Cards do topo (4 colunas) — altura alinhada com scroll interno */
 const agendaTopCardClass =
@@ -315,14 +320,25 @@ export default function AgendaPage() {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <div className="mx-auto w-full max-w-[min(100%,90rem)] px-4 py-8 lg:px-6">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold">Agenda semanal</h1>
-          <p className="mt-2 max-w-3xl text-slate-600 dark:text-slate-400 text-pretty">
-            Calendário com feriados nacionais, marcação manual ou por áudio/foto (Starter+),
-            relatórios curtos por voz (Pro) e ligação opcional ao Google Agenda.
-          </p>
+          <h1 className="text-3xl font-bold">Agenda Profissional</h1>
         </div>
 
-        <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 xl:items-stretch">
+        <AgendaGoogleCalendarPanel
+          outlineBtnClass={agendaOutlineBtnDark}
+          onSynced={() => void loadWeekData(weekStart)}
+        />
+
+        <AgendaMobileToolsCarousel
+          className="mb-6"
+          slideLabels={[
+            "Nova marcação manual",
+            "Projeção financeira",
+            "Agendar por áudio ou foto",
+            "Relatórios por voz",
+            "Gerar horários de pacote",
+          ]}
+        >
+          <AgendaMobileToolSlide>
           <Card className={agendaTopCardClass}>
             <CardHeader className="shrink-0 pb-2">
               <CardTitle className="text-base">Nova marcação manual</CardTitle>
@@ -338,9 +354,9 @@ export default function AgendaPage() {
                       variant={patientPickMode === "existing" ? "default" : "outline"}
                       className={cn(
                         patientPickMode === "existing"
-                          ? "bg-blue-600 hover:bg-blue-700 text-white"
+                          ? "bg-blue-600 hover:bg-blue-700 text-white justify-center text-center whitespace-normal break-words"
                           : agendaOutlineBtnDark,
-                        "h-9 text-xs sm:text-sm",
+                        "!h-auto min-h-9",
                       )}
                       onClick={() => setPatientPickMode("existing")}
                     >
@@ -351,9 +367,9 @@ export default function AgendaPage() {
                       variant={patientPickMode === "new" ? "default" : "outline"}
                       className={cn(
                         patientPickMode === "new"
-                          ? "bg-blue-600 hover:bg-blue-700 text-white"
+                          ? "bg-blue-600 hover:bg-blue-700 text-white justify-center text-center whitespace-normal break-words"
                           : agendaOutlineBtnDark,
-                        "h-9 text-xs sm:text-sm",
+                        "!h-auto min-h-9",
                       )}
                       onClick={() => setPatientPickMode("new")}
                     >
@@ -453,7 +469,9 @@ export default function AgendaPage() {
               </form>
             </CardContent>
           </Card>
+          </AgendaMobileToolSlide>
 
+          <AgendaMobileToolSlide>
           <Card className={agendaTopCardClass}>
             <CardHeader className="shrink-0 pb-2">
               <div className="flex items-start justify-between gap-2">
@@ -494,7 +512,9 @@ export default function AgendaPage() {
               )}
             </CardContent>
           </Card>
+          </AgendaMobileToolSlide>
 
+          <AgendaMobileToolSlide>
           <PremiumFeatureTeaserCard
             featureId="voice-agenda"
             allowed={canUseAgendaIntake === true}
@@ -502,13 +522,14 @@ export default function AgendaPage() {
           >
             <AgendaIntakePanel
               className={agendaTopCardClass}
-              outlineBtnClass={agendaOutlineBtnDark}
               onBooked={() => void loadWeekData(weekStart)}
               currentPlan={currentPlan}
               maxAudioSeconds={maxAudioSeconds}
             />
           </PremiumFeatureTeaserCard>
+          </AgendaMobileToolSlide>
 
+          <AgendaMobileToolSlide>
           <PremiumFeatureTeaserCard
             featureId="agenda-reports"
             allowed={canUseAgendaReports === true}
@@ -521,7 +542,22 @@ export default function AgendaPage() {
               maxAudioSeconds={maxAudioSeconds}
             />
           </PremiumFeatureTeaserCard>
-        </div>
+          </AgendaMobileToolSlide>
+
+          <AgendaMobileToolSlide className="md:hidden">
+          <PremiumFeatureTeaserCard
+            featureId="voice-agenda"
+            allowed={canUseAgendaIntake === true}
+          >
+            <AgendaTreatmentPlanBatchPanel
+              patients={patients}
+              timezone={TZ}
+              outlineBtnClass={agendaOutlineBtnDark}
+              onGenerated={handleAppointmentChanged}
+            />
+          </PremiumFeatureTeaserCard>
+          </AgendaMobileToolSlide>
+        </AgendaMobileToolsCarousel>
 
         <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
           <CardHeader>
@@ -657,7 +693,7 @@ export default function AgendaPage() {
           </CardContent>
         </Card>
 
-        <div className="mt-6">
+        <div className="mt-6 hidden md:block">
           <PremiumFeatureTeaserCard
             featureId="voice-agenda"
             allowed={canUseAgendaIntake === true}

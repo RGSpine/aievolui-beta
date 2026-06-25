@@ -1,38 +1,55 @@
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient } from "@prisma/client";
+import {
+  resolvePrismaDatabaseUrl,
+  resolvePrismaDirectUrl,
+} from "@/lib/prisma-db-url";
 
 // Singleton pattern para prevenir múltiplas instâncias do PrismaClient
 // Compatível com Next.js 16 e Turbopack
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined
-}
+  prisma: PrismaClient | undefined;
+};
 
-// Verifica se as URLs de conexão estão configuradas corretamente
 const databaseUrl = process.env.DATABASE_URL;
 const directUrl = process.env.DIRECT_URL;
 
 if (databaseUrl) {
-  // Para usar o Transaction Pooler (porta 6543), o Prisma PRECISA do parâmetro pgbouncer=true
-  if (databaseUrl.includes(':6543') && !databaseUrl.includes('pgbouncer=true')) {
+  if (databaseUrl.includes(":6543") && !databaseUrl.includes("pgbouncer=true")) {
     console.warn(
-      '⚠️ ATENÇÃO: DATABASE_URL está usando o Transaction Pooler (porta 6543) sem o parâmetro pgbouncer=true.\n' +
-      'Adicione ?pgbouncer=true no final da URL para o Prisma funcionar corretamente.'
+      "⚠️ ATENÇÃO: DATABASE_URL usa Transaction Pooler (6543) sem pgbouncer=true — será aplicado automaticamente pelo Prisma client.",
     );
+  }
+  if (!databaseUrl.includes("connection_limit=")) {
+    console.info(
+      "[prisma] connection_limit=1 aplicado automaticamente (recomendado para Supabase + Next.js).",
+    );
+  }
+  if (!databaseUrl.includes("sslmode=")) {
+    console.info("[prisma] sslmode=require será aplicado automaticamente na DATABASE_URL.");
   }
 }
 
-if (!directUrl && process.env.NODE_ENV === 'development') {
+if (!directUrl && process.env.NODE_ENV === "development") {
   console.warn(
-    '⚠️ ATENÇÃO: DIRECT_URL não está configurada.\n' +
-    'O Prisma CLI (migrate, db push) precisa de uma conexão direta (porta 5432) para funcionar corretamente.'
+    "⚠️ ATENÇÃO: DIRECT_URL não está configurada.\n" +
+      "O Prisma CLI (migrate, db push) precisa de DIRECT_URL (Session pooler :5432 ou db.[ref].supabase.co).\n" +
+      "Rode: npm run db:patch-env",
   );
 }
 
-export const prisma =
+const prismaClient =
   globalForPrisma.prisma ??
   new PrismaClient({
-    log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
-  })
+    ...(databaseUrl
+      ? { datasources: { db: { url: resolvePrismaDatabaseUrl(databaseUrl) } } }
+      : {}),
+    log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
+  });
 
-if (process.env.NODE_ENV !== 'production') {
-  globalForPrisma.prisma = prisma
+if (!globalForPrisma.prisma) {
+  globalForPrisma.prisma = prismaClient;
 }
+
+export const prisma = prismaClient;
+
+export { resolvePrismaDatabaseUrl, resolvePrismaDirectUrl } from "@/lib/prisma-db-url";

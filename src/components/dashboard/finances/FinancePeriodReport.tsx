@@ -10,6 +10,7 @@ import { getFinancePeriodReport } from "@/app/actions/clinic-finances";
 import type { FinancePeriodReport as ReportData } from "@/app/actions/clinic-finances";
 import { FINANCE_PERIOD_PRESETS, type FinancePeriodPreset } from "@/lib/finance/period";
 import { formatBrlFromCents, METHOD_PT } from "./finance-format";
+import { financeOutlineBtnClass } from "./finance-outline-btn";
 
 const PRESET_LABEL: Record<FinancePeriodPreset, string> = {
   DAY: "Dia",
@@ -100,7 +101,13 @@ export function FinancePeriodReport({ reloadKey = 0 }: { reloadKey?: number }) {
         </div>
 
         <div className="flex items-center justify-between gap-3">
-          <Button type="button" variant="outline" size="sm" onClick={() => setOffset((o) => o - 1)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={financeOutlineBtnClass}
+            onClick={() => setOffset((o) => o - 1)}
+          >
             <ChevronLeft className="h-4 w-4" /> Anterior
           </Button>
           <div className="text-center">
@@ -115,6 +122,7 @@ export function FinancePeriodReport({ reloadKey = 0 }: { reloadKey?: number }) {
             type="button"
             variant="outline"
             size="sm"
+            className={financeOutlineBtnClass}
             disabled={offset >= 0}
             onClick={() => setOffset((o) => Math.min(0, o + 1))}
           >

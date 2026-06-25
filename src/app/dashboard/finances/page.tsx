@@ -3,33 +3,29 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Wallet } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { listAppointmentPatients } from "@/app/actions/appointment";
 import {
   consumeServiceSessionManual,
   createFinancialTransaction,
   createPatientPurchase,
-  listFinancialTransactions,
   listPatientPurchases,
   listProfessionalServices,
-  summarizeFinancialPeriod,
+  bulkImportProfessionalServices,
+  deleteProfessionalService,
   upsertProfessionalService,
 } from "@/app/actions/clinic-finances";
-import { cn } from "@/lib/utils";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
+import type { OfficeFinanceExtractTarget } from "@/lib/office-finance-extract-target";
 import type { FinancialTransactionKind, FinancialTransactionMethod } from "@prisma/client";
-import { FinanceAgentBox } from "@/components/dashboard/finances/FinanceAgentBox";
-import { FinanceFormIntakeToolbar } from "@/components/dashboard/finances/FinanceFormIntakeToolbar";
+import { FinanceAnalyzePanel } from "@/components/dashboard/finances/FinanceAnalyzePanel";
+import { FinanceCatalogPanel } from "@/components/dashboard/finances/FinanceCatalogPanel";
+import { FinanceConfigurePanel } from "@/components/dashboard/finances/FinanceConfigurePanel";
+import { FinanceRegisterPanel } from "@/components/dashboard/finances/FinanceRegisterPanel";
 import { FiscalExportPanel } from "@/components/dashboard/finances/FiscalExportPanel";
-import { FinancePeriodReport } from "@/components/dashboard/finances/FinancePeriodReport";
-import { RecurringExpensesPanel } from "@/components/dashboard/finances/RecurringExpensesPanel";
-import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTeaserCard";
+import { FinanceTabNav } from "@/components/dashboard/finances/FinanceTabNav";
+import type { FinanceTabId } from "@/components/dashboard/finances/finance-tab-types";
+import { toDateInputLocal } from "@/components/dashboard/finances/finance-period-bounds";
 
 function formatBrlFromCents(cents: number): string {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -46,13 +42,6 @@ function rawMoneyToCents(raw: string): number | null {
   return Math.round(num * 100);
 }
 
-function toDateInput(v: Date): string {
-  const y = v.getFullYear();
-  const m = String(v.getMonth() + 1).padStart(2, "0");
-  const d = String(v.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 const METHOD_PT: Record<FinancialTransactionMethod, string> = {
   CASH: "Dinheiro",
   PIX: "PIX",
@@ -61,21 +50,22 @@ const METHOD_PT: Record<FinancialTransactionMethod, string> = {
   OTHER: "Outro",
 };
 
-const KIND_PT: Record<FinancialTransactionKind, string> = {
-  INCOME: "Receita",
-  EXPENSE: "Despesa",
-};
-
 type PatientPurchasesPayload = Exclude<
   Extract<Awaited<ReturnType<typeof listPatientPurchases>>, { success: true }>["data"],
   undefined
 >;
 
-/** Botões claros sobre fundo herdado na agenda — mesmo padrão legível em dark */
-const outlineFinanceBtn =
-  "dark:border-slate-300 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:[&_svg]:text-black";
+function initialPeriodBounds() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  return { start, end: now };
+}
 
 export default function FinancesPage() {
+  const [activeTab, setActiveTab] = useState<FinanceTabId>("analisar");
+  const [periodBounds, setPeriodBounds] = useState(initialPeriodBounds);
+  const [intakeIntent, setIntakeIntent] = useState<OfficeFinanceExtractTarget>("auto");
+
   const [loadingPatients, setLoadingPatients] = useState(true);
   const [busy, setBusy] = useState(false);
   const [patients, setPatients] = useState<Array<{ id: string; name: string }>>([]);
@@ -86,28 +76,6 @@ export default function FinancesPage() {
       description: string | null;
       defaultPriceCents: number;
       active: boolean;
-    }>
-  >([]);
-
-  const [periodStartStr, setPeriodStartStr] = useState(() => {
-    const d = new Date();
-    return toDateInput(new Date(d.getFullYear(), d.getMonth(), 1));
-  });
-  const [periodEndStr, setPeriodEndStr] = useState(() => toDateInput(new Date()));
-  const [summary, setSummary] = useState<{
-    incomeCents: number;
-    expenseCents: number;
-    netCents: number;
-  } | null>(null);
-  const [txRows, setTxRows] = useState<
-    Array<{
-      id: string;
-      kind: FinancialTransactionKind;
-      amountCents: number;
-      occurredAt: Date;
-      method: FinancialTransactionMethod;
-      description: string | null;
-      patientId: string | null;
     }>
   >([]);
 
@@ -122,7 +90,7 @@ export default function FinancesPage() {
 
   const [txKind, setTxKind] = useState<FinancialTransactionKind>("INCOME");
   const [txAmountRaw, setTxAmountRaw] = useState("");
-  const [txDateStr, setTxDateStr] = useState(() => toDateInput(new Date()));
+  const [txDateStr, setTxDateStr] = useState(() => toDateInputLocal(new Date()));
   const [txMethod, setTxMethod] = useState<FinancialTransactionMethod>("PIX");
   const [txDescription, setTxDescription] = useState("");
   const [txPatientId, setTxPatientId] = useState("");
@@ -141,13 +109,17 @@ export default function FinancesPage() {
   const [purchaseHistory, setPurchaseHistory] = useState<PatientPurchasesPayload | null>(null);
   const [reportReloadKey, setReportReloadKey] = useState(0);
 
+  const bumpReports = useCallback(() => {
+    setReportReloadKey((k) => k + 1);
+  }, []);
+
   const loadCatalog = useCallback(async () => {
     const res = await listProfessionalServices();
-    if (!res.success || !res.data) {
-      toast.error(res.success ? "Catálogo vazio." : res.error);
+    if (!res.success) {
+      toast.error(res.error);
       return;
     }
-    setServices(res.data);
+    setServices(res.data ?? []);
   }, []);
 
   const loadPatients = useCallback(async () => {
@@ -178,30 +150,6 @@ export default function FinancesPage() {
     setPurchaseHistory(res.data);
   }, []);
 
-  const loadPeriod = useCallback(async () => {
-    const start = new Date(periodStartStr + "T00:00:00");
-    const end = new Date(periodEndStr + "T23:59:59.999");
-    setBusy(true);
-    try {
-      const [sum, list] = await Promise.all([
-        summarizeFinancialPeriod({ start, end }),
-        listFinancialTransactions({ start, end }),
-      ]);
-      if (!sum.success || !sum.data) {
-        toast.error(sum.success ? "Resumo indisponível." : sum.error);
-      } else {
-        setSummary(sum.data);
-      }
-      if (!list.success || !list.data) {
-        toast.error(list.success ? "Lançamentos indisponíveis." : list.error);
-      } else {
-        setTxRows(list.data);
-      }
-    } finally {
-      setBusy(false);
-    }
-  }, [periodEndStr, periodStartStr]);
-
   useEffect(() => {
     loadPatients().catch(() => toast.error("Erro ao carregar pacientes"));
   }, [loadPatients]);
@@ -209,10 +157,6 @@ export default function FinancesPage() {
   useEffect(() => {
     loadCatalog().catch(() => toast.error("Erro ao carregar serviços"));
   }, [loadCatalog]);
-
-  useEffect(() => {
-    loadPeriod().catch(() => toast.error("Erro ao carregar período"));
-  }, [loadPeriod]);
 
   useEffect(() => {
     loadPatientPurchasesPanel(purchasePatientId).catch(() => undefined);
@@ -246,15 +190,11 @@ export default function FinancesPage() {
   const activeServices = services.filter((s) => s.active);
 
   function applyFinanceExtractionEnvelope(env: OfficeFinanceExtractionEnvelope, patientIdFallback: string) {
-    env.warnings.forEach((msg) =>
-      toast.warning(msg, {
-        duration: 7000,
-      }),
-    );
+    env.warnings.forEach((msg) => toast.warning(msg, { duration: 7000 }));
 
     const m = env.model;
     const meth = (
-      guess: FinancialTransactionMethod | undefined | null
+      guess: FinancialTransactionMethod | undefined | null,
     ): FinancialTransactionMethod | null => {
       if (!guess) return null;
       if (guess in METHOD_PT) return guess as FinancialTransactionMethod;
@@ -282,9 +222,20 @@ export default function FinancesPage() {
       if (cat.defaultPriceCents != null && cat.defaultPriceCents > 0) {
         setSvcPriceRaw((cat.defaultPriceCents / 100).toFixed(2).replace(".", ","));
       }
-      toast.success("Catálogo sugerido pela IA — revise nome, preço e descrição antes de salvar.");
+      setActiveTab("configurar");
+      toast.success("Revise os dados em Configurar e clique em Adicionar ao catálogo.");
       return;
     }
+
+    if (m.recordType === "recurring_expense") {
+      setActiveTab("configurar");
+      toast.info("Gasto fixo identificado — complete o formulário em Configurar → Gastos fixos.", {
+        duration: 7000,
+      });
+      return;
+    }
+
+    setActiveTab("registrar");
 
     if (m.recordType === "patient_sale") {
       const pid = env.resolvedPatientId ?? patientIdFallback;
@@ -315,7 +266,7 @@ export default function FinancesPage() {
           `${m.narrativeSummaryPt}${prev.trim() ? `\n\n${prev}` : ""}`.slice(0, 4000),
         );
       }
-      toast.success("Formulário de venda atualizado pela IA — confira valores e paciente.");
+      toast.success("Formulário de venda atualizado — confira valores e paciente.");
     } else if (m.recordType === "standalone_transaction") {
       const cents = env.suggestedStandaloneAmountCents ?? null;
       if (cents !== null && cents > 0) {
@@ -332,11 +283,6 @@ export default function FinancesPage() {
         setTxDescription((m.narrativeSummaryPt ?? "").slice(0, 2000));
       }
       toast.success("Lançamento avulso sugerido — confira antes de guardar.");
-    } else if (m.recordType === "recurring_expense") {
-      toast.info(
-        "Gasto fixo identificado — use a barra de áudio/ficheiros no painel «Gastos fixos» para preencher.",
-        { duration: 7000 },
-      );
     } else if (m.recordType === "unclear") {
       toast.info(
         "A IA não teve informação suficiente. Grave com mais contexto ou anexe foto/PDF do comprovante.",
@@ -348,7 +294,67 @@ export default function FinancesPage() {
     void loadPatientPurchasesPanel(env.resolvedPatientId || patientIdFallback || purchasePatientId).catch(
       () => undefined,
     );
-    void loadPeriod().catch(() => undefined);
+  }
+
+  async function applyCatalogEnvelope(env: OfficeFinanceExtractionEnvelope) {
+    env.warnings.forEach((msg) => toast.warning(msg, { duration: 7000 }));
+
+    const items =
+      env.suggestedCatalogItems.length > 0
+        ? env.suggestedCatalogItems
+        : env.suggestedCatalog
+          ? [env.suggestedCatalog]
+          : [];
+
+    if (env.model.recordType === "catalog_service" && items.length > 0) {
+      const savable = items.filter((item) => item.name?.trim());
+      if (savable.length === 0) {
+        applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""));
+        return;
+      }
+
+      setBusy(true);
+      try {
+        const res = await bulkImportProfessionalServices({
+          items: savable.map((item) => ({
+            name: item.name,
+            description: item.description ?? undefined,
+            defaultPriceCents: item.defaultPriceCents ?? 0,
+          })),
+        });
+
+        if (!res.success) {
+          toast.error(res.error);
+          const first = savable[0]!;
+          setSvcName(first.name);
+          setSvcDesc(first.description ?? "");
+          if (first.defaultPriceCents != null && first.defaultPriceCents > 0) {
+            setSvcPriceRaw((first.defaultPriceCents / 100).toFixed(2).replace(".", ","));
+          }
+          setActiveTab("configurar");
+          return;
+        }
+
+        const count = res.data?.count ?? savable.length;
+        await loadCatalog();
+        setActiveTab("catalogo");
+        toast.success(
+          count === 1
+            ? "1 serviço importado para o catálogo."
+            : `${count} serviços importados para o catálogo.`,
+        );
+
+        setSvcName("");
+        setSvcDesc("");
+        setSvcPriceRaw("");
+        setEditingSvcId(null);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""));
   }
 
   async function handleSaveService(e: React.FormEvent) {
@@ -374,6 +380,7 @@ export default function FinancesPage() {
         setSvcPriceRaw("");
         setEditingSvcId(null);
         await loadCatalog();
+        setActiveTab("catalogo");
       }
     } finally {
       setBusy(false);
@@ -407,6 +414,35 @@ export default function FinancesPage() {
     }
   }
 
+  async function deleteSvc(svc: (typeof services)[number]) {
+    const confirmed = window.confirm(
+      `Excluir «${svc.name}» do catálogo?\n\nEsta ação não pode ser desfeita.`,
+    );
+    if (!confirmed) return;
+
+    setBusy(true);
+    try {
+      const res = await deleteProfessionalService({ id: svc.id });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Serviço excluído.");
+      if (editingSvcId === svc.id) {
+        setEditingSvcId(null);
+        setSvcName("");
+        setSvcDesc("");
+        setSvcPriceRaw("");
+      }
+      if (purchaseServiceId === svc.id) {
+        setPurchaseServiceId("");
+      }
+      await loadCatalog();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handlePurchaseSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!purchasePatientId || !purchaseServiceId) {
@@ -419,26 +455,26 @@ export default function FinancesPage() {
       return;
     }
 
-    const payload = {
-      patientId: purchasePatientId,
-      professionalServiceId: purchaseServiceId,
-      type: purchaseType,
-      agreedPriceCents: cents,
-      sessionCountTotal: purchaseType === "PACKAGE" ? Number(purchasePackageSessions) || 0 : 1,
-      notes: purchaseNotes || undefined,
-      registerIncomePayment: registerPayment,
-      paymentMethod: registerPayment ? paymentMethod : undefined,
-      paymentOccurredAt: registerPayment ? new Date(txDateStr + "T12:00:00") : undefined,
-      paymentDescription: undefined,
-    };
     setBusy(true);
     try {
-      const res = await createPatientPurchase(payload);
+      const res = await createPatientPurchase({
+        patientId: purchasePatientId,
+        professionalServiceId: purchaseServiceId,
+        type: purchaseType,
+        agreedPriceCents: cents,
+        sessionCountTotal: purchaseType === "PACKAGE" ? Number(purchasePackageSessions) || 0 : 1,
+        notes: purchaseNotes || undefined,
+        registerIncomePayment: registerPayment,
+        paymentMethod: registerPayment ? paymentMethod : undefined,
+        paymentOccurredAt: registerPayment ? new Date(txDateStr + "T12:00:00") : undefined,
+        paymentDescription: undefined,
+      });
       if (!res.success) toast.error(res.error);
       else {
         toast.success("Registro criado.");
         await loadPatientPurchasesPanel(purchasePatientId);
-        await loadPeriod();
+        bumpReports();
+        setActiveTab("analisar");
       }
     } finally {
       setBusy(false);
@@ -467,7 +503,8 @@ export default function FinancesPage() {
         toast.success("Lançamento criado.");
         setTxAmountRaw("");
         setTxDescription("");
-        await loadPeriod();
+        bumpReports();
+        setActiveTab("analisar");
       }
     } finally {
       setBusy(false);
@@ -482,24 +519,30 @@ export default function FinancesPage() {
       else {
         toast.success("Sessão marcada como realizada.");
         await loadPatientPurchasesPanel(purchasePatientId);
-        await loadPeriod();
+        bumpReports();
       }
     } finally {
       setBusy(false);
     }
   }
 
+  function handlePurchaseServiceChange(serviceId: string) {
+    setPurchaseServiceId(serviceId);
+    const s = activeServices.find((x) => x.id === serviceId);
+    if (s) setPurchasePriceRaw((s.defaultPriceCents / 100).toFixed(2).replace(".", ","));
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-14 text-slate-900 dark:text-slate-50">
       <div className="container mx-auto max-w-7xl px-4 py-8">
-        <div className="mb-8">
+        <div className="mb-6">
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
             <Wallet className="h-8 w-8 text-emerald-600 dark:text-emerald-400" aria-hidden />
             Consultório financeiro
           </h1>
-          <p className="mt-2 text-slate-600 dark:text-slate-400 max-w-2xl">
-            Catálogo de serviços, vendas ao paciente, lançamentos de caixa e consumo automático de sessões
-            quando há evolução ou marcação realizada na agenda (até uma sessão automática por dia por paciente).
+          <p className="mt-2 max-w-2xl text-slate-600 dark:text-slate-400">
+            Analise o seu caixa, registe entradas e despesas, configure o catálogo e exporte para o
+            fisco — com confirmação humana antes de qualquer gravação.
           </p>
         </div>
 
@@ -509,577 +552,123 @@ export default function FinancesPage() {
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          <PremiumFeatureTeaserCard
-            featureId="finance-assistant"
-            allowed={financePlan?.canUseFinanceAssistant === true}
-          >
-            <FinanceAgentBox
-              patients={patients}
-              services={services}
-              allowImageUpload={financePlan?.officeFinanceAllowsImageUpload ?? false}
-              maxAudioMinutes={financePlan?.maxAudioMinutes ?? 120}
-              onChanged={() => {
-                setReportReloadKey((k) => k + 1);
-                void loadPeriod();
-                void loadPatientPurchasesPanel(purchasePatientId);
-              }}
-              onPatientCreated={() => void loadPatients()}
-            />
-          </PremiumFeatureTeaserCard>
+        <FinanceTabNav active={activeTab} onChange={setActiveTab} />
 
-          <Card className="border-indigo-200/80 bg-gradient-to-b from-indigo-50/80 to-white shadow-sm dark:border-indigo-500/30 dark:from-indigo-950/40 dark:to-slate-900 lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Preencher formulários com áudio ou comprovante</CardTitle>
-              <CardDescription>
-                Interpretação automática para catálogo (incluindo PDF de tabela de preços), vendas, lançamentos
-                avulsos e gastos fixos. Revise sempre antes de guardar.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {financePlan == null ? (
-                <p className="text-sm text-slate-500">A carregar limites da sua conta…</p>
-              ) : (
-                <FinanceFormIntakeToolbar
-                  target="auto"
-                  allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
-                  maxAudioMinutes={financePlan.maxAudioMinutes}
-                  disabled={busy}
-                  outlineBtnClass={outlineFinanceBtn}
-                  hint={
-                    financePlan.officeFinanceAllowsImageUpload
-                      ? "Áudio, PDF, imagem ou foto da câmara. Cada secção abaixo também tem a sua própria barra de preenchimento."
-                      : "Áudio disponível no seu plano. Upgrade STARTER+ para PDF e fotos."
-                  }
-                  onEnvelope={(env) =>
-                    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
-                  }
-                />
-              )}
-            </CardContent>
-          </Card>
-
-          <FinancePeriodReport reloadKey={reportReloadKey} />
-
-          <FiscalExportPanel
-            periodStart={new Date(periodStartStr + "T00:00:00")}
-            periodEnd={new Date(periodEndStr + "T23:59:59.999")}
+        {activeTab === "analisar" && (
+          <FinanceAnalyzePanel
             reloadKey={reportReloadKey}
+            onPeriodBoundsChange={(start, end) => setPeriodBounds({ start, end })}
           />
+        )}
 
-          <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Lançamentos por intervalo personalizado</CardTitle>
-              <CardDescription>Lista detalhada de receitas e despesas entre duas datas</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-3">
-                <div>
-                  <Label htmlFor="p-start">Início</Label>
-                  <Input
-                    id="p-start"
-                    type="date"
-                    value={periodStartStr}
-                    onChange={(e) => setPeriodStartStr(e.target.value)}
-                    className="w-44"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="p-end">Fim</Label>
-                  <Input
-                    id="p-end"
-                    type="date"
-                    value={periodEndStr}
-                    onChange={(e) => setPeriodEndStr(e.target.value)}
-                    className="w-44"
-                  />
-                </div>
-                <div className="flex items-end">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={outlineFinanceBtn}
-                    onClick={() => loadPeriod()}
-                  >
-                    Aplicar período
-                  </Button>
-                </div>
-              </div>
-
-              {summary && (
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40">
-                    <p className="text-xs uppercase text-slate-500 dark:text-slate-400">Receitas</p>
-                    <p className="text-lg font-semibold text-emerald-700 dark:text-emerald-400">
-                      {formatBrlFromCents(summary.incomeCents)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40">
-                    <p className="text-xs uppercase text-slate-500 dark:text-slate-400">Despesas</p>
-                    <p className="text-lg font-semibold text-red-700 dark:text-red-400">
-                      {formatBrlFromCents(summary.expenseCents)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40">
-                    <p className="text-xs uppercase text-slate-500 dark:text-slate-400">Saldo período</p>
-                    <p
-                      className={cn(
-                        "text-lg font-semibold",
-                        summary.netCents >= 0
-                          ? "text-slate-900 dark:text-slate-50"
-                          : "text-orange-700 dark:text-orange-400",
-                      )}
-                    >
-                      {formatBrlFromCents(summary.netCents)}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                {txRows.length === 0 ? (
-                  <p className="p-4 text-sm text-slate-500">Sem lançamentos neste período.</p>
-                ) : (
-                  <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {txRows.map((t) => (
-                      <li key={t.id} className="flex flex-wrap items-center gap-2 p-3 text-sm">
-                        <Badge variant={t.kind === "INCOME" ? "default" : "secondary"}>
-                          {KIND_PT[t.kind]}
-                        </Badge>
-                        <span className="font-medium">{formatBrlFromCents(t.amountCents)}</span>
-                        <span className="text-slate-500">{METHOD_PT[t.method]}</span>
-                        <span className="text-slate-400">
-                          {new Date(t.occurredAt).toLocaleDateString("pt-BR")}
-                        </span>
-                        {t.description && (
-                          <span className="w-full text-slate-600 dark:text-slate-400">{t.description}</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <CardHeader>
-              <CardTitle>Serviços e preços</CardTitle>
-              <CardDescription>Usados nas vendas e sugestão de valor padrão</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              {financePlan && (
-                <FinanceFormIntakeToolbar
-                  target="catalog"
-                  allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
-                  maxAudioMinutes={financePlan.maxAudioMinutes}
-                  disabled={busy}
-                  outlineBtnClass={outlineFinanceBtn}
-                  hint="Envie PDF da tabela de preços ou descreva o serviço em áudio. A IA preenche nome, valor e descrição."
-                  onEnvelope={(env) =>
-                    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
-                  }
-                />
-              )}
-              <form onSubmit={handleSaveService} className="space-y-3">
-                <div>
-                  <Label htmlFor="svc-name">Nome do serviço</Label>
-                  <Input id="svc-name" value={svcName} onChange={(e) => setSvcName(e.target.value)} />
-                </div>
-                <div>
-                  <Label htmlFor="svc-price">Valor padrão (R$)</Label>
-                  <Input
-                    id="svc-price"
-                    inputMode="decimal"
-                    placeholder="250,00"
-                    value={svcPriceRaw}
-                    onChange={(e) => setSvcPriceRaw(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="svc-desc">Descrição (opcional)</Label>
-                  <Textarea id="svc-desc" value={svcDesc} onChange={(e) => setSvcDesc(e.target.value)} rows={3} />
-                </div>
-                <div className="flex gap-2">
-                  <Button type="submit" disabled={busy}>
-                    {editingSvcId ? "Salvar alterações" : "Adicionar ao catálogo"}
-                  </Button>
-                  {editingSvcId && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setEditingSvcId(null);
-                        setSvcName("");
-                        setSvcDesc("");
-                        setSvcPriceRaw("");
-                      }}
-                    >
-                      Cancelar edição
-                    </Button>
-                  )}
-                </div>
-              </form>
-
-              <ul className="space-y-2">
-                {services.length === 0 ? (
-                  <li className="text-sm text-slate-500">Nenhum serviço cadastrado.</li>
-                ) : (
-                  services.map((svc) => (
-                    <li
-                      key={svc.id}
-                      className={cn(
-                        "flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between",
-                        svc.active
-                          ? "border-slate-200 dark:border-slate-700"
-                          : "border-slate-300 bg-slate-100 opacity-75 dark:border-slate-700 dark:bg-slate-900/70",
-                      )}
-                    >
-                      <div>
-                        <p className="font-medium">
-                          {svc.name}{" "}
-                          {!svc.active && (
-                            <Badge variant="secondary" className="ml-2">
-                              Inativo
-                            </Badge>
-                          )}
-                        </p>
-                        <p className="text-sm text-emerald-700 dark:text-emerald-400">
-                          Padrão: {formatBrlFromCents(svc.defaultPriceCents)}
-                        </p>
-                      </div>
-                      <div className="flex gap-2">
-                        <Button type="button" size="sm" variant="outline" onClick={() => startEditSvc(svc)}>
-                          Editar
-                        </Button>
-                        <Button type="button" size="sm" variant="outline" onClick={() => toggleSvcActive(svc)}>
-                          {svc.active ? "Desativar" : "Reativar"}
-                        </Button>
-                      </div>
-                    </li>
-                  ))
-                )}
-              </ul>
-            </CardContent>
-          </Card>
-
-          <RecurringExpensesPanel
-            allowImageUpload={financePlan?.officeFinanceAllowsImageUpload ?? false}
-            maxAudioMinutes={financePlan?.maxAudioMinutes ?? 120}
-            outlineBtnClass={outlineFinanceBtn}
-            onChanged={() => {
-              setReportReloadKey((k) => k + 1);
-              void loadPeriod();
+        {activeTab === "configurar" && (
+          <FinanceConfigurePanel
+            busy={busy}
+            financePlan={financePlan}
+            svcName={svcName}
+            svcDesc={svcDesc}
+            svcPriceRaw={svcPriceRaw}
+            editingSvcId={editingSvcId}
+            onSvcName={setSvcName}
+            onSvcDesc={setSvcDesc}
+            onSvcPriceRaw={setSvcPriceRaw}
+            onSaveService={handleSaveService}
+            onCancelEditSvc={() => {
+              setEditingSvcId(null);
+              setSvcName("");
+              setSvcDesc("");
+              setSvcPriceRaw("");
             }}
+            onCatalogEnvelope={applyCatalogEnvelope}
+            onRecurringChanged={bumpReports}
           />
+        )}
 
-          <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <CardHeader>
-              <CardTitle>Venda ao paciente</CardTitle>
-              <CardDescription>Consulta única ou pacote de sessões</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {financePlan && (
-                <FinanceFormIntakeToolbar
-                  target="purchase"
-                  allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
-                  maxAudioMinutes={financePlan.maxAudioMinutes}
-                  disabled={busy}
-                  outlineBtnClass={outlineFinanceBtn}
-                  hint="Descreva a venda ou anexe comprovante/recibo para preencher paciente, serviço e valor."
-                  onEnvelope={(env) =>
-                    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
-                  }
-                />
-              )}
-              <form onSubmit={handlePurchaseSubmit} className="space-y-3">
-                <div>
-                  <Label htmlFor="pp-patient">Paciente</Label>
-                  <select
-                    id="pp-patient"
-                    className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-900"
-                    value={purchasePatientId}
-                    onChange={(e) => setPurchasePatientId(e.target.value)}
-                  >
-                    {patients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <Label htmlFor="pp-svc">Serviço</Label>
-                  <select
-                    id="pp-svc"
-                    className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-900"
-                    value={purchaseServiceId}
-                    onChange={(e) => {
-                      setPurchaseServiceId(e.target.value);
-                      const s = activeServices.find((x) => x.id === e.target.value);
-                      if (s)
-                        setPurchasePriceRaw((s.defaultPriceCents / 100).toFixed(2).replace(".", ","));
-                    }}
-                  >
-                    {activeServices.length === 0 ? (
-                      <option value="">Cadastre um serviço ativo</option>
-                    ) : (
-                      activeServices.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name="purchaseType"
-                      checked={purchaseType === "SINGLE"}
-                      onChange={() => setPurchaseType("SINGLE")}
-                    />
-                    Consulta única
-                  </label>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name="purchaseType"
-                      checked={purchaseType === "PACKAGE"}
-                      onChange={() => setPurchaseType("PACKAGE")}
-                    />
-                    Pacote
-                  </label>
-                </div>
-                {purchaseType === "PACKAGE" && (
-                  <div>
-                    <Label htmlFor="pkg-n">Número de sessões</Label>
-                    <Input
-                      id="pkg-n"
-                      type="number"
-                      min={2}
-                      value={purchasePackageSessions}
-                      onChange={(e) => setPurchasePackageSessions(e.target.value)}
-                    />
-                  </div>
-                )}
-                <div>
-                  <Label htmlFor="pp-price">Valor combinado (R$)</Label>
-                  <Input
-                    id="pp-price"
-                    inputMode="decimal"
-                    value={purchasePriceRaw}
-                    onChange={(e) => setPurchasePriceRaw(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="pp-notes">Notas internas</Label>
-                  <Textarea id="pp-notes" value={purchaseNotes} onChange={(e) => setPurchaseNotes(e.target.value)} rows={2} />
-                </div>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={registerPayment}
-                    onChange={(e) => setRegisterPayment(e.target.checked)}
-                  />
-                  Registrar receita no período nesta data (caixa)
-                </label>
-                {registerPayment && (
-                  <>
-                    <div>
-                      <Label htmlFor="pay-m">Forma de pagamento da venda</Label>
-                      <select
-                        id="pay-m"
-                        className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
-                        value={paymentMethod}
-                        onChange={(e) => setPaymentMethod(e.target.value as FinancialTransactionMethod)}
-                      >
-                        {(Object.entries(METHOD_PT) as Array<[FinancialTransactionMethod, string]>).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <Label htmlFor="pay-d">Data do recebimento</Label>
-                      <Input id="pay-d" type="date" value={txDateStr} onChange={(e) => setTxDateStr(e.target.value)} />
-                    </div>
-                  </>
-                )}
-                <Button type="submit" className="w-full" disabled={busy || activeServices.length === 0}>
-                  Registrar venda / pacote
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+        {activeTab === "catalogo" && (
+          <FinanceCatalogPanel
+            busy={busy}
+            services={services}
+            formatBrl={formatBrlFromCents}
+            onStartEdit={(svc) => {
+              startEditSvc(svc);
+              setActiveTab("configurar");
+            }}
+            onToggleActive={toggleSvcActive}
+            onDelete={(svc) => void deleteSvc(svc)}
+            onGoToConfigure={() => setActiveTab("configurar")}
+          />
+        )}
 
-          <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Sessões do paciente e consumo manual</CardTitle>
-              <CardDescription>
-                O sistema pode consumir automaticamente ao registrar evolução ou concluir agenda; aqui você
-                ajusta manualmente.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="mb-4">
-                <Label htmlFor="ph-patient">Paciente para detalhar</Label>
-                <select
-                  id="ph-patient"
-                  className="mt-1 flex h-10 max-w-lg rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
-                  value={purchasePatientId}
-                  onChange={(e) => setPurchasePatientId(e.target.value)}
-                >
-                  {patients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {!purchaseHistory || purchaseHistory.length === 0 ? (
-                <p className="text-sm text-slate-500">Este paciente ainda não tem compras registradas.</p>
-              ) : (
-                <ul className="space-y-4">
-                  {purchaseHistory.map((row) => (
-                    <li
-                      key={row.purchase.id}
-                      className="rounded-xl border border-slate-200 p-4 dark:border-slate-800"
-                    >
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <p className="font-semibold">{row.purchase.serviceName}</p>
-                        <Badge variant="outline">{row.purchase.type === "SINGLE" ? "Única" : "Pacote"}</Badge>
-                        <span className="text-sm text-slate-500">{formatBrlFromCents(row.purchase.agreedPriceCents)}</span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {row.pendingCount} pendente(s) · {row.consumedCount} realizada(s) · total{" "}
-                        {row.sessions.length}
-                      </p>
-                      <ul className="mt-3 space-y-2">
-                        {row.sessions.map((s) => (
-                          <li
-                            key={s.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/70"
-                          >
-                            <span>
-                              #{s.sequence} · {s.status}
-                              {s.consumedAt && (
-                                <span className="ml-2 text-xs text-slate-500">
-                                  {new Date(s.consumedAt).toLocaleString("pt-BR")}
-                                </span>
-                              )}
-                            </span>
-                            {s.status === "PENDING" && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => handleConsumeSession(s.id)}
-                              >
-                                Marcar realizada manualmente
-                              </Button>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+        {activeTab === "registrar" && (
+          <FinanceRegisterPanel
+            busy={busy}
+            financePlan={financePlan}
+            intakeIntent={intakeIntent}
+            onIntakeIntentChange={setIntakeIntent}
+            patients={patients}
+            services={services}
+            activeServices={activeServices}
+            onEnvelope={(env) =>
+              applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
+            }
+            onAgentChanged={() => {
+              bumpReports();
+              loadPatientPurchasesPanel(purchasePatientId).catch(() => undefined);
+              setActiveTab("analisar");
+            }}
+            onPatientCreated={() => void loadPatients()}
+            purchasePatientId={purchasePatientId}
+            purchaseServiceId={purchaseServiceId}
+            purchaseType={purchaseType}
+            purchasePackageSessions={purchasePackageSessions}
+            purchasePriceRaw={purchasePriceRaw}
+            purchaseNotes={purchaseNotes}
+            registerPayment={registerPayment}
+            paymentMethod={paymentMethod}
+            txDateStr={txDateStr}
+            onPurchasePatientId={setPurchasePatientId}
+            onPurchaseServiceId={handlePurchaseServiceChange}
+            onPurchaseType={setPurchaseType}
+            onPurchasePackageSessions={setPurchasePackageSessions}
+            onPurchasePriceRaw={setPurchasePriceRaw}
+            onPurchaseNotes={setPurchaseNotes}
+            onRegisterPayment={setRegisterPayment}
+            onPaymentMethod={setPaymentMethod}
+            onTxDateStr={setTxDateStr}
+            onPurchaseSubmit={handlePurchaseSubmit}
+            txKind={txKind}
+            txAmountRaw={txAmountRaw}
+            txMethod={txMethod}
+            txDescription={txDescription}
+            txPatientId={txPatientId}
+            onTxKind={setTxKind}
+            onTxAmountRaw={setTxAmountRaw}
+            onTxMethod={setTxMethod}
+            onTxDescription={setTxDescription}
+            onTxPatientId={setTxPatientId}
+            onTxSubmit={handleTxSubmit}
+            purchaseHistory={purchaseHistory}
+            onConsumeSession={handleConsumeSession}
+            formatBrl={formatBrlFromCents}
+          />
+        )}
 
-          <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Lançamento avulso (receita ou despesa)</CardTitle>
-              <CardDescription>Aluguel de sala, materiais, receitas fora da venda de pacote etc.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {financePlan && (
-                <FinanceFormIntakeToolbar
-                  target="standalone"
-                  allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
-                  maxAudioMinutes={financePlan.maxAudioMinutes}
-                  disabled={busy}
-                  outlineBtnClass={outlineFinanceBtn}
-                  hint="Comprovante de despesa/receita ou descrição em áudio."
-                  onEnvelope={(env) =>
-                    applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
-                  }
-                />
-              )}
-              <form onSubmit={handleTxSubmit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <Label htmlFor="tv-kind">Tipo</Label>
-                  <select
-                    id="tv-kind"
-                    className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
-                    value={txKind}
-                    onChange={(e) => setTxKind(e.target.value as FinancialTransactionKind)}
-                  >
-                    <option value="INCOME">{KIND_PT.INCOME}</option>
-                    <option value="EXPENSE">{KIND_PT.EXPENSE}</option>
-                  </select>
-                </div>
-                <div>
-                  <Label htmlFor="tv-val">Valor (R$)</Label>
-                  <Input
-                    id="tv-val"
-                    inputMode="decimal"
-                    value={txAmountRaw}
-                    onChange={(e) => setTxAmountRaw(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="tv-d">Data</Label>
-                  <Input id="tv-d" type="date" value={txDateStr} onChange={(e) => setTxDateStr(e.target.value)} />
-                </div>
-                <div>
-                  <Label htmlFor="tv-m">Forma</Label>
-                  <select
-                    id="tv-m"
-                    className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
-                    value={txMethod}
-                    onChange={(e) => setTxMethod(e.target.value as FinancialTransactionMethod)}
-                  >
-                    {(Object.entries(METHOD_PT) as Array<[FinancialTransactionMethod, string]>).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="sm:col-span-2">
-                  <Label htmlFor="tv-patient">Paciente (opcional)</Label>
-                  <select
-                    id="tv-patient"
-                    className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
-                    value={txPatientId}
-                    onChange={(e) => setTxPatientId(e.target.value)}
-                  >
-                    <option value="">— Não aplicável —</option>
-                    {patients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="lg:col-span-4">
-                  <Label htmlFor="tv-desc">Descrição</Label>
-                  <Textarea id="tv-desc" value={txDescription} onChange={(e) => setTxDescription(e.target.value)} rows={2} />
-                </div>
-                <div className="lg:col-span-4">
-                  <Button type="submit" variant="outline" className={outlineFinanceBtn} disabled={busy}>
-                    Adicionar lançamento
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </div>
+        {activeTab === "fiscal" && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Período alinhado com a aba Analisar:{" "}
+              <strong>
+                {periodBounds.start.toLocaleDateString("pt-BR")} –{" "}
+                {periodBounds.end.toLocaleDateString("pt-BR")}
+              </strong>
+            </p>
+            <FiscalExportPanel
+              periodStart={periodBounds.start}
+              periodEnd={periodBounds.end}
+              reloadKey={reportReloadKey}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

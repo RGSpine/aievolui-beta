@@ -10,6 +10,10 @@ import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-ex
 import { pollOfficeFinanceExtractionUntilDone } from "@/lib/office-finance-async-client";
 import type { OfficeFinanceExtractTarget } from "@/lib/office-finance-extract-target";
 import { cn } from "@/lib/utils";
+import {
+  financeOutlineBtnClass,
+  financeOutlineLabelBtnClass,
+} from "@/components/dashboard/finances/finance-outline-btn";
 
 const MAX_ATTACHMENTS = 5;
 
@@ -37,7 +41,7 @@ export function FinanceFormIntakeToolbar({
   disabled,
   hint,
   onEnvelope,
-  outlineBtnClass,
+  outlineBtnClass = financeOutlineBtnClass,
 }: Props) {
   const [recording, setRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -286,7 +290,7 @@ export function FinanceFormIntakeToolbar({
             >
               <Square className="mr-1 h-3 w-3" aria-hidden /> Parar
             </Button>
-            <Button type="button" size="sm" variant="ghost" className="h-8 text-xs" onClick={discardRecording}>
+            <Button type="button" size="sm" variant="ghost" className="h-8 text-xs text-slate-700 dark:text-slate-200" onClick={discardRecording}>
               Descartar
             </Button>
           </>
@@ -294,8 +298,7 @@ export function FinanceFormIntakeToolbar({
 
         <label
           className={cn(
-            outlineBtnClass,
-            "inline-flex h-8 cursor-pointer items-center rounded-md border border-slate-200 bg-white px-2.5 text-xs shadow-sm hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900",
+            financeOutlineLabelBtnClass,
             (!allowImageUpload || extracting) && "opacity-50 pointer-events-none",
           )}
         >
@@ -314,8 +317,7 @@ export function FinanceFormIntakeToolbar({
 
         <label
           className={cn(
-            outlineBtnClass,
-            "inline-flex h-8 cursor-pointer items-center rounded-md border border-slate-200 bg-white px-2.5 text-xs shadow-sm hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900",
+            financeOutlineLabelBtnClass,
             (!allowImageUpload || extracting) && "opacity-50 pointer-events-none",
           )}
         >

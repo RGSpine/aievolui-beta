@@ -16,18 +16,42 @@
 ### Configuração recomendada para `.env`
 
 ```env
-# Session pooler (porta 5432) — mais estável para WSL2/Linux
-DATABASE_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:5432/postgres"
+# Session pooler (porta 5432) — estável para app e migrations no WSL
+DATABASE_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:5432/postgres?sslmode=require&connect_timeout=30"
 
-# Direct para migrations (usa a mesma porta 5432)
-DIRECT_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:5432/postgres"
+# Migrations (Prisma CLI): Session pooler :5432 com o mesmo usuário postgres.[ref]
+# Alternativa: host direto db.[PROJECT_REF].supabase.co:5432 com usuário postgres
+DIRECT_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:5432/postgres?sslmode=require&connect_timeout=60"
 ```
 
 Ou, se preferir Transaction pooler (porta 6543):
 
 ```env
-DATABASE_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:6543/postgres?pgbouncer=true"
-DIRECT_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:5432/postgres"
+DATABASE_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:6543/postgres?pgbouncer=true&sslmode=require&connect_timeout=30"
+DIRECT_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:5432/postgres?sslmode=require&connect_timeout=60"
+```
+
+### Timeout no pool de conexões (`connection_limit=5`, `Timed out fetching a new connection`)
+
+Em desenvolvimento com Next.js + Supabase, várias instâncias do servidor podem abrir conexões em paralelo e esgotar o pool.
+
+O `src/lib/prisma.ts` aplica automaticamente (se ausentes na URL):
+
+- `connection_limit=1`
+- `pool_timeout=30`
+- `connect_timeout=30`
+- `pgbouncer=true` (quando a porta é 6543)
+
+Se o erro persistir, prefira o **Session pooler (porta 5432)** no `DATABASE_URL` (ver bloco acima) e reinicie o `npm run dev`.
+
+### Comandos do projeto
+
+```bash
+# Corrige sslmode/timeouts no .env (sem mudar senha)
+npm run db:patch-env
+
+# Migrate com URLs normalizadas (evita P1001 intermitente no WSL)
+npm run db:migrate:status
 ```
 
 ### Outros

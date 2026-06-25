@@ -27,6 +27,7 @@ import {
   loadAppointmentForEvolutionLink,
 } from "@/server/services/appointment-evolution-link";
 import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
+import { notifyNewProfessionalActionsFromEvolution } from "@/lib/push-notifications/dispatch";
 import { AppointmentStatus } from "@prisma/client";
 import {
   listPatientsForUser,
@@ -708,6 +709,16 @@ export async function saveEvolution(
       evolutionId: evolution.id,
       appointmentId: appointmentIdTrimmed,
     }).catch((err) => console.error("[saveEvolution] consumo de sessão (financeiro):", err));
+
+    if (data.professionalActions) {
+      void notifyNewProfessionalActionsFromEvolution({
+        userId: dbUser.id,
+        evolutionId: evolution.id,
+        patientId: patient.id,
+        patientName: patient.name,
+        professionalActions: data.professionalActions,
+      }).catch((err) => console.error("[saveEvolution] push action items:", err));
+    }
 
     return {
       success: true,

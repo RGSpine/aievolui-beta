@@ -59,7 +59,7 @@ export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
   },
   {
     href: "/dashboard/agenda",
-    title: "Agenda semanal",
+    title: "Agenda Profissional",
     description: "Semana, feriados e marcações manuais",
     icon: "calendar",
   },

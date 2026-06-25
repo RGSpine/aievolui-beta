@@ -2,7 +2,7 @@
  * Service Worker AI.Evolui — online-first (Fase 1 PWA).
  * Cacheia apenas assets estáticos; nunca cacheia /api/* nem dados clínicos.
  */
-const CACHE_STATIC = "aievolui-static-v4";
+const CACHE_STATIC = "aievolui-static-v5";
 
 const PRECACHE_URLS = [
   "/manifest.webmanifest",
@@ -78,5 +78,62 @@ self.addEventListener("fetch", (event) => {
 
       return cached || network;
     }),
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let data = {
+    title: "AI.Evolui",
+    body: "Você tem uma nova notificação.",
+    url: "/dashboard",
+    tag: "aievolui-push",
+    icon: "/icons/icon-192.png",
+  };
+
+  try {
+    if (event.data) {
+      data = { ...data, ...event.data.json() };
+    }
+  } catch {
+    // payload inválido — usa defaults
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: data.icon || "/icons/icon-192.png",
+      badge: "/icons/icon-128.png",
+      tag: data.tag || "aievolui-push",
+      data: { url: data.url || "/dashboard" },
+      renotify: true,
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || "/dashboard";
+  const absolute = new URL(targetUrl, self.location.origin).href;
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const client of windowClients) {
+        if ("navigate" in client && typeof client.navigate === "function") {
+          await client.navigate(absolute);
+          return client.focus();
+        }
+        if (client.url.startsWith(self.location.origin) && "focus" in client) {
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(absolute);
+      }
+      return undefined;
+    })(),
   );
 });

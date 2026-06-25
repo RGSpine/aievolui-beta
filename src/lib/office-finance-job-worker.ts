@@ -4,8 +4,6 @@ import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { kickEvolutionWorkerBestEffort } from "@/lib/evolution-job-worker";
 import {
-  envelopeFromModelOutput,
-  officeFinanceModelOutputSchema,
   runOfficeFinanceExtraction,
 } from "@/lib/office-finance-ai-extract";
 import { parseOfficeFinanceExtractTarget } from "@/lib/office-finance-extract-target";
@@ -157,12 +155,9 @@ export async function processOfficeFinanceJobById(jobId: string): Promise<void> 
       return;
     }
 
-    const validatedModel = officeFinanceModelOutputSchema.parse(extractResult.envelope.model);
-    const envelope = envelopeFromModelOutput(validatedModel, patientRows, serviceRows);
-
     await finalizeSucceeded(jobId, {
       success: true,
-      envelope,
+      envelope: extractResult.envelope,
       limits: {
         maxAudioMinutes: limits.maxAudioMinutes,
         attachmentsAllowed: effectivePlan !== "FREE",

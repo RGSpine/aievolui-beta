@@ -15,6 +15,7 @@ import { createFinancialTransaction, createPatientPurchase, upsertRecurringExpen
 import { createPatient } from "@/app/actions/patient";
 import type { FinancialTransactionMethod, RecurringExpenseFrequency } from "@prisma/client";
 import { centsToRawInput, rawMoneyToCents, todayInput, METHOD_PT } from "./finance-format";
+import { financeOutlineBtnClass, financeOutlineLabelBtnMdClass } from "./finance-outline-btn";
 import { pollFinanceAgentUntilDone } from "@/lib/finance-agent-async-client";
 
 const MAX_ATTACHMENTS = 5;
@@ -536,7 +537,13 @@ export function FinanceAgentBox({
 
         <div className="flex flex-wrap items-center gap-3">
           {!recording ? (
-            <Button type="button" variant="outline" disabled={thinking || saving} onClick={() => void startRecording()}>
+            <Button
+              type="button"
+              variant="outline"
+              className={financeOutlineBtnClass}
+              disabled={thinking || saving}
+              onClick={() => void startRecording()}
+            >
               <Mic className="mr-2 h-4 w-4" aria-hidden /> Gravar
             </Button>
           ) : (
@@ -545,7 +552,7 @@ export function FinanceAgentBox({
               <Button type="button" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={stopRecording}>
                 <Square className="mr-2 h-4 w-4" aria-hidden /> Parar
               </Button>
-              <Button type="button" variant="ghost" onClick={discardRecording}>
+              <Button type="button" variant="ghost" className="text-slate-700 dark:text-slate-200" onClick={discardRecording}>
                 Descartar
               </Button>
             </>
@@ -553,7 +560,7 @@ export function FinanceAgentBox({
 
           <label
             className={cn(
-              "inline-flex cursor-pointer items-center rounded-md border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900",
+              financeOutlineLabelBtnMdClass,
               (!allowImageUpload || images.length >= MAX_ATTACHMENTS) && "cursor-not-allowed opacity-60",
             )}
           >

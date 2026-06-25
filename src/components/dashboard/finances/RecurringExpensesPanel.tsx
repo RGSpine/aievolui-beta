@@ -17,6 +17,7 @@ import type { FinancialTransactionMethod, RecurringExpenseFrequency } from "@pri
 import { FinanceFormIntakeToolbar } from "@/components/dashboard/finances/FinanceFormIntakeToolbar";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 import { formatBrlFromCents, rawMoneyToCents, METHOD_PT } from "./finance-format";
+import { financeOutlineBtnClass } from "./finance-outline-btn";
 
 type RecurringRow = {
   id: string;
@@ -241,7 +242,7 @@ export function RecurringExpensesPanel({
               {editingId ? "Salvar alterações" : "Salvar gasto fixo"}
             </Button>
             {editingId && (
-              <Button type="button" variant="ghost" onClick={resetForm}>
+              <Button type="button" variant="ghost" className="text-slate-700 dark:text-slate-200" onClick={resetForm}>
                 Cancelar
               </Button>
             )}
@@ -277,10 +278,22 @@ export function RecurringExpensesPanel({
                   </p>
                 </div>
                 <div className="flex gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => startEdit(row)}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className={outlineBtnClass ?? financeOutlineBtnClass}
+                    onClick={() => startEdit(row)}
+                  >
                     Editar
                   </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => toggleActive(row)}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className={outlineBtnClass ?? financeOutlineBtnClass}
+                    onClick={() => toggleActive(row)}
+                  >
                     {row.active ? "Desativar" : "Reativar"}
                   </Button>
                 </div>

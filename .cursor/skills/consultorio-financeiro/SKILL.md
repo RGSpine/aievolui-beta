@@ -74,9 +74,11 @@ Além do **Agente Financeiro** (caixa única), cada secção de `/dashboard/fina
   -> áudio longo: 202 + OfficeFinanceExtractionJob (worker em office-finance-job-worker.ts)
 
 [IA] src/lib/office-finance-ai-extract.ts
-  -> Gemini Flash: transcrição/OCR (PDF, PNG, JPEG, foto câmara)
-  -> DeepSeek: JSON com recordType + campos sugeridos
+  -> Gemini Flash (multimodal): OCR de PDF/imagem + áudio → JSON estruturado (`responseMimeType: application/json`)
+  -> normalizeOfficeFinanceModelJson (coerção pt-BR, arrays de catálogo, aliases de recordType) → Zod
   -> envelopeFromModelOutput → suggestedCatalog | suggestedRecurring | patient_sale | standalone
+
+  Nota: este fluxo NÃO usa DeepSeek — só o Agente Financeiro (`/api/finance-agent`) usa DeepSeek após transcrição Gemini.
 
 [Targets] src/lib/office-finance-extract-target.ts
   auto | catalog | purchase | standalone | recurring
