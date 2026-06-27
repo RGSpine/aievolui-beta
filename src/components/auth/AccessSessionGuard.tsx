@@ -5,14 +5,31 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
-import {
-  ACCESS_SESSION_HEARTBEAT_MS,
-} from "@/lib/access-session";
+import { ACCESS_SESSION_HEARTBEAT_MS } from "@/lib/access-session";
 import { getOrCreateDeviceId } from "@/lib/device-id-client";
 
 type Props = {
   children: React.ReactNode;
 };
+
+type AccessSessionErrorCode = "ACCESS_LIMIT_EXCEEDED" | "ACCESS_SESSION_INVALID";
+
+async function parseAccessSessionError(
+  res: Response,
+): Promise<{ message: string; errorCode?: AccessSessionErrorCode }> {
+  const data = await res.json().catch(() => ({}));
+  return {
+    message:
+      typeof data?.error === "string"
+        ? data.error
+        : "Não foi possível validar o acesso deste dispositivo.",
+    errorCode:
+      data?.errorCode === "ACCESS_LIMIT_EXCEEDED" ||
+      data?.errorCode === "ACCESS_SESSION_INVALID"
+        ? data.errorCode
+        : undefined,
+  };
+}
 
 export function AccessSessionGuard({ children }: Props) {
   const router = useRouter();
@@ -22,6 +39,15 @@ export function AccessSessionGuard({ children }: Props) {
   useEffect(() => {
     let cancelled = false;
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+    async function refreshSupabaseSession(): Promise<void> {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        await supabase.auth.getSession();
+      } catch {
+        // ignore
+      }
+    }
 
     async function signOutAndRedirect(message: string) {
       toast.error(message, { duration: 8000 });
@@ -42,18 +68,14 @@ export function AccessSessionGuard({ children }: Props) {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deviceId, platform: "web" }),
+        body: JSON.stringify({ deviceId, platform: "web", claim: false }),
       });
 
       if (res.ok) return true;
 
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 409 && data?.errorCode === "ACCESS_LIMIT_EXCEEDED") {
-        await signOutAndRedirect(
-          typeof data.error === "string"
-            ? data.error
-            : "Limite de acessos simultâneos atingido para este plano.",
-        );
+      const { message, errorCode } = await parseAccessSessionError(res);
+      if (res.status === 409 && errorCode === "ACCESS_LIMIT_EXCEEDED") {
+        await signOutAndRedirect(message);
         return false;
       }
 
@@ -62,7 +84,7 @@ export function AccessSessionGuard({ children }: Props) {
         return false;
       }
 
-      console.warn("[AccessSessionGuard] Falha ao registrar sessão:", data);
+      console.warn("[AccessSessionGuard] Falha ao registrar sessão:", message);
       return true;
     }
 
@@ -77,12 +99,43 @@ export function AccessSessionGuard({ children }: Props) {
         body: JSON.stringify({ deviceId }),
       });
 
-      if (res.status === 409) {
+      if (res.ok) return;
+
+      if (res.status === 401) {
+        await refreshSupabaseSession();
+        const retry = await fetch("/api/access-session", {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deviceId }),
+        });
+        if (retry.ok) return;
+      }
+
+      const { message, errorCode } = await parseAccessSessionError(res);
+      if (res.status === 409 && errorCode === "ACCESS_LIMIT_EXCEEDED") {
         await signOutAndRedirect(
-          "Sua sessão foi encerrada porque outro dispositivo assumiu o acesso desta conta.",
+          message ||
+            "Sua sessão foi encerrada porque outro dispositivo assumiu o acesso desta conta.",
         );
       }
     }
+
+    async function onForeground(): Promise<void> {
+      if (cancelled) return;
+      await refreshSupabaseSession();
+      await registerSession();
+      await heartbeat();
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void onForeground();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onForeground);
 
     void (async () => {
       if (registeredRef.current) {
@@ -91,6 +144,7 @@ export function AccessSessionGuard({ children }: Props) {
       }
       registeredRef.current = true;
 
+      await refreshSupabaseSession();
       const ok = await registerSession();
       if (cancelled) return;
       if (!ok) return;
@@ -105,6 +159,8 @@ export function AccessSessionGuard({ children }: Props) {
     return () => {
       cancelled = true;
       if (heartbeatTimer) clearInterval(heartbeatTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onForeground);
     };
   }, [router]);
 

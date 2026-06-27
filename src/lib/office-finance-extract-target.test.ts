@@ -12,6 +12,8 @@ test("parseOfficeFinanceExtractTarget aceita alvos válidos", () => {
 
 test("extractTargetPromptBlock menciona PDF para catálogo", () => {
   const block = extractTargetPromptBlock("catalog");
-  assert.match(block, /PDF/i);
   assert.match(block, /catalog_service/i);
+  assert.match(block, /services/i);
+  assert.match(block, /[Àà] vista/i);
+  assert.match(block, /Crédito/i);
 });

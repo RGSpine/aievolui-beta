@@ -43,3 +43,6 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
+
+# Projeto RPG separado (vive em ~/spine_labs/RPG-era-do-pesadelo) — não misturar com Evolui
+/RPG-era-do-pesadelo/

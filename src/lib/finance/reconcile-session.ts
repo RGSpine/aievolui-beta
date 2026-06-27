@@ -133,7 +133,6 @@ export async function tryConsumePendingSessionForPatient(params: {
       return { consumed: true, sessionId: session.id };
     });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Erro desconhecido";
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       return { consumed: false, reason: "Consumo já registrado." };
     }

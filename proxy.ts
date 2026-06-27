@@ -58,6 +58,7 @@ export async function proxy(request: NextRequest) {
   // Rotas que precisam de refresh de sessão Supabase (evita timeout em estáticas)
   const needsAuthCheck =
     pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/api/access-session') ||
     pathname.startsWith('/api/agenda') ||
     pathname.startsWith('/api/stripe') ||
     pathname.startsWith('/api/evolution') ||
@@ -93,7 +94,12 @@ export async function proxy(request: NextRequest) {
       },
     });
 
+    const { data: { session } } = await supabase.auth.getSession();
     const { data: { user }, error } = await supabase.auth.getUser();
+
+    if (!session && process.env.NODE_ENV === 'production' && pathname.startsWith('/dashboard')) {
+      console.log(`[Proxy] Sessão ausente em ${pathname}`);
+    }
 
     const isProtectedRoute = PROTECTED_ROUTES.some(route => pathname.startsWith(route));
 

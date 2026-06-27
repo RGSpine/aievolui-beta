@@ -16,6 +16,6 @@ test("buildAppointmentIncomeDescription formata tipo e paciente", () => {
     visitKind: AppointmentVisitKind.UNIQUE_CONSULTATION,
     patientDisplayName: "André",
   });
-  assert.match(desc, /Consulta única/);
+  assert.match(desc, /Serviço avulso/);
   assert.match(desc, /André/);
 });

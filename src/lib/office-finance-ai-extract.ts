@@ -438,7 +438,7 @@ export function normalizeOfficeFinanceModelJson(
     }
   }
 
-  let recordType = typeof obj.recordType === "string" ? obj.recordType : "";
+  const recordType = typeof obj.recordType === "string" ? obj.recordType : "";
   const rtKey = recordType
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -784,6 +784,11 @@ export async function runOfficeFinanceExtraction(params: {
     )
     .join("\n");
 
+  const catalogOutputRule =
+    extractTarget === "catalog"
+      ? `Para catalog_service com PDF/tabela de preços: devolva array "services" com TODOS os planos/serviços visíveis (ver FOCO acima). Preencha também o primeiro item em professionalServiceGuess, agreedAmountReais e serviceDescriptionGuess. A chave "services" é OBRIGATÓRIA quando houver 2+ linhas no documento.`
+      : `Para catalog_service com vários itens no PDF: devolva UM objeto com o primeiro serviço nos campos principais; liste os demais em narrativeSummaryPt (não devolva array na raiz).`;
+
   const promptText = `
 És um assistente para registos financeiros de um consultório de saúde no Brasil.
 
@@ -805,8 +810,8 @@ REGRAS:
   • "catalog_service" — cadastro/atualização de serviço no catálogo (nome, preço padrão, descrição) a partir de tabela PDF, proposta ou fala.
   • "recurring_expense" — despesa fixa recorrente (aluguel mensal, software, contador).
   • "unclear" — informação insuficiente.
-- agreedAmountReais: valor em reais (ex.: 150); null se incerto. Para catalog_service = preço padrão unitário; para recurring_expense = valor por período.
-- serviceDescriptionGuess: descrição do serviço no catálogo (só quando catalog_service).
+- agreedAmountReais: valor em reais (ex.: 150); null se incerto. Para catalog_service = total À VISTA do plano/serviço (nunca embutido no nome); para recurring_expense = valor por período.
+- serviceDescriptionGuess: descrição do serviço no catálogo (só quando catalog_service) — preço por sessão, parcelas no crédito com juros, condições mensais; NÃO repita o valor à vista aqui.
 - recurringNameGuess, categoryGuess, frequencyGuess, anchorDayGuess: só quando recurring_expense.
 - occurredDateGuess: data em dd/mm/aaaa ou yyyy-mm-dd se existir na mídia; senão null.
 - purchaseTypeGuess e packageSessionsGuess: só quando for pacote (≥2 sessões).
@@ -822,7 +827,8 @@ purchaseTypeGuess | packageSessionsGuess | agreedAmountReais | transactionKindGu
 paymentMethodGuess | occurredDateGuess | registerSalePaymentGuess | narrativeSummaryPt | confidenceOverall
 
 Tipos: recordType e enums como strings exatas; agreedAmountReais e confidenceOverall como NÚMEROS (ex.: 250.5 e 0.85), nunca strings.
-Para catalog_service com vários itens no PDF: devolva UM objeto com o primeiro serviço nos campos principais; liste os demais em narrativeSummaryPt (não devolva array na raiz).
+${catalogOutputRule}
+${extractTarget === "catalog" ? 'Chave opcional extra para catálogo: "services" — array de { name, price, description, packageSessionsGuess? }.' : ""}
 `.trim();
 
   const parts: Part[] = [{ text: promptText }];
@@ -844,7 +850,15 @@ Para catalog_service com vários itens no PDF: devolva UM objeto com o primeiro 
   }
 
   try {
-    const sys = `
+    const sys =
+      extractTarget === "catalog"
+        ? `
+És especializado em OCR de tabelas de preços e planos de tratamento de consultórios de saúde no Brasil.
+Separa rigorosamente: nome curto (sem R$), valor à vista numérico em agreedAmountReais/price, crédito/parcelas e preço por sessão em description/serviceDescriptionGuess.
+Nunca inventas serviços; quando incerto, null e confidenceOverall baixo.
+Respondes só JSON strict.
+`.trim()
+        : `
 És especializado em OCR e áudio curtos sobre finanças de consultório médico/paramédico brasileiro.
 Nunca inventas pacientes nem valores; quando incerto, null e confidenceOverall baixo.
 Respondes só JSON strict.

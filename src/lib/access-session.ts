@@ -2,8 +2,9 @@ import { prisma } from "@/lib/prisma";
 import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 
 export const ACCESS_SESSION_COOKIE = "aievolui_device_id";
-export const ACCESS_SESSION_TTL_MS = 15 * 60 * 1000;
-export const ACCESS_SESSION_HEARTBEAT_MS = 5 * 60 * 1000;
+/** Dispositivo registrado permanece válido — evita logout ao fechar aba/PWA. */
+export const ACCESS_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const ACCESS_SESSION_HEARTBEAT_MS = 2 * 60 * 1000;
 
 export type AccessPlatform = "web" | "mobile" | "desktop";
 
@@ -66,6 +67,8 @@ export async function registerAccessSession(input: {
   deviceId: string;
   userAgent?: string | null;
   platform?: AccessPlatform;
+  /** No login: assume o slot (planos individuais = 1 dispositivo, desconecta os outros). */
+  claimSlot?: boolean;
 }): Promise<AccessSessionRegisterResult> {
   const deviceId = input.deviceId.trim();
   if (!deviceId || deviceId.length > 128) {
@@ -99,7 +102,11 @@ export async function registerAccessSession(input: {
 
   const activeSessions = await countActiveSessions(user.id);
   if (Number.isFinite(maxSessions) && activeSessions >= maxSessions) {
-    return { ok: false, reason: "limit_exceeded", maxSessions, activeSessions };
+    if (input.claimSlot && maxSessions === 1) {
+      await prisma.userAccessSession.deleteMany({ where: { userId: user.id } });
+    } else {
+      return { ok: false, reason: "limit_exceeded", maxSessions, activeSessions };
+    }
   }
 
   const created = await prisma.userAccessSession.create({

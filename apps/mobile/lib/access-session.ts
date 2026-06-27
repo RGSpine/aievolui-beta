@@ -17,7 +17,7 @@ export async function registerMobileAccessSession(): Promise<void> {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ deviceId, platform: "mobile" }),
+    body: JSON.stringify({ deviceId, platform: "mobile", claim: true }),
   });
 
   if (res.status === 409) {

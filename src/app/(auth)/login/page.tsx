@@ -12,6 +12,8 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 import { loginAction } from "@/app/actions/auth";
+import { claimAccessSessionClient } from "@/lib/access-session-client";
+import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 const STORAGE_KEY = "ai_evolui_remember_me";
 
@@ -96,6 +98,22 @@ export default function LoginPage() {
       }
 
       toast.success("Login realizado com sucesso!");
+
+      const claimed = await claimAccessSessionClient();
+      if (!claimed) {
+        toast.error(
+          "Esta conta já está em uso em outro dispositivo. Os planos individuais permitem apenas 1 acesso simultâneo.",
+          { duration: 9000 },
+        );
+        try {
+          const supabase = createSupabaseBrowserClient();
+          await supabase.auth.signOut();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
       let nextPath = "/dashboard";
       if (typeof window !== "undefined") {
         const p = new URLSearchParams(window.location.search);

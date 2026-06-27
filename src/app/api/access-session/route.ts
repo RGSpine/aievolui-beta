@@ -16,6 +16,7 @@ import { extractBearerToken } from "@/lib/auth/request-auth";
 const RegisterSchema = z.object({
   deviceId: z.string().trim().min(8).max(128),
   platform: z.enum(["web", "mobile", "desktop"]).optional(),
+  claim: z.boolean().optional(),
 });
 
 const ACCESS_SESSION_RATE_LIMIT = { maxRequests: 30, windowSeconds: 600 };
@@ -101,6 +102,7 @@ export async function POST(request: NextRequest) {
     deviceId: parsed.data.deviceId,
     userAgent,
     platform: parsed.data.platform as AccessPlatform | undefined,
+    claimSlot: parsed.data.claim === true,
   });
 
   if (!result.ok) {
@@ -146,10 +148,30 @@ export async function PATCH(request: NextRequest) {
 
   const alive = await touchAccessSession({ userId, deviceId });
   if (!alive) {
-    return NextResponse.json(
-      { error: "Sessão de acesso expirada ou inválida.", errorCode: "ACCESS_SESSION_INVALID" },
-      { status: 409 },
-    );
+    const userAgent = request.headers.get("user-agent");
+    const recovered = await registerAccessSession({
+      userId,
+      deviceId,
+      userAgent,
+      claimSlot: false,
+    });
+    if (!recovered.ok) {
+      const errorCode =
+        recovered.reason === "limit_exceeded"
+          ? "ACCESS_LIMIT_EXCEEDED"
+          : "ACCESS_SESSION_INVALID";
+      return NextResponse.json(
+        {
+          error:
+            recovered.reason === "limit_exceeded"
+              ? "Esta conta está ativa em outro dispositivo."
+              : "Sessão de acesso expirada ou inválida.",
+          errorCode,
+        },
+        { status: 409 },
+      );
+    }
+    return withDeviceCookie(NextResponse.json({ ok: true, recovered: true }), deviceId);
   }
 
   return withDeviceCookie(NextResponse.json({ ok: true }), deviceId);

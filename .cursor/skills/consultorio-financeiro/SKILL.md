@@ -82,7 +82,7 @@ Além do **Agente Financeiro** (caixa única), cada secção de `/dashboard/fina
 
 [Targets] src/lib/office-finance-extract-target.ts
   auto | catalog | purchase | standalone | recurring
-  (prompt reforça OCR de tabelas PDF no target catalog)
+  (prompt reforça OCR de tabelas PDF no target catalog: array `services`, valor à vista em `price`, crédito/parcelas na `description`)
 ```
 
 | Secção UI | `extractTarget` | Campos preenchidos |
@@ -93,7 +93,19 @@ Além do **Agente Financeiro** (caixa única), cada secção de `/dashboard/fina
 | Venda ao paciente | `purchase` | paciente, serviço, valor, pagamento |
 | Lançamento avulso | `standalone` | tipo, valor, data, forma, descrição |
 
-**Catálogo + PDF:** envie PDF de tabela de preços no target `catalog`; o prompt pede extração linha a linha (nome + valor). Revise sempre antes de «Adicionar ao catálogo».
+**Catálogo + PDF:** envie PDF de tabela de preços no target `catalog`. O prompt pede array `services` com **todos** os planos/serviços visíveis. Regras de separação:
+
+| Campo | Conteúdo |
+|-------|----------|
+| **name** | Título curto, sem R$ (ex.: `Plano de 12 Atendimentos`) |
+| **price / agreedAmountReais** | Total **à vista** em número (ex.: `1440` para R$ 1.440,00) |
+| **description** | Preço por sessão + linha de **Crédito** (parcelas com juros); planos mensais aqui |
+| **packageSessionsGuess** | Nº de sessões quando for pacote (4, 8, 12…) |
+
+❌ Errado: nome `"Plano de 12 Atendimentos (R$ 1.440,00 à vista)"` com price `0`.  
+✅ Certo: nome `"Plano de 12 Atendimentos"`, price `1440`, description `"R$ 120,00 por sessão. Crédito: até 3x de R$ 552,00."`
+
+Revise sempre antes de «Adicionar ao catálogo».
 
 `intent` ∈ `register_income | register_patient_sale | register_expense | define_fixed_expense | report | unclear`.
 

@@ -59,6 +59,37 @@ test("extractCatalogItemsFromJson lê array de serviços do PDF", () => {
   assert.equal(items[1]?.defaultPriceCents, 15000);
 });
 
+test("extractCatalogItemsFromJson extrai planos com valor à vista e crédito na descrição", () => {
+  const items = extractCatalogItemsFromJson({
+    services: [
+      {
+        name: "Plano de 12 Atendimentos",
+        price: 1440,
+        description: "R$ 120,00 por sessão. Crédito: até 3x de R$ 552,00.",
+        packageSessionsGuess: 12,
+      },
+      {
+        name: "Plano de 4 Atendimentos",
+        agreedAmountReais: 600,
+        serviceDescriptionGuess: "R$ 150,00 por sessão. Crédito: até 2x de R$ 345,00.",
+        packageSessionsGuess: 4,
+      },
+      {
+        name: "Plano Específico de Reabilitação de LCA",
+        price: 600,
+        description: "R$ 600,00 mensais.",
+      },
+    ],
+  });
+  assert.equal(items.length, 3);
+  assert.equal(items[0]?.name, "Plano de 12 Atendimentos");
+  assert.equal(items[0]?.defaultPriceCents, 144000);
+  assert.match(items[0]?.description ?? "", /Crédito/);
+  assert.equal(items[1]?.defaultPriceCents, 60000);
+  assert.equal(items[2]?.name, "Plano Específico de Reabilitação de LCA");
+  assert.equal(items[2]?.defaultPriceCents, 60000);
+});
+
 test("envelopeFromModelOutput inclui suggestedCatalogItems", () => {
   const env = envelopeFromModelOutput(
     {
