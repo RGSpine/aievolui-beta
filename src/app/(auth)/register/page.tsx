@@ -12,7 +12,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { signupAction } from "@/app/actions/auth";
-import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { professionOptions } from "@/lib/profession-options";
 
 const registerSchema = z
@@ -155,16 +154,6 @@ export default function RegisterPage() {
         return;
       }
 
-      // Login no cliente para garantir sessão em cookies (servidor lê cookies)
-      const supabase = createSupabaseBrowserClient();
-      const { error: signInErr } = await supabase.auth.signInWithPassword({
-        email: data.email,
-        password: data.password,
-      });
-      if (signInErr) {
-        console.warn("[register] Login após cadastro:", signInErr.message);
-      }
-
       clearFormData();
       toast.success("Cadastro realizado! Escolha seu plano abaixo e comece!!");
       const target = normalizedCoupon
@@ -181,17 +170,17 @@ export default function RegisterPage() {
     <div className="mx-auto w-full max-w-3xl space-y-6">
       <Link
         href="/"
-        className="flex items-center gap-2 text-slate-600 dark:text-slate-400 transition-colors hover:text-slate-900 dark:hover:text-white"
+        className="flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
         Voltar
       </Link>
       <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">Criar conta</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <h1 className="text-2xl font-semibold text-foreground">Criar conta</h1>
+        <p className="text-sm text-muted-foreground">
           Complete seus dados para acessar o AI.Evolui
         </p>
-        <p className="text-xs text-slate-500 mt-2">
+        <p className="text-xs text-muted-foreground mt-2">
           Os dados profissionais aqui preenchidos serão automaticamente inseridos em cada evolução gerada, agilizando seu trabalho.
         </p>
       </div>
@@ -199,41 +188,41 @@ export default function RegisterPage() {
       <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="fullName" className="text-slate-700 dark:text-slate-300">
+            <Label htmlFor="fullName" className="text-foreground/90">
               Nome Completo *
             </Label>
             <Input
               id="fullName"
               type="text"
               placeholder="Digite seu nome completo"
-              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
+             
               {...register("fullName")}
             />
             {errors.fullName && (
-              <p className="text-xs text-rose-400">{errors.fullName.message}</p>
+              <p className="text-xs text-destructive">{errors.fullName.message}</p>
             )}
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="email" className="text-slate-700 dark:text-slate-300">
+            <Label htmlFor="email" className="text-foreground/90">
               E-mail *
             </Label>
             <Input
               id="email"
               type="email"
               placeholder="voce@email.com"
-              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
+             
               {...register("email")}
             />
             {errors.email && (
-              <p className="text-xs text-rose-400">{errors.email.message}</p>
+              <p className="text-xs text-destructive">{errors.email.message}</p>
             )}
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="phone" className="text-slate-700 dark:text-slate-300">
+            <Label htmlFor="phone" className="text-foreground/90">
               Celular (Opcional)
             </Label>
             <Input
@@ -241,7 +230,7 @@ export default function RegisterPage() {
               type="tel"
               inputMode="tel"
               placeholder="(11) 99999-9999"
-              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
+             
               {...register("phone", {
                 onChange: (event) => {
                   event.target.value = formatPhone(event.target.value);
@@ -249,12 +238,12 @@ export default function RegisterPage() {
               })}
             />
             {errors.phone && (
-              <p className="text-xs text-rose-400">{errors.phone.message}</p>
+              <p className="text-xs text-destructive">{errors.phone.message}</p>
             )}
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="password" className="text-slate-700 dark:text-slate-300">
+            <Label htmlFor="password" className="text-foreground/90">
               Senha *
             </Label>
             <div className="relative">
@@ -262,7 +251,7 @@ export default function RegisterPage() {
                 id="password"
                 placeholder="Crie uma senha segura"
                 autoComplete="new-password"
-                className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
+                className="pr-10"
                 {...register("password")}
                 type={showPassword ? "text" : "password"}
               />
@@ -272,7 +261,7 @@ export default function RegisterPage() {
                 aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                 aria-pressed={showPassword}
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
               >
                 {showPassword ? (
                   <EyeOff className="h-5 w-5" aria-hidden />
@@ -282,14 +271,14 @@ export default function RegisterPage() {
               </button>
             </div>
             {errors.password && (
-              <p className="text-xs text-rose-400">{errors.password.message}</p>
+              <p className="text-xs text-destructive">{errors.password.message}</p>
             )}
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="confirmPassword" className="text-slate-700 dark:text-slate-300">
+            <Label htmlFor="confirmPassword" className="text-foreground/90">
               Confirmar Senha *
             </Label>
             <div className="relative">
@@ -297,7 +286,7 @@ export default function RegisterPage() {
                 id="confirmPassword"
                 placeholder="Repita sua senha"
                 autoComplete="new-password"
-                className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
+                className="pr-10"
                 {...register("confirmPassword")}
                 type={showConfirmPassword ? "text" : "password"}
               />
@@ -307,7 +296,7 @@ export default function RegisterPage() {
                 aria-label={showConfirmPassword ? "Ocultar confirmação de senha" : "Mostrar confirmação de senha"}
                 aria-pressed={showConfirmPassword}
                 onClick={() => setShowConfirmPassword((prev) => !prev)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
               >
                 {showConfirmPassword ? (
                   <EyeOff className="h-5 w-5" aria-hidden />
@@ -317,25 +306,25 @@ export default function RegisterPage() {
               </button>
             </div>
             {errors.confirmPassword && (
-              <p className="text-xs text-rose-400">
+              <p className="text-xs text-destructive">
                 {errors.confirmPassword.message}
               </p>
             )}
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="officeAddress" className="text-slate-700 dark:text-slate-300">
+            <Label htmlFor="officeAddress" className="text-foreground/90">
               Local de Atendimento (Opcional)
             </Label>
             <Input
               id="officeAddress"
               type="text"
               placeholder="Endereço do consultório/clínica"
-              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
+             
               {...register("officeAddress")}
             />
             {errors.officeAddress && (
-              <p className="text-xs text-rose-400">
+              <p className="text-xs text-destructive">
                 {errors.officeAddress.message}
               </p>
             )}
@@ -344,86 +333,86 @@ export default function RegisterPage() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="profession" className="text-slate-700 dark:text-slate-300">
+            <Label htmlFor="profession" className="text-foreground/90">
               Profissão
             </Label>
             <select
               id="profession"
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:placeholder:text-slate-400"
+              className="h-9 w-full rounded-md border border-border bg-transparent px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-[3px] focus:ring-ring/50"
               {...register("profession")}
             >
-              <option value="" disabled className="bg-white text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+              <option value="" disabled className="bg-card text-muted-foreground">
                 Selecione
               </option>
               {professionOptions.map((option) => (
                 <option
                   key={option.value}
                   value={option.value}
-                  className="bg-white text-slate-900 dark:bg-slate-950 dark:text-white"
+                  className="bg-card text-foreground"
                 >
                   {option.label}
                 </option>
               ))}
             </select>
             {errors.profession && (
-              <p className="text-xs text-rose-400">{errors.profession.message}</p>
+              <p className="text-xs text-destructive">{errors.profession.message}</p>
             )}
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="councilType" className="text-slate-700 dark:text-slate-300">
+            <Label htmlFor="councilType" className="text-foreground/90">
               Conselho
             </Label>
             <Input
               id="councilType"
               type="text"
               readOnly
-              className="bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100"
+              className="bg-muted border-border text-foreground"
               {...register("councilType")}
             />
           </div>
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="councilNumber" className="text-slate-700 dark:text-slate-300">
+          <Label htmlFor="councilNumber" className="text-foreground/90">
             Número do Conselho {!isStudent && "*"}
           </Label>
           <Input
             id="councilNumber"
             type="text"
             placeholder="Ex: 123456"
-            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
+           
             {...register("councilNumber")}
           />
           {errors.councilNumber && (
-            <p className="text-xs text-rose-400">
+            <p className="text-xs text-destructive">
               {errors.councilNumber.message}
             </p>
           )}
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="clinicLogo" className="text-slate-700 dark:text-slate-300">
+          <Label htmlFor="clinicLogo" className="text-foreground/90">
             Logo da Clínica
           </Label>
           <Input
             id="clinicLogo"
             type="file"
             accept="image/png,image/jpeg"
-            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 file:mr-4 file:rounded-md file:border-0 file:bg-blue-600 file:px-3 file:py-2 file:text-white hover:file:bg-blue-700"
+            className="file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-2 file:text-primary-foreground hover:file:bg-primary/90"
             {...register("clinicLogo")}
           />
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="couponCode" className="text-slate-700 dark:text-slate-300">
+          <Label htmlFor="couponCode" className="text-foreground/90">
             Cupom (Opcional)
           </Label>
           <Input
             id="couponCode"
             type="text"
             placeholder="Ex: BEMVINDO20"
-            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 uppercase"
+            className="uppercase"
             {...register("couponCode", {
               onChange: (event) => {
                 event.target.value = event.target.value.toUpperCase();
@@ -437,14 +426,14 @@ export default function RegisterPage() {
           <label className="flex items-start gap-3 cursor-pointer group">
             <input
               type="checkbox"
-              className="mt-1 h-4 w-4 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-blue-600 focus:ring-blue-500 focus:ring-offset-slate-50 dark:focus:ring-offset-slate-950"
+              className="mt-1 h-4 w-4 rounded border-border bg-card text-primary focus:ring-primary focus:ring-offset-background"
               {...register("acceptTerms")}
             />
-            <span className="text-sm text-slate-600 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-300 transition-colors">
+            <span className="text-sm text-muted-foreground group-hover:text-foreground transition-colors">
               Aceito os{" "}
               <Link
                 href="/terms"
-                className="text-blue-500 hover:text-blue-400 underline"
+                className="text-primary hover:text-primary/80 underline"
                 onClick={(e) => {
                   e.stopPropagation();
                   saveFormData();
@@ -455,7 +444,7 @@ export default function RegisterPage() {
               e a{" "}
               <Link
                 href="/privacidade"
-                className="text-blue-500 hover:text-blue-400 underline"
+                className="text-primary hover:text-primary/80 underline"
                 onClick={(e) => {
                   e.stopPropagation();
                   saveFormData();
@@ -466,7 +455,7 @@ export default function RegisterPage() {
             </span>
           </label>
           {errors.acceptTerms && (
-            <p className="text-xs text-rose-400">
+            <p className="text-xs text-destructive">
               {errors.acceptTerms.message}
             </p>
           )}
@@ -474,7 +463,7 @@ export default function RegisterPage() {
 
         <Button
           type="submit"
-          className="w-full bg-blue-600 text-white hover:bg-blue-700"
+          className="w-full"
           disabled={isSubmitting}
         >
           {isSubmitting ? (
@@ -488,9 +477,9 @@ export default function RegisterPage() {
         </Button>
       </form>
 
-      <div className="text-center text-sm text-slate-600 dark:text-slate-400">
+      <div className="text-center text-sm text-muted-foreground">
         Já tem uma conta?{" "}
-        <Link href="/login" className="text-blue-500 hover:text-blue-400">
+        <Link href="/login" className="text-primary hover:text-primary/80">
           Entrar
         </Link>
       </div>

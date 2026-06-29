@@ -4,7 +4,7 @@ import { apiV1Ok } from "@/lib/api-v1/response";
 
 function configWarnings(): string[] {
   const w: string[] = [];
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY) {
     w.push("Supabase ausente — auth e storage falham.");
   }
   return w;

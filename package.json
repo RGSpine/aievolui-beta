@@ -36,8 +36,10 @@
     "test:evolution-audio-daily": "tsx scripts/run-evolution-audio-daily-suite.ts",
     "test:evolution-audio-daily:loop": "bash scripts/evolution-audio-daily-loop.sh",
     "test:evolution-long-audio": "tsx --test src/lib/evolution-long-audio.test.ts src/lib/evolution-storage-job.test.ts src/lib/evolution-audio-edge-cases.test.ts src/lib/evolution-transcription-sanitize.test.ts src/lib/evolution-upload-toast.test.ts",
+    "check:evolution-upload": "tsx scripts/check-evolution-upload-readiness.ts",
     "test:api-v1": "tsx --test src/lib/api-v1/response.test.ts src/lib/uploads/direct-upload.test.ts src/server/services/evolution-save.schemas.test.ts src/server/services/appointments.schemas.test.ts src/server/services/appointment-evolution-link.test.ts src/server/services/clinical-documents.schemas.test.ts src/server/services/evolution-process.schemas.test.ts",
     "test:api-v1-local": "bash scripts/test-api-v1-local.sh",
+    "test:postgrest-rls": "bash scripts/test-postgrest-rls.sh",
     "pwa:icons": "bash scripts/generate-pwa-icons.sh",
     "pwa:screenshots": "bash scripts/generate-pwa-screenshots.sh",
     "db:migrate:local": "bash scripts/prisma-local-migrate-dev.sh appointment"
@@ -64,6 +66,7 @@
     "lottie-react": "^2.4.1",
     "lucide-react": "^0.562.0",
     "luxon": "^3.7.2",
+    "motion": "^12.42.0",
     "next": "^16.2.9",
     "next-auth": "^5.0.0-beta.30",
     "next-themes": "^0.4.6",

@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Loader2, Eye, EyeOff, CheckCircle, AlertCircle } from "lucide-react";
-import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { updatePasswordAction } from "@/app/actions/auth";
+import { exchangeAuthSession, parseSupabaseHashTokens } from "@/lib/auth-exchange-client";
 
 const resetSchema = z
   .object({
@@ -41,47 +42,29 @@ export default function ResetPasswordPage() {
     resolver: zodResolver(resetSchema),
   });
 
-  // Verificar se há um token válido na URL
   useEffect(() => {
     const checkSession = async () => {
       try {
-        const supabase = createSupabaseBrowserClient();
-        
-        // Supabase automaticamente lê o token do hash da URL
-        const { data, error } = await supabase.auth.getSession();
-        
-        if (error) {
-          console.error("Erro ao verificar sessão:", error);
-          setIsValidToken(false);
-          setIsCheckingToken(false);
-          return;
-        }
-
-        // Se tiver uma sessão ativa (do token de reset), é válido
-        if (data.session) {
-          setIsValidToken(true);
-        } else {
-          // Tenta verificar se há hash na URL (para casos de primeiro acesso)
-          const hash = window.location.hash;
-          if (hash && (hash.includes('access_token') || hash.includes('type=recovery'))) {
-            // Aguarda o Supabase processar o hash
-            const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-            if (sessionError || !sessionData.session) {
-              // Tenta extrair e configurar a sessão do hash
-              const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(hash);
-              if (exchangeError) {
-                console.error("Erro ao processar token:", exchangeError);
-                setIsValidToken(false);
-              } else {
-                setIsValidToken(true);
-              }
-            } else {
-              setIsValidToken(true);
-            }
-          } else {
-            setIsValidToken(false);
+        const hash = window.location.hash;
+        if (hash && (hash.includes("access_token") || hash.includes("type=recovery"))) {
+          const { accessToken, refreshToken } = parseSupabaseHashTokens(hash);
+          if (accessToken && refreshToken) {
+            const result = await exchangeAuthSession({
+              kind: "tokens",
+              accessToken,
+              refreshToken,
+            });
+            setIsValidToken(result.ok);
+            setIsCheckingToken(false);
+            return;
           }
         }
+
+        const refreshRes = await fetch("/api/auth/refresh", {
+          method: "POST",
+          credentials: "same-origin",
+        });
+        setIsValidToken(refreshRes.ok);
       } catch (error) {
         console.error("Erro ao verificar token:", error);
         setIsValidToken(false);
@@ -90,33 +73,19 @@ export default function ResetPasswordPage() {
       }
     };
 
-    checkSession();
+    void checkSession();
   }, []);
 
   const onSubmit = async (data: ResetFormValues) => {
     try {
-      const supabase = createSupabaseBrowserClient();
-
-      const { error } = await supabase.auth.updateUser({
-        password: data.password,
-      });
-
-      if (error) {
-        console.error("Erro ao atualizar senha:", error);
-        
-        if (error.message.includes("same as the old password")) {
-          toast.error("A nova senha deve ser diferente da senha atual.");
-          return;
-        }
-        
-        toast.error(error.message || "Erro ao atualizar senha.");
+      const result = await updatePasswordAction(data.password);
+      if (!result.success) {
+        toast.error(result.error ?? "Erro ao atualizar senha.");
         return;
       }
 
       setIsSuccess(true);
       toast.success("Senha atualizada com sucesso!");
-
-      // Redirecionar para login após 3 segundos
       setTimeout(() => {
         router.push("/login");
       }, 3000);
@@ -126,41 +95,37 @@ export default function ResetPasswordPage() {
     }
   };
 
-  // Loading state
   if (isCheckingToken) {
     return (
       <div className="mx-auto max-w-md space-y-6">
         <div className="flex flex-col items-center justify-center py-12">
-          <Loader2 className="h-12 w-12 animate-spin text-blue-500 mb-4" />
-          <p className="text-slate-600 dark:text-slate-400">Verificando link de recuperação...</p>
+          <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
+          <p className="text-muted-foreground">Verificando link de recuperação...</p>
         </div>
       </div>
     );
   }
 
-  // Token inválido ou expirado
   if (isValidToken === false) {
     return (
       <div className="mx-auto max-w-md space-y-6">
         <div className="space-y-4 text-center">
-          <AlertCircle className="h-16 w-16 text-red-500 mx-auto" />
-          <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
+          <AlertCircle className="h-16 w-16 text-destructive mx-auto" />
+          <h1 className="text-2xl font-semibold text-foreground">
             Link inválido ou expirado
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            O link de recuperação de senha é inválido ou já expirou. 
+          <p className="text-sm text-muted-foreground">
+            O link de recuperação de senha é inválido ou já expirou.
             Solicite um novo link de recuperação.
           </p>
         </div>
 
         <div className="space-y-3">
           <Link href="/forgot-password">
-            <Button className="w-full bg-blue-600 text-white hover:bg-blue-700">
-              Solicitar novo link
-            </Button>
+            <Button className="w-full">Solicitar novo link</Button>
           </Link>
-          <div className="text-center text-sm text-slate-600 dark:text-slate-400">
-            <Link href="/login" className="text-blue-500 hover:text-blue-400">
+          <div className="text-center text-sm text-muted-foreground">
+            <Link href="/login" className="text-primary hover:text-primary/80">
               Voltar para o Login
             </Link>
           </div>
@@ -169,22 +134,19 @@ export default function ResetPasswordPage() {
     );
   }
 
-  // Sucesso
   if (isSuccess) {
     return (
       <div className="mx-auto max-w-md space-y-6">
         <div className="space-y-4 text-center">
-          <CheckCircle className="h-16 w-16 text-green-500 mx-auto" />
-          <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
-            Senha atualizada!
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+          <CheckCircle className="h-16 w-16 text-success mx-auto" />
+          <h1 className="text-2xl font-semibold text-foreground">Senha atualizada!</h1>
+          <p className="text-sm text-muted-foreground">
             Sua senha foi redefinida com sucesso. Você será redirecionado para o login em instantes...
           </p>
         </div>
 
-        <div className="text-center text-sm text-slate-600 dark:text-slate-400">
-          <Link href="/login" className="text-blue-500 hover:text-blue-400">
+        <div className="text-center text-sm text-muted-foreground">
+          <Link href="/login" className="text-primary hover:text-primary/80">
             Ir para o Login agora
           </Link>
         </div>
@@ -192,21 +154,16 @@ export default function ResetPasswordPage() {
     );
   }
 
-  // Formulário de redefinição
   return (
     <div className="mx-auto max-w-md space-y-6">
       <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
-          Redefinir senha
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Digite sua nova senha abaixo
-        </p>
+        <h1 className="text-2xl font-semibold text-foreground">Redefinir senha</h1>
+        <p className="text-sm text-muted-foreground">Digite sua nova senha abaixo</p>
       </div>
 
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
         <div className="space-y-2">
-          <Label htmlFor="password" className="text-slate-300">
+          <Label htmlFor="password" className="text-muted-foreground">
             Nova Senha
           </Label>
           <div className="relative">
@@ -214,7 +171,7 @@ export default function ResetPasswordPage() {
               id="password"
               placeholder="Digite sua nova senha"
               autoComplete="new-password"
-              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
+              className="pr-10"
               {...register("password")}
               type={showPassword ? "text" : "password"}
             />
@@ -224,7 +181,7 @@ export default function ResetPasswordPage() {
               aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
               aria-pressed={showPassword}
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
             >
               {showPassword ? (
                 <EyeOff className="h-5 w-5" aria-hidden />
@@ -234,12 +191,12 @@ export default function ResetPasswordPage() {
             </button>
           </div>
           {errors.password && (
-            <p className="text-xs text-rose-400">{errors.password.message}</p>
+            <p className="text-xs text-destructive">{errors.password.message}</p>
           )}
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="confirmPassword" className="text-slate-300">
+          <Label htmlFor="confirmPassword" className="text-muted-foreground">
             Confirmar Nova Senha
           </Label>
           <div className="relative">
@@ -247,7 +204,7 @@ export default function ResetPasswordPage() {
               id="confirmPassword"
               placeholder="Repita sua nova senha"
               autoComplete="new-password"
-              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
+              className="pr-10"
               {...register("confirmPassword")}
               type={showConfirmPassword ? "text" : "password"}
             />
@@ -261,7 +218,7 @@ export default function ResetPasswordPage() {
               }
               aria-pressed={showConfirmPassword}
               onClick={() => setShowConfirmPassword((prev) => !prev)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-white hover:text-slate-800 dark:hover:text-slate-300 transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
             >
               {showConfirmPassword ? (
                 <EyeOff className="h-5 w-5" aria-hidden />
@@ -271,17 +228,11 @@ export default function ResetPasswordPage() {
             </button>
           </div>
           {errors.confirmPassword && (
-            <p className="text-xs text-rose-400">
-              {errors.confirmPassword.message}
-            </p>
+            <p className="text-xs text-destructive">{errors.confirmPassword.message}</p>
           )}
         </div>
 
-        <Button
-          type="submit"
-          className="w-full bg-blue-600 text-white hover:bg-blue-700"
-          disabled={isSubmitting}
-        >
+        <Button type="submit" className="w-full" disabled={isSubmitting}>
           {isSubmitting ? (
             <span className="flex items-center justify-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -293,8 +244,8 @@ export default function ResetPasswordPage() {
         </Button>
       </form>
 
-      <div className="text-center text-sm text-slate-600 dark:text-slate-400">
-        <Link href="/login" className="text-blue-500 hover:text-blue-400">
+      <div className="text-center text-sm text-muted-foreground">
+        <Link href="/login" className="text-primary hover:text-primary/80">
           Voltar para o Login
         </Link>
       </div>

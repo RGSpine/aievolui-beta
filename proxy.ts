@@ -28,8 +28,8 @@ export async function proxy(request: NextRequest) {
     request,
   });
 
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 
   const pathname = request.nextUrl.pathname;
 
@@ -58,6 +58,7 @@ export async function proxy(request: NextRequest) {
   // Rotas que precisam de refresh de sessão Supabase (evita timeout em estáticas)
   const needsAuthCheck =
     pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/access-session') ||
     pathname.startsWith('/api/agenda') ||
     pathname.startsWith('/api/stripe') ||

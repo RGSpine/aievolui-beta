@@ -25,10 +25,7 @@ function getServerAppOrigin(): string {
 /** Prefixos aceites para `PatientExam.fileUrl` (bucket público do projecto). */
 export function patientExamPublicUrlPrefixes(): string[] {
   const out: string[] = [];
-  for (const raw of [
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.SUPABASE_URL,
-  ]) {
+  for (const raw of [process.env.SUPABASE_URL]) {
     if (!raw?.trim()) continue;
     const base = raw.trim().replace(/\/$/, "");
     out.push(`${base}/storage/v1/object/public/${PATIENT_EXAMS_BUCKET}/`);

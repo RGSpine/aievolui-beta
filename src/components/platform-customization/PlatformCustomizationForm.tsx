@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { submitPlatformCustomizationLead } from "@/app/actions/platform-customization-lead";
-import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { getAuthPrefillAction } from "@/app/actions/auth";
 
 type Props = {
   source: "public" | "dashboard";
@@ -31,17 +31,11 @@ export function PlatformCustomizationForm({ source, backHref, backLabel }: Props
   useEffect(() => {
     if (source !== "dashboard") return;
 
-    const supabase = createSupabaseBrowserClient();
     void (async () => {
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        if (user?.email) setEmail(user.email);
-        const metaName = user?.user_metadata?.name;
-        if (typeof metaName === "string" && metaName.trim()) {
-          setName(metaName.trim());
-        }
+        const prefill = await getAuthPrefillAction();
+        if (prefill.email) setEmail(prefill.email);
+        if (prefill.name) setName(prefill.name);
       } finally {
         setPrefilling(false);
       }
@@ -81,12 +75,12 @@ export function PlatformCustomizationForm({ source, backHref, backLabel }: Props
 
   if (sent) {
     return (
-      <Card className="border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <Card className="border-border bg-card dark:bg-card">
         <CardContent className="py-10 text-center">
-          <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <p className="text-lg font-semibold text-foreground">
             Obrigado pelo seu interesse!
           </p>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-2 text-sm text-muted-foreground">
             Se o WhatsApp não abriu, verifique se o pop-up foi bloqueado e tente novamente.
           </p>
           <Button type="button" className="mt-6" variant="outline" asChild>
@@ -98,10 +92,10 @@ export function PlatformCustomizationForm({ source, backHref, backLabel }: Props
   }
 
   return (
-    <Card className="border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <Card className="border-border bg-card dark:bg-card">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-          <Sparkles className="h-5 w-5 text-violet-600 dark:text-violet-400" aria-hidden />
+        <CardTitle className="flex items-center gap-2 text-foreground">
+          <Sparkles className="h-5 w-5 text-primary" aria-hidden />
           Plataforma com a sua cara
         </CardTitle>
         <CardDescription>
@@ -111,7 +105,7 @@ export function PlatformCustomizationForm({ source, backHref, backLabel }: Props
       </CardHeader>
       <CardContent>
         {prefilling ? (
-          <div className="flex items-center justify-center py-12 text-slate-500">
+          <div className="flex items-center justify-center py-12 text-muted-foreground">
             <Loader2 className="h-6 w-6 animate-spin" aria-hidden />
           </div>
         ) : (
@@ -156,29 +150,29 @@ export function PlatformCustomizationForm({ source, backHref, backLabel }: Props
             </div>
 
             <fieldset className="space-y-2">
-              <legend className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              <legend className="text-sm font-medium text-foreground">
                 Você é
               </legend>
               <div className="flex flex-wrap gap-3">
-                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm ">
                   <input
                     type="radio"
                     name="profileType"
                     value="solo"
                     checked={profileType === "solo"}
                     onChange={() => setProfileType("solo")}
-                    className="accent-violet-600"
+                    className="accent-primary"
                   />
                   Clínico solo
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm ">
                   <input
                     type="radio"
                     name="profileType"
                     value="clinica"
                     checked={profileType === "clinica"}
                     onChange={() => setProfileType("clinica")}
-                    className="accent-violet-600"
+                    className="accent-primary"
                   />
                   Tenho clínica / equipe
                 </label>
@@ -205,7 +199,7 @@ export function PlatformCustomizationForm({ source, backHref, backLabel }: Props
               <Button
                 type="submit"
                 disabled={loading}
-                className="gap-2 bg-violet-600 font-semibold text-white hover:bg-violet-700"
+                className="gap-2 bg-primary font-semibold hover:bg-primary/90"
               >
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

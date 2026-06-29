@@ -9,8 +9,8 @@ import { cookies } from "next/headers";
  * IMPORTANTE: Usa getAll/setAll (padrão @supabase/ssr 0.5+) para suportar cookies chunked
  */
 export async function createSupabaseServerClient() {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new Error(
@@ -46,7 +46,7 @@ export async function createSupabaseServerClient() {
  * (criar/deletar usuários, etc.) - NÃO usa cookies
  */
 export function createSupabaseAdminClient() {
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl = process.env.SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!supabaseUrl || !serviceRoleKey) {

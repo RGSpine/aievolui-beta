@@ -4,10 +4,16 @@ const ENV_SPECS: Array<Omit<EnvVarStatus, "present">> = [
   { key: "DATABASE_URL", required: true, category: "core", note: "Estado da suite + E2E + métricas" },
   { key: "CRON_SECRET", required: true, category: "core", note: "Auth cron + kick worker" },
   {
-    key: "NEXT_PUBLIC_SUPABASE_URL",
+    key: "SUPABASE_URL",
     required: true,
     category: "core",
     note: "Upload Storage E2E",
+  },
+  {
+    key: "SUPABASE_ANON_KEY",
+    required: true,
+    category: "core",
+    note: "Login E2E Supabase",
   },
   {
     key: "SUPABASE_SERVICE_ROLE_KEY",

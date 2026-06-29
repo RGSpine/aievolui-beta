@@ -123,8 +123,8 @@ export async function signInSupabaseForPlaywright(): Promise<{
   accessToken: string;
   refreshToken: string;
 } | null> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const url = process.env.SUPABASE_URL?.trim();
+  const anon = process.env.SUPABASE_ANON_KEY?.trim();
   const email = process.env.E2E_TEST_EMAIL?.trim();
   const password = process.env.E2E_TEST_PASSWORD?.trim();
   if (!url || !anon || !email || !password) return null;

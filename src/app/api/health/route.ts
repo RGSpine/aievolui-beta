@@ -3,8 +3,8 @@ import { prisma } from "@/lib/prisma";
 
 function configWarnings(): string[] {
   const w: string[] = [];
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    w.push("Supabase (NEXT_PUBLIC_SUPABASE_URL / ANON_KEY) ausente — auth e storage falham.");
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY) {
+    w.push("Supabase (SUPABASE_URL / SUPABASE_ANON_KEY) ausente — auth e storage falham.");
   }
   if (!process.env.GEMINI_API_KEY) {
     w.push("GEMINI_API_KEY ausente — IA e Evolução Visual automática falham.");

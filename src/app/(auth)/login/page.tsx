@@ -11,9 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Loader2, Eye, EyeOff } from "lucide-react";
-import { loginAction } from "@/app/actions/auth";
+import { loginAction, logoutAction } from "@/app/actions/auth";
 import { claimAccessSessionClient } from "@/lib/access-session-client";
-import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 const STORAGE_KEY = "ai_evolui_remember_me";
 
@@ -106,8 +105,7 @@ export default function LoginPage() {
           { duration: 9000 },
         );
         try {
-          const supabase = createSupabaseBrowserClient();
-          await supabase.auth.signOut();
+          await logoutAction();
         } catch {
           // ignore
         }
@@ -138,33 +136,33 @@ export default function LoginPage() {
   return (
     <div className="mx-auto max-w-md space-y-6">
       <div className="space-y-2 text-center">
-        <h1 className="text-3xl font-semibold text-slate-900 dark:text-slate-100">
+        <h1 className="text-3xl font-semibold text-foreground">
           Bem-vindo de volta
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-sm text-muted-foreground">
           Acesse sua conta do AI.Evolui
         </p>
       </div>
 
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
         <div className="space-y-2">
-          <Label htmlFor="email" className="text-slate-700 dark:text-slate-300">
+          <Label htmlFor="email" className="text-foreground/90">
             E-mail
           </Label>
           <Input
             id="email"
             type="email"
             placeholder="voce@email.com"
-            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500"
+           
             {...register("email")}
           />
           {errors.email && (
-            <p className="text-xs text-rose-400">{errors.email.message}</p>
+            <p className="text-xs text-destructive">{errors.email.message}</p>
           )}
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="password" className="text-slate-700 dark:text-slate-300">
+          <Label htmlFor="password" className="text-foreground/90">
             Senha
           </Label>
           <div className="relative">
@@ -172,7 +170,7 @@ export default function LoginPage() {
               id="password"
               placeholder="Digite sua senha"
               autoComplete="current-password"
-              className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus-visible:ring-blue-500 pr-10"
+              className="pr-10"
               {...register("password")}
               type={showPassword ? "text" : "password"}
             />
@@ -182,7 +180,7 @@ export default function LoginPage() {
               aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
               aria-pressed={showPassword}
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-500 dark:text-white hover:text-blue-600 dark:hover:text-slate-300 transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
             >
               {showPassword ? (
                 <EyeOff className="h-5 w-5" aria-hidden />
@@ -192,7 +190,7 @@ export default function LoginPage() {
             </button>
           </div>
           {errors.password && (
-            <p className="text-xs text-rose-400">{errors.password.message}</p>
+            <p className="text-xs text-destructive">{errors.password.message}</p>
           )}
         </div>
 
@@ -206,7 +204,7 @@ export default function LoginPage() {
                 onChange={(e) => handleRememberMeChange(e.target.checked)}
                 className="sr-only peer"
               />
-              <div className="w-4 h-4 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-950 peer-checked:bg-blue-600 peer-checked:border-blue-600 transition-colors">
+              <div className="w-4 h-4 border border-border rounded bg-card peer-checked:bg-primary peer-checked:border-primary transition-colors">
                 {rememberMe && (
                   <svg
                     className="w-4 h-4 text-white"
@@ -224,19 +222,19 @@ export default function LoginPage() {
                 )}
               </div>
             </div>
-            <span className="text-slate-600 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-300 transition-colors select-none">
+            <span className="text-muted-foreground group-hover:text-foreground transition-colors select-none">
               Lembrar meu e-mail e senha
             </span>
           </label>
 
-          <Link href="/forgot-password" className="text-blue-500 hover:text-blue-400">
+          <Link href="/forgot-password" className="text-primary hover:text-primary/80">
             Esqueci minha senha
           </Link>
         </div>
 
         <Button
           type="submit"
-          className="w-full bg-blue-600 text-white hover:bg-blue-700"
+          className="w-full"
           disabled={isSubmitting}
         >
           {isSubmitting ? (
@@ -250,9 +248,9 @@ export default function LoginPage() {
         </Button>
       </form>
 
-      <div className="text-center text-sm text-slate-600 dark:text-slate-400">
+      <div className="text-center text-sm text-muted-foreground">
         Não tem conta?{" "}
-        <Link href="/register" className="text-blue-500 hover:text-blue-400">
+        <Link href="/register" className="text-primary hover:text-primary/80">
           Crie agora
         </Link>
       </div>

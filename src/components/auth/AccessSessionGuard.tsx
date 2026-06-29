@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { logoutAction } from "@/app/actions/auth";
+import { refreshAuthSessionClient } from "@/lib/auth-exchange-client";
 import { ACCESS_SESSION_HEARTBEAT_MS } from "@/lib/access-session";
 import { getOrCreateDeviceId } from "@/lib/device-id-client";
 
@@ -40,20 +41,10 @@ export function AccessSessionGuard({ children }: Props) {
     let cancelled = false;
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
-    async function refreshSupabaseSession(): Promise<void> {
-      try {
-        const supabase = createSupabaseBrowserClient();
-        await supabase.auth.getSession();
-      } catch {
-        // ignore
-      }
-    }
-
     async function signOutAndRedirect(message: string) {
       toast.error(message, { duration: 8000 });
       try {
-        const supabase = createSupabaseBrowserClient();
-        await supabase.auth.signOut();
+        await logoutAction();
       } catch {
         // ignore
       }
@@ -102,7 +93,7 @@ export function AccessSessionGuard({ children }: Props) {
       if (res.ok) return;
 
       if (res.status === 401) {
-        await refreshSupabaseSession();
+        await refreshAuthSessionClient();
         const retry = await fetch("/api/access-session", {
           method: "PATCH",
           credentials: "same-origin",
@@ -123,7 +114,7 @@ export function AccessSessionGuard({ children }: Props) {
 
     async function onForeground(): Promise<void> {
       if (cancelled) return;
-      await refreshSupabaseSession();
+      await refreshAuthSessionClient();
       await registerSession();
       await heartbeat();
     }
@@ -144,7 +135,7 @@ export function AccessSessionGuard({ children }: Props) {
       }
       registeredRef.current = true;
 
-      await refreshSupabaseSession();
+      await refreshAuthSessionClient();
       const ok = await registerSession();
       if (cancelled) return;
       if (!ok) return;
@@ -167,7 +158,7 @@ export function AccessSessionGuard({ children }: Props) {
   if (!ready) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
   }

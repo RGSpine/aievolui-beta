@@ -24,8 +24,8 @@ const ACCESS_SESSION_RATE_LIMIT = { maxRequests: 30, windowSeconds: 600 };
 async function resolveDbUserId(request: NextRequest): Promise<string | null> {
   const bearer = extractBearerToken(request);
   if (bearer) {
-    const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const anonKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const url = process.env.SUPABASE_URL;
+    const anonKey = process.env.SUPABASE_ANON_KEY;
     if (!url || !anonKey) return null;
     const supabase = createClient(url, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },

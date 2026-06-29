@@ -129,6 +129,62 @@ export async function resendConfirmationAction(email: string): Promise<ResendCon
   }
 }
 
+export interface AuthPrefillResult {
+  email?: string;
+  name?: string;
+}
+
+export async function getAuthPrefillAction(): Promise<AuthPrefillResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return {};
+    const metaName = user.user_metadata?.name;
+    return {
+      email: user.email ?? undefined,
+      name: typeof metaName === "string" && metaName.trim() ? metaName.trim() : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export interface UpdatePasswordResult {
+  success: boolean;
+  error?: string;
+}
+
+export async function updatePasswordAction(password: string): Promise<UpdatePasswordResult> {
+  const trimmed = password.trim();
+  if (trimmed.length < 6) {
+    return { success: false, error: "A senha deve ter no mínimo 6 caracteres." };
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return { success: false, error: "Sessão inválida. Solicite um novo link de recuperação." };
+    }
+
+    const { error } = await supabase.auth.updateUser({ password: trimmed });
+    if (error) {
+      if (error.message.includes("same as the old password")) {
+        return { success: false, error: "A nova senha deve ser diferente da senha atual." };
+      }
+      return { success: false, error: error.message || "Erro ao atualizar senha." };
+    }
+    return { success: true };
+  } catch (err) {
+    console.error("[updatePasswordAction]", err);
+    return { success: false, error: "Erro inesperado. Tente novamente." };
+  }
+}
+
 export async function logoutAction(): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = await createSupabaseServerClient();
