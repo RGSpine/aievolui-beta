@@ -14,17 +14,17 @@ export function PlanWhiteLabelHook({ href, className }: Props) {
     <Link
       href={href}
       className={cn(
-        "group mx-auto flex max-w-2xl items-center justify-center gap-2 rounded-xl border border-violet-200/80 bg-violet-50/80 px-4 py-3 text-center text-sm text-violet-900 transition-colors hover:border-violet-300 hover:bg-violet-100/90 dark:border-violet-800/60 dark:bg-violet-950/40 dark:text-violet-100 dark:hover:border-violet-700 dark:hover:bg-violet-950/70",
+        "group mx-auto flex max-w-2xl items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-center text-sm text-primary transition-colors hover:border-primary hover:bg-primary/15 dark:border-primary/40 dark:bg-primary/15 dark:hover:border-primary dark:hover:bg-primary/20",
         className,
       )}
     >
       <Sparkles
-        className="h-4 w-4 shrink-0 text-violet-600 group-hover:text-violet-700 dark:text-violet-400"
+        className="h-4 w-4 shrink-0 text-primary group-hover:text-primary/80"
         aria-hidden
       />
       <span>
         Quer criar a plataforma com a sua cara e funções?{" "}
-        <span className="font-semibold underline decoration-violet-400/80 underline-offset-2">
+        <span className="font-semibold underline decoration-primary/80 underline-offset-2">
           Clique aqui!
         </span>
       </span>

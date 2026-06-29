@@ -58,7 +58,7 @@ export function PlanCardActions({
 
     if ((cardPlan === "PRO" || cardPlan === "PRO_CLINICA") && isInfluencer) {
       return (
-        <p className="py-2 text-center text-sm text-emerald-700 dark:text-emerald-400">
+        <p className="py-2 text-center text-sm text-success">
           Seu PRO é via parceria (Influencer).
         </p>
       );
@@ -66,7 +66,7 @@ export function PlanCardActions({
 
     if ((cardPlan === "PRO" || cardPlan === "PRO_CLINICA") && isOwnerLifetimePro) {
       return (
-        <p className="py-2 text-center text-sm text-green-800 dark:text-green-300">
+        <p className="py-2 text-center text-sm text-success">
           Plano PRO vitalício — sem assinatura Stripe.
         </p>
       );
@@ -95,10 +95,10 @@ export function PlanCardActions({
               value={couponCode}
               onChange={(event) => onCouponChange(event.target.value.toUpperCase())}
               placeholder="CUPOM (OPCIONAL)"
-              className="h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm uppercase tracking-wide text-slate-900 placeholder:text-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="h-9 w-full rounded-md border border-border bg-card px-3 text-sm uppercase tracking-wide text-foreground placeholder:text-muted-foreground"
             />
             {couponErrorMessage ? (
-              <p className="text-xs text-rose-500 dark:text-rose-400">{couponErrorMessage}</p>
+              <p className="text-xs text-destructive">{couponErrorMessage}</p>
             ) : null}
           </>
         ) : null}
@@ -117,7 +117,7 @@ export function PlanCardActions({
   if (isDowngradeTarget(currentPlan, cardPlan)) {
     if (isLifetimeOrPartner) {
       return (
-        <p className="py-2 text-center text-xs text-slate-500 dark:text-slate-400">
+        <p className="py-2 text-center text-xs text-muted-foreground">
           Seu acesso PRO especial não usa downgrade por assinatura.
         </p>
       );
@@ -125,7 +125,7 @@ export function PlanCardActions({
 
     if (!hasStripeSubscription) {
       return (
-        <p className="py-2 text-center text-xs text-slate-500 dark:text-slate-400">
+        <p className="py-2 text-center text-xs text-muted-foreground">
           Sem assinatura Stripe ativa para alterar.
         </p>
       );
@@ -141,7 +141,7 @@ export function PlanCardActions({
           targetPlan={targetPlan}
           currentPeriodEnd={currentPeriodEnd}
         />
-        <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+        <p className="text-center text-xs text-muted-foreground">
           Sem estorno. Benefícios atuais até o fim do período pago.
         </p>
       </div>

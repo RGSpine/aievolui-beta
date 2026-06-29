@@ -5,7 +5,6 @@ import {
   Linking,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -41,6 +40,10 @@ import { uploadExamAttachments } from "@/lib/exam-upload";
 import { getLocalFileSize, putLocalFileToSignedUrl } from "@/lib/local-file-upload";
 import { mimeFromAudioUri } from "@/lib/mime-audio";
 import { sharePdfFromBase64 } from "@/lib/share-pdf";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 type UiState = "idle" | "recording" | "uploading" | "processing" | "done";
 
@@ -56,6 +59,8 @@ function maxAudioSecondsFromMinutes(minutes: number): number {
 }
 
 export default function EvolutionScreen() {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const params = useLocalSearchParams<{
     linkedPatientId?: string;
     linkedPatientName?: string;
@@ -436,7 +441,7 @@ export default function EvolutionScreen() {
                       : "Finalizado"}
             </Text>
             {uiState === "uploading" || uiState === "processing" || saving || sharingPdf ? (
-              <ActivityIndicator size="small" color="#2563eb" />
+              <ActivityIndicator size="small" color={theme.primary} />
             ) : null}
           </View>
 
@@ -453,7 +458,7 @@ export default function EvolutionScreen() {
                 style={[styles.circleBtn, styles.primary]}
                 onPress={() => void startRecording()}
               >
-                <Ionicons name="mic" size={28} color="#fff" />
+                <Ionicons name="mic" size={28} color={theme.primaryForeground} />
                 <Text style={styles.circleBtnText}>Gravar</Text>
               </Pressable>
             ) : null}
@@ -463,7 +468,7 @@ export default function EvolutionScreen() {
                 style={[styles.circleBtn, styles.danger]}
                 onPress={() => void stopRecordingAndSubmit(false)}
               >
-                <Ionicons name="square" size={28} color="#fff" />
+                <Ionicons name="square" size={28} color={theme.primaryForeground} />
                 <Text style={styles.circleBtnText}>Parar</Text>
               </Pressable>
             ) : null}
@@ -521,47 +526,87 @@ export default function EvolutionScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0f172a" },
-  container: { padding: 16, gap: 12, paddingBottom: 32 },
-  header: { gap: 6 },
-  title: { fontSize: 24, fontWeight: "800", color: "#f8fafc" },
-  subtitle: { color: "#94a3b8" },
-  card: { backgroundColor: "#0b1220", borderRadius: 12, padding: 16, gap: 10 },
-  label: { color: "#cbd5e1", fontWeight: "700" },
-  value: { color: "#f1f5f9", fontWeight: "600" },
-  help: { color: "#94a3b8" },
-  mergeHint: { color: "#c4b5fd", fontSize: 12, lineHeight: 18 },
-  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  actions: { flexDirection: "row", gap: 12, marginTop: 8 },
-  circleBtn: { flex: 1, borderRadius: 999, paddingVertical: 16, alignItems: "center", gap: 6 },
-  primary: { backgroundColor: "#2563eb" },
-  danger: { backgroundColor: "#ef4444" },
-  circleBtnText: { color: "#fff", fontWeight: "800", fontSize: 14 },
-  examOnlyBtn: {
-    marginTop: 4,
-    paddingVertical: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#475569",
-    alignItems: "center",
-  },
-  examOnlyBtnText: { color: "#cbd5e1", fontWeight: "700" },
-  error: { color: "#fca5a5", marginTop: 8 },
-  footerActions: { gap: 10 },
-  smallBtn: { paddingVertical: 14, borderRadius: 10, backgroundColor: "#16a34a", alignItems: "center" },
-  smallBtnText: { color: "#fff", fontWeight: "800" },
-  secondaryBtn: { paddingVertical: 14, borderRadius: 10, backgroundColor: "#2563eb", alignItems: "center" },
-  secondaryBtnText: { color: "#fff", fontWeight: "800" },
-  pdfBtn: { paddingVertical: 14, borderRadius: 10, backgroundColor: "#7c3aed", alignItems: "center" },
-  pdfBtnText: { color: "#fff", fontWeight: "800" },
-  outlineBtn: {
-    paddingVertical: 14,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#334155",
-    alignItems: "center",
-  },
-  outlineBtnText: { color: "#cbd5e1", fontWeight: "700" },
-  btnDisabled: { opacity: 0.6 },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    safe: { flex: 1, backgroundColor: t.background },
+    container: { padding: 16, gap: 12, paddingBottom: 32 },
+    header: { gap: 6 },
+    title: { fontSize: 24, fontWeight: "800" as const, color: t.foreground },
+    subtitle: { color: t.mutedForeground },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 12,
+      padding: 16,
+      gap: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    label: { color: t.foreground, fontWeight: "700" as const },
+    value: { color: t.foreground, fontWeight: "600" as const },
+    help: { color: t.mutedForeground },
+    mergeHint: { color: t.clinical, fontSize: 12, lineHeight: 18 },
+    rowBetween: {
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      justifyContent: "space-between" as const,
+    },
+    actions: { flexDirection: "row" as const, gap: 12, marginTop: 8 },
+    circleBtn: {
+      flex: 1,
+      borderRadius: 999,
+      paddingVertical: 16,
+      alignItems: "center" as const,
+      gap: 6,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    primary: { backgroundColor: t.primary },
+    danger: { backgroundColor: t.destructive },
+    circleBtnText: { color: t.primaryForeground, fontWeight: "800" as const, fontSize: 14 },
+    examOnlyBtn: {
+      marginTop: 4,
+      paddingVertical: 12,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    examOnlyBtnText: { color: t.mutedForeground, fontWeight: "700" as const },
+    error: { color: t.destructive, marginTop: 8 },
+    footerActions: { gap: 10 },
+    smallBtn: {
+      paddingVertical: 14,
+      borderRadius: 10,
+      backgroundColor: t.success,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    smallBtnText: { color: t.primaryForeground, fontWeight: "800" as const },
+    secondaryBtn: {
+      paddingVertical: 14,
+      borderRadius: 10,
+      backgroundColor: t.primary,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    secondaryBtnText: { color: t.primaryForeground, fontWeight: "800" as const },
+    pdfBtn: {
+      paddingVertical: 14,
+      borderRadius: 10,
+      backgroundColor: t.primary,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    pdfBtnText: { color: t.primaryForeground, fontWeight: "800" as const },
+    outlineBtn: {
+      paddingVertical: 14,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    outlineBtnText: { color: t.mutedForeground, fontWeight: "700" as const },
+    btnDisabled: { opacity: 0.6 },
+  };
+}

@@ -124,38 +124,38 @@ export default function PatientsPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
-          <p className="text-slate-600 dark:text-slate-400">Carregando pacientes...</p>
+          <Loader2 className="h-12 w-12 animate-spin text-primary" />
+          <p className="text-muted-foreground">Carregando pacientes...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="container mx-auto px-4 py-8">
         {/* Header — mobile: texto em largura total, botão abaixo */}
         <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
-            <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900 dark:text-slate-100 sm:gap-3 sm:text-3xl">
-              <Users className="h-7 w-7 shrink-0 text-blue-500 sm:h-8 sm:w-8" aria-hidden />
+            <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground sm:gap-3 sm:text-3xl">
+              <Users className="h-7 w-7 shrink-0 text-primary sm:h-8 sm:w-8" aria-hidden />
               <span className="min-w-0">Meus Pacientes</span>
             </h1>
-            <p className="mt-2 text-pretty text-slate-600 dark:text-slate-400">
+            <p className="mt-2 text-pretty text-muted-foreground">
               Visualize e gerencie as evoluções dos seus pacientes
             </p>
           </div>
           <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
             <Link href="/dashboard/new-evolution" className="w-full sm:w-auto">
-              <Button className="w-full gap-2 bg-blue-600 text-white hover:bg-blue-700 sm:w-auto">
+              <Button className="w-full gap-2 bg-primary hover:bg-primary/90 sm:w-auto">
                 <Plus className="h-4 w-4 shrink-0" aria-hidden />
                 Nova Evolução
               </Button>
             </Link>
             <Link href="/dashboard/clinical-chat" className="w-full sm:w-auto">
-              <Button className="w-full gap-2 bg-green-600 text-white hover:bg-green-700 sm:w-auto">
+              <Button className="w-full gap-2 bg-success hover:bg-success/90 sm:w-auto">
                 <Bot className="h-4 w-4 shrink-0" aria-hidden />
                 Chat clínico
               </Button>
@@ -165,43 +165,43 @@ export default function PatientsPage() {
 
         {/* Estatísticas */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
                 Total de Pacientes
               </CardTitle>
-              <Users className="h-5 w-5 text-blue-500" />
+              <Users className="h-5 w-5 text-primary" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-3xl font-bold text-foreground">
                 {patients.length}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
                 Total de Evoluções
               </CardTitle>
-              <FileText className="h-5 w-5 text-green-500" />
+              <FileText className="h-5 w-5 text-success" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-3xl font-bold text-foreground">
                 {patients.reduce((acc, p) => acc + p.evolutionCount, 0)}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-400">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
                 Última Atividade
               </CardTitle>
-              <Calendar className="h-5 w-5 text-green-600" />
+              <Calendar className="h-5 w-5 text-success" />
             </CardHeader>
             <CardContent>
-              <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-lg font-bold text-foreground">
                 {(() => {
                   const allDates = patients
                     .map(p => p.lastEvolutionDate)
@@ -221,7 +221,7 @@ export default function PatientsPage() {
             <div className="relative">
               <Button
                 onClick={() => setShowSortMenu(!showSortMenu)}
-                className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                className="bg-primary hover:bg-primary/90 gap-2"
               >
                 <SortAsc className="h-4 w-4" />
                 Organizar por: {sortLabels[sortOption]}
@@ -229,28 +229,28 @@ export default function PatientsPage() {
               </Button>
               
               {showSortMenu && (
-                <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10">
+                <div className="absolute right-0 mt-2 w-64 bg-card border border-border rounded-lg shadow-lg z-10">
                   <div className="py-1">
                     <button
                       onClick={() => { setSortOption('alphabetical'); setShowSortMenu(false); }}
-                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
-                        sortOption === 'alphabetical' ? 'text-blue-600 dark:text-blue-400 bg-slate-100 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-300'
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-muted  transition-colors ${
+                        sortOption === 'alphabetical' ? 'text-primary dark:text-primary bg-muted' : 'text-foreground/90'
                       }`}
                     >
                       Alfabética (A-Z)
                     </button>
                     <button
                       onClick={() => { setSortOption('newest'); setShowSortMenu(false); }}
-                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
-                        sortOption === 'newest' ? 'text-blue-600 dark:text-blue-400 bg-slate-100 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-300'
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-muted  transition-colors ${
+                        sortOption === 'newest' ? 'text-primary dark:text-primary bg-muted' : 'text-foreground/90'
                       }`}
                     >
                       Mais novo para mais antigo
                     </button>
                     <button
                       onClick={() => { setSortOption('oldest'); setShowSortMenu(false); }}
-                      className={`w-full text-left px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${
-                        sortOption === 'oldest' ? 'text-blue-600 dark:text-blue-400 bg-slate-100 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-300'
+                      className={`w-full text-left px-4 py-2 text-sm hover:bg-muted  transition-colors ${
+                        sortOption === 'oldest' ? 'text-primary dark:text-primary bg-muted' : 'text-foreground/90'
                       }`}
                     >
                       Mais antigo para mais novo
@@ -264,15 +264,15 @@ export default function PatientsPage() {
 
         {/* Grid de Pacientes */}
         {patients.length === 0 ? (
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardContent className="flex flex-col items-center justify-center py-16 gap-4">
-              <FolderOpen className="h-16 w-16 text-slate-600" />
-              <p className="text-slate-600 dark:text-slate-400 text-lg">Nenhum paciente cadastrado ainda</p>
-              <p className="text-slate-500 text-sm">
+              <FolderOpen className="h-16 w-16 text-muted-foreground" />
+              <p className="text-muted-foreground text-lg">Nenhum paciente cadastrado ainda</p>
+              <p className="text-muted-foreground text-sm">
                 Crie sua primeira evolução para adicionar um paciente
               </p>
               <Link href="/dashboard/new-evolution">
-                <Button className="bg-blue-600 hover:bg-blue-700 text-white gap-2 mt-4">
+                <Button className="bg-primary hover:bg-primary/90 gap-2 mt-4">
                   <Plus className="h-4 w-4" />
                   Criar Primeira Evolução
                 </Button>
@@ -284,13 +284,13 @@ export default function PatientsPage() {
             {sortedPatients.map((patient) => (
               <Card 
                 key={patient.id} 
-                className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500/50 transition-all hover:shadow-lg hover:shadow-blue-500/10 relative"
+                className="bg-card border-border hover:border-primary/50 transition-all hover:shadow-lg hover:shadow-primary/10 relative"
               >
                 <Link href={`/dashboard/patients/${patient.id}`} className="block cursor-pointer">
                   <CardHeader className="pb-2">
                     <div className={CARD_ENTITY_HEADER_ROW_CLASS}>
-                      <div className="w-12 h-12 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0">
-                        <span className="text-blue-400 font-semibold text-lg">
+                      <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
+                        <span className="text-primary font-semibold text-lg">
                           {patient.name.charAt(0).toUpperCase()}
                         </span>
                       </div>
@@ -298,13 +298,13 @@ export default function PatientsPage() {
                         <CardTitle
                           className={cn(
                             CARD_ENTITY_NAME_CLASS,
-                            "text-base text-slate-900 dark:text-slate-100",
+                            "text-base text-foreground",
                           )}
                         >
                           {patient.name}
                         </CardTitle>
                         {patient.diagnosis && (
-                          <p className="text-xs text-slate-500 line-clamp-1 break-words">
+                          <p className="text-xs text-muted-foreground line-clamp-1 break-words">
                             {patient.diagnosis}
                           </p>
                         )}
@@ -314,14 +314,14 @@ export default function PatientsPage() {
 
                   <CardContent className="pt-0 space-y-2 pb-12">
                     {/* Resumo Clínico (Prontuário Vivo) */}
-                    <div className="p-2 bg-slate-100 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700/50">
+                    <div className="p-2 bg-muted/50 rounded-lg border border-border/50">
                       <div className="flex items-center gap-1.5 mb-1">
-                        <Stethoscope className="h-3 w-3 text-teal-500" />
-                        <span className="text-[10px] uppercase tracking-wider text-teal-600 dark:text-teal-400 font-medium">
+                        <Stethoscope className="h-3 w-3 text-clinical" />
+                        <span className="text-[10px] uppercase tracking-wider text-clinical dark:text-clinical font-medium">
                           Resumo Clínico
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3 leading-relaxed">
+                      <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed">
                         {patient.clinicalSummary || "Paciente novo ou resumo ainda não gerado."}
                       </p>
                     </div>
@@ -330,24 +330,24 @@ export default function PatientsPage() {
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
                         <div className="flex items-center gap-1.5">
-                          <Calendar className="h-3 w-3 text-green-500" />
-                          <span className="text-slate-500">Início:</span>
-                          <span className="text-slate-600 dark:text-slate-300">
+                          <Calendar className="h-3 w-3 text-success" />
+                          <span className="text-muted-foreground">Início:</span>
+                          <span className="text-muted-foreground">
                             {formatDate(patient.firstEvolutionDate)}
                           </span>
                         </div>
                         <Badge 
                           variant="secondary"
-                          className="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 text-[10px] px-1.5 py-0.5"
+                          className="bg-muted text-foreground/90 border border-border text-[10px] px-1.5 py-0.5"
                         >
                           <FileText className="h-2.5 w-2.5 mr-1" />
                           {patient.evolutionCount}
                         </Badge>
                       </div>
                       <div className="flex items-center gap-1.5 text-xs">
-                        <Calendar className="h-3 w-3 text-blue-500" />
-                        <span className="text-slate-500">Última:</span>
-                        <span className="text-slate-600 dark:text-slate-300">
+                        <Calendar className="h-3 w-3 text-primary" />
+                        <span className="text-muted-foreground">Última:</span>
+                        <span className="text-muted-foreground">
                           {formatDate(patient.lastEvolutionDate)}
                         </span>
                       </div>
@@ -358,13 +358,13 @@ export default function PatientsPage() {
                 <Link
                   href={`/dashboard/patients/${patient.id}#evolucao-artifacts`}
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-100 dark:bg-indigo-950/80 hover:bg-indigo-200 dark:hover:bg-indigo-900/80 text-indigo-800 dark:text-indigo-200 text-xs font-medium transition-colors border border-indigo-200/80 dark:border-indigo-800"
+                  className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-clinical/15 dark:bg-clinical/20 hover:bg-clinical/25 dark:hover:bg-clinical/30 text-clinical text-xs font-medium transition-colors border border-clinical/30 "
                   title="Ações do profissional e orientações ao paciente"
                 >
                   <ListChecks className="h-3.5 w-3.5 shrink-0" />
                   Ações
                   {patient.pendingProfessionalActionsCount > 0 ? (
-                    <Badge className="h-5 min-w-[1.25rem] px-1 text-[10px] bg-indigo-600 text-white border-0">
+                    <Badge className="h-5 min-w-[1.25rem] px-1 text-[10px] bg-clinical border-0">
                       {patient.pendingProfessionalActionsCount}
                     </Badge>
                   ) : null}
@@ -377,7 +377,7 @@ export default function PatientsPage() {
                     e.stopPropagation();
                     setDeleteConfirm({ show: true, patientId: patient.id, patientName: patient.name });
                   }}
-                  className="absolute bottom-3 right-3 p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-red-500/20 text-slate-600 dark:text-slate-500 hover:text-red-400 transition-all"
+                  className="absolute bottom-3 right-3 p-2 rounded-lg bg-muted hover:bg-destructive/20 text-muted-foreground dark:text-muted-foreground hover:text-destructive transition-all"
                   title="Deletar paciente"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -390,25 +390,25 @@ export default function PatientsPage() {
         {/* Modal de Confirmação de Deletar */}
         {deleteConfirm.show && (
           <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 max-w-md w-full">
+            <Card className="bg-card border-border max-w-md w-full">
               <CardHeader>
-                <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <Trash2 className="h-5 w-5 text-red-500" />
+                <CardTitle className="text-foreground flex items-center gap-2">
+                  <Trash2 className="h-5 w-5 text-destructive" />
                   Deletar Paciente
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <p className="text-slate-600 dark:text-slate-300">
+                <p className="text-muted-foreground">
                   Tem certeza que quer deletar as evoluções de{" "}
-                  <span className="font-semibold text-slate-900 dark:text-white">{deleteConfirm.patientName}</span>?
+                  <span className="font-semibold text-foreground">{deleteConfirm.patientName}</span>?
                 </p>
-                <p className="text-red-400 text-sm">
+                <p className="text-destructive text-sm">
                   Seus dados serão perdidos para sempre.
                 </p>
                 <div className="flex gap-3 pt-2">
                   <Button
                     onClick={() => setDeleteConfirm({ show: false, patientId: "", patientName: "" })}
-                    className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
+                    className="flex-1 bg-primary hover:bg-primary/90"
                     disabled={isDeleting}
                   >
                     Não
@@ -416,7 +416,7 @@ export default function PatientsPage() {
                   <Button
                     onClick={handleDeletePatient}
                     disabled={isDeleting}
-                    className="flex-1 bg-red-600 hover:bg-red-700 text-white"
+                    className="flex-1 bg-destructive hover:bg-destructive/90"
                   >
                     {isDeleting ? (
                       <>

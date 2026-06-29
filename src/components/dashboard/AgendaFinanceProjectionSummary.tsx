@@ -37,8 +37,8 @@ export function AgendaFinanceProjectionSummary({
       <div
         className={cn(
           embedded
-            ? "text-xs text-slate-500"
-            : "rounded-lg border border-dashed border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-500",
+            ? "text-xs text-muted-foreground"
+            : "rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground",
           className,
         )}
       >
@@ -56,19 +56,19 @@ export function AgendaFinanceProjectionSummary({
       className={cn(
         embedded
           ? "text-xs"
-          : "rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800/50",
+          : "rounded-lg border border-border bg-muted/80 px-3 py-2.5 text-sm dark:border-border dark:bg-muted/50",
         className,
       )}
     >
       {!hideHeader && (
         <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-100">
+          <p className="flex items-center gap-1.5 font-medium text-foreground">
             <Wallet className="h-4 w-4 shrink-0" aria-hidden />
             Projeção financeira da semana
           </p>
           <Link
             href="/dashboard/finances"
-            className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+            className="text-xs text-primary hover:underline dark:text-primary"
           >
             Financeiro
           </Link>
@@ -79,10 +79,10 @@ export function AgendaFinanceProjectionSummary({
         {hasCash && (
           <>
             <div>
-              <p className="text-slate-500">A receber (consultas/retornos agendados)</p>
-              <p className="font-semibold text-slate-900 dark:text-slate-100">
+              <p className="text-muted-foreground">A receber (consultas/retornos agendados)</p>
+              <p className="font-semibold text-foreground">
                 {formatBrlFromCents(projection.scheduledCashCents)}
-                <span className="font-normal text-slate-500">
+                <span className="font-normal text-muted-foreground">
                   {" "}
                   · {projection.scheduledCashCount} marcação
                   {projection.scheduledCashCount === 1 ? "" : "ões"}
@@ -90,10 +90,10 @@ export function AgendaFinanceProjectionSummary({
               </p>
             </div>
             <div>
-              <p className="text-slate-500">Realizado (consultas/retornos)</p>
-              <p className="font-semibold text-green-700 dark:text-green-300">
+              <p className="text-muted-foreground">Realizado (consultas/retornos)</p>
+              <p className="font-semibold text-success">
                 {formatBrlFromCents(projection.completedCashCents)}
-                <span className="font-normal text-slate-500">
+                <span className="font-normal text-muted-foreground">
                   {" "}
                   · {projection.completedCashCount} marcação
                   {projection.completedCashCount === 1 ? "" : "ões"}
@@ -105,8 +105,8 @@ export function AgendaFinanceProjectionSummary({
 
         {hasPlan && (
           <div className={cn(hasCash && !compact && "sm:col-span-2")}>
-            <p className="text-slate-500">Tratamento/plano na agenda</p>
-            <p className="font-medium text-slate-800 dark:text-slate-100">
+            <p className="text-muted-foreground">Tratamento/plano na agenda</p>
+            <p className="font-medium text-foreground">
               {projection.planScheduledCount} agendada
               {projection.planScheduledCount === 1 ? "" : "s"}
               {projection.planScheduledValueCents > 0 && (
@@ -120,7 +120,7 @@ export function AgendaFinanceProjectionSummary({
                 </>
               )}
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
               Valor do pacote costuma já estar no financeiro na venda; aqui é referência por sessão
               agendada.
             </p>
@@ -129,15 +129,15 @@ export function AgendaFinanceProjectionSummary({
       </div>
 
       {projection.pendingConfirmationCount > 0 && (
-        <p className="mt-2 text-[11px] text-yellow-800 dark:text-yellow-300">
+        <p className="mt-2 text-[11px] text-warning">
           {projection.pendingConfirmationCount} marcação(ões) ainda sem confirmar (amarelo).
         </p>
       )}
 
       {hasCash && (
-        <p className="mt-2 text-[11px] text-slate-500 border-t border-slate-200 dark:border-slate-700 pt-2">
+        <p className="mt-2 text-[11px] text-muted-foreground border-t border-border pt-2">
           Total previsto da semana (consultas + retornos):{" "}
-          <span className="font-semibold text-slate-800 dark:text-slate-100">
+          <span className="font-semibold text-foreground">
             {formatBrlFromCents(projection.weekTotalCashCents)}
           </span>
         </p>

@@ -23,11 +23,11 @@ function sourceLabel(source: ClinicalChatCitation["source"]): string {
 function sourceBadgeClass(source: ClinicalChatCitation["source"]): string {
   switch (source) {
     case "pubmed":
-      return "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/40 dark:text-blue-200";
+      return "border-primary/30 bg-primary/10 text-primary dark:border-primary/40 dark:bg-primary/15 dark:text-primary";
     case "consensus":
-      return "border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800/60 dark:bg-violet-950/40 dark:text-violet-200";
+      return "border-primary/30 bg-primary/10 text-primary dark:border-primary/40 dark:bg-primary/15 dark:text-primary";
     default:
-      return "border-teal-200 bg-teal-50 text-teal-800 dark:border-teal-800/60 dark:bg-teal-950/40 dark:text-teal-200";
+      return "border-clinical/30 bg-clinical/10 text-clinical dark:border-clinical/40 dark:bg-clinical/15 dark:text-clinical";
   }
 }
 
@@ -35,19 +35,19 @@ export function ChatCitationsList({ citations }: ChatCitationsListProps) {
   if (citations.length === 0) return null;
 
   return (
-    <div className="mt-4 rounded-xl border border-slate-200/90 bg-slate-50/80 p-3 dark:border-slate-700/80 dark:bg-slate-950/50">
-      <p className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-        <BookOpen className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+    <div className="mt-4 rounded-xl border border-border/90 bg-muted/80 p-3 dark:border-border/80 bg-background/50">
+      <p className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground dark:text-muted-foreground">
+        <BookOpen className="h-3.5 w-3.5 text-clinical" aria-hidden />
         Referências ({citations.length})
       </p>
       <ul className="space-y-2">
         {citations.map((c, idx) => (
           <li
             key={`${c.id}-${idx}`}
-            className="rounded-lg border border-white bg-white p-3 shadow-sm dark:border-slate-700/60 dark:bg-slate-900/80"
+            className="rounded-lg border border-white bg-white p-3 shadow-sm dark:border-border/60 bg-card/80"
           >
             <div className="flex flex-wrap items-start gap-2">
-              <span className="flex h-6 min-w-[1.5rem] items-center justify-center rounded-md bg-emerald-100 px-1.5 font-mono text-xs font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <span className="flex h-6 min-w-[1.5rem] items-center justify-center rounded-md bg-clinical/15 px-1.5 font-mono text-xs font-bold text-clinical dark:bg-clinical/15 dark:text-clinical">
                 {idx + 1}
               </span>
               <div className="min-w-0 flex-1">
@@ -55,7 +55,7 @@ export function ChatCitationsList({ citations }: ChatCitationsListProps) {
                   href={c.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group inline-flex items-start gap-1.5 font-medium text-slate-900 hover:text-emerald-700 dark:text-slate-100 dark:hover:text-emerald-400"
+                  className="group inline-flex items-start gap-1.5 font-medium text-foreground hover:text-clinical dark:text-foreground dark:hover:text-clinical"
                 >
                   <span className="line-clamp-2 text-sm leading-snug group-hover:underline">
                     {c.title}
@@ -66,7 +66,7 @@ export function ChatCitationsList({ citations }: ChatCitationsListProps) {
                   />
                 </a>
                 {(c.authors || c.year || c.journal || c.studyType) && (
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                     {[
                       c.authors,
                       c.year ? String(c.year) : null,
@@ -78,7 +78,7 @@ export function ChatCitationsList({ citations }: ChatCitationsListProps) {
                   </p>
                 )}
                 {c.snippet ? (
-                  <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground dark:text-muted-foreground">
                     {c.snippet}
                   </p>
                 ) : null}

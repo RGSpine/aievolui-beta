@@ -52,14 +52,14 @@ type SimpleSummary = {
 
 function DeltaBadge({ pct }: { pct: number | null }) {
   if (pct === null) {
-    return <span className="text-xs text-slate-400">— sem base anterior</span>;
+    return <span className="text-xs text-muted-foreground">— sem base anterior</span>;
   }
   const up = pct >= 0;
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1 text-xs font-medium",
-        up ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400",
+        up ? "text-clinical" : "text-destructive dark:text-destructive",
       )}
     >
       {up ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
@@ -179,7 +179,7 @@ export function FinanceAnalyzePanel({
 
   return (
     <div className="space-y-6">
-      <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
         <CardHeader>
           <CardTitle>Resumo financeiro</CardTitle>
           <CardDescription>
@@ -201,8 +201,8 @@ export function FinanceAnalyzePanel({
                 className={cn(
                   "rounded-full px-3 py-1.5 text-sm font-medium transition",
                   viewMode === "preset" && preset === p
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700",
+                    ? "bg-clinical shadow-sm"
+                    : "bg-muted text-foreground/90 hover:bg-muted dark:bg-muted dark:text-muted-foreground dark:hover:bg-muted",
                 )}
               >
                 {PRESET_LABEL[p]}
@@ -214,8 +214,8 @@ export function FinanceAnalyzePanel({
               className={cn(
                 "rounded-full px-3 py-1.5 text-sm font-medium transition",
                 viewMode === "custom"
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700",
+                  ? "bg-clinical shadow-sm"
+                  : "bg-muted text-foreground/90 hover:bg-muted dark:bg-muted dark:text-muted-foreground dark:hover:bg-muted",
               )}
             >
               Personalizado
@@ -236,7 +236,7 @@ export function FinanceAnalyzePanel({
               <div className="text-center">
                 <p className="text-sm font-semibold">{periodLabel}</p>
                 {loading && (
-                  <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                     <Loader2 className="h-3 w-3 animate-spin" /> atualizando
                   </span>
                 )}
@@ -287,27 +287,27 @@ export function FinanceAnalyzePanel({
           )}
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-500/30 dark:bg-emerald-950/30">
-              <p className="text-xs uppercase tracking-wide text-emerald-700/80 dark:text-emerald-400/80">
+            <div className="rounded-xl border border-clinical/30 bg-clinical/10 p-4 dark:border-clinical/30 dark:bg-clinical/15">
+              <p className="text-xs uppercase tracking-wide text-clinical/80 dark:text-clinical/80">
                 Entrada bruta
               </p>
-              <p className="text-xl font-bold text-emerald-700 dark:text-emerald-400">
+              <p className="text-xl font-bold text-clinical dark:text-clinical">
                 {formatBrlFromCents(displayIncome)}
               </p>
               {report && <DeltaBadge pct={report.previous.grossDeltaPct} />}
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Despesa fixa</p>
-              <p className="text-xl font-bold text-amber-700 dark:text-amber-400">
+            <div className="rounded-xl border border-border bg-muted p-4 dark:border-border dark:bg-muted/40">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Despesa fixa</p>
+              <p className="text-xl font-bold text-warning">
                 {displayFixed !== null ? formatBrlFromCents(displayFixed) : "—"}
               </p>
               {viewMode === "custom" && (
-                <p className="text-[10px] text-slate-400">Use presets para detalhar fixo/variável</p>
+                <p className="text-[10px] text-muted-foreground">Use presets para detalhar fixo/variável</p>
               )}
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Despesa variável</p>
-              <p className="text-xl font-bold text-red-700 dark:text-red-400">
+            <div className="rounded-xl border border-border bg-muted p-4 dark:border-border dark:bg-muted/40">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Despesa variável</p>
+              <p className="text-xl font-bold text-destructive">
                 {displayVariable !== null ? formatBrlFromCents(displayVariable) : "—"}
               </p>
             </div>
@@ -315,24 +315,24 @@ export function FinanceAnalyzePanel({
               className={cn(
                 "rounded-xl border p-4",
                 displayNet >= 0
-                  ? "border-indigo-200 bg-indigo-50 dark:border-indigo-500/30 dark:bg-indigo-950/30"
-                  : "border-orange-300 bg-orange-50 dark:border-orange-500/40 dark:bg-orange-950/30",
+                  ? "border-clinical/30 bg-clinical/10 dark:border-clinical/30 dark:bg-clinical/15"
+                  : "border-warning/30 bg-warning/10 dark:border-warning/40 dark:bg-warning/15",
               )}
             >
-              <p className="text-xs uppercase tracking-wide text-slate-500">Total líquido</p>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Total líquido</p>
               <p
                 className={cn(
                   "text-xl font-bold",
                   displayNet >= 0
-                    ? "text-indigo-700 dark:text-indigo-300"
-                    : "text-orange-700 dark:text-orange-400",
+                    ? "text-clinical"
+                    : "text-warning",
                 )}
               >
                 {formatBrlFromCents(displayNet)}
               </p>
               {report && <DeltaBadge pct={report.previous.netDeltaPct} />}
               {viewMode === "custom" && simpleSummary && (
-                <p className="text-[10px] text-slate-400">
+                <p className="text-[10px] text-muted-foreground">
                   Despesas totais: {formatBrlFromCents(displayExpenseTotal)}
                 </p>
               )}
@@ -340,8 +340,8 @@ export function FinanceAnalyzePanel({
           </div>
 
           {report && report.timeseries.length > 0 && (
-            <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-              <p className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-500">
+            <div className="rounded-xl border border-border p-4 dark:border-border">
+              <p className="mb-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Evolução no período (verde = receita · vermelho = despesa)
               </p>
               <div className="flex items-end gap-1 overflow-x-auto pb-2" style={{ minHeight: 88 }}>
@@ -349,17 +349,17 @@ export function FinanceAnalyzePanel({
                   <div key={t.key} className="flex min-w-[18px] flex-1 flex-col items-center gap-1">
                     <div className="flex h-16 items-end gap-0.5">
                       <div
-                        className="w-2 rounded-t bg-emerald-500"
+                        className="w-2 rounded-t bg-clinical"
                         style={{ height: `${Math.round((t.incomeCents / maxBar) * 100)}%` }}
                         title={`Receita: ${formatBrlFromCents(t.incomeCents)}`}
                       />
                       <div
-                        className="w-2 rounded-t bg-red-400"
+                        className="w-2 rounded-t bg-destructive"
                         style={{ height: `${Math.round((t.expenseCents / maxBar) * 100)}%` }}
                         title={`Despesa: ${formatBrlFromCents(t.expenseCents)}`}
                       />
                     </div>
-                    <span className="whitespace-nowrap text-[10px] text-slate-400">{t.label}</span>
+                    <span className="whitespace-nowrap text-[10px] text-muted-foreground">{t.label}</span>
                   </div>
                 ))}
               </div>
@@ -369,14 +369,14 @@ export function FinanceAnalyzePanel({
           {report && (report.byCategory.length > 0 || report.topPatients.length > 0) && (
             <div className="grid gap-4 sm:grid-cols-2">
               {report.byCategory.length > 0 && (
-                <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+                <div className="rounded-xl border border-border p-4 dark:border-border">
+                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     Por categoria
                   </p>
                   <ul className="space-y-1 text-sm">
                     {report.byCategory.slice(0, 6).map((c) => (
                       <li key={c.category} className="flex items-center justify-between gap-2">
-                        <span className="truncate text-slate-700 dark:text-slate-300">{c.category}</span>
+                        <span className="truncate text-foreground/90">{c.category}</span>
                         <span className="font-medium">
                           {c.expenseCents > 0
                             ? `- ${formatBrlFromCents(c.expenseCents)}`
@@ -388,15 +388,15 @@ export function FinanceAnalyzePanel({
                 </div>
               )}
               {report.topPatients.length > 0 && (
-                <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+                <div className="rounded-xl border border-border p-4 dark:border-border">
+                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     Pacientes que mais geraram receita
                   </p>
                   <ul className="space-y-1 text-sm">
                     {report.topPatients.map((p) => (
                       <li key={p.patientId} className="flex items-center justify-between gap-2">
-                        <span className="truncate text-slate-700 dark:text-slate-300">{p.name}</span>
-                        <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                        <span className="truncate text-foreground/90">{p.name}</span>
+                        <span className="font-medium text-clinical dark:text-clinical">
                           {formatBrlFromCents(p.incomeCents)}
                         </span>
                       </li>
@@ -409,7 +409,7 @@ export function FinanceAnalyzePanel({
         </CardContent>
       </Card>
 
-      <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
         <CardHeader>
           <CardTitle>Lançamentos do período</CardTitle>
           <CardDescription>
@@ -417,23 +417,23 @@ export function FinanceAnalyzePanel({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="max-h-80 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="max-h-80 overflow-y-auto rounded-xl border border-border">
             {txRows.length === 0 ? (
-              <p className="p-4 text-sm text-slate-500">Sem lançamentos neste período.</p>
+              <p className="p-4 text-sm text-muted-foreground">Sem lançamentos neste período.</p>
             ) : (
-              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              <ul className="divide-y divide-border dark:divide-border">
                 {txRows.map((t) => (
                   <li key={t.id} className="flex flex-wrap items-center gap-2 p-3 text-sm">
                     <Badge variant={t.kind === "INCOME" ? "default" : "secondary"}>
                       {KIND_PT[t.kind]}
                     </Badge>
                     <span className="font-medium">{formatBrlFromCents(t.amountCents)}</span>
-                    <span className="text-slate-500">{METHOD_PT[t.method]}</span>
-                    <span className="text-slate-400">
+                    <span className="text-muted-foreground">{METHOD_PT[t.method]}</span>
+                    <span className="text-muted-foreground">
                       {new Date(t.occurredAt).toLocaleDateString("pt-BR")}
                     </span>
                     {t.description && (
-                      <span className="w-full text-slate-600 dark:text-slate-400">{t.description}</span>
+                      <span className="w-full text-muted-foreground">{t.description}</span>
                     )}
                   </li>
                 ))}

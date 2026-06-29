@@ -47,7 +47,7 @@ export function PatientAgendaColorPicker({
 
   return (
     <div className="space-y-2">
-      <Label className="text-xs text-slate-500 dark:text-slate-400">Cor na agenda</Label>
+      <Label className="text-xs text-muted-foreground">Cor na agenda</Label>
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -58,8 +58,8 @@ export function PatientAgendaColorPicker({
           className={cn(
             "h-7 rounded-md border px-2 text-xs font-medium transition-colors",
             stored == null
-              ? "border-slate-900 bg-slate-100 text-slate-900 dark:border-slate-100 dark:bg-slate-800 dark:text-slate-100"
-              : "border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300",
+              ? "border-foreground bg-muted text-foreground dark:border-border dark:bg-muted dark:text-foreground"
+              : "border-border text-muted-foreground hover:bg-muted dark:border-border dark:text-muted-foreground",
           )}
         >
           Auto
@@ -74,19 +74,19 @@ export function PatientAgendaColorPicker({
             onClick={() => void pick(color)}
             className={cn(
               "h-7 w-7 rounded-full border-2 transition-transform hover:scale-105",
-              stored === color ? "border-slate-900 dark:border-white ring-2 ring-offset-1" : "border-transparent",
+              stored === color ? "border-foreground dark:border-white ring-2 ring-offset-1" : "border-transparent",
             )}
             style={{ backgroundColor: color }}
           />
         ))}
         <span
-          className="ml-1 inline-flex h-7 items-center rounded-md border border-slate-200 px-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-400"
+          className="ml-1 inline-flex h-7 items-center rounded-md border border-border px-2 text-xs text-muted-foreground dark:border-border dark:text-muted-foreground"
           style={{ boxShadow: `inset 3px 0 0 0 ${resolved}` }}
         >
           Pré-visualização
         </span>
       </div>
-      <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+      <p className="text-[11px] leading-snug text-muted-foreground">
         Barra colorida identifica o paciente. Amarelo/verde do card continuam a indicar confirmação de presença.
       </p>
     </div>

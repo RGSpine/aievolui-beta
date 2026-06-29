@@ -127,16 +127,16 @@ export function PatientEvolutionArtifacts({
     return (
       <Card
         id="evolucao-artifacts"
-        className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8 scroll-mt-24"
+        className="bg-card border-border mb-8 scroll-mt-24"
       >
         <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2 text-slate-700 dark:text-slate-200">
-            <ListChecks className="h-5 w-5 text-slate-400" />
+          <CardTitle className="text-base flex items-center gap-2 text-foreground/90 dark:text-foreground">
+            <ListChecks className="h-5 w-5 text-muted-foreground" />
             Ações (profissional) e orientações (paciente)
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-muted-foreground">
             Nenhuma ação ou orientação foi extraída na última evolução. Elas
             aparecem automaticamente quando a IA identificar conteúdo adequado
             ao gerar a evolução.
@@ -152,15 +152,15 @@ export function PatientEvolutionArtifacts({
       className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8 scroll-mt-24"
     >
       {hasProf && (
-        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 border-l-4 border-l-indigo-500">
+        <Card className="bg-card border-border border-l-4 border-l-clinical">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base flex items-center gap-2 text-slate-900 dark:text-slate-100">
-              <ListChecks className="h-5 w-5 text-indigo-500" />
+            <CardTitle className="text-base flex items-center gap-2 text-foreground">
+              <ListChecks className="h-5 w-5 text-clinical" />
               Para você (profissional)
             </CardTitle>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-muted-foreground">
               Pontos de ação sugeridos com base na última evolução. Ative as
-              notificações push no dashboard para receber lembretes.
+              notificações push no Menu Principal para receber lembretes.
             </p>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -169,8 +169,8 @@ export function PatientEvolutionArtifacts({
                 <li
                   key={`${item.label}-${idx}`}
                   className={cn(
-                    "flex gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 p-3 border border-slate-200/80 dark:border-slate-700",
-                    item.completed === true && "opacity-75 border-slate-300/60 dark:border-slate-600"
+                    "flex gap-2 rounded-lg bg-muted dark:bg-muted/80 p-3 border border-border/80 dark:border-border",
+                    item.completed === true && "opacity-75 border-border/60 dark:border-border"
                   )}
                 >
                   {canToggleChecks && (
@@ -181,8 +181,8 @@ export function PatientEvolutionArtifacts({
                       className={cn(
                         "h-9 w-9 shrink-0 rounded-full border-2",
                         item.completed === true
-                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                          : "border-slate-300 dark:border-slate-600 text-slate-500 hover:border-indigo-400"
+                          ? "border-clinical bg-clinical/15 text-clinical dark:text-clinical"
+                          : "border-border dark:border-border text-muted-foreground hover:border-clinical"
                       )}
                       disabled={pendingIdx === idx}
                       aria-pressed={item.completed === true}
@@ -204,8 +204,8 @@ export function PatientEvolutionArtifacts({
                   <div className="flex flex-wrap items-center gap-2 mb-1">
                     <span
                       className={cn(
-                        "font-medium text-slate-800 dark:text-slate-100",
-                        item.completed === true && "line-through text-slate-500 dark:text-slate-400"
+                        "font-medium text-foreground",
+                        item.completed === true && "line-through text-muted-foreground"
                       )}
                     >
                       {item.label}
@@ -216,18 +216,18 @@ export function PatientEvolutionArtifacts({
                       </Badge>
                     )}
                     {item.type && (
-                      <span className="text-[10px] uppercase text-slate-500">
+                      <span className="text-[10px] uppercase text-muted-foreground">
                         {item.type}
                       </span>
                     )}
                   </div>
                   {item.rationale && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                    <p className="text-xs text-muted-foreground">
                       {item.rationale}
                     </p>
                   )}
                   {item.dueHint && (
-                    <p className="mt-1 text-[11px] text-green-700 dark:text-green-400">
+                    <p className="mt-1 text-[11px] text-success">
                       Prazo: {item.dueHint}
                     </p>
                   )}
@@ -240,24 +240,24 @@ export function PatientEvolutionArtifacts({
       )}
 
       {hasPatient && patientHandout && (
-        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 border-l-4 border-l-emerald-500">
+        <Card className="bg-card border-border border-l-4 border-l-clinical">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base flex items-center gap-2 text-slate-900 dark:text-slate-100">
-              <UserCircle className="h-5 w-5 text-emerald-500" />
+            <CardTitle className="text-base flex items-center gap-2 text-foreground">
+              <UserCircle className="h-5 w-5 text-clinical" />
               Para o paciente
             </CardTitle>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-muted-foreground">
               Linguagem acessível para compartilhar — distinto das suas tarefas
               internas.
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
             {patientHandout.summary && (
-              <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+              <p className="text-sm text-foreground/90 dark:text-foreground leading-relaxed">
                 {patientHandout.summary}
               </p>
             )}
-            <ul className="list-decimal pl-5 space-y-2 text-sm text-slate-700 dark:text-slate-200">
+            <ul className="list-decimal pl-5 space-y-2 text-sm text-foreground/90 dark:text-foreground">
               {patientHandout.bullets.map((b, i) => (
                 <li key={i}>{b}</li>
               ))}

@@ -9,6 +9,10 @@ import {
   View,
 } from "react-native";
 import { fetchPatients, type PatientSummary } from "@/lib/api-client";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 export type SelectedPatient = { id: string; name: string } | null;
 
@@ -19,6 +23,8 @@ type Props = {
 };
 
 export function PatientPicker({ value, onChange, disabled }: Props) {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const [open, setOpen] = useState(false);
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -55,7 +61,7 @@ export function PatientPicker({ value, onChange, disabled }: Props) {
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Selecionar paciente</Text>
             {loading ? (
-              <ActivityIndicator color="#2563eb" style={{ marginVertical: 24 }} />
+              <ActivityIndicator color={theme.primary} style={{ marginVertical: 24 }} />
             ) : (
               <ScrollView style={{ maxHeight: 360 }}>
                 <Pressable
@@ -91,34 +97,50 @@ export function PatientPicker({ value, onChange, disabled }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { gap: 6 },
-  label: { color: "#cbd5e1", fontWeight: "700", fontSize: 13 },
-  trigger: {
-    backgroundColor: "#1e293b",
-    borderRadius: 10,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#334155",
-  },
-  triggerText: { color: "#f1f5f9", fontSize: 15 },
-  clear: { color: "#93c5fd", fontSize: 13 },
-  disabled: { opacity: 0.5 },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    justifyContent: "flex-end",
-  },
-  sheet: {
-    backgroundColor: "#fff",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
-    gap: 8,
-  },
-  sheetTitle: { fontSize: 18, fontWeight: "800", color: "#0f172a" },
-  option: { paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#e2e8f0" },
-  optionText: { fontSize: 16, color: "#0f172a" },
-  closeBtn: { marginTop: 8, padding: 14, alignItems: "center" },
-  closeBtnText: { color: "#64748b", fontWeight: "600" },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    wrap: { gap: 6 },
+    label: { color: t.mutedForeground, fontWeight: "700" as const, fontSize: 13 },
+    trigger: {
+      backgroundColor: t.background,
+      borderRadius: 10,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    triggerText: { color: t.foreground, fontSize: 15 },
+    clear: { color: t.primary, fontSize: 13 },
+    disabled: { opacity: 0.5 },
+    backdrop: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.5)",
+      justifyContent: "flex-end" as const,
+    },
+    sheet: {
+      backgroundColor: t.card,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
+      padding: 16,
+      gap: 8,
+    },
+    sheetTitle: { fontSize: 18, fontWeight: "800" as const, color: t.foreground },
+    option: {
+      paddingVertical: 14,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.border,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    optionText: { fontSize: 16, color: t.foreground },
+    closeBtn: {
+      marginTop: 8,
+      padding: 14,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    closeBtnText: { color: t.mutedForeground, fontWeight: "600" as const },
+  };
+}

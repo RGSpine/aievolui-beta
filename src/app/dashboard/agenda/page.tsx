@@ -86,7 +86,7 @@ const agendaOutlineBtnDark = agendaTopOutlineBtnClass;
 
 /** Cards do topo (4 colunas) — altura alinhada com scroll interno */
 const agendaTopCardClass =
-  "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 h-full flex flex-col min-h-0 max-h-[560px] xl:max-h-[580px]";
+  "bg-card border-border h-full flex flex-col min-h-0 max-h-[560px] xl:max-h-[580px]";
 const agendaTopCardBodyClass = "flex-1 overflow-y-auto min-h-0";
 
 function toDateInputValue(dt: DateTime): string {
@@ -317,7 +317,7 @@ export default function AgendaPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto w-full max-w-[min(100%,90rem)] px-4 py-8 lg:px-6">
         <div className="mb-6">
           <h1 className="text-3xl font-bold">Agenda Profissional</h1>
@@ -354,7 +354,7 @@ export default function AgendaPage() {
                       variant={patientPickMode === "existing" ? "default" : "outline"}
                       className={cn(
                         patientPickMode === "existing"
-                          ? "bg-blue-600 hover:bg-blue-700 text-white justify-center text-center whitespace-normal break-words"
+                          ? "bg-primary hover:bg-primary/90 justify-center text-center whitespace-normal break-words"
                           : agendaOutlineBtnDark,
                         "!h-auto min-h-9",
                       )}
@@ -367,7 +367,7 @@ export default function AgendaPage() {
                       variant={patientPickMode === "new" ? "default" : "outline"}
                       className={cn(
                         patientPickMode === "new"
-                          ? "bg-blue-600 hover:bg-blue-700 text-white justify-center text-center whitespace-normal break-words"
+                          ? "bg-primary hover:bg-primary/90 justify-center text-center whitespace-normal break-words"
                           : agendaOutlineBtnDark,
                         "!h-auto min-h-9",
                       )}
@@ -400,7 +400,7 @@ export default function AgendaPage() {
                         maxLength={200}
                         autoComplete="name"
                       />
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-muted-foreground">
                         Será criada uma ficha mínima na sua lista (ainda sem evolução).
                       </p>
                     </div>
@@ -456,7 +456,7 @@ export default function AgendaPage() {
                   />
                 </div>
 
-                <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white" disabled={submitting}>
+                <Button type="submit" className="w-full bg-primary hover:bg-primary/90" disabled={submitting}>
                   {submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -484,7 +484,7 @@ export default function AgendaPage() {
                 </div>
                 <Link
                   href="/dashboard/finances"
-                  className="shrink-0 text-xs text-blue-600 hover:underline dark:text-blue-400"
+                  className="shrink-0 text-xs text-primary hover:underline dark:text-primary"
                 >
                   Financeiro
                 </Link>
@@ -492,7 +492,7 @@ export default function AgendaPage() {
             </CardHeader>
             <CardContent className={agendaTopCardBodyClass}>
               {canUseAgendaFinanceProjection === null || loading ? (
-                <div className="flex items-center justify-center py-6 text-slate-500">
+                <div className="flex items-center justify-center py-6 text-muted-foreground">
                   <Loader2 className="w-4 h-4 animate-spin" />
                 </div>
               ) : canUseAgendaFinanceProjection ? (
@@ -503,9 +503,9 @@ export default function AgendaPage() {
                   hideHeader
                 />
               ) : (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Disponível nos planos Starter e Pro.{" "}
-                  <Link href="/dashboard/planos" className="text-blue-600 underline dark:text-blue-400">
+                  <Link href="/dashboard/planos" className="text-primary underline dark:text-primary">
                     Ver planos
                   </Link>
                 </p>
@@ -559,7 +559,7 @@ export default function AgendaPage() {
           </AgendaMobileToolSlide>
         </AgendaMobileToolsCarousel>
 
-        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+        <Card className="bg-card border-border">
           <CardHeader>
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <CardTitle className="flex items-center gap-2 flex-wrap">
@@ -633,7 +633,7 @@ export default function AgendaPage() {
           </CardHeader>
           <CardContent>
             {loading ? (
-              <div className="py-10 flex items-center justify-center text-slate-500">
+              <div className="py-10 flex items-center justify-center text-muted-foreground">
                 <Loader2 className="w-5 h-5 animate-spin mr-2" />
                 Carregando agenda...
               </div>
@@ -653,21 +653,21 @@ export default function AgendaPage() {
                       className={cn(
                         "min-w-0 rounded-lg border p-2 sm:p-3",
                         isToday
-                          ? "border-blue-400/60 bg-blue-50/40 dark:border-blue-500/40 dark:bg-blue-950/20"
-                          : "border-slate-200 dark:border-slate-700",
+                          ? "border-primary/60 bg-primary/10 dark:border-primary/40 dark:bg-primary/15"
+                          : "border-border",
                       )}
                     >
                       <div className="mb-2">
                         <p className="font-semibold text-sm leading-tight">{formatDayColumnHeader(day)}</p>
                         {holidayName && (
-                          <Badge variant="outline" className="mt-1 border-green-500/40 text-green-700 dark:text-green-300 text-[10px]">
+                          <Badge variant="outline" className="mt-1 border-success/40 text-success text-[10px]">
                             {holidayName}
                           </Badge>
                         )}
                       </div>
                       <div className="min-w-0 space-y-2">
                         {dayAppointments.length === 0 ? (
-                          <p className="text-xs text-slate-500">Sem marcações.</p>
+                          <p className="text-xs text-muted-foreground">Sem marcações.</p>
                         ) : (
                           dayAppointments.map((item) => (
                             <AgendaWeekAppointmentCard

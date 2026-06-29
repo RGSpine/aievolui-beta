@@ -73,7 +73,7 @@ export default function AdminCrmAccountPage() {
   if (loading || !account) {
     return (
       <div className="flex justify-center py-24">
-        <Loader2 className="h-10 w-10 animate-spin text-blue-500" />
+        <Loader2 className="h-10 w-10 animate-spin text-primary" />
       </div>
     );
   }
@@ -84,7 +84,7 @@ export default function AdminCrmAccountPage() {
     <div className="space-y-6">
       <Link
         href="/admin/crm"
-        className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 dark:text-slate-400"
+        className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
         Voltar ao CRM
@@ -93,11 +93,11 @@ export default function AdminCrmAccountPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold">{account.name ?? account.email}</h2>
-          <p className="text-slate-600 dark:text-slate-400">
+          <p className="text-muted-foreground">
             {account.profession ?? "Profissão não informada"} · {account.planLabel}
           </p>
-          <p className="text-sm text-slate-500">{account.email}</p>
-          {account.phone && <p className="text-sm text-slate-500">{account.phone}</p>}
+          <p className="text-sm text-muted-foreground">{account.email}</p>
+          {account.phone && <p className="text-sm text-muted-foreground">{account.phone}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge>{account.commercialStageLabel}</Badge>
@@ -113,7 +113,7 @@ export default function AdminCrmAccountPage() {
           </CardHeader>
           <CardContent>
             <p className="text-4xl font-bold">{account.healthScore}</p>
-            <ul className="mt-3 text-xs space-y-1 text-slate-600 dark:text-slate-400">
+            <ul className="mt-3 text-xs space-y-1 text-muted-foreground">
               <li>Recência: {hb.recency}/40</li>
               <li>Frequência: {hb.frequency}/25</li>
               <li>Amplitude: {hb.breadth}/20</li>
@@ -150,7 +150,7 @@ export default function AdminCrmAccountPage() {
                   await load();
                 } else toast.error(res.error);
               }}
-              className="w-full text-sm rounded-md border px-3 py-2 dark:bg-slate-900"
+              className="w-full text-sm rounded-md border px-3 py-2 bg-card"
             >
               <option value="TRIAL_ACTIVE">Trial ativo</option>
               <option value="ENGAGED">Engajado</option>
@@ -161,7 +161,7 @@ export default function AdminCrmAccountPage() {
               <option value="INFLUENCER">Influencer</option>
             </select>
             {account.referredByName && (
-              <p className="text-xs text-slate-500 mt-2">
+              <p className="text-xs text-muted-foreground mt-2">
                 Indicado por: {account.referredByName}
               </p>
             )}
@@ -181,8 +181,8 @@ export default function AdminCrmAccountPage() {
                 className={cn(
                   "text-sm px-3 py-2 rounded-md border",
                   f.active
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                    : "border-slate-200 dark:border-slate-800 text-slate-400",
+                    ? "border-success/40 bg-success/10 text-success"
+                    : "border-border text-muted-foreground",
                 )}
               >
                 {f.label}
@@ -206,9 +206,9 @@ export default function AdminCrmAccountPage() {
                   <span className="font-medium">{a.title}</span>
                   <Badge variant="outline">{a.statusLabel}</Badge>
                 </div>
-                <p className="text-slate-600 dark:text-slate-400">{a.message}</p>
+                <p className="text-muted-foreground">{a.message}</p>
                 {a.suggestedMessage && (
-                  <p className="text-xs italic bg-slate-50 dark:bg-slate-900 p-2 rounded">
+                  <p className="rounded bg-muted p-2 text-xs italic">
                     {a.suggestedChannelLabel}: &ldquo;{a.suggestedMessage}&rdquo;
                   </p>
                 )}
@@ -238,7 +238,7 @@ export default function AdminCrmAccountPage() {
               </div>
             ))}
             {account.alerts.length === 0 && (
-              <p className="text-slate-500 text-sm">Nenhum alerta para esta conta.</p>
+              <p className="text-muted-foreground text-sm">Nenhum alerta para esta conta.</p>
             )}
           </CardContent>
         </Card>
@@ -269,12 +269,12 @@ export default function AdminCrmAccountPage() {
                 <p>
                   {e.fromPlan} → {e.toPlan} · {e.reasonLabel}
                 </p>
-                {e.reasonNote && <p className="text-slate-500">{e.reasonNote}</p>}
-                <p className="text-xs text-slate-400">{formatDate(e.createdAt)}</p>
+                {e.reasonNote && <p className="text-muted-foreground">{e.reasonNote}</p>}
+                <p className="text-xs text-muted-foreground">{formatDate(e.createdAt)}</p>
               </div>
             ))}
             {account.planChanges.length === 0 && (
-              <p className="text-slate-500">Sem mudanças registradas.</p>
+              <p className="text-muted-foreground">Sem mudanças registradas.</p>
             )}
           </CardContent>
         </Card>
@@ -290,7 +290,7 @@ export default function AdminCrmAccountPage() {
               <select
                 value="NPS_D30"
                 id="nps-type"
-                className="text-sm border rounded px-2 py-1 dark:bg-slate-900"
+                className="text-sm border rounded px-2 py-1 bg-card"
                 disabled
               >
                 <option value="NPS_D30">NPS 30 dias</option>
@@ -301,14 +301,14 @@ export default function AdminCrmAccountPage() {
                 max={10}
                 value={npsScore}
                 onChange={(e) => setNpsScore(e.target.value)}
-                className="w-16 text-sm border rounded px-2 py-1 dark:bg-slate-900"
+                className="w-16 text-sm border rounded px-2 py-1 bg-card"
               />
             </div>
             <textarea
               value={npsFeedback}
               onChange={(e) => setNpsFeedback(e.target.value)}
               placeholder="Feedback opcional"
-              className="w-full text-sm border rounded p-2 min-h-[60px] dark:bg-slate-900"
+              className="w-full text-sm border rounded p-2 min-h-[60px] bg-card"
             />
             <Button
               size="sm"
@@ -354,7 +354,7 @@ export default function AdminCrmAccountPage() {
               value={noteText}
               onChange={(e) => setNoteText(e.target.value)}
               placeholder="Nota de CS..."
-              className="w-full text-sm border rounded p-2 min-h-[80px] dark:bg-slate-900"
+              className="w-full text-sm border rounded p-2 min-h-[80px] bg-card"
             />
             <Button
               size="sm"
@@ -377,9 +377,9 @@ export default function AdminCrmAccountPage() {
             </Button>
             <div className="max-h-40 overflow-y-auto text-sm space-y-2">
               {account.notes.map((n) => (
-                <div key={n.id} className="p-2 bg-slate-50 dark:bg-slate-900 rounded">
+                <div key={n.id} className="rounded bg-muted p-2">
                   <p>{n.content}</p>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-muted-foreground mt-1">
                     {n.adminName} · {formatDate(n.createdAt)}
                   </p>
                 </div>
@@ -399,7 +399,7 @@ export default function AdminCrmAccountPage() {
               <select
                 value={convChannel}
                 onChange={(e) => setConvChannel(e.target.value)}
-                className="text-sm border rounded px-2 py-1 dark:bg-slate-900"
+                className="text-sm border rounded px-2 py-1 bg-card"
               >
                 <option value="WHATSAPP">WhatsApp</option>
                 <option value="EMAIL">E-mail</option>
@@ -411,7 +411,7 @@ export default function AdminCrmAccountPage() {
                 onChange={(e) =>
                   setConvDirection(e.target.value as "INBOUND" | "OUTBOUND")
                 }
-                className="text-sm border rounded px-2 py-1 dark:bg-slate-900"
+                className="text-sm border rounded px-2 py-1 bg-card"
               >
                 <option value="OUTBOUND">Enviada</option>
                 <option value="INBOUND">Recebida</option>
@@ -421,7 +421,7 @@ export default function AdminCrmAccountPage() {
               value={convText}
               onChange={(e) => setConvText(e.target.value)}
               placeholder="Registrar mensagem ou resumo da conversa..."
-              className="w-full text-sm border rounded p-2 min-h-[80px] dark:bg-slate-900"
+              className="w-full text-sm border rounded p-2 min-h-[80px] bg-card"
             />
             <Button
               size="sm"
@@ -447,7 +447,7 @@ export default function AdminCrmAccountPage() {
             <div className="max-h-40 overflow-y-auto text-sm space-y-2">
               {account.conversations.map((c) => (
                 <div key={c.id} className="p-2 border rounded">
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted-foreground">
                     {c.channelLabel} · {c.direction === "OUTBOUND" ? "Enviada" : "Recebida"} ·{" "}
                     {formatDate(c.occurredAt)}
                   </p>
@@ -467,7 +467,7 @@ export default function AdminCrmAccountPage() {
           <select
             value={planReason}
             onChange={(e) => setPlanReason(e.target.value)}
-            className="text-sm border rounded px-2 py-2 dark:bg-slate-900"
+            className="text-sm border rounded px-2 py-2 bg-card"
           >
             <option value="UPGRADE_USAGE">Upgrade por uso</option>
             <option value="DOWNGRADE_COST">Downgrade por custo</option>
@@ -479,7 +479,7 @@ export default function AdminCrmAccountPage() {
             value={planReasonNote}
             onChange={(e) => setPlanReasonNote(e.target.value)}
             placeholder="Descrição..."
-            className="flex-1 min-w-[200px] text-sm border rounded px-3 py-2 dark:bg-slate-900"
+            className="flex-1 min-w-[200px] text-sm border rounded px-3 py-2 bg-card"
           />
           <Button
             size="sm"

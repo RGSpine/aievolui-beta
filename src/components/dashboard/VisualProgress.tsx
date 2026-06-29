@@ -25,6 +25,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { premiumFeatureUpsellPath } from "@/lib/premium-feature-upsell";
 import { VisualProgressUPlotMetricPanel } from "@/components/dashboard/VisualProgressUPlotMetricPanel";
+import { getClinicalCalmChartColors } from "@/lib/chart-colors";
+import { clinicalCalmColors } from "@/design/tokens";
 
 type PatientMetric = {
   id: string;
@@ -61,8 +63,6 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-const COLORS = ["#0ea5e9", "#22c55e", "#eab308", "#f97316", "#a855f7"];
-
 export function VisualProgress({
   patientId,
   patientName,
@@ -73,6 +73,7 @@ export function VisualProgress({
   const router = useRouter();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
+  const chartColors = getClinicalCalmChartColors(isDark);
 
   const chartsRef = useRef<HTMLDivElement | null>(null);
 
@@ -326,7 +327,9 @@ export function VisualProgress({
       throw new Error("Área de gráficos não encontrada para exportar.");
     }
 
-    const backgroundColor = isDark ? "#020617" : "#ffffff";
+    const backgroundColor = isDark
+      ? clinicalCalmColors.dark.card
+      : clinicalCalmColors.light.card;
     const element = chartsRef.current;
 
     if (format === "png") {
@@ -498,14 +501,14 @@ export function VisualProgress({
   const hasData = metrics.length > 0;
 
   return (
-    <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
+    <Card className="bg-card border-border mb-8">
       <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-green-500" />
+          <CardTitle className="text-foreground flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-success" />
             Evolução Visual
           </CardTitle>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-muted-foreground mt-1">
             Acompanhe a jornada de {patientName} com as métricas numéricas que você definir (EVA, questionários, força, etc.).
           </p>
         </div>
@@ -515,7 +518,7 @@ export function VisualProgress({
           disabled={
             generating || generatingFromText || generatingFromFile
           }
-          className="bg-green-600 hover:bg-green-700 text-white gap-2"
+          className="bg-success hover:bg-success/90 gap-2"
         >
           {generating ? (
             <>
@@ -533,31 +536,31 @@ export function VisualProgress({
 
       <CardContent className="space-y-8">
         {/* Pipeline Analysis / Structured output – Evolução Visual */}
-        <div className="rounded-lg border border-green-200/80 dark:border-green-800/50 bg-green-50/35 dark:bg-green-950/20 p-4 space-y-4">
+        <div className="rounded-lg border border-success/30 bg-success/10 dark:bg-success/15 p-4 space-y-4">
           <div>
-            <p className="text-xs font-semibold text-green-800 dark:text-green-200">
+            <p className="text-xs font-semibold text-success">
               Extração estruturada (IA)
             </p>
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+            <p className="text-[11px] text-muted-foreground mt-0.5">
               Texto clínico (STARTER+) ou exame em ficheiro (PRO). Opcional: métricas prioritárias para orientar o modelo.
             </p>
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+            <label className="block text-xs font-medium text-muted-foreground">
               Texto para análise (evolução, notas clínicas…)
             </label>
             <Textarea
               value={smartAnalysisText}
               onChange={(e) => setSmartAnalysisText(e.target.value)}
               placeholder="Cole aqui o texto da evolução ou trecho do prontuário que contém medidas subjetivas ou objetivas…"
-              className="min-h-[100px] text-sm bg-slate-50 dark:bg-slate-900 border-slate-300 dark:border-slate-700"
+              className="min-h-[100px] text-sm bg-muted dark:bg-card border-border dark:border-border"
               disabled={!canGenerateFromText}
             />
           </div>
 
           <div className="space-y-2">
-            <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+            <span className="block text-xs font-medium text-muted-foreground">
               Métricas prioritárias (opcional)
             </span>
             <div className="flex flex-wrap gap-2">
@@ -566,7 +569,7 @@ export function VisualProgress({
                   key={r}
                   type="button"
                   onClick={() => removeRequestedMetric(r)}
-                  className="inline-flex items-center gap-1 rounded-full bg-green-600/15 text-green-800 dark:text-green-300 px-2.5 py-0.5 text-xs border border-green-500/30"
+                  className="inline-flex items-center gap-1 rounded-full bg-success/15 text-success px-2.5 py-0.5 text-xs border border-success/30"
                 >
                   {r}
                   <X className="h-3 w-3" />
@@ -586,13 +589,13 @@ export function VisualProgress({
                   }
                 }}
                 placeholder="Nome e Enter"
-                className="max-w-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5 text-sm"
+                className="max-w-xs rounded-md border border-border dark:border-border bg-muted dark:bg-card px-2 py-1.5 text-sm"
               />
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="border-green-500/40 text-green-700 dark:text-green-300"
+                className="border-success/40 text-success"
                 onClick={() => {
                   addRequestedMetric(priorityInput);
                   setPriorityInput("");
@@ -603,7 +606,7 @@ export function VisualProgress({
             </div>
             {frequentMetrics.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                <span className="text-[10px] text-slate-500 w-full">Sugestões frequentes:</span>
+                <span className="text-[10px] text-muted-foreground w-full">Sugestões frequentes:</span>
                 {frequentMetrics.map((m) => (
                   <button
                     key={m}
@@ -612,7 +615,7 @@ export function VisualProgress({
                       addRequestedMetric(m);
                       setMetricName(m);
                     }}
-                    className="text-[11px] rounded-full bg-slate-200/80 dark:bg-slate-800 px-2 py-0.5 text-slate-700 dark:text-slate-300 hover:bg-green-500/20"
+                    className="text-[11px] rounded-full bg-muted/80 dark:bg-muted px-2 py-0.5 text-foreground/90 hover:bg-success/20"
                   >
                     {m}
                   </button>
@@ -626,7 +629,7 @@ export function VisualProgress({
               type="button"
               disabled={generatingFromText || generatingFromFile}
               onClick={handleGenerateFromSkillText}
-              className="bg-green-600 hover:bg-green-700 text-white gap-2"
+              className="bg-success hover:bg-success/90 gap-2"
             >
               {generatingFromText ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -645,7 +648,7 @@ export function VisualProgress({
                 }
                 fileSkillInputRef.current?.click();
               }}
-              className="bg-slate-800 hover:bg-slate-900 text-white dark:bg-slate-200 dark:hover:bg-white dark:text-slate-900 gap-2"
+              className="bg-muted hover:bg-card dark:bg-muted dark:hover:bg-card dark:text-foreground gap-2"
             >
               {generatingFromFile ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -667,12 +670,12 @@ export function VisualProgress({
             />
           </div>
           {!canGenerateFromText && (
-            <p className="text-[11px] text-green-600 dark:text-green-400">
+            <p className="text-[11px] text-success">
               Geração a partir de texto: plano STARTER ou PRO.
             </p>
           )}
           {!canAnalyzeExamFile && (
-            <p className="text-[11px] text-green-600 dark:text-green-400">
+            <p className="text-[11px] text-success">
               Análise de ficheiro: plano PRO (inclui armazenamento na pasta de exames).
             </p>
           )}
@@ -684,7 +687,7 @@ export function VisualProgress({
           className="grid grid-cols-1 md:grid-cols-[2fr,1fr,1fr,auto] gap-3 items-end"
         >
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               Nome da Métrica
             </label>
             <input
@@ -692,7 +695,7 @@ export function VisualProgress({
               value={metricName}
               onChange={(e) => setMetricName(e.target.value)}
               list={datalistId}
-              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full rounded-md border border-border dark:border-border bg-muted dark:bg-card px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-success"
               placeholder="Ex.: Mobilidade, EVA, SF-36, carga (kg)…"
             />
             <datalist id={datalistId}>
@@ -707,7 +710,7 @@ export function VisualProgress({
                     key={`pill-${m}`}
                     type="button"
                     onClick={() => setMetricName(m)}
-                    className="text-[10px] rounded-md bg-slate-200/70 dark:bg-slate-800 px-1.5 py-0.5 text-slate-600 dark:text-slate-400"
+                    className="text-[10px] rounded-md bg-muted/70 dark:bg-muted px-1.5 py-0.5 text-muted-foreground"
                   >
                     {m}
                   </button>
@@ -717,7 +720,7 @@ export function VisualProgress({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               Valor
             </label>
             <input
@@ -726,26 +729,26 @@ export function VisualProgress({
               value={metricValueInput}
               onChange={(e) => setMetricValueInput(e.target.value)}
               placeholder="Ex.: 3, 12,5, 80"
-              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full rounded-md border border-border dark:border-border bg-muted dark:bg-card px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-success"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
               Data
             </label>
             <input
               type="date"
               value={metricDate}
               onChange={(e) => setMetricDate(e.target.value)}
-              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-green-500"
+              className="w-full rounded-md border border-border dark:border-border bg-muted dark:bg-card px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-success"
             />
           </div>
 
           <Button
             type="submit"
             disabled={savingManual}
-            className="bg-blue-600 hover:bg-blue-700 text-white whitespace-nowrap"
+            className="bg-primary hover:bg-primary/90 whitespace-nowrap"
           >
             {savingManual ? (
               <>
@@ -760,12 +763,12 @@ export function VisualProgress({
 
         {loading && !hasData && (
           <div className="flex items-center justify-center py-10">
-            <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         )}
 
         {!loading && !hasData && (
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+          <p className="text-sm text-muted-foreground">
             Ainda não há métricas registradas. Gere automaticamente com IA ou adicione pontos manualmente.
           </p>
         )}
@@ -778,7 +781,7 @@ export function VisualProgress({
                 type="button"
                 onClick={() => handleDownloadCharts("png")}
                 disabled={exporting !== null || sharing}
-                className="bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 gap-2"
+                className="bg-card hover:bg-muted dark:bg-muted dark:hover:bg-card dark:text-foreground gap-2"
               >
                 <Download className="h-4 w-4" />
                 {exporting === "png" ? "Exportando..." : "Baixar PNG"}
@@ -787,7 +790,7 @@ export function VisualProgress({
                 type="button"
                 onClick={() => handleDownloadCharts("jpeg")}
                 disabled={exporting !== null || sharing}
-                className="bg-slate-200 hover:bg-slate-300 text-slate-900 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 gap-2 border border-slate-300 dark:border-slate-700"
+                className="bg-muted hover:bg-muted text-foreground dark:bg-muted dark:hover:bg-muted dark:text-foreground gap-2 border border-border dark:border-border"
               >
                 <Download className="h-4 w-4" />
                 {exporting === "jpeg" ? "Exportando..." : "Baixar JPEG"}
@@ -796,7 +799,7 @@ export function VisualProgress({
                 type="button"
                 onClick={handleShareWhatsApp}
                 disabled={exporting !== null || sharing}
-                className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                className="bg-primary hover:bg-primary/90 gap-2"
               >
                 {sharing ? (
                   <>
@@ -814,10 +817,10 @@ export function VisualProgress({
               {/* Séries temporais: uma linha por métrica, eixo Y independente (uPlot). */}
               <div className="space-y-3 min-w-0">
                 <div>
-                  <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
                     Evolução no tempo
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-500 leading-snug">
+                  <p className="text-[11px] text-muted-foreground dark:text-muted-foreground leading-snug">
                     Cada métrica tem escala própria no eixo Y. Renderização com uPlot (MIT,
                     canvas, foco em séries temporais).
                   </p>
@@ -828,7 +831,7 @@ export function VisualProgress({
                       key={name}
                       title={name}
                       points={perMetricSeries.get(name)!}
-                      stroke={COLORS[idx % COLORS.length]!}
+                      stroke={chartColors.series[idx % chartColors.series.length]!}
                       isDark={isDark}
                     />
                   ))}
@@ -840,11 +843,11 @@ export function VisualProgress({
                 ref={radarWrapRef}
                 className="h-72 w-full min-h-[288px] min-w-0"
               >
-                <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground mb-2">
                   Fotografia atual (última data registrada)
                 </p>
                 {radarData.length === 0 ? (
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
+                  <p className="text-sm text-muted-foreground">
                     Gere ao menos uma métrica para visualizar o radar.
                   </p>
                 ) : radarChartW > 0 ? (
@@ -853,27 +856,27 @@ export function VisualProgress({
                     height={288}
                     data={radarData}
                   >
-                    <PolarGrid stroke="#1e293b55" />
+                    <PolarGrid stroke={`${chartColors.grid}55`} />
                     <PolarAngleAxis
                       dataKey="subject"
-                      tick={{ fill: "#cbd5f5", fontSize: 11 }}
+                      tick={{ fill: chartColors.yTickFill, fontSize: 11 }}
                     />
                     <PolarRadiusAxis
                       angle={30}
                       domain={[0, radarRadiusMax]}
-                      tick={{ fill: "#94a3b8", fontSize: 10 }}
+                      tick={{ fill: chartColors.tickFill, fontSize: 10 }}
                     />
                     <Radar
                       name={patientName}
                       dataKey="value"
-                      stroke="#6366f1"
-                      fill="#6366f1"
+                      stroke={chartColors.primary}
+                      fill={chartColors.primary}
                       fillOpacity={0.4}
                     />
                   </RadarChart>
                 ) : (
                   <div
-                    className="h-[288px] w-full animate-pulse rounded-md bg-slate-200/50 dark:bg-slate-700/40"
+                    className="h-[288px] w-full animate-pulse rounded-md bg-muted/50 dark:bg-muted/40"
                     aria-hidden
                   />
                 )}
@@ -884,8 +887,8 @@ export function VisualProgress({
 
         {/* Lista compacta das métricas registradas */}
         {hasData && (
-          <div className="border-t border-slate-100 dark:border-slate-800 pt-4 mt-2 space-y-2">
-            <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          <div className="border-t border-border dark:border-border pt-4 mt-2 space-y-2">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">
               Pontos registrados
             </p>
             <div className="max-h-40 overflow-y-auto space-y-1 text-xs">
@@ -898,23 +901,23 @@ export function VisualProgress({
                 .map((m) => (
                   <div
                     key={m.id}
-                    className="flex items-center justify-between rounded-md bg-slate-50 dark:bg-slate-900/60 px-2 py-1"
+                    className="flex items-center justify-between rounded-md bg-muted dark:bg-card/60 px-2 py-1"
                   >
-                    <span className="text-slate-500 dark:text-slate-300">
+                    <span className="text-muted-foreground">
                       {m.date.split("T")[0]} · {m.name} ·{" "}
                       <span className="font-semibold">
                         {new Intl.NumberFormat("pt-BR", {
                           maximumFractionDigits: 4,
                         }).format(m.value)}
                         {m.unit ? (
-                          <span className="font-normal text-slate-400">
+                          <span className="font-normal text-muted-foreground">
                             {" "}
                             ({m.unit})
                           </span>
                         ) : null}
                       </span>
                       {m.isAutoGenerated && (
-                        <span className="ml-1 text-[10px] uppercase text-green-400">
+                        <span className="ml-1 text-[10px] uppercase text-success">
                           (IA)
                         </span>
                       )}
@@ -922,7 +925,7 @@ export function VisualProgress({
                     <button
                       type="button"
                       onClick={() => handleDeleteMetric(m.id)}
-                      className="text-[11px] text-slate-400 hover:text-red-400"
+                      className="text-[11px] text-muted-foreground hover:text-destructive"
                     >
                       remover
                     </button>

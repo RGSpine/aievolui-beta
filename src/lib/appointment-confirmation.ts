@@ -29,21 +29,21 @@ export function appointmentCardSurfaceClasses(
   colorsEnabled: boolean,
 ): string {
   if (!colorsEnabled) {
-    return "bg-slate-100 dark:bg-slate-800";
+    return "bg-muted";
   }
   if (confirmationStatusKey(status) === "CONFIRMED") {
-    return "bg-green-100 border border-green-300 dark:bg-emerald-800 dark:border-emerald-500";
+    return "bg-success/15 border border-success/30 dark:bg-success/20 dark:border-success";
   }
-  return "bg-yellow-100 border border-yellow-300 dark:bg-amber-800 dark:border-amber-500";
+  return "bg-warning/15 border border-warning/30 dark:bg-warning/20 dark:border-warning";
 }
 
 export function confirmationBadgeClasses(
   status: AppointmentConfirmationStatus | AppointmentConfirmationStatusValue,
 ): string {
   if (confirmationStatusKey(status) === "CONFIRMED") {
-    return "border-green-500/50 text-green-800 dark:border-emerald-300 dark:text-emerald-50 dark:bg-emerald-900/40";
+    return "border-success/50 text-success dark:border-success dark:text-success dark:bg-success/20";
   }
-  return "border-yellow-500/50 text-yellow-800 dark:border-amber-300 dark:text-amber-50 dark:bg-amber-900/40";
+  return "border-warning/50 text-warning dark:border-warning dark:text-warning dark:bg-warning/20";
 }
 
 export function formatConfirmationStatusLabel(

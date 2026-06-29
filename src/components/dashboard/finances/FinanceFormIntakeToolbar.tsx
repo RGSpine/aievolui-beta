@@ -258,8 +258,8 @@ export function FinanceFormIntakeToolbar({
       : "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
 
   return (
-    <div className="rounded-lg border border-indigo-200/60 bg-indigo-50/40 p-3 space-y-3 dark:border-indigo-500/25 dark:bg-indigo-950/20">
-      {hint && <p className="text-xs text-slate-600 dark:text-slate-400">{hint}</p>}
+    <div className="rounded-lg border border-clinical/30 bg-clinical/10 p-3 space-y-3 dark:border-clinical/25 dark:bg-clinical/15">
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {!recording ? (
           <Button
@@ -278,7 +278,7 @@ export function FinanceFormIntakeToolbar({
             <Button
               type="button"
               size="sm"
-              className="h-8 bg-indigo-600 hover:bg-indigo-700 text-white text-xs"
+              className="h-8 bg-clinical hover:bg-clinical/90 text-xs"
               onClick={() => {
                 discardRef.current = false;
                 try {
@@ -290,7 +290,7 @@ export function FinanceFormIntakeToolbar({
             >
               <Square className="mr-1 h-3 w-3" aria-hidden /> Parar
             </Button>
-            <Button type="button" size="sm" variant="ghost" className="h-8 text-xs text-slate-700 dark:text-slate-200" onClick={discardRecording}>
+            <Button type="button" size="sm" variant="ghost" className="h-8 text-xs text-foreground/90 dark:text-foreground" onClick={discardRecording}>
               Descartar
             </Button>
           </>
@@ -337,7 +337,7 @@ export function FinanceFormIntakeToolbar({
         <Button
           type="button"
           size="sm"
-          className="h-8 bg-indigo-600 hover:bg-indigo-700 text-white text-xs"
+          className="h-8 bg-clinical hover:bg-clinical/90 text-xs"
           disabled={disabled || extracting || recording}
           onClick={() => void submitExtract()}
         >
@@ -353,17 +353,17 @@ export function FinanceFormIntakeToolbar({
       </div>
 
       {recordedBlob && recordedBlob.size > 0 && !recording && (
-        <p className="text-[11px] text-indigo-800 dark:text-indigo-300">
+        <p className="text-[11px] text-clinical">
           Áudio pronto ({(recordedBlob.size / 1024).toFixed(0)} KB)
         </p>
       )}
 
       {imageFiles.length > 0 && (
-        <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300">
+        <ul className="space-y-1 text-[11px] text-foreground/90">
           {imageFiles.map((f, idx) => (
             <li
               key={`${f.name}-${idx}`}
-              className="flex items-center justify-between gap-2 rounded bg-white/80 px-2 py-1 dark:bg-slate-800/70"
+              className="flex items-center justify-between gap-2 rounded bg-white/80 px-2 py-1 dark:bg-muted/70"
             >
               <span className="truncate">{f.name}</span>
               <Button
@@ -374,7 +374,7 @@ export function FinanceFormIntakeToolbar({
                 aria-label={`Remover ${f.name}`}
                 onClick={() => setImageFiles((prev) => prev.filter((_, i) => i !== idx))}
               >
-                <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                <Trash2 className="h-3.5 w-3.5 text-destructive" />
               </Button>
             </li>
           ))}

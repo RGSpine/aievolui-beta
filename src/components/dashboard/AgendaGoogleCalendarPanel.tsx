@@ -186,7 +186,7 @@ export function AgendaGoogleCalendarPanel({
   return (
     <section
       className={cn(
-        "mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900",
+        "mb-6 rounded-xl border border-border bg-white p-4 shadow-sm dark:border-border dark:bg-card",
         className,
       )}
       aria-label="Integração Google Agenda"
@@ -194,28 +194,28 @@ export function AgendaGoogleCalendarPanel({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <CalendarDays className="h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden />
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <CalendarDays className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+            <h2 className="text-sm font-semibold text-foreground">
               Google Agenda (opcional)
             </h2>
             <Badge
               variant={showGoogleSync ? "default" : "outline"}
               className={cn(
                 "text-[10px]",
-                gcalNeedsReconnect ? "border-amber-500 text-amber-800" : undefined,
-                manualSyncPending && !showGoogleSync ? "border-emerald-500 text-emerald-800" : undefined,
+                gcalNeedsReconnect ? "border-warning text-warning" : undefined,
+                manualSyncPending && !showGoogleSync ? "border-clinical text-clinical" : undefined,
               )}
             >
               {statusLabel}
             </Badge>
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             {manualSyncPending
               ? "A sincronização será feita em até 12hrs."
               : gcalMessage || "Conecte a conta Google para sincronizar a agenda."}
           </p>
           {gcalLastSynced && (
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-muted-foreground">
               Última sync automática:{" "}
               {new Date(gcalLastSynced).toLocaleString("pt-BR", {
                 day: "2-digit",
@@ -226,7 +226,7 @@ export function AgendaGoogleCalendarPanel({
             </p>
           )}
           {manualSyncPending && manualSyncEmail ? (
-            <p className="text-[11px] text-slate-500">E-mail informado: {manualSyncEmail}</p>
+            <p className="text-[11px] text-muted-foreground">E-mail informado: {manualSyncEmail}</p>
           ) : null}
         </div>
 
@@ -282,7 +282,7 @@ export function AgendaGoogleCalendarPanel({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="w-full text-xs text-slate-500 sm:w-auto"
+                    className="w-full text-xs text-muted-foreground sm:w-auto"
                     disabled={gcalSyncing}
                     onClick={() => void handleDisconnectGoogle()}
                   >
@@ -297,7 +297,7 @@ export function AgendaGoogleCalendarPanel({
               onSubmit={(e) => void handleManualGoogleSyncSubmit(e)}
             >
               <div className="space-y-1">
-                <Label htmlFor="agenda-google-calendar-email" className="text-xs text-slate-600">
+                <Label htmlFor="agenda-google-calendar-email" className="text-xs text-muted-foreground">
                   E-mail da conta Google
                 </Label>
                 <Input
@@ -323,7 +323,7 @@ export function AgendaGoogleCalendarPanel({
               </Button>
             </form>
           ) : !manualSyncEligible ? (
-            <p className="text-center text-xs text-amber-800 dark:text-amber-200/90">
+            <p className="text-center text-xs text-warning dark:text-warning">
               Disponível nos planos Starter e Pro.
             </p>
           ) : null}

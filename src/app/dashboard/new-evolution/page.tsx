@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { DASHBOARD_HOME_LINK_LABELS } from "@/lib/dashboard-nav-pages";
 import { Mic, Square, FileText, Loader2, RefreshCw, Sparkles, X, Wand2, Upload, Lightbulb, Users, LayoutDashboard, CalendarDays, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,8 +18,10 @@ import type { AppointmentEvolutionBootstrap } from "@/server/services/appointmen
 import { AppointmentEvolutionContextBanner } from "@/components/dashboard/AppointmentEvolutionContextBanner";
 import { CopyLastEvolutionPanel } from "@/components/dashboard/CopyLastEvolutionPanel";
 import { toast } from "sonner";
-import Lottie from "lottie-react";
-import recordingMicAnim from "@/assets/recording-mic.json";
+import { RecordMicButton } from "@/components/evolution/RecordMicButton";
+import { EvolutionStateTransition } from "@/components/evolution/EvolutionStateTransition";
+import { motion } from "motion/react";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import Link from "next/link";
 import Image from "next/image";
 import { PlanLimitUpgradeModal } from "@/components/PlanLimitUpgradeModal";
@@ -66,7 +69,11 @@ import {
 } from "@/lib/evolution-pending-job";
 import { requestScreenWakeLock, type ScreenWakeLockHandle } from "@/lib/screen-wake-lock";
 import { hasUsableEvolutionTranscription } from "@/lib/evolution-long-audio";
-import { uploadEvolutionAudioBlob } from "@/lib/uploads/direct-upload-client";
+import {
+  uploadEvolutionAudioBlob,
+  describeEvolutionUploadFailure,
+  EVOLUTION_PROCESSING_FAILURE_HINT,
+} from "@/lib/uploads/direct-upload-client";
 import {
   dismissAllEvolutionUploadToasts,
   evolutionUploadToastDismiss,
@@ -236,6 +243,7 @@ export default function NewEvolutionPageWrapper() {
 function NewEvolutionPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const reducedMotion = useReducedMotion();
   const [isUploading, setIsUploading] = useState(false);
 
   const [state, setState] = useState<AppState>("initial");
@@ -1346,9 +1354,9 @@ function NewEvolutionPage() {
       clearPendingEvolutionJob();
       const msg =
         error instanceof Error ? error.message : "Erro ao processar áudio.";
+      const uploadHint = describeEvolutionUploadFailure(error);
       toast.error(msg, {
-        description:
-          "Áudio longo pode demorar vários minutos. Se viu limite de espera, use «Recuperar evolução».",
+        description: uploadHint ?? EVOLUTION_PROCESSING_FAILURE_HINT,
         duration: 12_000,
       });
       setIsProcessing(false);
@@ -1842,10 +1850,13 @@ function NewEvolutionPage() {
         return;
       }
       clearPendingEvolutionJob();
-      toast.error(
-        error instanceof Error ? error.message : "Erro ao processar áudio adicional",
-        { duration: 12_000 },
-      );
+      const msg =
+        error instanceof Error ? error.message : "Erro ao processar áudio adicional";
+      toast.error(msg, {
+        description:
+          describeEvolutionUploadFailure(error) ?? EVOLUTION_PROCESSING_FAILURE_HINT,
+        duration: 12_000,
+      });
     } finally {
       evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_ADDITIONAL);
       setIsProcessingAdditional(false);
@@ -2147,7 +2158,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-4xl mx-auto">
           {/* Barra de ações da página (Voltar global vive no DashboardSubnavChrome) */}
@@ -2155,7 +2166,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             <div className="mb-4 flex w-full items-center justify-end px-4">
               <Link
                 href="/dashboard/recording-tips"
-                className="inline-flex items-center gap-1.5 text-sm text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+                className="inline-flex items-center gap-1.5 text-sm text-primary hover:text-primary dark:text-primary dark:hover:text-primary/80 transition-colors"
               >
                 <Lightbulb className="h-4 w-4" />
                 <span className="hidden sm:inline">Dicas para a melhor gravação</span>
@@ -2172,20 +2183,20 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           )}
 
           {recoverableJobId && !isProcessing && !isProcessingAdditional && (
-            <Card className="mb-6 w-full border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40">
+            <Card className="mb-6 w-full border-warning/40 bg-warning/10 dark:border-warning/50 dark:bg-warning/15">
               <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
-                  <p className="font-medium text-amber-950 dark:text-amber-100">
+                  <p className="font-medium text-warning-foreground">
                     Evolução por áudio em processamento ou pronta para recuperar
                   </p>
-                  <p className="text-sm text-amber-900/80 dark:text-amber-200/80">
+                  <p className="text-sm text-warning-foreground/90">
                     Se você saiu desta página ou o tempo de espera acabou, o servidor pode ainda estar
                     processando ou já ter terminado. Toque abaixo para verificar e carregar o resultado.
                   </p>
                 </div>
                 <Button
                   type="button"
-                  className="shrink-0 gap-2 bg-amber-600 text-white hover:bg-amber-700"
+                  className="shrink-0 gap-2 bg-warning text-warning-foreground hover:bg-warning/90"
                   onClick={() =>
                     void resumeEvolutionJob(
                       recoverableJobId,
@@ -2214,7 +2225,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           )}
 
           {/* Título Principal */}
-          <h1 className="text-4xl font-bold text-slate-900 dark:text-slate-100 text-center mb-12">
+          <h1 className="text-4xl font-bold text-foreground text-center mb-12">
             {appointmentBootstrap
               ? `Evolução · ${appointmentBootstrap.patientName}`
               : step === 'recording'
@@ -2229,31 +2240,25 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           {/* Área Centralizada - Botão de Gravação */}
           {step === 'recording' && (
           <div className="flex flex-col items-center justify-center min-h-[300px] space-y-8 mb-8">
+            <EvolutionStateTransition stateKey={state} className="flex w-full flex-col items-center">
             {state === "initial" && (
               <div className="flex flex-col items-center space-y-8">
                 <button
                   type="button"
                   onClick={() => setStep("form")}
-                  className="mx-auto max-w-[min(100%,20rem)] rounded-md px-3 py-2 text-center text-sm font-bold tracking-tight underline-offset-4 text-blue-600 hover:text-blue-700 hover:underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:text-white dark:hover:text-white/90 dark:focus-visible:ring-white/60 dark:focus-visible:ring-offset-slate-950"
+                  className="mx-auto max-w-[min(100%,20rem)] rounded-md px-3 py-2 text-center text-sm font-bold tracking-tight underline-offset-4 text-primary hover:text-primary/80 hover:underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   Vou escrever primeiro
                 </button>
-                {/* Botão de Gravar com animação Lottie */}
-                <Button
-                  onClick={startRecording}
-                  size="lg"
-                  className="w-64 h-64 rounded-full transition-all hover:scale-105 border-0 p-0 flex items-center justify-center overflow-hidden bg-transparent"
-                >
-                  <Lottie animationData={recordingMicAnim} loop={true} className="w-full h-full" />
-                </Button>
+                <RecordMicButton onClick={() => void startRecording()} />
                 
                 <div className="flex flex-col items-center space-y-4 w-full max-w-2xl">
                   <div className="flex flex-col items-center space-y-2">
-                    <p className="text-slate-800 dark:text-slate-100 text-3xl font-bold">Grave sua evolução com um áudio!</p>
-                    <p className="text-slate-700 dark:text-white text-lg">(você também pode upar exames abaixo 😉)</p>
+                    <p className="text-foreground  text-3xl font-bold">Grave sua evolução com um áudio!</p>
+                    <p className="text-foreground/90 dark:text-white text-lg">(você também pode upar exames abaixo 😉)</p>
                     <Link
                       href="/dashboard/recording-tips"
-                      className="inline-flex items-center gap-2 text-sm text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors mt-1"
+                      className="inline-flex items-center gap-2 text-sm text-primary hover:text-primary dark:text-primary dark:hover:text-primary/80 transition-colors mt-1"
                     >
                       <Lightbulb className="h-4 w-4" />
                       Dicas para a melhor gravação
@@ -2262,13 +2267,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
                   {/* Passo a passo áudio longo: só abaixo de xl (telemóvel); acima do card de instruções */}
                   <div
-                    className="xl:hidden w-full space-y-3 rounded-xl border border-slate-200 bg-slate-50/95 p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900/70 dark:shadow-none"
+                    className="xl:hidden w-full space-y-3 rounded-xl border border-border bg-muted/95 p-3 shadow-sm  /70 dark:shadow-none"
                     aria-label="Passo a passo para gravações mais longas no telemóvel"
                   >
-                    <p className="px-0.5 text-center text-[11px] leading-snug text-slate-600 dark:text-slate-400 sm:text-xs">
+                    <p className="px-0.5 text-center text-[11px] leading-snug text-muted-foreground sm:text-xs">
                       A depender do tamanho do seu áudio, a transcrição da IA pode demorar até cerca de 2 minutos para carregar.
                     </p>
-                    <p className="px-0.5 text-center text-xs font-bold leading-snug text-slate-800 dark:text-slate-100 sm:text-sm">
+                    <p className="px-0.5 text-center text-xs font-bold leading-snug text-foreground  sm:text-sm">
                       {recordingAudioLimitBulletText(maxAudioMinutesForTips)}
                     </p>
                     <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
@@ -2277,7 +2282,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                           key={`mobile-rec-tip-${idx}`}
                           className="flex min-w-0 flex-col gap-1 sm:gap-1.5"
                         >
-                          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-600 dark:bg-slate-800/90">
+                          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-card  dark:bg-muted/90">
                             <Image
                               src={step.light}
                               alt={step.caption}
@@ -2295,7 +2300,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                               unoptimized
                             />
                           </div>
-                          <figcaption className="text-center text-[10px] leading-tight text-slate-600 dark:text-slate-400 sm:text-xs sm:leading-snug">
+                          <figcaption className="text-center text-[10px] leading-tight text-muted-foreground sm:text-xs sm:leading-snug">
                             {step.caption}
                           </figcaption>
                         </figure>
@@ -2304,15 +2309,15 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   </div>
                   
                   {/* Card com instruções */}
-                  <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 w-full">
+                  <Card className="bg-card/50 border-border w-full">
                     <CardContent className="pt-6 pb-6">
                       <div className="flex items-start gap-4">
                         <div className="flex-shrink-0">
-                          <div className="w-12 h-12 rounded-full bg-blue-600/20 flex items-center justify-center">
-                            <Sparkles className="w-6 h-6 text-blue-400" />
+                          <div className="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center">
+                            <Sparkles className="w-6 h-6 text-primary" />
                           </div>
                         </div>
-                        <p className="text-slate-600 dark:text-slate-300 text-xl leading-relaxed flex-1">
+                        <p className="text-muted-foreground text-xl leading-relaxed flex-1">
                           Você pode gravar sua evolução com o nome, idade, queixa, diagnóstico, HMA, parametros e condutos de forma mais simples e a IA irá tratar e organizar.
                           <br />
                           <span className="font-bold">Se for anexar o arquivo, faça-o antes de gravar!</span>
@@ -2322,18 +2327,18 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   </Card>
 
                   {/* Upload de Exames (Movido para etapa inicial) */}
-                  <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 w-full mt-4">
+                  <Card className="bg-card/50 border-border w-full mt-4">
                     <CardContent className="pt-6">
                       <div className="space-y-4">
                         <div className="space-y-2">
-                          <p className="inline-flex items-center gap-2 text-sm text-blue-500 dark:text-blue-400">
+                          <p className="inline-flex items-center gap-2 text-sm text-primary dark:text-primary">
                             <Lightbulb className="h-4 w-4" />
                             Dica: coloque os arquivos antes de gravar ou grave primeiro e os acrescente na página de edição
                           </p>
-                          <Label htmlFor="examFile" className="text-slate-700 dark:text-slate-300 text-xl font-semibold">
+                          <Label htmlFor="examFile" className="text-foreground/90 text-xl font-semibold">
                             Anexar Exame ou Laudo (Opcional) - A IA irá cruzar os dados
                             {examFiles.length > 0 && (
-                              <span className="text-slate-500 dark:text-slate-400 ml-2">({examFiles.length}/3)</span>
+                              <span className="text-muted-foreground ml-2">({examFiles.length}/3)</span>
                             )}
                           </Label>
                           
@@ -2343,14 +2348,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                               {examFiles.map((file, index) => (
                                 <div
                                   key={index}
-                                  className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700"
+                                  className="flex justify-between items-center bg-muted p-2 rounded border border-border"
                                 >
-                                  <p className="text-sm text-slate-600 dark:text-slate-300 truncate flex-1 mr-4">
-                                    <span className="font-medium text-slate-800 dark:text-slate-100">{file.name}</span>
+                                  <p className="text-sm text-muted-foreground truncate flex-1 mr-4">
+                                    <span className="font-medium text-foreground ">{file.name}</span>
                                   </p>
                                   <button
                                     onClick={() => handleRemoveExam(index)}
-                                    className="text-red-500 hover:text-red-700 cursor-pointer transition-colors flex-shrink-0"
+                                    className="text-destructive hover:text-destructive cursor-pointer transition-colors flex-shrink-0"
                                     type="button"
                                     aria-label={`Remover arquivo ${file.name}`}
                                   >
@@ -2368,10 +2373,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             multiple
                             onChange={handleExamUpload}
                             disabled={examFiles.length >= 3}
-                            className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="bg-card border-border text-foreground file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-white hover:file:bg-primary/90 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           />
                           {examFiles.length >= 3 && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            <p className="text-xs text-muted-foreground mt-1">
                               Limite de 3 arquivos atingido. Remova um arquivo para adicionar outro.
                             </p>
                           )}
@@ -2379,11 +2384,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         
                         {/* Botão para processar apenas com exames */}
                         {examFiles.length > 0 && (
-                          <div className="mt-4 pt-4 border-t border-slate-700">
+                          <div className="mt-4 pt-4 border-t border-border">
                             <Button
                               onClick={processExamsOnly}
                               disabled={isProcessing}
-                              className="w-full bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                              className="w-full bg-primary hover:bg-primary/90 gap-2"
                             >
                               {isProcessing ? (
                                 <>
@@ -2397,7 +2402,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                                 </>
                               )}
                             </Button>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 text-center">
+                            <p className="text-xs text-muted-foreground mt-2 text-center">
                               A IA irá gerar uma evolução baseada apenas nos exames anexados
                             </p>
                           </div>
@@ -2418,17 +2423,17 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   <Button
                     onClick={() => void stopRecording()}
                     size="lg"
-                    className="w-32 h-32 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-2xl transition-all"
+                    className="w-32 h-32 rounded-full bg-destructive hover:bg-destructive/90 shadow-2xl transition-all"
                   >
                     <Square className="w-20 h-20" />
                   </Button>
                   <div className="flex flex-col items-center gap-2 mt-4">
                     <div className="flex items-center gap-2">
                       <div
-                        className={`w-3 h-3 rounded-full ${mainRecordingPaused ? "bg-green-500" : "bg-red-500 animate-pulse"}`}
+                        className={`w-3 h-3 rounded-full ${mainRecordingPaused ? "bg-success" : "bg-destructive animate-pulse"}`}
                       />
                       <p
-                        className={`font-medium ${mainRecordingPaused ? "text-green-600 dark:text-green-400" : "text-red-400"}`}
+                        className={`font-medium ${mainRecordingPaused ? "text-success" : "text-destructive"}`}
                       >
                         {mainRecordingPaused ? "Gravação em pausa" : "Gravando..."}
                       </p>
@@ -2445,9 +2450,9 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             variant="secondary"
                             size="sm"
                             onClick={resumeMainRecording}
-                            className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black [&_svg]:text-black"
+                            className="gap-1.5 border border-border bg-card text-foreground shadow-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [&_svg]:text-foreground"
                           >
-                            <Play className="h-4 w-4 shrink-0 text-black" />
+                            <Play className="h-4 w-4 shrink-0 text-foreground" />
                             Continuar gravação
                           </Button>
                           <Button
@@ -2455,7 +2460,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             variant="secondary"
                             size="sm"
                             onClick={() => void discardMainRecording()}
-                            className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black"
+                            className="gap-1.5 border border-border bg-card text-foreground shadow-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             Descartar o que foi gravado
                           </Button>
@@ -2467,9 +2472,9 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             variant="secondary"
                             size="sm"
                             onClick={pauseMainRecording}
-                            className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black [&_svg]:text-black"
+                            className="gap-1.5 border border-border bg-card text-foreground shadow-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [&_svg]:text-foreground"
                           >
-                            <Pause className="h-4 w-4 shrink-0 text-black" />
+                            <Pause className="h-4 w-4 shrink-0 text-foreground" />
                             Pausar gravação
                           </Button>
                           <Button
@@ -2477,7 +2482,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             variant="secondary"
                             size="sm"
                             onClick={() => void discardMainRecording()}
-                            className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black"
+                            className="gap-1.5 border border-border bg-card text-foreground shadow-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             Interromper gravação
                           </Button>
@@ -2488,7 +2493,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                           variant="secondary"
                           size="sm"
                           onClick={() => void discardMainRecording()}
-                          className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black"
+                          className="gap-1.5 border border-border bg-card text-foreground shadow-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           Interromper gravação
                         </Button>
@@ -2499,11 +2504,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 
                 {/* Transcrição Bruta em Tempo Real */}
                 {rawTranscription && (
-                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 w-full max-w-2xl mt-4">
+                  <Card className="bg-card border-border w-full max-w-2xl mt-4">
                     <CardContent className="pt-6">
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">Transcrição em tempo real:</p>
-                      <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg p-4 min-h-[120px] max-h-[200px] overflow-y-auto">
-                        <p className="text-slate-700 dark:text-slate-300 text-sm whitespace-pre-wrap">{rawTranscription}</p>
+                      <p className="text-xs text-muted-foreground mb-2">Transcrição em tempo real:</p>
+                      <div className="bg-background border border-border rounded-lg p-4 min-h-[120px] max-h-[200px] overflow-y-auto">
+                        <p className="text-foreground/90 text-sm whitespace-pre-wrap">{rawTranscription}</p>
                       </div>
                     </CardContent>
                   </Card>
@@ -2513,27 +2518,37 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
             {state === "processing" && isProcessing && (
               <div className="flex flex-col items-center space-y-6 w-full">
-                <Loader2 className="h-16 w-16 animate-spin text-sky-500" />
+                {reducedMotion ? (
+                  <Loader2 className="h-16 w-16 animate-spin text-clinical" />
+                ) : (
+                  <motion.div
+                    animate={{ rotate: 360 }}
+                    transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+                    className="flex h-16 w-16 items-center justify-center"
+                  >
+                    <Loader2 className="h-16 w-16 text-clinical" />
+                  </motion.div>
+                )}
                 <div className="text-center space-y-2">
-                  <p className="text-slate-700 dark:text-slate-300 font-medium text-lg">
+                  <p className="text-foreground/90 font-medium text-lg">
                     {isRecoveringJob
                       ? "Recuperando evolução pronta…"
                       : isExamsOnlyMode
                         ? "Analisando exames e gerando evolução..."
                         : "Processando, limpando e estruturando os dados..."}
                   </p>
-                  <p className="text-slate-500 dark:text-slate-400 text-sm">
+                  <p className="text-muted-foreground text-sm">
                     {isExamsOnlyMode 
                       ? "A IA está lendo e extraindo informações dos arquivos anexados" 
                       : "A IA está analisando o áudio e organizando as informações"}
                   </p>
                 </div>
                 <div
-                  className="w-full max-w-lg rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-left text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                  className="w-full max-w-lg rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-left text-sm text-warning dark:border-warning/50 dark:bg-warning/15 dark:text-warning"
                   role="status"
                 >
                   <p className="font-medium">Mantenha esta aba aberta</p>
-                  <p className="mt-1 text-amber-900/90 dark:text-amber-200/90">
+                  <p className="mt-1 text-warning-foreground/90">
                     Consultas longas podem levar vários minutos. Evite fechar o navegador ou mudar de
                     app — se precisar sair, você poderá usar «Recuperar evolução» ao voltar a esta página.
                   </p>
@@ -2553,8 +2568,8 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
             {state === "review" && (
               <div className="flex flex-col items-center space-y-4">
-                <div className="flex items-center gap-2 text-green-400">
-                  <div className="w-3 h-3 bg-green-500 rounded-full" />
+                <div className="flex items-center gap-2 text-success">
+                  <div className="w-3 h-3 bg-success rounded-full" />
                   <p className="font-medium">Evolução processada com sucesso!</p>
                 </div>
                 <Button
@@ -2596,12 +2611,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       fileInput.value = '';
                     }
                   }}
-                  className="w-20 h-20 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-lg transition-all"
+                  className="w-20 h-20 rounded-full bg-primary hover:bg-primary/90 shadow-lg transition-all"
                 >
                   <RefreshCw className="w-10 h-10" />
                 </Button>
               </div>
             )}
+            </EvolutionStateTransition>
           </div>
           )}
 
@@ -2609,7 +2625,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           {/* Só exibe o botão redondo de "Nova Evolução" quando a IA processou a evolução (state === "review") */}
           {step === 'form' && state === 'review' && !cameFromPatientPage.current && (
             <div className="flex flex-col items-center space-y-4 mb-8">
-              <p className="text-green-500 font-semibold text-center mb-4">
+              <p className="text-success font-semibold text-center mb-4">
                 Evolução processada com sucesso!
               </p>
               <Button
@@ -2651,9 +2667,9 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     fileInput.value = '';
                   }
                 }}
-                className="w-20 h-20 bg-blue-600 hover:bg-blue-700 rounded-full flex items-center justify-center mx-auto mb-8 transition-all"
+                className="w-20 h-20 bg-primary hover:bg-primary/90 rounded-full flex items-center justify-center mx-auto mb-8 transition-all"
               >
-                <RefreshCw size={40} className="text-slate-800 dark:text-white" />
+                <RefreshCw size={40} className="text-foreground dark:text-white" />
               </Button>
             </div>
           )}
@@ -2689,16 +2705,16 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
           {/* Campos Estruturados - ACIMA da Transcrição */}
           {(state === "review" || step === 'form') && (
-                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+                  <Card className="bg-card border-border mb-6">
               <CardHeader>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <CardTitle className="text-slate-900 dark:text-slate-100">Dados do Paciente</CardTitle>
+                  <CardTitle className="text-foreground">Dados do Paciente</CardTitle>
                   <div className="space-y-1 w-full sm:w-auto sm:min-w-[240px]">
-                    <Label className="text-slate-700 dark:text-slate-300 text-xs">Data do atendimento</Label>
+                    <Label className="text-foreground/90 text-xs">Data do atendimento</Label>
                     <Button
                       type="button"
                       variant="outline"
-                      className="w-full justify-start gap-2 bg-white text-black dark:bg-white dark:text-black border-slate-300 hover:bg-slate-100 dark:hover:bg-slate-100"
+                      className="w-full justify-start gap-2 bg-card text-foreground border-border hover:bg-muted"
                       onClick={() => {
                         const input = attendanceDateInputRef.current;
                         if (!input) return;
@@ -2728,7 +2744,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2 relative">
-                    <Label htmlFor="nome" className="text-slate-700 dark:text-slate-300">Nome</Label>
+                    <Label htmlFor="nome" className="text-foreground/90">Nome</Label>
                     <Input
                       id="nome"
                       value={patientData.nome}
@@ -2746,13 +2762,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                           checkSimilarPatients(e.target.value.trim());
                         }
                       }}
-                      className={`bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 ${
-                        linkedToExistingPatient ? 'border-green-500 dark:border-green-500 ring-1 ring-green-500' : ''
+                      className={`bg-card border-border text-foreground ${
+                        linkedToExistingPatient ? 'border-success dark:border-success ring-1 ring-success' : ''
                       }`}
                       readOnly={linkedToExistingPatient}
                     />
                     {linkedToExistingPatient && (
-                      <p className="text-xs text-green-600 dark:text-green-400 mt-1">
+                      <p className="text-xs text-success mt-1">
                         {appointmentBootstrap
                           ? appointmentBootstrap.requiresPatientLinkChoice
                             ? "Vinculado ao paciente escolhido para esta marcação"
@@ -2765,26 +2781,26 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     {showSimilarWarning && similarPatientMatch && !cameFromPatientPage.current && (
                       <div className="absolute left-0 right-0 top-full mt-2 z-50">
                         {/* Seta apontando para cima */}
-                        <div className="absolute -top-2 left-8 w-0 h-0 border-l-8 border-r-8 border-b-8 border-transparent border-b-blue-100 dark:border-b-slate-800" />
-                        <div className="bg-blue-50 dark:bg-slate-800 border border-blue-200 dark:border-slate-600 rounded-lg p-4 shadow-lg">
-                          <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                        <div className="absolute -top-2 left-8 w-0 h-0 border-l-8 border-r-8 border-b-8 border-transparent border-b-primary/20 dark:border-b-border" />
+                        <div className="bg-primary/10 dark:bg-muted border border-primary/30  rounded-lg p-4 shadow-lg">
+                          <p className="text-sm text-foreground leading-relaxed">
                             {appointmentBootstrap?.requiresPatientLinkChoice && (
                               <>
                                 O nome desta marcação (
-                                <strong className="text-blue-700 dark:text-blue-300">
+                                <strong className="text-primary">
                                   &quot;{appointmentBootstrap.patientName}&quot;
                                 </strong>
                                 ) difere do paciente vinculado (
-                                <strong className="text-blue-700 dark:text-blue-300">
+                                <strong className="text-primary">
                                   &quot;{appointmentBootstrap.registeredPatientName}&quot;
                                 </strong>
                                 ).{" "}
                               </>
                             )}
                             Identifiquei que você tem um paciente já cadastrado com o nome de{' '}
-                            <strong className="text-blue-700 dark:text-blue-300">&quot;{similarPatientMatch.name}&quot;</strong>.
+                            <strong className="text-primary">&quot;{similarPatientMatch.name}&quot;</strong>.
                             {similarPatientMatch.diagnosis && (
-                              <span className="text-slate-500 dark:text-slate-400"> ({similarPatientMatch.diagnosis})</span>
+                              <span className="text-muted-foreground"> ({similarPatientMatch.diagnosis})</span>
                             )}
                             {' '}Deseja vincular essa evolução a esse paciente?
                           </p>
@@ -2805,7 +2821,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                                 toast.success(`Evolução vinculada ao paciente "${similarPatientMatch.name}"`);
                               }}
                               size="sm"
-                              className="bg-blue-600 hover:bg-blue-700 text-white px-6"
+                              className="bg-primary hover:bg-primary/90 px-6"
                             >
                               SIM
                             </Button>
@@ -2815,12 +2831,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                                 setSimilarPatientMatch(null);
                               }}
                               size="sm"
-                              className="bg-red-600 hover:bg-red-700 text-white px-6"
+                              className="bg-destructive hover:bg-destructive/90 px-6"
                             >
                               NÃO
                             </Button>
                           </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
+                          <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
                             Caso não seja o mesmo paciente, diferencie o nome com o sobrenome do novo paciente. Após vincular com o já existente só poderá mudar apagando a evolução.
                           </p>
                         </div>
@@ -2828,40 +2844,40 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="idade" className="text-slate-700 dark:text-slate-300">Idade</Label>
+                    <Label htmlFor="idade" className="text-foreground/90">Idade</Label>
                     <Input
                       id="idade"
                       value={patientData.idade}
                       onChange={(e) => setPatientData({...patientData, idade: e.target.value})}
-                      className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                      className="bg-card border-border text-foreground"
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="queixa" className="text-slate-700 dark:text-slate-300">Queixa Principal</Label>
+                  <Label htmlFor="queixa" className="text-foreground/90">Queixa Principal</Label>
                   <Input
                     id="queixa"
                     value={patientData.queixa}
                     onChange={(e) => setPatientData({...patientData, queixa: e.target.value})}
-                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                    className="bg-card border-border text-foreground"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="diagnostico" className="text-slate-700 dark:text-slate-300">Diagnóstico</Label>
+                  <Label htmlFor="diagnostico" className="text-foreground/90">Diagnóstico</Label>
                   <Input
                     id="diagnostico"
                     value={patientData.diagnostico}
                     onChange={(e) => setPatientData({...patientData, diagnostico: e.target.value})}
-                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                    className="bg-card border-border text-foreground"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="conduta" className="text-slate-700 dark:text-slate-300">Conduta</Label>
+                  <Label htmlFor="conduta" className="text-foreground/90">Conduta</Label>
                   <Input
                     id="conduta"
                     value={patientData.conduta}
                     onChange={(e) => setPatientData({...patientData, conduta: e.target.value})}
-                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                    className="bg-card border-border text-foreground"
                   />
                 </div>
               </CardContent>
@@ -2899,13 +2915,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
           {/* Área de Transcrição Técnica - ABAIXO dos campos */}
           {(state === "review" || step === 'form') && (
-                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+                  <Card className="bg-card border-border mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-900 dark:text-slate-100">Transcrição Técnica (IA)</CardTitle>
+                <CardTitle className="text-foreground">Transcrição Técnica (IA)</CardTitle>
               </CardHeader>
               <CardContent>
                 <Textarea
-                  className="h-64 resize-none bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500"
+                  className="h-64 resize-none bg-card border-border text-foreground placeholder:text-muted-foreground"
                   value={transcription}
                   onChange={(e) => setTranscription(e.target.value)}
                   placeholder="A transcrição corrigida aparecerá aqui..."
@@ -2925,13 +2941,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
           {/* Área de Exames Complementares - Separada da transcrição técnica */}
           {(state === "review" || step === 'form') && examsText && (
-                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+                  <Card className="bg-card border-border mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-900 dark:text-slate-100">Exames Complementares</CardTitle>
+                <CardTitle className="text-foreground">Exames Complementares</CardTitle>
               </CardHeader>
               <CardContent>
                 <Textarea
-                  className="h-64 resize-none bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500"
+                  className="h-64 resize-none bg-card border-border text-foreground placeholder:text-muted-foreground"
                   value={examsText}
                   onChange={(e) => setExamsText(e.target.value)}
                   placeholder="A análise dos exames complementares aparecerá aqui..."
@@ -2942,14 +2958,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
 
           {/* Formulário de Dados Profissionais */}
           {(state === "review" || step === 'form') && (
-                  <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+                  <Card className="bg-card border-border mb-6">
               <CardHeader>
-                <CardTitle className="text-slate-900 dark:text-slate-100">Dados Profissionais</CardTitle>
+                <CardTitle className="text-foreground">Dados Profissionais</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="professionalName" className="text-slate-700 dark:text-slate-300">
+                    <Label htmlFor="professionalName" className="text-foreground/90">
                       Nome do Profissional
                     </Label>
                     <Input
@@ -2959,19 +2975,19 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       onChange={(e) =>
                         setProfessionalData({ ...professionalData, nome: e.target.value })
                       }
-                      className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                      className="bg-card border-border text-foreground"
                       placeholder="Seu nome completo"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="profession" className="text-slate-700 dark:text-slate-300">
+                    <Label htmlFor="profession" className="text-foreground/90">
                       Profissão
                     </Label>
                     <select
                       id="profession"
                       value={professionalData.profissao}
                       onChange={(e) => handleProfessionChange(e.target.value)}
-                      className="w-full px-4 py-2 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                      className="w-full px-4 py-2 bg-card border border-border rounded-lg text-foreground focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
                     >
                       <option value="">Selecione sua profissão</option>
                       {PROFESSIONS.map((prof) => (
@@ -2984,7 +3000,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="council" className="text-slate-700 dark:text-slate-300">
+                    <Label htmlFor="council" className="text-foreground/90">
                       Conselho
                     </Label>
                     <Input
@@ -2992,12 +3008,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       type="text"
                       value={professionalData.conselho}
                       readOnly
-                      className="bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed"
+                      className="bg-muted border-border text-muted-foreground cursor-not-allowed"
                       placeholder="Preenchido automaticamente"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="councilNumber" className="text-slate-700 dark:text-slate-300">
+                    <Label htmlFor="councilNumber" className="text-foreground/90">
                       Número do Conselho
                     </Label>
                     <Input
@@ -3010,13 +3026,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                           numeroConselho: e.target.value,
                         })
                       }
-                      className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                      className="bg-card border-border text-foreground"
                       placeholder={councilNumberLabel}
                     />
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="officeAddress" className="text-slate-700 dark:text-slate-300">
+                  <Label htmlFor="officeAddress" className="text-foreground/90">
                     Local de Atendimento
                   </Label>
                   <Input
@@ -3029,12 +3045,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         officeAddress: e.target.value,
                       })
                     }
-                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                    className="bg-card border-border text-foreground"
                     placeholder="Ex: Rua Exemplo, 123 - São Paulo/SP"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="phone" className="text-slate-700 dark:text-slate-300">
+                  <Label htmlFor="phone" className="text-foreground/90">
                     Telefone/WhatsApp
                   </Label>
                   <Input
@@ -3047,12 +3063,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                         phone: e.target.value,
                       })
                     }
-                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                    className="bg-card border-border text-foreground"
                     placeholder="Ex: (11) 98765-4321"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="email" className="text-slate-700 dark:text-slate-300">
+                  <Label htmlFor="email" className="text-foreground/90">
                     E-mail para envio
                   </Label>
                   <Input
@@ -3062,12 +3078,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     onChange={(e) =>
                       setProfessionalData({ ...professionalData, email: e.target.value })
                     }
-                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                    className="bg-card border-border text-foreground"
                     placeholder="seu@email.com"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="logo" className="text-slate-700 dark:text-slate-300">
+                  <Label htmlFor="logo" className="text-foreground/90">
                     Logo do Profissional (Opcional)
                   </Label>
                   {logo && (
@@ -3075,7 +3091,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       <img
                         src={logo}
                         alt="Preview da logo"
-                        className="w-20 h-20 object-contain rounded border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-2"
+                        className="w-20 h-20 object-contain rounded border border-border bg-muted p-2"
                       />
                     </div>
                   )}
@@ -3084,7 +3100,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     type="file"
                     accept="image/*"
                     onChange={handleLogoUpload}
-                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                    className="bg-card border-border text-foreground file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-white hover:file:bg-primary/90 cursor-pointer"
                   />
                 </div>
               </CardContent>
@@ -3098,7 +3114,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 onClick={handleGeneratePDF}
                 size="lg"
                 disabled={isUploading}
-                className="bg-green-600 hover:bg-green-700 gap-2 disabled:opacity-50"
+                className="bg-success hover:bg-success/90 gap-2 disabled:opacity-50"
               >
                 {isUploading ? (
                   <>
@@ -3120,20 +3136,20 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       {/* Overlay de sucesso: "Evolução feita! Agora você deseja:" */}
       {showEvolutionSuccessModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 dark:bg-black/70">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl max-w-md w-full p-6 space-y-5">
+          <div className="bg-card border border-border rounded-xl shadow-xl max-w-md w-full p-6 space-y-5">
             <div className="flex justify-end -mt-1 -mr-1">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 onClick={() => setShowEvolutionSuccessModal(false)}
-                className="h-8 w-8 text-slate-500 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white"
+                className="h-8 w-8 text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-white"
                 aria-label="Fechar opções de navegação"
               >
                 <X className="h-4 w-4" />
               </Button>
             </div>
-            <p className="text-center text-lg font-semibold text-slate-800 dark:text-slate-100">
+            <p className="text-center text-lg font-semibold text-foreground ">
               Evolução feita! Agora você deseja:
             </p>
             <div className="flex flex-col gap-3">
@@ -3144,7 +3160,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   // Mesmo path: forçar navegação completa para reiniciar o fluxo.
                   window.location.assign("/dashboard/new-evolution");
                 }}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                className="w-full bg-primary hover:bg-primary/90 gap-2"
                 size="lg"
               >
                 <FileText className="h-4 w-4" />
@@ -3156,7 +3172,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   setShowEvolutionSuccessModal(false);
                   router.push("/dashboard/patients");
                 }}
-                className="w-full bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-600 text-white gap-2"
+                className="w-full bg-clinical hover:bg-clinical/90  gap-2"
                 size="lg"
               >
                 <Users className="h-4 w-4" />
@@ -3169,7 +3185,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     setShowEvolutionSuccessModal(false);
                     router.push("/dashboard/agenda");
                   }}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                  className="w-full bg-primary hover:bg-primary/90 gap-2"
                   size="lg"
                 >
                   <CalendarDays className="h-4 w-4" />
@@ -3182,11 +3198,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   setShowEvolutionSuccessModal(false);
                   router.push("/dashboard");
                 }}
-                className="w-full bg-teal-500 hover:bg-teal-600 dark:bg-teal-600 dark:hover:bg-teal-500 text-white gap-2"
+                className="w-full bg-clinical hover:bg-clinical/90  gap-2"
                 size="lg"
               >
                 <LayoutDashboard className="h-4 w-4" />
-                Ir para o Dashboard
+                {DASHBOARD_HOME_LINK_LABELS.irPara}
               </Button>
             </div>
           </div>

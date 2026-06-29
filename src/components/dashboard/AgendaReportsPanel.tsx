@@ -115,7 +115,7 @@ export function AgendaReportsPanel({
 
   return (
     <>
-    <Card className={cn("bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 h-full flex flex-col min-h-0", className)}>
+    <Card className={cn("bg-card border-border h-full flex flex-col min-h-0", className)}>
       <CardHeader className="shrink-0">
         <CardTitle className="flex items-center gap-2">
           <BarChart3 className="w-5 h-5" />
@@ -129,7 +129,7 @@ export function AgendaReportsPanel({
         {lastAnswer && (
           <div
             role="status"
-            className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40 px-3 py-2 text-sm text-slate-800 dark:text-slate-100"
+            className="rounded-lg border border-primary/30 bg-primary/10 dark:border-primary/40 dark:bg-primary/15 px-3 py-2 text-sm text-foreground"
           >
             {lastAnswer}
           </div>
@@ -154,7 +154,7 @@ export function AgendaReportsPanel({
           ))}
         </div>
 
-        <div className="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-4">
+        <div className="space-y-3 border-t border-border pt-4">
           <p className="text-sm font-medium text-center">Pergunta por áudio</p>
           <AgendaAudioRecorder
             maxSeconds={maxAudioSeconds}

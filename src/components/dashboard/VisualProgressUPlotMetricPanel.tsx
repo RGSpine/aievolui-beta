@@ -1,6 +1,7 @@
 "use client";
 
 import uPlot from "uplot";
+import { getClinicalCalmChartColors } from "@/lib/chart-colors";
 import "uplot/dist/uPlot.min.css";
 import { useEffect, useRef } from "react";
 
@@ -36,8 +37,8 @@ export function VisualProgressUPlotMetricPanel({
     const host = hostRef.current;
     if (!host || points.length === 0) return;
 
-    const gridStroke = isDark ? "rgba(51,65,85,0.65)" : "rgba(226,232,240,0.95)";
-    const axisStroke = isDark ? "#94a3b8" : "#64748b";
+    const { grid: gridColor, tickFill: axisStroke } = getClinicalCalmChartColors(isDark);
+    const gridStroke = isDark ? `${gridColor}a6` : `${gridColor}f2`;
 
     const data = toAlignedData(points);
 
@@ -128,9 +129,9 @@ export function VisualProgressUPlotMetricPanel({
   if (points.length === 0) return null;
 
   return (
-    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-2 min-w-0">
+    <div className="rounded-lg border border-border bg-muted/50 dark:bg-card/40 p-2 min-w-0">
       <p
-        className="text-xs font-medium text-slate-700 dark:text-slate-200 mb-1 px-1 truncate"
+        className="text-xs font-medium text-foreground/90 dark:text-foreground mb-1 px-1 truncate"
         title={title}
       >
         {title}

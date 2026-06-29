@@ -59,11 +59,11 @@ function downloadBase64Csv(base64: string, filename: string) {
 function statusBadgeClass(status: FiscalTransactionRow["fiscalExportStatus"]): string {
   switch (status) {
     case "READY":
-      return "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300";
+      return "bg-clinical/15 text-clinical dark:bg-clinical/15 dark:text-clinical";
     case "PENDING":
-      return "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300";
+      return "bg-warning/15 text-warning dark:bg-warning/15 dark:text-warning";
     case "EXPORTED":
-      return "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300";
+      return "bg-primary/15 text-primary dark:bg-primary/15 dark:text-primary";
     default:
       return "";
   }
@@ -206,20 +206,20 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
   const isPj = regime === "PJ_SIMPLES" || regime === "PJ_PRESUMIDO";
 
   return (
-    <Card className="border-amber-200/80 bg-gradient-to-b from-amber-50/60 to-white shadow-sm dark:border-amber-500/25 dark:from-amber-950/20 dark:to-slate-900 lg:col-span-2">
+    <Card className="border-warning/30 bg-gradient-to-b from-warning/10 to-white shadow-sm dark:border-warning/25 dark:from-warning/20 dark:to-card lg:col-span-2">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Info className="h-5 w-5 text-amber-600" />
+          <Info className="h-5 w-5 text-warning" />
           Documentação fiscal (Receita Saúde)
         </CardTitle>
         <CardDescription>
-          <strong className="text-amber-800 dark:text-amber-300">Recibo PDF ≠ Receita Saúde.</strong>{" "}
+          <strong className="text-warning dark:text-warning">Recibo PDF ≠ Receita Saúde.</strong>{" "}
           O documento em «Gerar documento» é comprovante clínico. Para PF, exporte CSV e importe no{" "}
           <a
             href={FISCAL_EXTERNAL_LINKS.carneLeaoWeb}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-600 underline dark:text-blue-400"
+            className="text-primary underline dark:text-primary"
           >
             Carnê-Leão Web
           </a>
@@ -227,11 +227,11 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="rounded-xl border border-blue-200/80 bg-gradient-to-br from-blue-50/90 to-white p-4 shadow-sm dark:border-blue-500/30 dark:from-blue-950/35 dark:to-slate-900">
-          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+        <div className="rounded-xl border border-primary/30 bg-gradient-to-br from-primary/10 to-white p-4 shadow-sm dark:border-primary/30 dark:from-primary/20 dark:to-card">
+          <p className="text-sm font-semibold text-foreground">
             Emissão de NFS-e (Notaas)
           </p>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             Informe o CNPJ do consultório para preparar a emissão de notas fiscais de serviço.
           </p>
           <div className="mt-4 space-y-3">
@@ -246,9 +246,9 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                 autoComplete="off"
                 className="mt-1"
               />
-              <p className="mt-1.5 text-xs text-slate-500">
+              <p className="mt-1.5 text-xs text-muted-foreground">
                 Para guardar definitivamente, use{" "}
-                <Link href="/dashboard/profile" className="font-medium text-blue-600 underline dark:text-blue-400">
+                <Link href="/dashboard/profile" className="font-medium text-primary underline dark:text-primary">
                   Perfil → Dados fiscais
                 </Link>
                 .
@@ -258,13 +258,13 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
               <Button
                 type="button"
                 disabled
-                className="gap-2 bg-blue-600 text-white shadow-md hover:bg-blue-600 disabled:opacity-100"
+                className="gap-2 bg-primary text-primary-foreground shadow-md hover:bg-primary disabled:opacity-100"
                 aria-disabled
               >
                 <FileCheck2 className="h-4 w-4" aria-hidden />
                 Emitir eNotaa
               </Button>
-              <Badge className="border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200">
+              <Badge className="border-warning/40 bg-warning/15 text-warning dark:border-warning/40 dark:bg-warning/15 dark:text-warning">
                 Em Breve
               </Badge>
             </div>
@@ -272,11 +272,11 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
         </div>
 
         {regime === "UNSPECIFIED" && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm dark:border-amber-500/30 dark:bg-amber-950/30">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm dark:border-warning/30 dark:bg-warning/15">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
             <span>
               Configure o regime tributário em{" "}
-              <Link href="/dashboard/profile" className="font-medium text-blue-600 underline">
+              <Link href="/dashboard/profile" className="font-medium text-primary underline">
                 Perfil → Dados fiscais
               </Link>
               .
@@ -285,27 +285,27 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
         )}
 
         {isPj && nfseComingSoon && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm dark:border-blue-500/30 dark:bg-blue-950/30">
-            <Clock className="h-4 w-4 shrink-0 text-blue-600" />
-            <span className="font-medium text-blue-900 dark:text-blue-200">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm dark:border-primary/30 dark:bg-primary/15">
+            <Clock className="h-4 w-4 shrink-0 text-primary" />
+            <span className="font-medium text-primary dark:text-primary">
               {nfseConfig?.message ?? "Função será ativada em breve"}
             </span>
           </div>
         )}
 
         {isPj && !nfseComingSoon && (
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+          <p className="text-sm text-muted-foreground">
             Regime PJ: emita NFS-e por receita
             {nfseUserActive ? " (Notaas configurado)." : " — emissão automática indisponível no servidor."}
           </p>
         )}
 
         {loading ? (
-          <p className="flex items-center gap-2 text-sm text-slate-500">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> A carregar receitas…
           </p>
         ) : incomeRows.length === 0 ? (
-          <p className="text-sm text-slate-500">Nenhuma receita no período selecionado.</p>
+          <p className="text-sm text-muted-foreground">Nenhuma receita no período selecionado.</p>
         ) : (
           <>
             {isPf && (
@@ -346,11 +346,11 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
               </div>
             )}
 
-            <ul className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-2 dark:border-slate-800">
+            <ul className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-border p-2 dark:border-border">
               {incomeRows.map((t) => (
                 <li
                   key={t.id}
-                  className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/50"
+                  className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm dark:bg-muted/50"
                 >
                   {isPf && (
                     <input
@@ -362,11 +362,11 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                     />
                   )}
                   <span className="font-medium">{formatBrlFromCents(t.amountCents)}</span>
-                  <span className="text-slate-500">
+                  <span className="text-muted-foreground">
                     {new Date(t.occurredAt).toLocaleDateString("pt-BR")}
                   </span>
                   {t.patientName && (
-                    <span className="truncate text-slate-600 dark:text-slate-400">{t.patientName}</span>
+                    <span className="truncate text-muted-foreground">{t.patientName}</span>
                   )}
                   {t.fiscal.status !== "NOT_APPLICABLE" && (
                     <Badge variant="outline" className={cn("text-xs", statusBadgeClass(t.fiscal.status))}>
@@ -378,7 +378,7 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                     </Badge>
                   )}
                   {t.fiscal.status === "PENDING" && t.fiscal.missingFields.length > 0 && (
-                    <span className="w-full text-xs text-amber-700 dark:text-amber-400">
+                    <span className="w-full text-xs text-warning">
                       Falta: {t.fiscal.missingFields.join(", ")}
                     </span>
                   )}
@@ -441,12 +441,12 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
         {previewJson && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-medium uppercase text-slate-500">Pré-visualização NFS-e</p>
+              <p className="text-xs font-medium uppercase text-muted-foreground">Pré-visualização NFS-e</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => setPreviewJson(null)}>
                 Fechar
               </Button>
             </div>
-            <pre className="max-h-48 overflow-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">
+            <pre className="max-h-48 overflow-auto rounded-lg bg-card p-3 text-xs text-foreground">
               {previewJson}
             </pre>
           </div>

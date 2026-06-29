@@ -16,18 +16,16 @@ export function AdminNav() {
   return (
     <div className="mb-8 space-y-4">
       <div className="flex items-center gap-3">
-        <Shield className="h-8 w-8 text-blue-500 shrink-0" />
+        <Shield className="h-8 w-8 shrink-0 text-primary" />
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Painel Administrativo
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+          <h1 className="text-2xl font-bold text-foreground">Painel Administrativo</h1>
+          <p className="text-sm text-muted-foreground">
             Gestão de usuários e Customer Success (Camada B)
           </p>
         </div>
       </div>
 
-      <nav className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-px">
+      <nav className="flex gap-2 border-b border-border pb-px">
         {ADMIN_TABS.map((tab) => {
           const active = tab.exact
             ? pathname === tab.href
@@ -38,10 +36,10 @@ export function AdminNav() {
               key={tab.href}
               href={tab.href}
               className={cn(
-                "inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+                "-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
                 active
-                  ? "border-blue-500 text-blue-600 dark:text-blue-400"
-                  : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200",
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
               <Icon className="h-4 w-4" />

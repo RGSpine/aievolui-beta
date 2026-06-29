@@ -352,8 +352,8 @@ export default function AdminDashboard() {
     return (
       <div className="flex items-center justify-center py-24">
         <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-12 w-12 animate-spin text-blue-500" />
-          <p className="text-slate-600 dark:text-slate-400">Verificando permissões...</p>
+          <Loader2 className="h-12 w-12 animate-spin text-primary" />
+          <p className="text-muted-foreground">Verificando permissões...</p>
         </div>
       </div>
     );
@@ -368,57 +368,57 @@ export default function AdminDashboard() {
     <>
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
                 Total de Usuários
               </CardTitle>
-              <Users className="h-5 w-5 text-blue-500" />
+              <Users className="h-5 w-5 text-primary" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-3xl font-bold text-foreground">
                 {stats?.totalUsers ?? 0}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
                 Administradores
               </CardTitle>
-              <Shield className="h-5 w-5 text-green-600" />
+              <Shield className="h-5 w-5 text-success" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-3xl font-bold text-foreground">
                 {stats?.totalAdmins ?? 0}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
                 Pacientes
               </CardTitle>
-              <Stethoscope className="h-5 w-5 text-green-500" />
+              <Stethoscope className="h-5 w-5 text-success" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-3xl font-bold text-foreground">
                 {stats?.totalPatients ?? 0}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
                 Evoluções
               </CardTitle>
-              <FileText className="h-5 w-5 text-emerald-600" />
+              <FileText className="h-5 w-5 text-success" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-3xl font-bold text-foreground">
                 {stats?.totalEvolutions ?? 0}
               </div>
             </CardContent>
@@ -426,12 +426,12 @@ export default function AdminDashboard() {
         </div>
 
         {/* Export Contacts Panel */}
-        <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
+        <Card className="bg-card border-border mb-8">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Download className="h-5 w-5 text-blue-500" />
-                <CardTitle className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                <Download className="h-5 w-5 text-primary" />
+                <CardTitle className="text-lg font-semibold text-foreground">
                   Exportar Contatos para Remarketing
                 </CardTitle>
               </div>
@@ -439,7 +439,7 @@ export default function AdminDashboard() {
                 variant="ghost"
                 size="sm"
                 onClick={() => setShowExportPanel(!showExportPanel)}
-                className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                className="text-muted-foreground hover:text-foreground"
               >
                 {showExportPanel ? "Fechar" : "Abrir"}
               </Button>
@@ -450,7 +450,7 @@ export default function AdminDashboard() {
             <CardContent className="space-y-4">
               {/* Seleção de profissões */}
               <div>
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2 block">
+                <label className="text-sm font-medium text-foreground/90 mb-2 block">
                   Filtrar por Profissão (deixe vazio para todos):
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -462,8 +462,8 @@ export default function AdminDashboard() {
                       onClick={() => toggleProfession(profession)}
                       className={`${
                         selectedProfessions.includes(profession)
-                          ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                          : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                          ? "border-primary bg-primary/20 text-primary"
+                          : "border-border text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       {profession}
@@ -478,7 +478,7 @@ export default function AdminDashboard() {
                     variant="ghost"
                     size="sm"
                     onClick={() => setSelectedProfessions([])}
-                    className="mt-2 text-slate-500 text-xs"
+                    className="mt-2 text-muted-foreground text-xs"
                   >
                     Limpar seleção
                   </Button>
@@ -487,7 +487,7 @@ export default function AdminDashboard() {
 
               {/* Tipo de exportação */}
               <div>
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2 block">
+                <label className="text-sm font-medium text-foreground/90 mb-2 block">
                   Tipo de contato:
                 </label>
                 <div className="flex gap-2">
@@ -497,8 +497,8 @@ export default function AdminDashboard() {
                     onClick={() => setExportType('email')}
                     className={`${
                       exportType === 'email'
-                        ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                        : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400"
+                        ? "border-primary bg-primary/20 text-primary"
+                        : "border-border text-muted-foreground"
                     }`}
                   >
                     <Mail className="h-4 w-4 mr-1" />
@@ -510,8 +510,8 @@ export default function AdminDashboard() {
                     onClick={() => setExportType('phone')}
                     className={`${
                       exportType === 'phone'
-                        ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                        : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400"
+                        ? "border-primary bg-primary/20 text-primary"
+                        : "border-border text-muted-foreground"
                     }`}
                   >
                     <Phone className="h-4 w-4 mr-1" />
@@ -523,8 +523,8 @@ export default function AdminDashboard() {
                     onClick={() => setExportType('both')}
                     className={`${
                       exportType === 'both'
-                        ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                        : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400"
+                        ? "border-primary bg-primary/20 text-primary"
+                        : "border-border text-muted-foreground"
                     }`}
                   >
                     Ambos
@@ -536,7 +536,7 @@ export default function AdminDashboard() {
               <Button
                 onClick={handleExportContacts}
                 disabled={isExporting}
-                className="bg-blue-600 hover:bg-blue-700 text-white"
+                className="bg-primary hover:bg-primary/90 text-primary-foreground"
               >
                 {isExporting ? (
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -548,10 +548,10 @@ export default function AdminDashboard() {
 
               {/* Resultados */}
               {exportedContacts && (
-                <div className="mt-4 border-t border-slate-200 dark:border-slate-800 pt-4">
+                <div className="mt-4 border-t border-border pt-4">
                   <div className="flex items-center justify-between mb-3">
-                    <p className="text-sm text-slate-600 dark:text-slate-300">
-                      <span className="font-semibold text-slate-900 dark:text-white">{exportedContacts.length}</span> contato(s) encontrado(s)
+                    <p className="text-sm text-muted-foreground">
+                      <span className="font-semibold text-foreground">{exportedContacts.length}</span> contato(s) encontrado(s)
                     </p>
                     <div className="flex gap-2">
                       {(exportType === 'email' || exportType === 'both') && (
@@ -559,10 +559,10 @@ export default function AdminDashboard() {
                           variant="outline"
                           size="sm"
                           onClick={() => copyToClipboard('emails')}
-                          className="border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                          className="border-border text-muted-foreground hover:text-foreground"
                         >
                           {copiedField === 'emails' ? (
-                            <Check className="h-4 w-4 mr-1 text-green-500" />
+                            <Check className="h-4 w-4 mr-1 text-success" />
                           ) : (
                             <Copy className="h-4 w-4 mr-1" />
                           )}
@@ -574,10 +574,10 @@ export default function AdminDashboard() {
                           variant="outline"
                           size="sm"
                           onClick={() => copyToClipboard('phones')}
-                          className="border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                          className="border-border text-muted-foreground hover:text-foreground"
                         >
                           {copiedField === 'phones' ? (
-                            <Check className="h-4 w-4 mr-1 text-green-500" />
+                            <Check className="h-4 w-4 mr-1 text-success" />
                           ) : (
                             <Copy className="h-4 w-4 mr-1" />
                           )}
@@ -588,10 +588,10 @@ export default function AdminDashboard() {
                         variant="outline"
                         size="sm"
                         onClick={() => copyToClipboard('all')}
-                        className="border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                        className="border-border text-muted-foreground hover:text-foreground"
                       >
                         {copiedField === 'all' ? (
-                          <Check className="h-4 w-4 mr-1 text-green-500" />
+                          <Check className="h-4 w-4 mr-1 text-success" />
                         ) : (
                           <Copy className="h-4 w-4 mr-1" />
                         )}
@@ -601,31 +601,31 @@ export default function AdminDashboard() {
                   </div>
                   
                   {/* Tabela de resultados */}
-                  <div className="max-h-60 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+                  <div className="max-h-60 overflow-y-auto border border-border rounded-lg">
                     <table className="w-full text-sm">
-                      <thead className="bg-slate-100 dark:bg-slate-800 sticky top-0">
+                      <thead className="bg-muted sticky top-0">
                         <tr>
-                          <th className="text-left p-2 text-slate-700 dark:text-slate-300 font-medium">Nome</th>
+                          <th className="text-left p-2 text-foreground/90 font-medium">Nome</th>
                           {(exportType === 'email' || exportType === 'both') && (
-                            <th className="text-left p-2 text-slate-700 dark:text-slate-300 font-medium">E-mail</th>
+                            <th className="text-left p-2 text-foreground/90 font-medium">E-mail</th>
                           )}
                           {(exportType === 'phone' || exportType === 'both') && (
-                            <th className="text-left p-2 text-slate-700 dark:text-slate-300 font-medium">Telefone</th>
+                            <th className="text-left p-2 text-foreground/90 font-medium">Telefone</th>
                           )}
-                          <th className="text-left p-2 text-slate-700 dark:text-slate-300 font-medium">Profissão</th>
+                          <th className="text-left p-2 text-foreground/90 font-medium">Profissão</th>
                         </tr>
                       </thead>
                       <tbody>
                         {exportedContacts.map((contact, idx) => (
-                          <tr key={idx} className="border-t border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                            <td className="p-2 text-slate-600 dark:text-slate-400">{contact.name || '-'}</td>
+                          <tr key={idx} className="border-t border-border hover:bg-muted/50">
+                            <td className="p-2 text-muted-foreground">{contact.name || '-'}</td>
                             {(exportType === 'email' || exportType === 'both') && (
-                              <td className="p-2 text-slate-600 dark:text-slate-400">{contact.email || '-'}</td>
+                              <td className="p-2 text-muted-foreground">{contact.email || '-'}</td>
                             )}
                             {(exportType === 'phone' || exportType === 'both') && (
-                              <td className="p-2 text-slate-600 dark:text-slate-400">{contact.phone || '-'}</td>
+                              <td className="p-2 text-muted-foreground">{contact.phone || '-'}</td>
                             )}
-                            <td className="p-2 text-slate-600 dark:text-slate-400">{contact.profession || '-'}</td>
+                            <td className="p-2 text-muted-foreground">{contact.profession || '-'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -639,17 +639,17 @@ export default function AdminDashboard() {
 
         {/* Users Section Title */}
         <div className="flex items-center gap-2 mb-6">
-          <Users className="h-6 w-6 text-blue-500" />
-          <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+          <Users className="h-6 w-6 text-primary" />
+          <h2 className="text-xl font-semibold text-foreground">
             Usuários Cadastrados ({users.length})
           </h2>
         </div>
 
         {/* Users Grid */}
         {users.length === 0 ? (
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="bg-card border-border">
             <CardContent className="flex items-center justify-center py-12">
-              <p className="text-slate-500">Nenhum usuário encontrado</p>
+              <p className="text-muted-foreground">Nenhum usuário encontrado</p>
             </CardContent>
           </Card>
         ) : (
@@ -659,14 +659,14 @@ export default function AdminDashboard() {
               return (
               <Card 
                 key={user.id} 
-                className={`bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 transition-all hover:shadow-lg ${
-                  user.isBlocked ? "opacity-75 border-red-500/30" : ""
+                className={`bg-card border-border transition-all hover:shadow-lg ${
+                  user.isBlocked ? "opacity-75 border-destructive/30" : ""
                 }`}
               >
                 {/* Header: Avatar e Nome */}
                 <CardHeader className="pb-3">
                   <div className={CARD_ENTITY_HEADER_ROW_CLASS}>
-                    <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center overflow-hidden flex-shrink-0">
+                    <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center overflow-hidden flex-shrink-0">
                       {user.avatarUrl || user.image ? (
                         <img 
                           src={user.avatarUrl || user.image || ""} 
@@ -674,19 +674,19 @@ export default function AdminDashboard() {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <UserIcon className="h-6 w-6 text-slate-500" />
+                        <UserIcon className="h-6 w-6 text-muted-foreground" />
                       )}
                     </div>
                     <div className={CARD_ENTITY_TEXT_COLUMN_CLASS}>
                       <CardTitle
                         className={cn(
                           CARD_ENTITY_NAME_CLASS,
-                          "text-base text-slate-900 dark:text-slate-100",
+                          "text-base text-foreground",
                         )}
                       >
                         {user.name || "Sem nome"}
                       </CardTitle>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 break-words">
+                      <p className="text-xs text-muted-foreground line-clamp-1 break-words">
                         {user.profession || "Profissão não informada"}
                       </p>
                     </div>
@@ -696,22 +696,22 @@ export default function AdminDashboard() {
                 {/* Body: Email, Telefone, Role e Status */}
                 <CardContent className="pb-3 space-y-2">
                   {/* Email */}
-                  <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-                    <Mail className="h-3 w-3 text-slate-500 flex-shrink-0" />
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Mail className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                     <span className="truncate" title={user.email || ""}>
                       {user.email || "-"}
                     </span>
                   </div>
 
                   {/* Telefone */}
-                  <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-                    <Phone className="h-3 w-3 text-slate-500 flex-shrink-0" />
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Phone className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                     <span className="truncate" title={user.phone || ""}>
                       {user.phone || "Não informado"}
                     </span>
                   </div>
 
-                  <div className="text-xs text-slate-500 dark:text-slate-400 space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                  <div className="text-xs text-muted-foreground space-y-0.5 pt-1 border-t border-border">
                     <p>Entrada: {formatAdminDateTime(user.createdAt)}</p>
                     <p>Evoluções: {user.totalEvolutions ?? 0}</p>
                     <p>Último uso: {formatAdminDateTime(user.lastActiveAt)}</p>
@@ -719,7 +719,7 @@ export default function AdminDashboard() {
 
                   {/* Conselho */}
                   {user.councilType && user.councilNumber && (
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-muted-foreground">
                       {user.councilType} {user.councilNumber}
                     </p>
                   )}
@@ -731,8 +731,8 @@ export default function AdminDashboard() {
                       variant={user.role === "ADMIN" ? "default" : "secondary"}
                       className={`${
                         user.role === "ADMIN"
-                          ? "border border-green-500/30 bg-green-500/20 text-green-400 hover:bg-green-500/30"
-                          : "bg-slate-200/50 dark:bg-slate-700/50 text-slate-600 dark:text-slate-400 border border-slate-300/30 dark:border-slate-600/30"
+                          ? "border border-success/30 bg-success/20 text-success hover:bg-success/30"
+                          : "border-border bg-muted/50 text-muted-foreground"
                       }`}
                     >
                       {user.role === "ADMIN" ? (
@@ -748,8 +748,8 @@ export default function AdminDashboard() {
                       variant={user.isBlocked ? "destructive" : "default"}
                       className={`${
                         user.isBlocked
-                          ? "bg-red-500/20 text-red-400 border border-red-500/30"
-                          : "bg-green-500/20 text-green-400 border border-green-500/30"
+                          ? "bg-destructive/20 text-destructive border border-destructive/30"
+                          : "bg-success/20 text-success border border-success/30"
                       }`}
                     >
                       {user.isBlocked ? (
@@ -770,10 +770,10 @@ export default function AdminDashboard() {
                       variant="secondary"
                       className={
                         billingPlan === "PRO"
-                          ? "border border-green-500/40 bg-green-500/20 text-green-700 dark:text-green-300"
+                          ? "border border-success/40 bg-success/20 text-success"
                           : billingPlan === "STARTER"
-                            ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
-                            : "bg-slate-200/80 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300 border border-slate-300/50 dark:border-slate-600/50"
+                            ? "border border-success/40 bg-success/20 text-success"
+                            : "border-border bg-muted text-foreground/90"
                       }
                     >
                       {billingPlan === "PRO" ? (
@@ -787,7 +787,7 @@ export default function AdminDashboard() {
                     </Badge>
 
                     {user.isInfluencer && (
-                      <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/40">
+                      <Badge className="bg-success/20 text-success border border-success/40">
                         <Megaphone className="h-3 w-3 mr-1" />
                         Influencer
                       </Badge>
@@ -795,13 +795,13 @@ export default function AdminDashboard() {
                   </div>
 
                   {/* Data de cadastro */}
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted-foreground">
                     Cadastrado em {formatDate(user.createdAt)}
                   </p>
                 </CardContent>
 
                 {/* Footer: Ações */}
-                <CardFooter className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-2">
+                <CardFooter className="pt-3 border-t border-border flex flex-wrap gap-2">
                   {/* Botão Bloquear/Liberar */}
                   {user.isBlocked ? (
                     <Button
@@ -809,7 +809,7 @@ export default function AdminDashboard() {
                       size="sm"
                       onClick={() => handleToggleBlock(user.id, user.isBlocked, user.name)}
                       disabled={togglingBlockId === user.id}
-                      className="flex-1 border-green-500/30 text-green-400 hover:text-green-300 hover:bg-green-500/10"
+                      className="flex-1 border-success/30 text-success hover:bg-success/10 hover:text-success"
                     >
                       {togglingBlockId === user.id ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -826,7 +826,7 @@ export default function AdminDashboard() {
                       size="sm"
                       onClick={() => handleToggleBlock(user.id, user.isBlocked, user.name)}
                       disabled={togglingBlockId === user.id || user.role === "ADMIN"}
-                      className="flex-1 border-red-500/30 text-red-400 hover:text-red-300 hover:bg-red-500/10 disabled:opacity-50"
+                      className="flex-1 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
                       title={user.role === "ADMIN" ? "Não é possível bloquear administradores" : ""}
                     >
                       {togglingBlockId === user.id ? (
@@ -848,8 +848,8 @@ export default function AdminDashboard() {
                     disabled={updatingRoleId === user.id}
                     className={`${
                       user.role === "ADMIN"
-                        ? "border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
-                        : "border-green-500/30 text-green-600 hover:bg-green-500/10 hover:text-green-700 dark:text-green-400 dark:hover:text-green-300"
+                        ? "border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                        : "border-success/30 text-success hover:bg-success/10 hover:text-success"
                     }`}
                   >
                     {updatingRoleId === user.id ? (
@@ -869,8 +869,8 @@ export default function AdminDashboard() {
                       disabled={togglingInfluencerId === user.id}
                       className={
                         user.isInfluencer
-                          ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
-                          : "border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-400"
+                          ? "border-success/40 text-success hover:bg-success/10"
+                          : "border-border text-muted-foreground"
                       }
                     >
                       {togglingInfluencerId === user.id ? (
@@ -889,7 +889,7 @@ export default function AdminDashboard() {
                     size="sm"
                     onClick={() => handleDeleteUser(user.id, user.name)}
                     disabled={deletingId === user.id}
-                    className="border-red-500/30 text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                    className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
                   >
                     {deletingId === user.id ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

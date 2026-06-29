@@ -1,5 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 export type ExamAttachment = {
   uri: string;
@@ -17,6 +20,8 @@ type Props = {
 };
 
 export function ExamAttachmentPicker({ value, onChange, disabled }: Props) {
+  const styles = useThemedStyles(createStyles);
+
   async function pickExam() {
     if (disabled || value.length >= MAX_EXAMS) return;
     const result = await DocumentPicker.getDocumentAsync({
@@ -70,27 +75,31 @@ export function ExamAttachmentPicker({ value, onChange, disabled }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { gap: 8 },
-  label: { color: "#cbd5e1", fontWeight: "700", fontSize: 13 },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    backgroundColor: "#111827",
-    borderRadius: 8,
-    padding: 10,
-  },
-  fileName: { flex: 1, color: "#e2e8f0", fontSize: 13 },
-  remove: { color: "#fca5a5", fontWeight: "600", fontSize: 12 },
-  btn: {
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#475569",
-    padding: 12,
-    alignItems: "center",
-  },
-  btnDisabled: { opacity: 0.5 },
-  btnText: { color: "#cbd5e1", fontWeight: "600", fontSize: 13 },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    wrap: { gap: 8 },
+    label: { color: t.mutedForeground, fontWeight: "700" as const, fontSize: 13 },
+    row: {
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      justifyContent: "space-between" as const,
+      gap: 8,
+      backgroundColor: t.background,
+      borderRadius: 8,
+      padding: 10,
+    },
+    fileName: { flex: 1, color: t.foreground, fontSize: 13 },
+    remove: { color: t.destructive, fontWeight: "600" as const, fontSize: 12 },
+    btn: {
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 12,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    btnDisabled: { opacity: 0.5 },
+    btnText: { color: t.foreground, fontWeight: "600" as const, fontSize: 13 },
+  };
+}

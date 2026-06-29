@@ -153,11 +153,11 @@ export function AgendaAppointmentFinanceFab({
       </Button>
 
       {showMenu && !pendingAction && (
-        <div className="flex min-w-0 w-full max-w-full flex-col gap-1 rounded-md border border-slate-300 bg-white p-1 shadow-lg dark:border-slate-300 dark:bg-white">
+        <div className="flex min-w-0 w-full max-w-full flex-col gap-1 rounded-md border border-border bg-white p-1 shadow-lg dark:border-border dark:bg-white">
           {canRegisterIncome && (
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-slate-900 hover:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-100"
+              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted dark:text-foreground dark:hover:bg-muted"
               disabled={acting}
               onClick={() => startAction("register_income")}
             >
@@ -169,7 +169,7 @@ export function AgendaAppointmentFinanceFab({
             <>
               <button
                 type="button"
-                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-slate-900 hover:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-100"
+                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted dark:text-foreground dark:hover:bg-muted"
                 disabled={acting}
                 onClick={() => startAction("single_sale")}
               >
@@ -178,7 +178,7 @@ export function AgendaAppointmentFinanceFab({
               </button>
               <button
                 type="button"
-                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-slate-900 hover:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-100"
+                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted dark:text-foreground dark:hover:bg-muted"
                 disabled={acting}
                 onClick={() => startAction("package_sale")}
               >
@@ -188,7 +188,7 @@ export function AgendaAppointmentFinanceFab({
             </>
           )}
           {!canRegisterIncome && !canSell && (
-            <p className="max-w-full px-2 py-1 text-[10px] text-slate-600 dark:text-slate-700">
+            <p className="max-w-full px-2 py-1 text-[10px] text-muted-foreground dark:text-foreground/90">
               {hasFinanceIncome
                 ? "Receita já registrada."
                 : "Edite a marcação e selecione o serviço do catálogo."}
@@ -199,10 +199,10 @@ export function AgendaAppointmentFinanceFab({
 
       {showMenu && pendingAction && (
         <div
-          className="min-w-0 w-full max-w-full space-y-2 rounded-md border border-slate-300 bg-white p-2 shadow-lg dark:border-slate-300 dark:bg-white"
+          className="min-w-0 w-full max-w-full space-y-2 rounded-md border border-border bg-white p-2 shadow-lg dark:border-border dark:bg-white"
           onClick={(e) => e.stopPropagation()}
         >
-          <p className="text-[11px] font-medium text-slate-900 dark:text-slate-900">
+          <p className="text-[11px] font-medium text-foreground dark:text-foreground">
             {pendingAction === "register_income" && "Entrada no caixa"}
             {pendingAction === "single_sale" && "Venda avulsa"}
             {pendingAction === "package_sale" && "Vender pacote"}

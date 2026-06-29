@@ -17,12 +17,12 @@ export function PlanPriceDisplay({
   if (!discountPercent || discountPercent <= 0) {
     return (
       <div className="mt-4">
-        <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+        <span className="text-3xl font-bold text-foreground">
           R$ {perMonthPrice}
         </span>
-        <span className="ml-1 text-sm text-slate-500 dark:text-slate-400">/mês</span>
+        <span className="ml-1 text-sm text-muted-foreground">/mês</span>
         {isAnnual && annualTotalPrice ? (
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             Cobrado anualmente: R$ {annualTotalPrice}
           </p>
         ) : null}
@@ -39,23 +39,23 @@ export function PlanPriceDisplay({
   return (
     <div className="mt-4 space-y-1">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="text-xl font-medium text-slate-600 line-through dark:text-slate-400">
+        <span className="text-xl font-medium text-muted-foreground line-through dark:text-muted-foreground">
           R$ {monthlyPreview.original}
         </span>
-        <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+        <span className="text-3xl font-bold text-foreground">
           R$ {monthlyPreview.discounted}
         </span>
-        <span className="text-sm text-slate-500 dark:text-slate-400">/mês</span>
-        <span className="text-sm font-semibold text-green-600 dark:text-green-400">
+        <span className="text-sm text-muted-foreground">/mês</span>
+        <span className="text-sm font-semibold text-success">
           {discountPercent}%
         </span>
       </div>
       {annualPreview ? (
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          <span className="text-slate-600 line-through dark:text-slate-400">
+        <p className="text-xs text-muted-foreground">
+          <span className="text-muted-foreground line-through dark:text-muted-foreground">
             Cobrado anualmente: R$ {annualPreview.original}
           </span>{" "}
-          <span className="font-semibold text-slate-900 dark:text-slate-100">
+          <span className="font-semibold text-foreground">
             R$ {annualPreview.discounted}
           </span>
         </p>

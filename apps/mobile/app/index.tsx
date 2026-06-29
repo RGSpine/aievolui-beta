@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
 import { Redirect } from "expo-router";
 import { getAccessToken } from "@/lib/auth";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/config";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 const missingSupabaseEnv = !SUPABASE_URL || !SUPABASE_ANON_KEY;
 const configError = missingSupabaseEnv
@@ -10,6 +12,7 @@ const configError = missingSupabaseEnv
   : null;
 
 export default function Index() {
+  const styles = useThemedStyles(createStyles);
   const [token, setToken] = useState<string | null | undefined>(
     configError ? null : undefined,
   );
@@ -38,7 +41,7 @@ export default function Index() {
   if (token === undefined) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={styles.loaderColor.color} />
       </View>
     );
   }
@@ -50,23 +53,26 @@ export default function Index() {
   return <Redirect href="/login" />;
 }
 
-const styles = StyleSheet.create({
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-    backgroundColor: "#0f172a",
-  },
-  errorTitle: {
-    color: "#fca5a5",
-    fontSize: 16,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  errorText: {
-    color: "#e2e8f0",
-    fontSize: 14,
-    textAlign: "center",
-  },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    loaderColor: { color: t.primary },
+    center: {
+      flex: 1,
+      justifyContent: "center" as const,
+      alignItems: "center" as const,
+      padding: 24,
+      backgroundColor: t.background,
+    },
+    errorTitle: {
+      color: t.destructive,
+      fontSize: 16,
+      fontWeight: "600" as const,
+      marginBottom: 8,
+    },
+    errorText: {
+      color: t.foreground,
+      fontSize: 14,
+      textAlign: "center" as const,
+    },
+  };
+}

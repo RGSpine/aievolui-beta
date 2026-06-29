@@ -5,27 +5,27 @@ import { ArrowLeft } from "lucide-react";
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8 px-4">
+    <div className="min-h-screen bg-background py-8 px-4">
       <div className="max-w-4xl mx-auto">
         {/* Header com botão voltar */}
         <div className="mb-8">
           <Link
             href="/register"
-            className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-6"
+            className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors mb-6"
           >
             <ArrowLeft className="h-4 w-4" />
             Voltar ao Cadastro
           </Link>
           
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">
+          <h1 className="text-3xl font-bold text-foreground mb-2">
             Termos de Uso
           </h1>
-          <p className="text-slate-600 dark:text-slate-400">
+          <p className="text-muted-foreground">
             Última atualização: 28 de maio de 2026
           </p>
-          <p className="text-sm text-slate-500 dark:text-slate-500 mt-3">
+          <p className="text-sm text-muted-foreground mt-3">
             O tratamento de dados pessoais está descrito na{" "}
-            <Link href="/privacidade" className="text-blue-500 hover:underline">
+            <Link href="/privacidade" className="text-primary hover:underline">
               Política de Privacidade
             </Link>
             , incluindo a integração opcional com Google Agenda e Google Drive.
@@ -33,17 +33,17 @@ export default function TermsPage() {
         </div>
 
         {/* Conteúdo dos Termos */}
-        <div className="bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-6 text-slate-700 dark:text-slate-300">
+        <div className="bg-card border border-border rounded-xl p-6 md:p-8 space-y-6 text-foreground/90">
           
           {/* 1. Aceitação dos Termos */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               1. Aceitação dos Termos
             </h2>
             <p className="mb-3">
               Ao acessar e utilizar a plataforma AI.Evolui (&quot;Plataforma&quot;), você
               (&quot;Usuário&quot; ou &quot;Profissional de Saúde&quot;) concorda com estes Termos de Uso e com a{" "}
-              <Link href="/privacidade" className="text-blue-500 hover:underline">
+              <Link href="/privacidade" className="text-primary hover:underline">
                 Política de Privacidade
               </Link>
               . Caso não concorde, não deverá utilizar nossos serviços.
@@ -56,7 +56,7 @@ export default function TermsPage() {
 
           {/* 2. Definições */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               2. Definições
             </h2>
             <ul className="list-disc list-inside space-y-2 ml-2">
@@ -71,14 +71,14 @@ export default function TermsPage() {
 
           {/* 3. Integrações opcionais (Google) */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               3. Integrações opcionais (Google)
             </h2>
             <p className="mb-3">
               Funcionalidades de sincronização com Google Agenda e armazenamento de PDFs no Google Drive são{" "}
               <strong>opcionais</strong> e só são ativadas quando o profissional clica em &quot;Conectar Google&quot;.
               O detalhe dos dados tratados, escopos OAuth, revogação e conformidade com a política Google está na{" "}
-              <Link href="/privacidade#integracao-google" className="text-blue-500 hover:underline">
+              <Link href="/privacidade#integracao-google" className="text-primary hover:underline">
                 seção Integração Google da Política de Privacidade
               </Link>
               .
@@ -87,16 +87,16 @@ export default function TermsPage() {
 
           {/* 4. Proteção de Dados dos Pacientes */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               4. Proteção de Dados dos Pacientes (LGPD)
             </h2>
             <p className="mb-3">
               A AI.Evolui está comprometida com a proteção de dados pessoais em conformidade com a 
               Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018 - LGPD) e demais regulamentações aplicáveis.
             </p>
-            <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-4 mb-3">
-              <p className="text-green-400 font-medium mb-2">Compromisso de Proteção:</p>
-              <ul className="list-disc list-inside space-y-1 text-green-300">
+            <div className="bg-success/10 border border-success/30 rounded-lg p-4 mb-3">
+              <p className="text-success font-medium mb-2">Compromisso de Proteção:</p>
+              <ul className="list-disc list-inside space-y-1 text-success">
                 <li>Os dados de pacientes inseridos na plataforma são de responsabilidade exclusiva do Usuário.</li>
                 <li>A AI.Evolui <strong>NÃO</strong> acessa, compartilha ou comercializa dados clínicos de pacientes.</li>
                 <li>Os dados de pacientes são processados de forma volátil pela IA e não são armazenados permanentemente 
@@ -114,7 +114,7 @@ export default function TermsPage() {
 
           {/* 5. Dados do Profissional */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               5. Coleta e Uso de Dados do Profissional
             </h2>
             <p className="mb-3">
@@ -131,15 +131,15 @@ export default function TermsPage() {
 
           {/* 6. Comunicações e Marketing */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               6. Comunicações e Marketing
             </h2>
-            <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 mb-3">
-              <p className="text-blue-400 font-medium mb-2">Consentimento para Comunicações:</p>
-              <p className="text-blue-300">
+            <div className="bg-primary/10 border border-primary/30 rounded-lg p-4 mb-3">
+              <p className="text-primary font-medium mb-2">Consentimento para Comunicações:</p>
+              <p className="text-primary">
                 Ao aceitar estes termos, o Usuário autoriza expressamente a AI.Evolui a:
               </p>
-              <ul className="list-disc list-inside space-y-1 text-blue-300 mt-2">
+              <ul className="list-disc list-inside space-y-1 text-primary mt-2">
                 <li>Enviar comunicações por e-mail e/ou telefone (SMS, WhatsApp) sobre o serviço;</li>
                 <li>Enviar informações sobre novidades, atualizações e novas funcionalidades;</li>
                 <li>Enviar ofertas, promoções e comunicações de marketing relacionadas à plataforma;</li>
@@ -151,7 +151,7 @@ export default function TermsPage() {
               entrando em contato através do e-mail suporte@aievolui.com.br ou utilizando o link de 
               descadastramento presente nas comunicações.
             </p>
-            <p className="text-slate-600 dark:text-slate-400 text-sm">
+            <p className="text-muted-foreground text-sm">
               <strong>Nota:</strong> Comunicações essenciais ao funcionamento do serviço (alertas de segurança, 
               atualizações de termos, informações sobre a conta) continuarão sendo enviadas independentemente 
               da opção de marketing.
@@ -160,7 +160,7 @@ export default function TermsPage() {
 
           {/* 7. Compartilhamento de Dados */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               7. Compartilhamento de Dados
             </h2>
             <p className="mb-3">
@@ -173,7 +173,7 @@ export default function TermsPage() {
               <li>Parceiros comerciais para fins de marketing e ofertas relevantes ao seu segmento profissional, 
               limitando-se a dados de contato e profissão.</li>
             </ul>
-            <p className="text-sm text-green-600 dark:text-green-400">
+            <p className="text-sm text-success">
               <strong>Importante:</strong> Em nenhuma hipótese os dados de pacientes serão compartilhados 
               com terceiros, exceto por determinação legal expressa.
             </p>
@@ -181,7 +181,7 @@ export default function TermsPage() {
 
           {/* 8. Segurança */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               8. Segurança dos Dados
             </h2>
             <p className="mb-3">
@@ -199,13 +199,13 @@ export default function TermsPage() {
 
           {/* 9. Direitos do Titular */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               9. Direitos do Titular dos Dados
             </h2>
             <p className="mb-3">
               Conforme a LGPD, o Usuário possui direitos em relação aos seus dados pessoais. Detalhes e contato
               para exercício:{" "}
-              <Link href="/privacidade" className="text-blue-500 hover:underline">
+              <Link href="/privacidade" className="text-primary hover:underline">
                 Política de Privacidade
               </Link>
               .
@@ -214,7 +214,7 @@ export default function TermsPage() {
 
           {/* 10. Responsabilidades do Usuário */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               10. Responsabilidades do Usuário
             </h2>
             <ul className="list-disc list-inside space-y-2 ml-2">
@@ -228,7 +228,7 @@ export default function TermsPage() {
 
           {/* 11. Limitação de Responsabilidade */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               11. Limitação de Responsabilidade
             </h2>
             <p className="mb-3">
@@ -243,7 +243,7 @@ export default function TermsPage() {
 
           {/* 12. Alterações nos Termos */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               12. Alterações nos Termos
             </h2>
             <p>
@@ -255,7 +255,7 @@ export default function TermsPage() {
 
           {/* 13. Contato */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               13. Contato
             </h2>
             <p className="mb-3">
@@ -263,15 +263,15 @@ export default function TermsPage() {
               proteção de dados, entre em contato:
             </p>
             <ul className="space-y-1 ml-2">
-              <li><strong>E-mail geral:</strong> <span className="text-blue-400">contato@aievolui.com.br</span></li>
-              <li><strong>Privacidade e dados:</strong> <span className="text-blue-400">privacidade@aievolui.com.br</span></li>
-              <li><strong>Suporte:</strong> <span className="text-blue-400">suporte@aievolui.com.br</span></li>
+              <li><strong>E-mail geral:</strong> <span className="text-primary">contato@aievolui.com.br</span></li>
+              <li><strong>Privacidade e dados:</strong> <span className="text-primary">privacidade@aievolui.com.br</span></li>
+              <li><strong>Suporte:</strong> <span className="text-primary">suporte@aievolui.com.br</span></li>
             </ul>
           </section>
 
           {/* 14. Foro */}
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               14. Foro
             </h2>
             <p>
@@ -286,13 +286,13 @@ export default function TermsPage() {
         <div className="mt-8 flex flex-wrap gap-4 justify-center">
           <Link
             href="/privacidade"
-            className="inline-flex items-center gap-2 border border-slate-300 dark:border-slate-600 px-6 py-3 rounded-lg font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-2 border border-border px-6 py-3 rounded-lg font-medium transition-colors hover:bg-muted"
           >
             Política de Privacidade
           </Link>
           <Link
             href="/register"
-            className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium transition-colors"
+            className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-6 py-3 rounded-lg font-medium transition-colors"
           >
             <ArrowLeft className="h-4 w-4" />
             Voltar ao Cadastro

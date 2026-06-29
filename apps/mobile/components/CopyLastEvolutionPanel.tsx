@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { ApiClientError, fetchLastEvolutionCopy, type EvolutionCopyDraft } from "@/lib/api-client";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 type Props = {
   patientId: string | null;
@@ -9,6 +13,8 @@ type Props = {
 };
 
 export function CopyLastEvolutionPanel({ patientId, autoApply = false, onApply }: Props) {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<EvolutionCopyDraft | null>(null);
   const [applied, setApplied] = useState(false);
@@ -46,7 +52,7 @@ export function CopyLastEvolutionPanel({ patientId, autoApply = false, onApply }
   if (loading) {
     return (
       <View style={styles.wrap}>
-        <ActivityIndicator color="#a78bfa" />
+        <ActivityIndicator color={theme.primary} />
       </View>
     );
   }
@@ -85,26 +91,30 @@ export function CopyLastEvolutionPanel({ patientId, autoApply = false, onApply }
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    backgroundColor: "#2e1065",
-    borderRadius: 10,
-    padding: 12,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: "#5b21b6",
-  },
-  title: { color: "#e9d5ff", fontWeight: "700", fontSize: 14 },
-  meta: { color: "#c4b5fd", fontSize: 12 },
-  preview: { color: "#ddd6fe", fontSize: 13, lineHeight: 18 },
-  btn: {
-    marginTop: 4,
-    backgroundColor: "#7c3aed",
-    borderRadius: 8,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  btnText: { color: "#fff", fontWeight: "700", fontSize: 13 },
-  applied: { color: "#bbf7d0", fontSize: 12, fontWeight: "600" },
-  error: { color: "#fca5a5", fontSize: 12 },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    wrap: {
+      backgroundColor: `${t.primary}20`,
+      borderRadius: 10,
+      padding: 12,
+      gap: 6,
+      borderWidth: 1,
+      borderColor: t.primary,
+    },
+    title: { color: t.foreground, fontWeight: "700" as const, fontSize: 14 },
+    meta: { color: t.clinical, fontSize: 12 },
+    preview: { color: t.mutedForeground, fontSize: 13, lineHeight: 18 },
+    btn: {
+      marginTop: 4,
+      backgroundColor: t.primary,
+      borderRadius: 8,
+      paddingVertical: 10,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    btnText: { color: t.primaryForeground, fontWeight: "700" as const, fontSize: 13 },
+    applied: { color: t.success, fontSize: 12, fontWeight: "600" as const },
+    error: { color: t.destructive, fontSize: 12 },
+  };
+}

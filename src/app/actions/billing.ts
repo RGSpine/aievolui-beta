@@ -262,7 +262,7 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
     console.error("[getDashboardData]", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Erro ao carregar dados do dashboard.",
+      error: error instanceof Error ? error.message : "Erro ao carregar dados do Menu Principal.",
     };
   }
 }

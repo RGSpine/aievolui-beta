@@ -2,14 +2,10 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-/**
- * Relevo visível: borda mais espessa + contraste explícito com o fundo da página
- * + sombras em camadas (sem vidro). REVERTER: `rounded-xl border py-6 shadow-sm`.
- */
+/** Clinical Calm — card grouped surface (HIG/M3 elevation leve) */
 const UI_DEPTH_CARD =
-  "relative z-0 border-2 border-slate-300 dark:border-slate-500 " +
-  "shadow-[inset_0_1px_0_0_rgba(255,255,255,0.55),0_0_0_1px_rgba(15,23,42,0.06),0_8px_20px_-6px_rgba(15,23,42,0.14),0_18px_44px_-14px_rgba(15,23,42,0.12)] " +
-  "dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.14),0_0_0_1px_rgba(0,0,0,0.55),0_10px_28px_-6px_rgba(0,0,0,0.55),0_28px_56px_-16px_rgba(0,0,0,0.42)]"
+  "border border-border shadow-[var(--shadow-elevation-1)] " +
+  "transition-shadow duration-200 hover:shadow-[var(--shadow-elevation-2)]"
 
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (

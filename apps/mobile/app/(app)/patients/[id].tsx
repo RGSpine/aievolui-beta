@@ -12,6 +12,10 @@ import { router, useLocalSearchParams, type Href } from "expo-router";
 import { PatientExamFolder } from "@/components/PatientExamFolder";
 import { ApiClientError, fetchPatientDetail, type PatientDetail } from "@/lib/api-client";
 import { getAccessToken } from "@/lib/auth";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -20,6 +24,8 @@ function formatDate(iso: string | null): string {
 }
 
 export default function PatientDetailScreen() {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const { id } = useLocalSearchParams<{ id: string }>();
   const [patient, setPatient] = useState<PatientDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,7 +62,7 @@ export default function PatientDetailScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
   }
@@ -163,40 +169,56 @@ export default function PatientDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f8fafc" },
-  content: { padding: 16, gap: 12, paddingBottom: 32 },
-  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 },
-  title: { fontSize: 22, fontWeight: "800", color: "#0f172a" },
-  meta: { fontSize: 14, color: "#64748b" },
-  card: {
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 14,
-    gap: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#e2e8f0",
-  },
-  cardTitle: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase" },
-  body: { fontSize: 15, color: "#334155", lineHeight: 22 },
-  bullet: { fontSize: 14, color: "#334155", lineHeight: 20 },
-  evoRow: { gap: 4, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#f1f5f9" },
-  evoDate: { fontSize: 12, fontWeight: "700", color: "#64748b" },
-  evoPreview: { fontSize: 14, color: "#334155" },
-  primaryBtn: {
-    backgroundColor: "#2563eb",
-    borderRadius: 10,
-    padding: 16,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  primaryBtnText: { color: "#fff", fontWeight: "700", textAlign: "center" },
-  secondaryBtn: {
-    backgroundColor: "#7c3aed",
-    borderRadius: 10,
-    padding: 16,
-    alignItems: "center",
-  },
-  secondaryBtnText: { color: "#fff", fontWeight: "700", textAlign: "center" },
-  error: { color: "#b91c1c", textAlign: "center" },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    container: { flex: 1, backgroundColor: t.background },
+    content: { padding: 16, gap: 12, paddingBottom: 32 },
+    center: { flex: 1, justifyContent: "center" as const, alignItems: "center" as const, padding: 24 },
+    title: { fontSize: 22, fontWeight: "800" as const, color: t.foreground },
+    meta: { fontSize: 14, color: t.mutedForeground },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 12,
+      padding: 14,
+      gap: 8,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+    },
+    cardTitle: {
+      fontSize: 13,
+      fontWeight: "700" as const,
+      color: t.mutedForeground,
+      textTransform: "uppercase" as const,
+    },
+    body: { fontSize: 15, color: t.foreground, lineHeight: 22 },
+    bullet: { fontSize: 14, color: t.foreground, lineHeight: 20 },
+    evoRow: {
+      gap: 4,
+      paddingVertical: 8,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.border,
+    },
+    evoDate: { fontSize: 12, fontWeight: "700" as const, color: t.mutedForeground },
+    evoPreview: { fontSize: 14, color: t.foreground },
+    primaryBtn: {
+      backgroundColor: t.primary,
+      borderRadius: 10,
+      padding: 16,
+      alignItems: "center" as const,
+      marginTop: 8,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    primaryBtnText: { color: t.primaryForeground, fontWeight: "700" as const, textAlign: "center" as const },
+    secondaryBtn: {
+      backgroundColor: t.clinical,
+      borderRadius: 10,
+      padding: 16,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    secondaryBtnText: { color: t.primaryForeground, fontWeight: "700" as const, textAlign: "center" as const },
+    error: { color: t.destructive, textAlign: "center" as const },
+  };
+}

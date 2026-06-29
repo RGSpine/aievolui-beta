@@ -96,23 +96,23 @@ export function PushNotificationPrompt() {
     >
       <div
         className={cn(
-          "pointer-events-auto w-full max-w-xl overflow-hidden rounded-2xl border shadow-xl",
-          "border-indigo-200/80 bg-gradient-to-br from-white via-indigo-50/90 to-slate-50",
-          "dark:border-indigo-900/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-950",
+          "pointer-events-auto w-full max-w-xl overflow-hidden rounded-2xl border shadow-[var(--shadow-elevation-3)]",
+          "border-clinical/30 bg-gradient-to-br from-card via-clinical/10 to-muted",
+          "dark:border-clinical/40 dark:from-card dark:via-clinical/15 dark:to-background",
         )}
       >
         <div className="flex items-start gap-3 p-4 sm:gap-4 sm:p-5">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 sm:h-14 sm:w-14">
-            <Bell className="h-6 w-6 text-indigo-600 dark:text-indigo-400" aria-hidden />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-clinical/30 bg-clinical/15 sm:h-14 sm:w-14">
+            <Bell className="h-6 w-6 text-clinical" aria-hidden />
           </div>
 
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <p className="text-sm font-semibold text-foreground">
                   {iosNeedsInstall ? "Instale o app para lembretes" : "Ativar lembretes push"}
                 </p>
-                <p className="mt-0.5 text-xs leading-snug text-slate-600 dark:text-slate-400">
+                <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
                   {iosNeedsInstall
                     ? "No iPhone, adicione o AI.Evolui à tela inicial antes de ativar notificações de agenda e pontos de ação."
                     : "Pontos de ação das evoluções e consultas da agenda — lembretes 24h e 1h antes."}
@@ -121,7 +121,7 @@ export function PushNotificationPrompt() {
               <button
                 type="button"
                 onClick={dismiss}
-                className="min-touch flex shrink-0 items-center justify-center rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="min-touch flex shrink-0 items-center justify-center rounded-lg p-1 text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                 aria-label="Fechar aviso de notificações"
               >
                 <X className="h-4 w-4" />
@@ -133,7 +133,7 @@ export function PushNotificationPrompt() {
                 <Button
                   type="button"
                   size="sm"
-                  className="min-touch-inline gap-1.5 bg-indigo-600 font-semibold text-white hover:bg-indigo-700"
+                  className="min-touch-inline gap-1.5 bg-clinical font-semibold text-clinical-foreground hover:bg-clinical/90"
                   asChild
                 >
                   <Link href={IPHONE_TUTORIAL_HREF}>
@@ -148,7 +148,7 @@ export function PushNotificationPrompt() {
                     size="sm"
                     disabled={loading}
                     onClick={() => void enable()}
-                    className="min-touch-inline w-fit gap-1.5 bg-indigo-600 font-semibold text-white hover:bg-indigo-700"
+                    className="min-touch-inline w-fit gap-1.5 bg-clinical font-semibold text-clinical-foreground hover:bg-clinical/90"
                   >
                     {loading ? (
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -158,7 +158,7 @@ export function PushNotificationPrompt() {
                     Ativar
                   </Button>
                   {isIos ? (
-                    <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] leading-snug text-muted-foreground">
                       iPhone: o app precisa estar na tela inicial para receber lembretes.
                     </p>
                   ) : null}
@@ -169,7 +169,7 @@ export function PushNotificationPrompt() {
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="min-touch-inline text-slate-600"
+                className="min-touch-inline text-muted-foreground"
                 onClick={dismiss}
               >
                 Agora não

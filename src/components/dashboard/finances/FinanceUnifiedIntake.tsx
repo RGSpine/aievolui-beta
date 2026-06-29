@@ -41,7 +41,7 @@ export function FinanceUnifiedIntake({
   onPatientCreated: () => void;
 }) {
   return (
-    <Card className="border-indigo-200/80 bg-gradient-to-b from-indigo-50/80 to-white shadow-sm dark:border-indigo-500/30 dark:from-indigo-950/40 dark:to-slate-900">
+    <Card className="border-clinical/30 bg-gradient-to-b from-clinical/10 to-card shadow-sm dark:border-clinical/30 dark:from-clinical/15 dark:to-card">
       <CardHeader>
         <CardTitle>Registrar com áudio, texto ou comprovante</CardTitle>
         <CardDescription>
@@ -54,7 +54,7 @@ export function FinanceUnifiedIntake({
           <Label htmlFor="fin-intent">O que pretende registar?</Label>
           <select
             id="fin-intent"
-            className="mt-1 flex h-10 w-full max-w-md rounded-md border border-slate-200 bg-white px-3 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-900"
+            className="mt-1 flex h-10 w-full max-w-md rounded-md border border-border bg-white px-3 text-sm shadow-sm dark:border-border dark:bg-card"
             value={intent}
             onChange={(e) => onIntentChange(e.target.value as OfficeFinanceExtractTarget)}
           >
@@ -92,7 +92,7 @@ export function FinanceUnifiedIntake({
               }
               onEnvelope={onEnvelope}
             />
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-muted-foreground">
               O assistente conversacional (confirmação e gravação directa) está disponível no plano
               STARTER ou superior.
             </p>

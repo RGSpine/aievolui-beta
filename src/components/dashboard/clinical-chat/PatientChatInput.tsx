@@ -140,11 +140,11 @@ export function PatientChatInput({
   const canSend = !busy && (text.trim().length > 0 || !!audioBlob);
 
   return (
-    <div className="shrink-0 border-t border-slate-200/90 bg-white/90 px-3 py-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/90 sm:px-4 sm:py-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div className="shrink-0 border-t border-border/90 bg-white/90 px-3 py-3 backdrop-blur-md dark:border-border dark:bg-background/90 sm:px-4 sm:py-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto max-w-3xl">
         {audioBlob && !recording ? (
-          <div className="mb-2.5 flex items-center justify-between rounded-xl border border-emerald-200/70 bg-emerald-50/50 px-3 py-2 text-sm dark:border-emerald-900/40 dark:bg-emerald-950/20">
-            <span className="font-medium text-emerald-900 dark:text-emerald-100">
+          <div className="mb-2.5 flex items-center justify-between rounded-xl border border-clinical/30 bg-clinical/10 px-3 py-2 text-sm dark:border-clinical/40 dark:bg-clinical/15">
+            <span className="font-medium text-clinical dark:text-clinical">
               Áudio gravado ({audioDurationSec}s)
             </span>
             <Button
@@ -161,7 +161,7 @@ export function PatientChatInput({
         ) : null}
 
         {recording ? (
-          <div className="mb-2.5 flex items-center gap-3 rounded-xl border border-red-200/80 bg-red-50/80 px-3 py-2 dark:border-red-900/50 dark:bg-red-950/25">
+          <div className="mb-2.5 flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 dark:border-destructive/40 dark:bg-destructive/15">
             <RecordingDurationMarker elapsedSeconds={elapsed} maxSeconds={maxAudioSeconds} />
             <Button
               type="button"
@@ -178,8 +178,8 @@ export function PatientChatInput({
 
         <div
           className={cn(
-            "flex items-end gap-2 rounded-2xl border border-slate-200/90 bg-white p-2 shadow-lg shadow-slate-200/40 ring-1 ring-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:shadow-none dark:ring-slate-800",
-            "focus-within:border-emerald-300 focus-within:ring-2 focus-within:ring-emerald-500/20 dark:focus-within:border-emerald-700",
+            "flex items-end gap-2 rounded-2xl border border-border/90 bg-card p-2 shadow-[var(--shadow-elevation-2)] ring-1 ring-border/50 dark:border-border dark:bg-card dark:ring-border",
+            "focus-within:border-clinical/40 focus-within:ring-2 focus-within:ring-clinical/20 dark:focus-within:border-clinical",
           )}
         >
           <Textarea
@@ -188,7 +188,7 @@ export function PatientChatInput({
             placeholder="Pergunte sobre o caso deste paciente…"
             rows={1}
             disabled={busy || recording}
-            className="min-h-[44px] max-h-32 flex-1 resize-none border-0 bg-transparent text-[0.9375rem] shadow-none placeholder:text-slate-400 focus-visible:ring-0 dark:placeholder:text-slate-500"
+            className="min-h-[44px] max-h-32 flex-1 resize-none border-0 bg-transparent text-[0.9375rem] shadow-none placeholder:text-muted-foreground focus-visible:ring-0 dark:placeholder:text-muted-foreground"
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -205,7 +205,7 @@ export function PatientChatInput({
             aria-label={recording ? "Parar gravação" : "Gravar áudio"}
             className={cn(
               "shrink-0 rounded-xl",
-              recording && "bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/40",
+              recording && "bg-destructive/10 text-destructive hover:bg-destructive/15 ",
             )}
           >
             <Mic className="h-5 w-5" />
@@ -216,7 +216,7 @@ export function PatientChatInput({
             onClick={handleSubmit}
             disabled={!canSend}
             aria-label="Enviar mensagem"
-            className="shrink-0 rounded-xl bg-gradient-to-br from-emerald-600 to-green-700 text-white shadow-md shadow-emerald-600/25 hover:from-emerald-700 hover:to-green-800 disabled:opacity-40"
+            className="shrink-0 rounded-xl bg-gradient-to-br from-clinical to-accent shadow-md shadow-clinical/25 hover:from-clinical/90 hover:to-accent/90 disabled:opacity-40"
           >
             {sending ? (
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -225,11 +225,11 @@ export function PatientChatInput({
             )}
           </Button>
         </div>
-        <p className="mt-2.5 text-center text-[11px] text-slate-400 dark:text-slate-500">
+        <p className="mt-2.5 text-center text-[11px] text-muted-foreground dark:text-muted-foreground">
           Apoio à decisão clínica — não substitui seu julgamento profissional.
         </p>
         {sessionMeta ? (
-          <p className="mt-1 text-center text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+          <p className="mt-1 text-center text-[11px] leading-relaxed text-muted-foreground dark:text-muted-foreground">
             A IA usa as últimas {sessionMeta.aiContextMessageLimit} mensagens na conversa; o
             histórico completo fica salvo para consulta (até {sessionMeta.storedMessageLimit}{" "}
             mensagens ou {sessionMeta.retentionMonths} meses).
@@ -240,10 +240,10 @@ export function PatientChatInput({
             className={cn(
               "mt-1 text-center text-[11px]",
               evidenceQuota.remaining === 0
-                ? "font-medium text-amber-700 dark:text-amber-400"
+                ? "font-medium text-warning"
                 : evidenceQuota.remaining != null && evidenceQuota.remaining <= 5
-                  ? "text-amber-600 dark:text-amber-500"
-                  : "text-slate-400 dark:text-slate-500",
+                  ? "text-warning dark:text-warning"
+                  : "text-muted-foreground dark:text-muted-foreground",
             )}
           >
             Buscas de evidência este mês (UTC): {evidenceQuota.usedThisMonth}/

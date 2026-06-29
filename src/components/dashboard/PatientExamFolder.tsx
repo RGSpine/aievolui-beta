@@ -166,15 +166,15 @@ export function PatientExamFolder({
 
   if (!tabAllowed) {
     return (
-      <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
+      <Card className="bg-card border-border mb-8">
         <CardHeader className="pb-2">
-          <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
-            <FolderOpen className="h-5 w-5 text-green-600" />
+          <CardTitle className="text-foreground flex items-center gap-2 flex-wrap">
+            <FolderOpen className="h-5 w-5 text-success" />
             Exames / Documentos
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+          <p className="text-sm text-muted-foreground leading-relaxed">
             Não foi possível carregar a pasta de documentos. Atualize a página ou volte a iniciar sessão.
           </p>
         </CardContent>
@@ -184,13 +184,13 @@ export function PatientExamFolder({
 
   return (
     <>
-      <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-8">
+      <Card className="bg-card border-border mb-8">
         <CardHeader className="pb-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
-              <FolderOpen className="h-5 w-5 text-green-600" />
+            <CardTitle className="text-foreground flex items-center gap-2 flex-wrap">
+              <FolderOpen className="h-5 w-5 text-success" />
               Exames / Documentos
-              <Badge className="bg-teal-500/15 text-teal-800 dark:text-teal-300 border-teal-500/30 text-xs">
+              <Badge className="bg-clinical/15 text-clinical border-clinical/30 text-xs">
                 Todos os planos
               </Badge>
             </CardTitle>
@@ -200,7 +200,7 @@ export function PatientExamFolder({
                   placeholder="Título opcional"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="max-w-[220px] bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700"
+                  className="max-w-[220px] bg-background border-border"
                   disabled={uploading}
                 />
                 <input
@@ -214,7 +214,7 @@ export function PatientExamFolder({
                   type="button"
                   onClick={handlePickFile}
                   disabled={uploading}
-                  className="gap-2 bg-green-600 text-white hover:bg-green-700"
+                  className="gap-2 bg-success hover:bg-success/90"
                 >
                   {uploading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -225,8 +225,8 @@ export function PatientExamFolder({
                 </Button>
               </div>
             ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
-                <Badge className="mr-2 border-green-500/30 bg-green-500/15 text-green-800 dark:text-green-300">
+              <p className="text-xs text-muted-foreground max-w-md">
+                <Badge className="mr-2 border-success/30 bg-success/15 text-success">
                   PRO
                 </Badge>
                 Envio manual de ficheiros (PDF/imagem) está disponível no plano PRO. Documentos
@@ -234,19 +234,19 @@ export function PatientExamFolder({
               </p>
             )}
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-muted-foreground">
             PDF ou imagem, até 8 MB.
             {isFreePlan ? " Plano FREE: até 5 documentos gerados por IA." : null}
           </p>
         </CardHeader>
         <CardContent>
           {loading ? (
-            <div className="flex items-center justify-center py-10 gap-2 text-slate-500">
+            <div className="flex items-center justify-center py-10 gap-2 text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin" />
               Carregando…
             </div>
           ) : exams.length === 0 ? (
-            <div className="text-center py-10 text-slate-500 dark:text-slate-400 text-sm">
+            <div className="text-center py-10 text-muted-foreground text-sm">
               Nenhum arquivo nesta pasta ainda.
             </div>
           ) : (
@@ -254,9 +254,9 @@ export function PatientExamFolder({
               {exams.map((exam) => (
                 <div
                   key={exam.id}
-                  className="flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/40 overflow-hidden shadow-sm hover:shadow-md transition-shadow"
+                  className="flex flex-col rounded-xl border border-border bg-muted/80 dark:bg-muted/40 overflow-hidden shadow-sm hover:shadow-md transition-shadow"
                 >
-                  <div className="relative aspect-square bg-slate-200 dark:bg-slate-900 shrink-0">
+                  <div className="relative aspect-square bg-muted dark:bg-card shrink-0">
                     {isImageMime(exam.fileType) ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -266,23 +266,23 @@ export function PatientExamFolder({
                       />
                     ) : (
                       <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4">
-                        <FileText className="h-12 w-12 text-slate-400" />
-                        <span className="text-[10px] text-slate-500 uppercase tracking-wide">
+                        <FileText className="h-12 w-12 text-muted-foreground" />
+                        <span className="text-[10px] text-muted-foreground uppercase tracking-wide">
                           PDF
                         </span>
                       </div>
                     )}
                   </div>
                   <div className="p-2.5 min-w-0 flex-1 flex flex-col gap-1">
-                    <p className="text-xs font-medium text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
+                    <p className="text-xs font-medium text-foreground line-clamp-2 leading-snug">
                       {exam.source === "AI_GENERATED" && (
-                        <Badge className="mr-1 border-green-500/30 bg-green-500/20 px-1 py-0 text-[9px] text-green-800 dark:text-green-300">
+                        <Badge className="mr-1 border-success/30 bg-success/20 px-1 py-0 text-[9px] text-success">
                           IA
                         </Badge>
                       )}
                       {exam.title || (isImageMime(exam.fileType) ? "Imagem" : "Documento")}
                     </p>
-                    <p className="text-[10px] text-slate-500 flex items-center gap-1">
+                    <p className="text-[10px] text-muted-foreground flex items-center gap-1">
                       {isImageMime(exam.fileType) ? (
                         <ImageIcon className="h-3 w-3 shrink-0" />
                       ) : (
@@ -295,12 +295,12 @@ export function PatientExamFolder({
                       </span>
                     </p>
                     {exam.aiSummary ? (
-                      <div className="mt-1 pt-1.5 border-t border-slate-200 dark:border-slate-600">
-                        <p className="mb-0.5 flex items-center gap-1 text-[10px] font-medium text-green-600 dark:text-green-400">
+                      <div className="mt-1 pt-1.5 border-t border-border dark:border-border">
+                        <p className="mb-0.5 flex items-center gap-1 text-[10px] font-medium text-success">
                           <Sparkles className="h-3 w-3" />
                           IA
                         </p>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-3 whitespace-pre-wrap">
+                        <p className="text-[11px] text-muted-foreground line-clamp-3 whitespace-pre-wrap">
                           {exam.aiSummary}
                         </p>
                       </div>
@@ -310,7 +310,7 @@ export function PatientExamFolder({
                         type="button"
                         variant="default"
                         size="sm"
-                        className="flex-1 h-9 text-xs gap-1 bg-teal-600 hover:bg-teal-700 text-white min-w-0 px-2"
+                        className="flex-1 h-9 text-xs gap-1 bg-clinical hover:bg-clinical/90 min-w-0 px-2"
                         onClick={() => void downloadAndOpenExam(exam)}
                       >
                         <Download className="h-3.5 w-3.5 shrink-0" />
@@ -320,11 +320,11 @@ export function PatientExamFolder({
                         type="button"
                         variant="outline"
                         size="icon"
-                        className="h-9 w-9 shrink-0 border-slate-300 dark:border-slate-600"
+                        className="h-9 w-9 shrink-0 border-border dark:border-border"
                         onClick={() => setDeleteId(exam.id)}
                         title="Remover"
                       >
-                        <Trash2 className="h-4 w-4 text-red-600" />
+                        <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
                     </div>
                   </div>
@@ -337,15 +337,15 @@ export function PatientExamFolder({
 
       {deleteId && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 max-w-md w-full">
+          <Card className="bg-card border-border max-w-md w-full">
             <CardHeader>
-              <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Trash2 className="h-5 w-5 text-red-500" />
+              <CardTitle className="text-foreground flex items-center gap-2">
+                <Trash2 className="h-5 w-5 text-destructive" />
                 Remover exame
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-slate-600 dark:text-slate-300 text-sm">
+              <p className="text-muted-foreground dark:text-muted-foreground text-sm">
                 O arquivo será apagado do armazenamento e o registro removido. Deseja continuar?
               </p>
               <div className="flex gap-3">
@@ -358,7 +358,7 @@ export function PatientExamFolder({
                   Cancelar
                 </Button>
                 <Button
-                  className="flex-1 bg-red-600 hover:bg-red-700 text-white"
+                  className="flex-1 bg-destructive hover:bg-destructive/90"
                   onClick={() => void handleDelete()}
                   disabled={deleting}
                 >

@@ -40,7 +40,7 @@ export function agendaStatusBadgeClasses(
   if (status === "SCHEDULED") {
     return cn(
       base,
-      "border-slate-700 text-slate-900 bg-white/40",
+      "border-border text-foreground bg-white/40",
       "dark:border-white dark:text-white dark:bg-white/10",
     );
   }
@@ -263,8 +263,8 @@ export function AgendaWeekAppointmentCard({
             type="button"
             className={cn(
               "flex h-6 w-6 items-center justify-center rounded-md",
-              "text-slate-500 hover:bg-slate-200/80 hover:text-slate-900",
-              "dark:text-slate-400 dark:hover:bg-slate-700/80 dark:hover:text-slate-100",
+              "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+              "dark:text-muted-foreground dark:hover:bg-muted/80 dark:hover:text-foreground",
               busy && "pointer-events-none opacity-50",
             )}
             aria-label={`Editar marcação de ${item.patientName}`}
@@ -278,8 +278,8 @@ export function AgendaWeekAppointmentCard({
           type="button"
           className={cn(
             "flex h-6 w-6 items-center justify-center rounded-md",
-            "text-slate-500 hover:bg-slate-200/80 hover:text-slate-900",
-            "dark:text-slate-400 dark:hover:bg-slate-700/80 dark:hover:text-slate-100",
+            "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+            "dark:text-muted-foreground dark:hover:bg-muted/80 dark:hover:text-foreground",
             busy && "pointer-events-none opacity-50",
           )}
           aria-label={`Remover marcação de ${item.patientName}`}
@@ -293,7 +293,7 @@ export function AgendaWeekAppointmentCard({
       <p className="text-sm font-medium pr-1 break-words leading-snug">
         {formatLocalHour(item.startAt)}–{formatLocalHour(item.endAt)} · {item.patientName}
       </p>
-      <p className="text-xs text-slate-600 dark:text-slate-400 break-words leading-snug">
+      <p className="text-xs text-muted-foreground break-words leading-snug">
         {formatAppointmentMetaSubtitle({
           visitKind: item.visitKind,
           careSetting: item.careSetting,
@@ -301,23 +301,23 @@ export function AgendaWeekAppointmentCard({
           serviceName: item.serviceName,
         })}
       </p>
-      {item.title && <p className="text-xs text-slate-500">{item.title}</p>}
+      {item.title && <p className="text-xs text-muted-foreground">{item.title}</p>}
 
       {showPrompt && (
         <div
-          className="rounded-md border border-slate-200/80 bg-white/95 p-2.5 shadow-sm dark:border-slate-600 dark:bg-slate-900/95"
+          className="rounded-md border border-border/80 bg-white/95 p-2.5 shadow-sm dark:border-border dark:bg-card/95"
           onClick={(e) => e.stopPropagation()}
         >
           {promptStep === "confirm" ? (
             <>
-              <p className="text-[11px] font-medium leading-snug text-slate-800 dark:text-slate-100 mb-2 break-words">
+              <p className="text-[11px] font-medium leading-snug text-foreground mb-2 break-words">
                 Podemos confirmar esse paciente/evento?
               </p>
               <div className="flex gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  className="h-7 flex-1 bg-green-600 hover:bg-green-700 text-white text-xs"
+                  className="h-7 flex-1 bg-success hover:bg-success/90 text-white text-xs"
                   disabled={busy}
                   onClick={() => void handleConfirmYes()}
                 >
@@ -337,7 +337,7 @@ export function AgendaWeekAppointmentCard({
             </>
           ) : (
             <>
-              <p className="text-xs font-medium text-slate-800 dark:text-slate-100 mb-2">
+              <p className="text-xs font-medium text-foreground mb-2">
                 Deseja excluir essa marcação?
               </p>
               <div className="flex gap-2">
@@ -398,7 +398,7 @@ export function AgendaWeekAppointmentCard({
               variant="outline"
               className={cn(
                 agendaWeekBadgeClass,
-                "border-green-500/40 text-green-700 dark:text-green-300",
+                "border-success/40 text-success",
               )}
             >
               Evoluída
@@ -418,7 +418,7 @@ export function AgendaWeekAppointmentCard({
                 }
               >
                 <AgendaCardButtonLabel
-                  icon={<Mic className="size-3.5 text-blue-600 dark:text-blue-700" aria-hidden />}
+                  icon={<Mic className="size-3.5 text-primary dark:text-primary" aria-hidden />}
                 >
                   Nova evolução
                 </AgendaCardButtonLabel>

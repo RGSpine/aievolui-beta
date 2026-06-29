@@ -12,8 +12,8 @@ type Props = {
 
 function toggleButtonClass(active: boolean): string {
   return active
-    ? "bg-white text-slate-900 shadow dark:bg-slate-700 dark:text-slate-100"
-    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100";
+    ? "bg-card text-foreground shadow-[var(--shadow-elevation-1)]"
+    : "text-muted-foreground hover:text-foreground";
 }
 
 export function PlanBillingToggles({
@@ -25,38 +25,38 @@ export function PlanBillingToggles({
 }: Props) {
   return (
     <div className={className ?? "space-y-4"}>
-      <div className="inline-flex items-center gap-3 rounded-lg bg-slate-200 p-1.5 dark:bg-slate-800">
+      <div className="inline-flex items-center gap-3 rounded-lg bg-muted p-1.5">
         <button
           type="button"
           onClick={() => onSegmentChange("INDIVIDUAL")}
-          className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${toggleButtonClass(segment === "INDIVIDUAL")}`}
+          className={`min-h-[2.75rem] rounded-md px-4 py-2 text-sm font-medium transition-colors ${toggleButtonClass(segment === "INDIVIDUAL")}`}
         >
           Individual
         </button>
         <button
           type="button"
           onClick={() => onSegmentChange("CLINICA")}
-          className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${toggleButtonClass(segment === "CLINICA")}`}
+          className={`min-h-[2.75rem] rounded-md px-4 py-2 text-sm font-medium transition-colors ${toggleButtonClass(segment === "CLINICA")}`}
         >
           Clínica
         </button>
       </div>
 
-      <div className="inline-flex items-center gap-3 rounded-lg bg-slate-200 p-1.5 dark:bg-slate-800">
+      <div className="inline-flex items-center gap-3 rounded-lg bg-muted p-1.5">
         <button
           type="button"
           onClick={() => onBillingChange(false)}
-          className={`rounded-md px-4 py-2 text-sm font-medium transition-colors ${toggleButtonClass(!isAnnual)}`}
+          className={`min-h-[2.75rem] rounded-md px-4 py-2 text-sm font-medium transition-colors ${toggleButtonClass(!isAnnual)}`}
         >
           Mensal
         </button>
         <button
           type="button"
           onClick={() => onBillingChange(true)}
-          className={`relative rounded-md px-4 py-2 text-sm font-medium transition-colors ${toggleButtonClass(isAnnual)}`}
+          className={`relative min-h-[2.75rem] rounded-md px-4 py-2 text-sm font-medium transition-colors ${toggleButtonClass(isAnnual)}`}
         >
           Anual
-          <span className="absolute -top-1 -right-1 rounded bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+          <span className="absolute -right-1 -top-1 rounded bg-clinical px-1.5 py-0.5 text-[10px] font-bold text-clinical-foreground">
             -20%
           </span>
         </button>

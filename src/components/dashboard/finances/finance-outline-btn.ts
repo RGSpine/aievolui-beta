@@ -1,12 +1,11 @@
 /**
- * Botões outline legíveis no financeiro — contraste em fundos escuros e sobre `dark:text-slate-50` herdado.
- * Mesmo padrão da agenda (`agendaOutlineColors`).
+ * Botões outline legíveis no financeiro — tokens Clinical Calm.
  */
 const financeOutlineColors =
-  "bg-white text-slate-900 border border-slate-300 shadow-sm " +
-  "hover:bg-slate-50 hover:text-slate-900 " +
-  "dark:bg-white dark:text-slate-900 dark:border-slate-300 dark:hover:bg-slate-100 dark:hover:text-slate-900 " +
-  "[&_svg]:text-slate-900 dark:[&_svg]:text-slate-900";
+  "bg-card text-foreground border border-border shadow-[var(--shadow-elevation-1)] " +
+  "hover:bg-muted hover:text-foreground " +
+  "dark:bg-card dark:text-foreground dark:border-border dark:hover:bg-muted dark:hover:text-foreground " +
+  "[&_svg]:text-foreground dark:[&_svg]:text-foreground";
 
 /** Sobrescreve variant outline do shadcn (fundo translúcido + hover accent). */
 export const financeOutlineBtnClass = financeOutlineColors;

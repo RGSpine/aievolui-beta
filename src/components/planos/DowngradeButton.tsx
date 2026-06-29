@@ -63,7 +63,7 @@ export function DowngradeButton({ targetPlan, currentPeriodEnd, className }: Pro
       disabled={loading}
       className={
         className ??
-        "w-full border-slate-300 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-white dark:text-slate-900"
+        "w-full border-border bg-card text-foreground hover:bg-muted"
       }
     >
       {loading ? (

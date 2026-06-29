@@ -79,7 +79,7 @@ export function PatientFiscalPanel({ patientId }: PatientFiscalPanelProps) {
   }
 
   return (
-    <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
       <CardHeader
         className="cursor-pointer select-none"
         onClick={() => setOpen((v) => !v)}
@@ -92,25 +92,25 @@ export function PatientFiscalPanel({ patientId }: PatientFiscalPanelProps) {
             </CardDescription>
           </div>
           {open ? (
-            <ChevronUp className="h-5 w-5 shrink-0 text-slate-400" />
+            <ChevronUp className="h-5 w-5 shrink-0 text-muted-foreground" />
           ) : (
-            <ChevronDown className="h-5 w-5 shrink-0 text-slate-400" />
+            <ChevronDown className="h-5 w-5 shrink-0 text-muted-foreground" />
           )}
         </div>
         {maskedHint && !open && (
-          <p className="text-xs text-slate-500 mt-1">{maskedHint}</p>
+          <p className="text-xs text-muted-foreground mt-1">{maskedHint}</p>
         )}
       </CardHeader>
       {open && (
         <CardContent>
           {loading ? (
-            <p className="flex items-center gap-2 text-sm text-slate-500">
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> A carregar…
             </p>
           ) : (
             <form onSubmit={handleSave} className="space-y-4">
               {maskedHint && (
-                <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground dark:bg-muted dark:text-muted-foreground">
                   Registo atual: {maskedHint}. Preencha abaixo para alterar.
                 </p>
               )}
@@ -136,7 +136,7 @@ export function PatientFiscalPanel({ patientId }: PatientFiscalPanelProps) {
                   autoComplete="off"
                 />
               </div>
-              <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+              <label className="flex items-start gap-2 text-sm text-foreground/90">
                 <input
                   type="checkbox"
                   className="mt-1"
@@ -145,7 +145,7 @@ export function PatientFiscalPanel({ patientId }: PatientFiscalPanelProps) {
                 />
                 <span>
                   Autorizo o uso destes dados para exportação fiscal (Receita Saúde / NFS-e), conforme a{" "}
-                  <Link href="/privacidade" className="text-blue-600 underline dark:text-blue-400">
+                  <Link href="/privacidade" className="text-primary underline dark:text-primary">
                     política de privacidade
                   </Link>
                   .

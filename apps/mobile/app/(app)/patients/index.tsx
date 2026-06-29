@@ -12,6 +12,10 @@ import {
 import { router, type Href } from "expo-router";
 import { ApiClientError, fetchPatients, type PatientSummary } from "@/lib/api-client";
 import { getAccessToken } from "@/lib/auth";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "Sem evoluções";
@@ -21,6 +25,8 @@ function formatDate(iso: string | null): string {
 }
 
 export default function PatientsScreen() {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -62,7 +68,7 @@ export default function PatientsScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
   }
@@ -72,7 +78,7 @@ export default function PatientsScreen() {
       <TextInput
         style={styles.search}
         placeholder="Buscar paciente…"
-        placeholderTextColor="#94a3b8"
+        placeholderTextColor={theme.mutedForeground}
         value={search}
         onChangeText={setSearch}
         autoCapitalize="words"
@@ -112,40 +118,48 @@ export default function PatientsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f8fafc" },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
-  search: {
-    marginHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 4,
-    backgroundColor: "#fff",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: "#0f172a",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#e2e8f0",
-  },
-  error: { color: "#b91c1c", padding: 16 },
-  empty: { textAlign: "center", color: "#64748b", marginTop: 48, paddingHorizontal: 24 },
-  row: {
-    padding: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#e2e8f0",
-    minHeight: 56,
-    gap: 4,
-  },
-  name: { fontSize: 16, fontWeight: "600", color: "#0f172a" },
-  meta: { fontSize: 13, color: "#64748b" },
-  fab: {
-    margin: 16,
-    backgroundColor: "#2563eb",
-    borderRadius: 10,
-    padding: 16,
-    alignItems: "center",
-    minHeight: 48,
-  },
-  fabText: { color: "#fff", fontWeight: "600" },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    container: { flex: 1, backgroundColor: t.background },
+    center: { flex: 1, justifyContent: "center" as const, alignItems: "center" as const },
+    search: {
+      marginHorizontal: 16,
+      marginTop: 8,
+      marginBottom: 4,
+      backgroundColor: t.card,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      fontSize: 16,
+      color: t.foreground,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    error: { color: t.destructive, padding: 16 },
+    empty: {
+      textAlign: "center" as const,
+      color: t.mutedForeground,
+      marginTop: 48,
+      paddingHorizontal: 24,
+    },
+    row: {
+      padding: 16,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.border,
+      minHeight: clinicalCalmTouch.minSizePx,
+      gap: 4,
+    },
+    name: { fontSize: 16, fontWeight: "600" as const, color: t.foreground },
+    meta: { fontSize: 13, color: t.mutedForeground },
+    fab: {
+      margin: 16,
+      backgroundColor: t.primary,
+      borderRadius: 10,
+      padding: 16,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    fabText: { color: t.primaryForeground, fontWeight: "600" as const },
+  };
+}

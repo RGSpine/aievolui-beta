@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 const agendaOutlineColors =
-  "bg-white text-slate-900 border border-slate-300 shadow-sm hover:bg-slate-50 " +
-  "dark:bg-white dark:text-slate-900 dark:border-slate-300 dark:hover:bg-slate-100";
+  "bg-white text-foreground border border-border shadow-sm hover:bg-muted " +
+  "dark:bg-white dark:text-foreground dark:border-border dark:hover:bg-muted";
 
 /**
  * Botões outline nos cards do topo da agenda (marcação manual, Google, relatórios).

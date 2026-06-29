@@ -135,7 +135,7 @@ export function AgendaTreatmentPlanBatchPanel({
   }
 
   return (
-    <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+    <Card className="bg-card border-border">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <CalendarRange className="h-4 w-4 shrink-0" />
@@ -151,12 +151,12 @@ export function AgendaTreatmentPlanBatchPanel({
       </CardHeader>
       <CardContent>
         {loading ? (
-          <div className="flex items-center gap-2 text-sm text-slate-500 py-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
             <Loader2 className="h-4 w-4 animate-spin" />
             Carregando planos com sessões pendentes…
           </div>
         ) : candidates.length === 0 ? (
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted-foreground">
             Nenhum pacote de serviço com sessões pendentes sem marcação. Registe uma venda de pacote
             no{" "}
             <Link href="/dashboard/finances" className="underline underline-offset-2">
@@ -207,7 +207,7 @@ export function AgendaTreatmentPlanBatchPanel({
             </div>
 
             {selected && (
-              <p className="text-xs text-slate-500 rounded-md border border-slate-200 dark:border-slate-700 p-2">
+              <p className="text-xs text-muted-foreground rounded-md border border-border p-2">
                 Pacote de {selected.sessionCountTotal} sessões ·{" "}
                 {selected.schedulableCount} ainda sem horário · valor pendente{" "}
                 {formatBrlFromCents(selected.schedulableValueCents)}
@@ -263,7 +263,7 @@ export function AgendaTreatmentPlanBatchPanel({
             </div>
 
             {selected && (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Serão criadas {selected.schedulableCount} marcações, uma a cada {intervalDays} dia(s),
                 começando em {dateValue} às {timeValue}. Cada uma fica amarela (falta confirmar) até
                 você confirmar no card.
@@ -272,7 +272,7 @@ export function AgendaTreatmentPlanBatchPanel({
 
             <Button
               type="submit"
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+              className="w-full bg-primary hover:bg-primary/90 text-white"
               disabled={submitting || !selected}
             >
               {submitting ? (

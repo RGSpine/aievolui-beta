@@ -26,14 +26,14 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       parts.push(
         <strong
           key={`${keyPrefix}-b-${i++}`}
-          className="font-semibold text-slate-900 dark:text-slate-50"
+          className="font-semibold text-foreground"
         >
           {token.slice(2, -2)}
         </strong>,
       );
     } else {
       parts.push(
-        <em key={`${keyPrefix}-i-${i++}`} className="text-slate-700 dark:text-slate-200">
+        <em key={`${keyPrefix}-i-${i++}`} className="text-foreground/90 dark:text-foreground">
           {token.slice(1, -1)}
         </em>,
       );
@@ -83,7 +83,7 @@ export function ChatAssistantMarkdown({ content, className }: ChatAssistantMarkd
           {lines.map((line, li) => (
             <li
               key={li}
-              className="text-[0.9375rem] leading-relaxed text-slate-700 dark:text-slate-200"
+              className="text-[0.9375rem] leading-relaxed text-foreground/90 dark:text-foreground"
             >
               {renderInline(stripBullet(line), `li-${blockIdx}-${li}`)}
             </li>
@@ -103,8 +103,8 @@ export function ChatAssistantMarkdown({ content, className }: ChatAssistantMarkd
         className={cn(
           "text-[0.9375rem] leading-relaxed",
           isDisclaimer
-            ? "mt-3 rounded-lg border border-amber-200/80 bg-amber-50/90 px-3 py-2 text-xs italic text-amber-900/90 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-100/90"
-            : "text-slate-700 dark:text-slate-200",
+            ? "mt-3 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs italic text-warning/90 dark:border-warning/40 dark:bg-warning/15 dark:text-warning"
+            : "text-foreground/90 dark:text-foreground",
         )}
       >
         {lines.map((line, li) => (

@@ -12,6 +12,9 @@ import {
   fetchPatientExams,
   type PatientExamItem,
 } from "@/lib/api-client";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 type Props = {
   patientId: string;
@@ -23,6 +26,8 @@ function formatDate(iso: string): string {
 }
 
 export function PatientExamFolder({ patientId }: Props) {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const [exams, setExams] = useState<PatientExamItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [blocked, setBlocked] = useState<string | null>(null);
@@ -53,7 +58,7 @@ export function PatientExamFolder({ patientId }: Props) {
   if (loading) {
     return (
       <View style={styles.card}>
-        <ActivityIndicator color="#2563eb" />
+        <ActivityIndicator color={theme.primary} />
       </View>
     );
   }
@@ -105,26 +110,33 @@ export function PatientExamFolder({ patientId }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 14,
-    gap: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#e2e8f0",
-  },
-  cardTitle: { fontSize: 13, fontWeight: "700", color: "#475569", textTransform: "uppercase" },
-  empty: { color: "#64748b", fontSize: 14 },
-  blocked: { color: "#64748b", fontSize: 14, lineHeight: 20 },
-  error: { color: "#b91c1c", fontSize: 13 },
-  row: {
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#f1f5f9",
-    gap: 2,
-  },
-  rowTitle: { fontSize: 15, fontWeight: "600", color: "#0f172a" },
-  rowMeta: { fontSize: 12, color: "#64748b" },
-  summary: { fontSize: 13, color: "#475569", lineHeight: 18 },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 12,
+      padding: 14,
+      gap: 8,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+    },
+    cardTitle: {
+      fontSize: 13,
+      fontWeight: "700" as const,
+      color: t.mutedForeground,
+      textTransform: "uppercase" as const,
+    },
+    empty: { color: t.mutedForeground, fontSize: 14 },
+    blocked: { color: t.mutedForeground, fontSize: 14, lineHeight: 20 },
+    error: { color: t.destructive, fontSize: 13 },
+    row: {
+      paddingVertical: 10,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.border,
+      gap: 2,
+    },
+    rowTitle: { fontSize: 15, fontWeight: "600" as const, color: t.foreground },
+    rowMeta: { fontSize: 12, color: t.mutedForeground },
+    summary: { fontSize: 13, color: t.mutedForeground, lineHeight: 18 },
+  };
+}

@@ -41,8 +41,8 @@ export default function PlanosPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
+        <div className="min-h-screen bg-background flex items-center justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
         </div>
       }
     >
@@ -139,13 +139,13 @@ function PlanosContent() {
   const interval = isAnnual ? "ANNUAL" : "MONTHLY";
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="container mx-auto px-4 py-8 max-w-5xl">
         <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 mb-2">
+          <h1 className="text-3xl font-bold text-foreground mb-2">
             Planos
           </h1>
-          <p className="text-slate-600 dark:text-slate-400 mb-6">
+          <p className="text-muted-foreground mb-6">
             Escolha o plano ideal para seu uso do AI.Evolui
           </p>
 
@@ -161,13 +161,13 @@ function PlanosContent() {
 
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
+            <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
           </div>
         ) : (
           <>
             {fromSignup && (
-              <Card className="mb-6 bg-blue-500/10 dark:bg-blue-500/20 border-blue-500/30">
-                <CardContent className="py-4 text-sm text-blue-700 dark:text-blue-300">
+              <Card className="mb-6 bg-primary/10 dark:bg-primary/20 border-primary/30">
+                <CardContent className="py-4 text-sm text-primary">
                   <strong>Cadastro realizado!</strong> Escolha seu plano abaixo e comece!!
                 </CardContent>
               </Card>
@@ -176,25 +176,25 @@ function PlanosContent() {
             couponCode.trim() &&
             couponDiscountPercent != null &&
             !couponErrorMessage ? (
-              <Card className="mb-6 border-green-500/30 bg-green-50/80 dark:border-green-500/35 dark:bg-green-950/30">
-                <CardContent className="py-3 text-sm text-green-800 dark:text-green-300">
+              <Card className="mb-6 border-success/30 bg-success/10 dark:border-success/35 dark:bg-success/15">
+                <CardContent className="py-3 text-sm text-success">
                   Cupom <strong>{couponCode.trim().toUpperCase()}</strong> válido —{" "}
                   <strong>{couponDiscountPercent}%</strong> de desconto nos planos pagos.
                 </CardContent>
               </Card>
             ) : null}
             {couponEligible && couponValidating ? (
-              <p className="mb-4 text-center text-xs text-slate-500 dark:text-slate-400">
+              <p className="mb-4 text-center text-xs text-muted-foreground">
                 Validando cupom na Stripe…
               </p>
             ) : null}
-            <Card className="mb-8 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <Card className="mb-8 border-border bg-card dark:bg-card">
               <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                  <span className="text-sm font-medium text-muted-foreground">
                     Seu plano atual:
                   </span>
-                  <span className="inline-flex items-center gap-2 rounded-lg border border-green-600/40 bg-green-100 px-3 py-1.5 font-semibold text-green-900 dark:border-green-500/35 dark:bg-green-500/20 dark:text-green-300">
+                  <span className="inline-flex items-center gap-2 rounded-lg border border-success/40 bg-success/15 px-3 py-1.5 font-semibold text-success dark:border-success/35 dark:bg-success/20 dark:text-success">
                     {plan === "PRO" || plan === "PRO_CLINICA" ? (
                       <Crown className="h-4 w-4" />
                     ) : plan === "STARTER" || plan === "STARTER_CLINICA" ? (
@@ -210,17 +210,17 @@ function PlanosContent() {
                     )}
                   </span>
                   {currentPeriodEnd && !isInfluencer && !isOwnerLifetimePro && (
-                    <span className="text-sm text-slate-500 dark:text-slate-400">
+                    <span className="text-sm text-muted-foreground">
                       Renovação em {formatRenewalDate(currentPeriodEnd)}
                     </span>
                   )}
                 </div>
                 {isInfluencer ? (
-                  <p className="max-w-xs text-right text-sm font-medium text-emerald-900 dark:text-emerald-400 sm:max-w-md">
+                  <p className="max-w-xs text-right text-sm font-medium text-success dark:text-success sm:max-w-md">
                     Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
                   </p>
                 ) : isOwnerLifetimePro ? (
-                  <p className="max-w-xs text-right text-sm font-medium text-green-900 dark:text-green-300 sm:max-w-md">
+                  <p className="max-w-xs text-right text-sm font-medium text-success dark:text-success sm:max-w-md">
                     Plano PRO vitalício (dono da plataforma). Sem assinatura Stripe.
                   </p>
                 ) : (
@@ -236,27 +236,27 @@ function PlanosContent() {
             {/* Pricing cards */}
             <div className={`grid gap-6 ${isClinicaView ? "md:grid-cols-2 md:max-w-3xl md:mx-auto" : "md:grid-cols-3"}`}>
               {!isClinicaView ? (
-              <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 flex flex-col">
+              <Card className="bg-card border-border flex flex-col">
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-                    <Check className="w-5 h-5 text-slate-500" />
+                  <CardTitle className="flex items-center gap-2 text-foreground">
+                    <Check className="w-5 h-5 text-muted-foreground" />
                     Free
                   </CardTitle>
-                  <CardDescription className="text-slate-600 dark:text-slate-400">
+                  <CardDescription className="text-muted-foreground">
                     Para experimentar e conhecer o AI.Evolui
                   </CardDescription>
                   <div className="mt-4">
-                    <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+                    <span className="text-3xl font-bold text-foreground">
                       R$ 0
                     </span>
-                    <span className="text-slate-500 dark:text-slate-400 text-sm ml-1">/mês</span>
+                    <span className="text-muted-foreground text-sm ml-1">/mês</span>
                   </div>
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
-                  <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
+                  <ul className="space-y-3 text-muted-foreground mb-6">
                     {freePlanFeatures(getPlanLimits("FREE")).map((f) => (
                       <li key={f} className="flex items-start gap-2 text-sm">
-                        <Check className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+                        <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
                         <span>{f}</span>
                       </li>
                     ))}
@@ -284,13 +284,13 @@ function PlanosContent() {
               ) : null}
 
               {/* STARTER / STARTER CLÍNICA */}
-              <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 flex flex-col">
+              <Card className="bg-card border-border flex flex-col">
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-                    <Zap className="w-5 h-5 text-green-600 dark:text-green-400" />
+                  <CardTitle className="flex items-center gap-2 text-foreground">
+                    <Zap className="w-5 h-5 text-success dark:text-success" />
                     {planDisplayName(starterCardPlan)}
                   </CardTitle>
-                  <CardDescription className="text-slate-600 dark:text-slate-400">
+                  <CardDescription className="text-muted-foreground">
                     {isClinicaView
                       ? "Recursos Pro completos para equipes com até 3 acessos"
                       : "Tração e engajamento na prática clínica"}
@@ -305,10 +305,10 @@ function PlanosContent() {
                   />
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
-                  <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
+                  <ul className="space-y-3 text-muted-foreground mb-6">
                     {starterFeatures.map((f) => (
                       <li key={f} className="flex items-start gap-2 text-sm">
-                        <Check className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+                        <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
                         <span>{f}</span>
                       </li>
                     ))}
@@ -335,16 +335,16 @@ function PlanosContent() {
               </Card>
 
               {/* PRO / PRO CLÍNICA - Destaque */}
-              <Card className="bg-white dark:bg-slate-900 border-2 border-green-600 dark:border-green-500 flex flex-col shadow-lg shadow-green-600/15 relative">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-green-600 text-white text-xs font-bold px-3 py-1 rounded-full">
+              <Card className="bg-card border-2 border-success dark:border-success flex flex-col shadow-lg shadow-success/15 relative">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-success text-xs font-bold px-3 py-1 rounded-full">
                   Recomendado
                 </div>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-                    <Crown className="w-5 h-5 text-green-600 dark:text-green-400" />
+                  <CardTitle className="flex items-center gap-2 text-foreground">
+                    <Crown className="w-5 h-5 text-success dark:text-success" />
                     {planDisplayName(proCardPlan)}
                   </CardTitle>
-                  <CardDescription className="text-slate-600 dark:text-slate-400">
+                  <CardDescription className="text-muted-foreground">
                     {isClinicaView
                       ? "Clínica em escala com até 6 acessos simultâneos"
                       : "Escala e clínica inteligente"}
@@ -357,10 +357,10 @@ function PlanosContent() {
                   />
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
-                  <ul className="space-y-3 text-slate-600 dark:text-slate-400 mb-6">
+                  <ul className="space-y-3 text-muted-foreground mb-6">
                     {proFeatures.map((f) => (
                       <li key={f} className="flex items-start gap-2 text-sm">
-                        <Check className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+                        <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
                         <span>{f}</span>
                       </li>
                     ))}

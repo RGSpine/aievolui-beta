@@ -1,12 +1,24 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { EvolutionReview } from "@/lib/evolution-review";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 type Props = {
   review: EvolutionReview;
   saved?: { isNewPatient: boolean } | null;
 };
 
-function Field({ label, value }: { label: string; value: string }) {
+type ThemedStyles = ReturnType<typeof createStyles>;
+
+function Field({
+  label,
+  value,
+  styles,
+}: {
+  label: string;
+  value: string;
+  styles: ThemedStyles;
+}) {
   if (!value) return null;
   return (
     <View style={styles.field}>
@@ -17,6 +29,8 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 export function EvolutionReviewCard({ review, saved }: Props) {
+  const styles = useThemedStyles(createStyles);
+
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Revisão da evolução</Text>
@@ -35,11 +49,11 @@ export function EvolutionReviewCard({ review, saved }: Props) {
         <Text style={styles.hint}>{review.patientMessage}</Text>
       ) : null}
 
-      <Field label="Paciente" value={review.nome} />
-      <Field label="Data" value={review.dataAtendimento} />
-      <Field label="Queixa" value={review.queixa} />
-      <Field label="Diagnóstico" value={review.diagnostico} />
-      <Field label="Conduta" value={review.conduta} />
+      <Field label="Paciente" value={review.nome} styles={styles} />
+      <Field label="Data" value={review.dataAtendimento} styles={styles} />
+      <Field label="Queixa" value={review.queixa} styles={styles} />
+      <Field label="Diagnóstico" value={review.diagnostico} styles={styles} />
+      <Field label="Conduta" value={review.conduta} styles={styles} />
 
       {review.professionalActionLabels.length > 0 ? (
         <View style={styles.field}>
@@ -83,19 +97,26 @@ export function EvolutionReviewCard({ review, saved }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: "#0b1220", borderRadius: 12, padding: 16, gap: 10 },
-  title: { color: "#f8fafc", fontSize: 18, fontWeight: "800" },
-  hint: { color: "#93c5fd", fontSize: 13 },
-  banner: {
-    backgroundColor: "#14532d",
-    borderRadius: 8,
-    padding: 10,
-  },
-  bannerText: { color: "#bbf7d0", fontWeight: "600" },
-  field: { gap: 4 },
-  fieldLabel: { color: "#94a3b8", fontSize: 12, fontWeight: "700", textTransform: "uppercase" },
-  fieldValue: { color: "#e2e8f0", fontSize: 15, lineHeight: 22 },
-  bullet: { color: "#cbd5e1", fontSize: 14, lineHeight: 20 },
-  transcription: { color: "#94a3b8", fontSize: 13, lineHeight: 20 },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    card: { backgroundColor: t.card, borderRadius: 12, padding: 16, gap: 10 },
+    title: { color: t.foreground, fontSize: 18, fontWeight: "800" as const },
+    hint: { color: t.primary, fontSize: 13 },
+    banner: {
+      backgroundColor: `${t.success}30`,
+      borderRadius: 8,
+      padding: 10,
+    },
+    bannerText: { color: t.success, fontWeight: "600" as const },
+    field: { gap: 4 },
+    fieldLabel: {
+      color: t.mutedForeground,
+      fontSize: 12,
+      fontWeight: "700" as const,
+      textTransform: "uppercase" as const,
+    },
+    fieldValue: { color: t.foreground, fontSize: 15, lineHeight: 22 },
+    bullet: { color: t.foreground, fontSize: 14, lineHeight: 20 },
+    transcription: { color: t.mutedForeground, fontSize: 13, lineHeight: 20 },
+  };
+}

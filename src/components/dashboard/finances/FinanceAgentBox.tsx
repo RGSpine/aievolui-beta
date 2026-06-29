@@ -513,10 +513,10 @@ export function FinanceAgentBox({
   const activeServices = services.filter((s) => s.active);
 
   return (
-    <Card className="border-emerald-200/80 bg-gradient-to-b from-emerald-50/80 to-white shadow-sm dark:border-emerald-500/30 dark:from-emerald-950/40 dark:to-slate-900 lg:col-span-2">
+    <Card className="border-clinical/30 bg-gradient-to-b from-clinical/10 to-white shadow-sm dark:border-clinical/30 dark:from-clinical/20 dark:to-card lg:col-span-2">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Bot className="h-5 w-5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+          <Bot className="h-5 w-5 text-clinical" aria-hidden />
           Assistente financeiro
         </CardTitle>
         <CardDescription>
@@ -549,10 +549,10 @@ export function FinanceAgentBox({
           ) : (
             <>
               <RecordingDurationMarker elapsedSeconds={elapsed} maxSeconds={capSeconds} />
-              <Button type="button" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={stopRecording}>
+              <Button type="button" className="bg-clinical hover:bg-clinical/90" onClick={stopRecording}>
                 <Square className="mr-2 h-4 w-4" aria-hidden /> Parar
               </Button>
-              <Button type="button" variant="ghost" className="text-slate-700 dark:text-slate-200" onClick={discardRecording}>
+              <Button type="button" variant="ghost" className="text-foreground/90 dark:text-foreground" onClick={discardRecording}>
                 Descartar
               </Button>
             </>
@@ -579,7 +579,7 @@ export function FinanceAgentBox({
 
           <Button
             type="button"
-            className="ml-auto bg-emerald-600 text-white hover:bg-emerald-700"
+            className="ml-auto bg-clinical hover:bg-clinical/90"
             disabled={thinking || saving || recording}
             onClick={() => void submit()}
           >
@@ -596,16 +596,16 @@ export function FinanceAgentBox({
         </div>
 
         {blob && blob.size > 0 && !recording && (
-          <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300">
+          <p className="text-sm font-medium text-clinical dark:text-clinical">
             Áudio pronto ({(blob.size / 1024).toFixed(0)} KB).
           </p>
         )}
         {images.length > 0 && (
-          <ul className="space-y-1 text-sm text-slate-700 dark:text-slate-300">
+          <ul className="space-y-1 text-sm text-foreground/90">
             {images.map((f, idx) => (
               <li
                 key={`${f.name}-${idx}`}
-                className="flex items-center justify-between gap-2 rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800/70"
+                className="flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1 dark:bg-muted/70"
               >
                 <span className="truncate">{f.name}</span>
                 <Button
@@ -615,7 +615,7 @@ export function FinanceAgentBox({
                   aria-label={`Remover ${f.name}`}
                   onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
                 >
-                  <Trash2 className="h-4 w-4 text-red-600" />
+                  <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>
               </li>
             ))}
@@ -624,26 +624,26 @@ export function FinanceAgentBox({
 
         {/* Proposta do agente */}
         {proposal && (
-          <div className="rounded-xl border border-emerald-300 bg-white p-4 shadow-sm dark:border-emerald-500/40 dark:bg-slate-900">
+          <div className="rounded-xl border border-clinical/30 bg-white p-4 shadow-sm dark:border-clinical/40 dark:bg-card">
             <div className="mb-2 flex items-center gap-2">
-              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">
+              <span className="rounded-full bg-clinical/15 px-2 py-0.5 text-xs font-semibold text-clinical dark:bg-clinical/20 dark:text-clinical">
                 {intentLabel[proposal.model.intent]}
               </span>
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-muted-foreground">
                 confiança {Math.round(proposal.model.confidence * 100)}%
               </span>
             </div>
             {proposal.model.assistantMessage && (
-              <p className="mb-3 text-sm text-slate-700 dark:text-slate-300">{proposal.model.assistantMessage}</p>
+              <p className="mb-3 text-sm text-foreground/90">{proposal.model.assistantMessage}</p>
             )}
 
             {/* Relatório */}
             {proposal.model.intent === "report" && report && (
               <div className="grid gap-2 sm:grid-cols-2">
                 <p className="text-sm font-semibold sm:col-span-2">{report.label}</p>
-                <p className="text-sm">Bruto: <strong className="text-emerald-700 dark:text-emerald-400">{brl(report.totals.grossIncomeCents)}</strong></p>
-                <p className="text-sm">Líquido: <strong className="text-indigo-700 dark:text-indigo-300">{brl(report.totals.netCents)}</strong></p>
-                <p className="text-xs text-slate-500 sm:col-span-2">
+                <p className="text-sm">Bruto: <strong className="text-clinical dark:text-clinical">{brl(report.totals.grossIncomeCents)}</strong></p>
+                <p className="text-sm">Líquido: <strong className="text-clinical">{brl(report.totals.netCents)}</strong></p>
+                <p className="text-xs text-muted-foreground sm:col-span-2">
                   Fixas {brl(report.totals.fixedExpenseCents)} · Variáveis {brl(report.totals.variableExpenseCents)} ·
                   veja o detalhe no cartão &ldquo;Relatório por período&rdquo; abaixo.
                 </p>
@@ -666,7 +666,7 @@ export function FinanceAgentBox({
                       <Label htmlFor="d-patient-sale">Paciente</Label>
                       <select
                         id="d-patient-sale"
-                        className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                        className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                         value={draft.patientId}
                         onChange={(e) => setDraft({ ...draft, patientId: e.target.value })}
                       >
@@ -683,7 +683,7 @@ export function FinanceAgentBox({
                       <Label htmlFor="d-service">Serviço</Label>
                       <select
                         id="d-service"
-                        className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                        className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                         value={draft.serviceId}
                         onChange={(e) => {
                           const svc = activeServices.find((s) => s.id === e.target.value);
@@ -763,7 +763,7 @@ export function FinanceAgentBox({
                     <Label htmlFor="d-method">Forma</Label>
                     <select
                       id="d-method"
-                      className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                      className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                       value={draft.method}
                       onChange={(e) => setDraft({ ...draft, method: e.target.value as FinancialTransactionMethod })}
                     >
@@ -793,7 +793,7 @@ export function FinanceAgentBox({
                     <Label htmlFor="d-freq">Frequência</Label>
                     <select
                       id="d-freq"
-                      className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                      className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                       value={draft.frequency}
                       onChange={(e) => setDraft({ ...draft, frequency: e.target.value as RecurringExpenseFrequency })}
                     >
@@ -816,7 +816,7 @@ export function FinanceAgentBox({
                     <Label htmlFor="d-patient">Paciente</Label>
                     <select
                       id="d-patient"
-                      className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                      className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                       value={draft.patientId}
                       onChange={(e) => setDraft({ ...draft, patientId: e.target.value })}
                     >
@@ -855,7 +855,7 @@ export function FinanceAgentBox({
               {draft && (
                 <Button
                   type="button"
-                  className="bg-emerald-600 text-white hover:bg-emerald-700"
+                  className="bg-clinical hover:bg-clinical/90"
                   disabled={saving}
                   onClick={() => void confirmDraft()}
                 >

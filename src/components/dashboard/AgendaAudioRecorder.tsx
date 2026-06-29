@@ -240,15 +240,15 @@ export function AgendaAudioRecorder({
     <>
     <div className="flex flex-col items-center gap-3 w-full">
       {exampleText && !recording && !processing && (
-        <p className="text-xs text-slate-500 text-center w-full">{exampleText}</p>
+        <p className="text-xs text-muted-foreground text-center w-full">{exampleText}</p>
       )}
 
       {processing ? (
         <div className="flex flex-col items-center gap-3 py-2">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-blue-600/90 shadow-lg">
-            <Loader2 className="h-10 w-10 animate-spin text-white" aria-hidden />
+          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/90 shadow-lg">
+            <Loader2 className="h-10 w-10 animate-spin" aria-hidden />
           </div>
-          <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{processingLabel}</p>
+          <p className="text-sm font-medium text-muted-foreground dark:text-muted-foreground">{processingLabel}</p>
           {onProcessingCancel ? (
             <Button
               type="button"
@@ -270,7 +270,7 @@ export function AgendaAudioRecorder({
           onClick={() => void startRecording()}
           className={cn(
             "h-20 w-20 rounded-full p-0 shadow-lg transition-all hover:scale-105",
-            "bg-blue-600 hover:bg-blue-700 text-white border-0",
+            "bg-primary hover:bg-primary/90 border-0",
             busy && "opacity-50 pointer-events-none",
           )}
           aria-label="Iniciar gravação"
@@ -284,7 +284,7 @@ export function AgendaAudioRecorder({
               type="button"
               size="lg"
               onClick={stopAndProcess}
-              className="h-20 w-20 rounded-full bg-red-600 p-0 shadow-2xl hover:bg-red-700 text-white border-0"
+              className="h-20 w-20 rounded-full bg-destructive p-0 shadow-2xl hover:bg-destructive/90 border-0"
               aria-label="Parar e processar gravação"
             >
               <Square className="h-10 w-10" strokeWidth={2} aria-hidden />
@@ -294,14 +294,14 @@ export function AgendaAudioRecorder({
                 <span
                   className={cn(
                     "h-2.5 w-2.5 rounded-full",
-                    paused ? "bg-green-500" : "bg-red-500 animate-pulse",
+                    paused ? "bg-success" : "bg-destructive animate-pulse",
                   )}
                   aria-hidden
                 />
                 <p
                   className={cn(
                     "text-sm font-medium",
-                    paused ? "text-green-600 dark:text-green-400" : "text-red-500 dark:text-red-400",
+                    paused ? "text-success" : "text-destructive dark:text-destructive",
                   )}
                 >
                   {paused ? "Gravação em pausa" : "Gravando…"}
@@ -319,7 +319,7 @@ export function AgendaAudioRecorder({
                   variant="secondary"
                   size="sm"
                   onClick={resumeRecording}
-                  className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 dark:bg-white dark:text-black dark:hover:bg-slate-100 [&_svg]:text-black"
+                  className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-muted dark:bg-white dark:text-black dark:hover:bg-muted [&_svg]:text-black"
                 >
                   <Play className="h-4 w-4 shrink-0" aria-hidden />
                   Continuar gravação
@@ -329,7 +329,7 @@ export function AgendaAudioRecorder({
                   variant="secondary"
                   size="sm"
                   onClick={() => void discardRecording()}
-                  className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 dark:bg-white dark:text-black dark:hover:bg-slate-100"
+                  className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-muted dark:bg-white dark:text-black dark:hover:bg-muted"
                 >
                   Descartar o que foi gravado
                 </Button>
@@ -341,7 +341,7 @@ export function AgendaAudioRecorder({
                   variant="secondary"
                   size="sm"
                   onClick={pauseRecording}
-                  className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 dark:bg-white dark:text-black dark:hover:bg-slate-100 [&_svg]:text-black"
+                  className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-muted dark:bg-white dark:text-black dark:hover:bg-muted [&_svg]:text-black"
                 >
                   <Pause className="h-4 w-4 shrink-0" aria-hidden />
                   Pausar gravação
@@ -351,7 +351,7 @@ export function AgendaAudioRecorder({
                   variant="secondary"
                   size="sm"
                   onClick={() => void discardRecording()}
-                  className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 dark:bg-white dark:text-black dark:hover:bg-slate-100"
+                  className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-muted dark:bg-white dark:text-black dark:hover:bg-muted"
                 >
                   Interromper gravação
                 </Button>
@@ -362,7 +362,7 @@ export function AgendaAudioRecorder({
                 variant="secondary"
                 size="sm"
                 onClick={() => void discardRecording()}
-                className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-slate-100 dark:bg-white dark:text-black dark:hover:bg-slate-100"
+                className="gap-1.5 border-0 bg-white text-black shadow-sm hover:bg-muted dark:bg-white dark:text-black dark:hover:bg-muted"
               >
                 Interromper gravação
               </Button>

@@ -41,13 +41,11 @@ export function Sidebar() {
   ];
 
   return (
-    <div className="w-64 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 h-screen flex flex-col">
-      {/* Logo */}
-      <div className="p-6 border-b border-slate-200 dark:border-slate-800">
-        <h1 className="text-2xl font-bold text-blue-600 dark:text-blue-400">AI.Evolui</h1>
+    <div className="flex h-screen w-64 flex-col border-r border-border bg-muted">
+      <div className="border-b border-border p-6">
+        <h1 className="text-2xl font-bold text-primary">AI.Evolui</h1>
       </div>
 
-      {/* Menu */}
       <nav className="flex-1 p-4">
         <ul className="space-y-2">
           {menuItems.map((item) => {
@@ -57,13 +55,13 @@ export function Sidebar() {
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
+                  className={`flex min-h-[2.75rem] items-center gap-3 rounded-lg px-4 py-3 transition-colors ${
                     isActive
-                      ? "bg-blue-600 text-white font-medium"
-                      : "text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
+                      ? "bg-primary font-medium text-primary-foreground"
+                      : "text-foreground/90 hover:bg-muted"
                   }`}
                 >
-                  <Icon className="w-5 h-5" />
+                  <Icon className="h-5 w-5" />
                   <span>{item.label}</span>
                 </Link>
               </li>
@@ -74,4 +72,3 @@ export function Sidebar() {
     </div>
   );
 }
-

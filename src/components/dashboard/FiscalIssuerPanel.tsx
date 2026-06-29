@@ -101,7 +101,7 @@ export function FiscalIssuerPanel({ enabled, reloadKey = 0 }: FiscalIssuerPanelP
 
   if (loading) {
     return (
-      <p className="flex items-center gap-2 text-sm text-slate-500">
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" /> A carregar emitente NFS-e…
       </p>
     );
@@ -109,16 +109,16 @@ export function FiscalIssuerPanel({ enabled, reloadKey = 0 }: FiscalIssuerPanelP
 
   if (comingSoon) {
     return (
-      <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/80 p-4 dark:border-blue-500/30 dark:bg-blue-950/30">
+      <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/10 p-4 dark:border-primary/30 dark:bg-primary/15">
         <div className="flex flex-wrap items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-blue-600" />
-          <h3 className="font-medium text-slate-900 dark:text-slate-100">Emitente NFS-e (seu consultório)</h3>
+          <ShieldCheck className="h-5 w-5 text-primary" />
+          <h3 className="font-medium text-foreground">Emitente NFS-e (seu consultório)</h3>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm text-blue-900 dark:text-blue-200">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-primary dark:text-primary">
           <Clock className="h-4 w-4 shrink-0" />
           <span className="font-medium">{nfseConfig?.message ?? "Função será ativada em breve"}</span>
         </div>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-sm text-muted-foreground">
           A emissão de NFS-e por consultório estará disponível em breve. Enquanto isso, continue a
           preencher os dados fiscais PJ acima.
         </p>
@@ -128,14 +128,14 @@ export function FiscalIssuerPanel({ enabled, reloadKey = 0 }: FiscalIssuerPanelP
 
   const badgeClass =
     status?.canEmit
-      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-      : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300";
+      ? "bg-clinical/15 text-clinical dark:bg-clinical/15 dark:text-clinical"
+      : "bg-warning/15 text-warning dark:bg-warning/15 dark:text-warning";
 
   return (
-    <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-700 dark:bg-slate-800/40">
+    <div className="space-y-4 rounded-lg border border-border bg-muted/80 p-4 dark:border-border dark:bg-muted/40">
       <div className="flex flex-wrap items-center gap-2">
-        <ShieldCheck className="h-5 w-5 text-blue-600" />
-        <h3 className="font-medium text-slate-900 dark:text-slate-100">Emitente NFS-e (seu consultório)</h3>
+        <ShieldCheck className="h-5 w-5 text-primary" />
+        <h3 className="font-medium text-foreground">Emitente NFS-e (seu consultório)</h3>
         {status && (
           <Badge variant="outline" className={cn("text-xs", badgeClass)}>
             {status.statusLabel}
@@ -143,32 +143,32 @@ export function FiscalIssuerPanel({ enabled, reloadKey = 0 }: FiscalIssuerPanelP
         )}
       </div>
 
-      <p className="text-sm text-slate-600 dark:text-slate-400">
+      <p className="text-sm text-muted-foreground">
         O certificado A1 é enviado <strong>diretamente ao Notaas</strong> e não fica guardado no
         AI.Evolui. Cada consultório PJ emite notas em nome do próprio CNPJ.
       </p>
 
       {!status?.orgApiEnabled && (
-        <p className="text-sm text-amber-700 dark:text-amber-400">
+        <p className="text-sm text-warning">
           Multi-emitente ainda não activo no servidor (falta NOTAAS_ORG_TOKEN). Contacte o suporte
           AI.Evolui.
         </p>
       )}
 
       {status && status.missingSteps.length > 0 && (
-        <p className="text-xs text-amber-700 dark:text-amber-400">
+        <p className="text-xs text-warning">
           Falta: {status.missingSteps.join(" · ")}
         </p>
       )}
 
       {status?.apiKeyPrefix && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted-foreground">
           Chave de emissão: {maskApiKeyPrefix(status.apiKeyPrefix)}
         </p>
       )}
 
       {status?.certificateValidUntil && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted-foreground">
           Certificado válido até{" "}
           {new Date(status.certificateValidUntil).toLocaleDateString("pt-BR")}
           {status.certificateDaysUntilExp != null && status.certificateDaysUntilExp <= 30
@@ -178,7 +178,7 @@ export function FiscalIssuerPanel({ enabled, reloadKey = 0 }: FiscalIssuerPanelP
       )}
 
       {status?.lastError && (
-        <p className="text-xs text-red-600 dark:text-red-400">{status.lastError}</p>
+        <p className="text-xs text-destructive dark:text-destructive">{status.lastError}</p>
       )}
 
       {status?.orgApiEnabled && !status.canEmit && (
@@ -196,7 +196,7 @@ export function FiscalIssuerPanel({ enabled, reloadKey = 0 }: FiscalIssuerPanelP
       )}
 
       {status?.orgApiEnabled && (
-        <form onSubmit={handleUpload} className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+        <form onSubmit={handleUpload} className="space-y-3 border-t border-border pt-4 dark:border-border">
           <Label htmlFor="fiscal-cert-file">Certificado digital A1 (.pfx / .p12)</Label>
           <Input
             id="fiscal-cert-file"

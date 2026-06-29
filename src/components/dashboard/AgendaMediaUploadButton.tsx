@@ -27,26 +27,26 @@ export function AgendaMediaUploadButton({
     <label
       className={cn(
         "group relative flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-5 text-center transition-all",
-        "border-blue-300/90 bg-gradient-to-br from-blue-50 via-white to-indigo-50",
-        "shadow-sm hover:border-blue-500 hover:shadow-md hover:from-blue-100 hover:to-indigo-100",
-        "dark:border-blue-700/80 dark:from-blue-950/50 dark:via-slate-900 dark:to-indigo-950/40",
-        "dark:hover:border-blue-500 dark:hover:from-blue-950/70",
+        "border-primary/40 bg-gradient-to-br from-primary/10 via-card to-muted",
+        "shadow-sm hover:border-primary hover:shadow-[var(--shadow-elevation-2)] hover:from-primary/15 hover:to-muted",
+        "dark:border-primary/50 dark:from-primary/20 dark:via-card dark:to-muted/80",
+        "dark:hover:border-primary dark:hover:from-primary/25",
         busy && "pointer-events-none opacity-60",
         className,
       )}
     >
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-white shadow-md transition-transform group-hover:scale-105">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform group-hover:scale-105">
         {processing ? (
           <Loader2 className="h-6 w-6 animate-spin" aria-hidden />
         ) : (
           <Camera className="h-6 w-6" aria-hidden />
         )}
       </span>
-      <span className="flex items-center gap-1.5 text-sm font-semibold text-blue-800 dark:text-blue-200">
+      <span className="flex items-center gap-1.5 text-sm font-semibold text-primary dark:text-primary">
         <ImagePlus className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
         Tirar foto / subir arquivo
       </span>
-      <span className="text-xs text-slate-500 dark:text-slate-400">
+      <span className="text-xs text-muted-foreground">
         JPEG, PNG, WebP ou PDF (máx. 4 MB)
       </span>
       <input

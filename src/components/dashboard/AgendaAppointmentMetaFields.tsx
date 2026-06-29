@@ -170,12 +170,12 @@ export function AgendaAppointmentMetaFields({
       <div className="space-y-2">
         <Label htmlFor="professionalService">Serviço</Label>
         {loadingServices ? (
-          <p className="text-sm text-slate-500 flex items-center gap-2">
+          <p className="text-sm text-muted-foreground flex items-center gap-2">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             Carregando catálogo…
           </p>
         ) : services.length === 0 ? (
-          <p className="text-sm text-amber-700 dark:text-amber-300">
+          <p className="text-sm text-warning">
             Nenhum serviço ativo no{" "}
             <a href="/dashboard/finances" className="underline underline-offset-2">
               financeiro
@@ -197,7 +197,7 @@ export function AgendaAppointmentMetaFields({
             ))}
           </select>
         )}
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted-foreground">
           Todo atendimento na agenda corresponde a um serviço do seu catálogo.
         </p>
       </div>
@@ -229,12 +229,12 @@ export function AgendaAppointmentMetaFields({
         <div className="space-y-2">
           <Label htmlFor="planSession">Sessão do pacote</Label>
           {loadingSessions ? (
-            <p className="text-sm text-slate-500 flex items-center gap-2">
+            <p className="text-sm text-muted-foreground flex items-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               Carregando sessões pendentes…
             </p>
           ) : sessions.length === 0 ? (
-            <p className="text-sm text-amber-700 dark:text-amber-300">
+            <p className="text-sm text-warning">
               Nenhuma sessão pendente no financeiro para este paciente.
             </p>
           ) : (
@@ -282,7 +282,7 @@ export function AgendaAppointmentMetaFields({
           onChange={(e) => onChange({ priceReais: e.target.value })}
           placeholder="Ex.: 200,00"
         />
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted-foreground">
           {state.visitKind === "TREATMENT_PLAN"
             ? "Valor de referência por sessão. A receita do pacote fica no financeiro."
             : "Ao marcar realizada, serviços avulsos e retornos com valor entram automaticamente no financeiro."}
@@ -301,7 +301,7 @@ export function AgendaAppointmentMetaFields({
           rows={3}
           className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm min-h-[72px]"
         />
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted-foreground">
           Sincroniza com o Google Agenda (texto sanitizado na descrição do evento).
         </p>
       </div>

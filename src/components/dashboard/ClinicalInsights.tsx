@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { Stethoscope, TrendingUp, Tag } from "lucide-react";
 import { useTheme } from "next-themes";
+import { getClinicalCalmChartColors } from "@/lib/chart-colors";
 
 const CHART_H = 256;
 const MIN_W = 280;
@@ -41,18 +42,7 @@ export function ClinicalInsights({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [chartW, setChartW] = useState(0);
 
-  const chartColors = {
-    grid: isDark ? "#334155" : "#e2e8f0",
-    axisStroke: isDark ? "#64748b" : "#94a3b8",
-    tickFill: isDark ? "#94a3b8" : "#475569",
-    tickLine: isDark ? "#475569" : "#cbd5e1",
-    yTickFill: isDark ? "#e2e8f0" : "#334155",
-    tooltipBg: isDark ? "#1e293b" : "#ffffff",
-    tooltipBorder: isDark ? "#334155" : "#e2e8f0",
-    tooltipText: isDark ? "#f1f5f9" : "#1e293b",
-    tooltipLabel: isDark ? "#94a3b8" : "#64748b",
-    labelFill: isDark ? "#94a3b8" : "#475569",
-  };
+  const chartColors = getClinicalCalmChartColors(isDark);
 
   useLayoutEffect(() => {
     if (topTags.length === 0) return;
@@ -73,20 +63,20 @@ export function ClinicalInsights({
 
   if (topTags.length === 0) {
     return (
-      <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+      <Card className="bg-card border-border">
         <CardHeader>
-          <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Stethoscope className="h-5 w-5 text-teal-500" />
+          <CardTitle className="text-foreground flex items-center gap-2">
+            <Stethoscope className="h-5 w-5 text-clinical" />
             Perfil Clínico
           </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="text-center py-12">
-            <Tag className="h-12 w-12 mx-auto text-slate-600 mb-4" />
-            <p className="text-slate-600 dark:text-slate-400 mb-2">
+            <Tag className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+            <p className="text-muted-foreground mb-2">
               Ainda não há dados clínicos suficientes
             </p>
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-muted-foreground">
               Continue registrando evoluções para visualizar seu perfil clínico
             </p>
           </div>
@@ -98,7 +88,7 @@ export function ClinicalInsights({
   const chartData = topTags.map((item, index) => ({
     name: item.tag,
     value: item.count,
-    fill: getBarColor(index),
+    fill: chartColors.series[index % chartColors.series.length] ?? chartColors.clinical,
   }));
   const maxValue = Math.max(...topTags.map((t) => t.count));
 
@@ -116,11 +106,11 @@ export function ClinicalInsights({
     .join("\n");
 
   return (
-    <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+    <Card className="bg-card border-border">
       <CardHeader>
         <div className="flex items-center justify-between">
-          <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Stethoscope className="h-5 w-5 text-teal-500" />
+          <CardTitle className="text-foreground flex items-center gap-2">
+            <Stethoscope className="h-5 w-5 text-clinical" />
             Perfil Clínico
           </CardTitle>
           <ShareButton title={shareTitle} url={shareUrl} text={shareText} />
@@ -128,16 +118,16 @@ export function ClinicalInsights({
       </CardHeader>
       <CardContent>
         {mostFrequentTag && (
-          <div className="mb-6 p-4 bg-gradient-to-r from-teal-500/20 to-cyan-500/10 rounded-lg border border-teal-500/30">
+          <div className="mb-6 p-4 bg-gradient-to-r from-clinical/20 to-clinical/10 rounded-lg border border-clinical/30">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-teal-500/20 rounded-lg">
-                <TrendingUp className="h-5 w-5 text-teal-400" />
+              <div className="p-2 bg-clinical/20 rounded-lg">
+                <TrendingUp className="h-5 w-5 text-clinical" />
               </div>
               <div>
-                <p className="text-sm text-teal-600 dark:text-teal-300">
+                <p className="text-sm text-clinical">
                   Seu foco principal este mês
                 </p>
-                <p className="text-xl font-bold text-slate-900 dark:text-white">
+                <p className="text-xl font-bold text-foreground">
                   {mostFrequentTag}
                 </p>
               </div>
@@ -146,12 +136,12 @@ export function ClinicalInsights({
         )}
 
         <div className="mb-4">
-          <h4 className="text-sm font-medium text-slate-600 dark:text-slate-400 mb-4">
+          <h4 className="text-sm font-medium text-muted-foreground mb-4">
             Top 5 - Áreas de Atuação
           </h4>
           <div
             ref={wrapRef}
-            className="w-full min-w-0 shrink-0 overflow-hidden rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/30"
+            className="w-full min-w-0 shrink-0 overflow-hidden rounded-md border border-border/80 dark:border-border/80 bg-muted/50 dark:bg-muted/30"
             style={{ height: CHART_H }}
           >
             {chartW > 0 ? (
@@ -210,21 +200,21 @@ export function ClinicalInsights({
               </BarChart>
             ) : (
               <div
-                className="h-full w-full animate-pulse bg-slate-200/60 dark:bg-slate-700/40"
+                className="h-full w-full animate-pulse bg-muted/60 dark:bg-muted/40"
                 aria-hidden
               />
             )}
           </div>
         </div>
 
-        <div className="flex items-center justify-between p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+        <div className="flex items-center justify-between p-3 bg-muted dark:bg-muted/50 rounded-lg">
           <div className="flex items-center gap-2">
-            <Tag className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-            <span className="text-sm text-slate-600 dark:text-slate-400">
+            <Tag className="h-4 w-4 text-muted-foreground" />
+            <span className="text-sm text-muted-foreground">
               Total de atendimentos no perfil
             </span>
           </div>
-          <span className="text-lg font-semibold text-slate-900 dark:text-white">
+          <span className="text-lg font-semibold text-foreground">
             {totalTags}
           </span>
         </div>
@@ -233,7 +223,3 @@ export function ClinicalInsights({
   );
 }
 
-function getBarColor(index: number): string {
-  const colors = ["#14b8a6", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6"];
-  return colors[index] || colors[colors.length - 1]!;
-}

@@ -155,7 +155,7 @@ export function RecurringExpensesPanel({
   const anchorLabel = frequency === "WEEKLY" ? "Dia da semana (1=seg … 7=dom)" : "Dia do mês (1–28)";
 
   return (
-    <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
       <CardHeader>
         <CardTitle>Gastos fixos</CardTitle>
         <CardDescription>
@@ -199,7 +199,7 @@ export function RecurringExpensesPanel({
               <Label htmlFor="rec-freq">Frequência</Label>
               <select
                 id="rec-freq"
-                className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                 value={frequency}
                 onChange={(e) => setFrequency(e.target.value as RecurringExpenseFrequency)}
               >
@@ -226,7 +226,7 @@ export function RecurringExpensesPanel({
             <Label htmlFor="rec-method">Forma de pagamento</Label>
             <select
               id="rec-method"
-              className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+              className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
               value={method}
               onChange={(e) => setMethod(e.target.value as FinancialTransactionMethod)}
             >
@@ -242,7 +242,7 @@ export function RecurringExpensesPanel({
               {editingId ? "Salvar alterações" : "Salvar gasto fixo"}
             </Button>
             {editingId && (
-              <Button type="button" variant="ghost" className="text-slate-700 dark:text-slate-200" onClick={resetForm}>
+              <Button type="button" variant="ghost" className="text-foreground/90 dark:text-foreground" onClick={resetForm}>
                 Cancelar
               </Button>
             )}
@@ -251,7 +251,7 @@ export function RecurringExpensesPanel({
 
         <ul className="space-y-2">
           {rows.length === 0 ? (
-            <li className="text-sm text-slate-500">Nenhum gasto fixo salvo.</li>
+            <li className="text-sm text-muted-foreground">Nenhum gasto fixo salvo.</li>
           ) : (
             rows.map((row) => (
               <li
@@ -259,8 +259,8 @@ export function RecurringExpensesPanel({
                 className={cn(
                   "flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between",
                   row.active
-                    ? "border-slate-200 dark:border-slate-700"
-                    : "border-slate-300 bg-slate-100 opacity-75 dark:border-slate-700 dark:bg-slate-900/70",
+                    ? "border-border"
+                    : "border-border bg-muted opacity-75 dark:border-border dark:bg-card/70",
                 )}
               >
                 <div>
@@ -272,7 +272,7 @@ export function RecurringExpensesPanel({
                       </Badge>
                     )}
                   </p>
-                  <p className="text-sm text-amber-700 dark:text-amber-400">
+                  <p className="text-sm text-warning">
                     {formatBrlFromCents(row.amountCents)} · {FREQUENCY_PT[row.frequency]}
                     {row.category ? ` · ${row.category}` : ""}
                   </p>

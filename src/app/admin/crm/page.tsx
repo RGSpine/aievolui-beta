@@ -32,20 +32,20 @@ import { cn } from "@/lib/utils";
 function churnBadgeClass(risk: string) {
   switch (risk) {
     case "CRITICAL":
-      return "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30";
+      return "border-destructive/30 bg-destructive/15 text-destructive";
     case "HIGH":
-      return "bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30";
+      return "border-warning/30 bg-warning/15 text-warning";
     case "MEDIUM":
-      return "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30";
+      return "border-warning/30 bg-warning/15 text-warning";
     default:
-      return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30";
+      return "border-success/30 bg-success/15 text-success";
   }
 }
 
 function healthColor(score: number) {
-  if (score >= 70) return "text-emerald-600 dark:text-emerald-400";
-  if (score >= 40) return "text-amber-600 dark:text-amber-400";
-  return "text-red-600 dark:text-red-400";
+  if (score >= 70) return "text-success";
+  if (score >= 40) return "text-warning";
+  return "text-destructive";
 }
 
 export default function AdminCrmPage() {
@@ -124,7 +124,7 @@ export default function AdminCrmPage() {
   if (isLoading) {
     return (
       <div className="flex justify-center py-24">
-        <Loader2 className="h-10 w-10 animate-spin text-blue-500" />
+        <Loader2 className="h-10 w-10 animate-spin text-primary" />
       </div>
     );
   }
@@ -134,7 +134,7 @@ export default function AdminCrmPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold">Customer Success — Camada B</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-muted-foreground mt-1">
             Health score, churn, LTV e alertas a partir dos dados do produto
           </p>
         </div>
@@ -156,20 +156,20 @@ export default function AdminCrmPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
               <Users className="h-4 w-4" /> Contas
             </CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-3xl font-bold">{stats?.totalAccounts ?? 0}</p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               {stats?.trialActive ?? 0} em trial/engajamento
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
               <HeartPulse className="h-4 w-4" /> Health médio
             </CardTitle>
           </CardHeader>
@@ -177,25 +177,25 @@ export default function AdminCrmPage() {
             <p className={cn("text-3xl font-bold", healthColor(stats?.avgHealthScore ?? 0))}>
               {stats?.avgHealthScore ?? 0}
             </p>
-            <p className="text-xs text-slate-500 mt-1">escala 0–100</p>
+            <p className="text-xs text-muted-foreground mt-1">escala 0–100</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
               <AlertTriangle className="h-4 w-4" /> Em risco
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-3xl font-bold text-orange-600">{stats?.atRiskCount ?? 0}</p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-3xl font-bold text-warning">{stats?.atRiskCount ?? 0}</p>
+            <p className="text-xs text-muted-foreground mt-1">
               {stats?.openAlerts ?? 0} alertas abertos
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
               <Wallet className="h-4 w-4" /> MRR estimado
             </CardTitle>
           </CardHeader>
@@ -203,7 +203,7 @@ export default function AdminCrmPage() {
             <p className="text-2xl font-bold">
               {formatCentsBrl(stats?.estimatedMrrCents ?? 0)}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               {stats?.paidCustomers ?? 0} pagantes · {stats?.influencerPartners ?? 0} parceiros
               · churn 30d: {stats?.churnedLast30Days ?? 0}
             </p>
@@ -212,10 +212,10 @@ export default function AdminCrmPage() {
       </div>
 
       {alerts && alerts.length > 0 && (
-        <Card className="border-amber-500/30">
+        <Card className="border-warning/30">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
-              <Bell className="h-5 w-5 text-amber-500" />
+              <Bell className="h-5 w-5 text-warning" />
               Alertas prioritários
             </CardTitle>
           </CardHeader>
@@ -223,7 +223,7 @@ export default function AdminCrmPage() {
             {alerts.slice(0, 8).map((a) => (
               <div
                 key={a.id}
-                className="flex flex-wrap items-start justify-between gap-2 p-3 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800"
+                className="flex flex-wrap items-start justify-between gap-2 p-3 rounded-lg bg-muted border border-border"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -232,11 +232,11 @@ export default function AdminCrmPage() {
                     </Badge>
                     <span className="font-medium text-sm">{a.title}</span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-muted-foreground mt-1">
                     {a.userName ?? a.userEmail} · {a.suggestedChannelLabel}
                   </p>
                   {a.suggestedMessage && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-2 italic line-clamp-2">
+                    <p className="text-xs text-muted-foreground mt-2 italic line-clamp-2">
                       &ldquo;{a.suggestedMessage}&rdquo;
                     </p>
                   )}
@@ -256,24 +256,24 @@ export default function AdminCrmPage() {
         <CardHeader>
           <div className="flex flex-wrap gap-3 items-end justify-between">
             <CardTitle className="text-base flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-blue-500" />
+              <TrendingUp className="h-5 w-5 text-primary" />
               Contas ({accounts.length})
             </CardTitle>
             <div className="flex flex-wrap gap-2">
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <input
                   type="search"
                   placeholder="Buscar nome, e-mail..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9 pr-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 w-56"
+                  className="pl-9 pr-3 py-2 text-sm rounded-md border border-border bg-card w-56"
                 />
               </div>
               <select
                 value={stageFilter}
                 onChange={(e) => setStageFilter(e.target.value)}
-                className="text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
+                className="text-sm rounded-md border border-border bg-card px-3 py-2"
               >
                 <option value="">Todos os estágios</option>
                 <option value="TRIAL_ACTIVE">Trial ativo</option>
@@ -287,7 +287,7 @@ export default function AdminCrmPage() {
               <select
                 value={churnFilter}
                 onChange={(e) => setChurnFilter(e.target.value)}
-                className="text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
+                className="text-sm rounded-md border border-border bg-card px-3 py-2"
               >
                 <option value="">Todo churn risk</option>
                 <option value="CRITICAL">Crítico</option>
@@ -302,7 +302,7 @@ export default function AdminCrmPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500">
+                <tr className="border-b border-border text-left text-muted-foreground">
                   <th className="p-2 font-medium">Profissional</th>
                   <th className="p-2 font-medium">Entrada</th>
                   <th className="p-2 font-medium">Evoluções</th>
@@ -320,20 +320,20 @@ export default function AdminCrmPage() {
                 {accounts.map((a) => (
                   <tr
                     key={a.userId}
-                    className="border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-900/40"
+                    className="border-b border-border/80 hover:bg-muted/50"
                   >
                     <td className="p-2">
                       <div className="font-medium">{a.name ?? "—"}</div>
-                      <div className="text-xs text-slate-500">{a.email}</div>
+                      <div className="text-xs text-muted-foreground">{a.email}</div>
                       {a.profession && (
-                        <div className="text-xs text-slate-400">{a.profession}</div>
+                        <div className="text-xs text-muted-foreground">{a.profession}</div>
                       )}
                     </td>
-                    <td className="p-2 text-xs text-slate-500 whitespace-nowrap">
+                    <td className="p-2 text-xs text-muted-foreground whitespace-nowrap">
                       {formatAdminDateTime(a.createdAt)}
                     </td>
                     <td className="p-2 font-medium">{a.totalEvolutions}</td>
-                    <td className="p-2 text-xs text-slate-500 whitespace-nowrap">
+                    <td className="p-2 text-xs text-muted-foreground whitespace-nowrap">
                       {formatAdminDateTime(a.lastActiveAt)}
                     </td>
                     <td className="p-2">{a.planLabel}</td>
@@ -351,7 +351,7 @@ export default function AdminCrmPage() {
                     <td className="p-2">{a.ltvLabel}</td>
                     <td className="p-2">
                       {a.openAlerts > 0 ? (
-                        <Badge className="bg-amber-500">{a.openAlerts}</Badge>
+                        <Badge className="bg-warning">{a.openAlerts}</Badge>
                       ) : (
                         "—"
                       )}
@@ -368,7 +368,7 @@ export default function AdminCrmPage() {
               </tbody>
             </table>
             {accounts.length === 0 && (
-              <p className="text-center py-12 text-slate-500">
+              <p className="text-center py-12 text-muted-foreground">
                 Nenhuma conta CRM. Clique em &ldquo;Sincronizar dados&rdquo; para importar usuários.
               </p>
             )}

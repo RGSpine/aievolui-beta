@@ -16,11 +16,11 @@ import {
 } from "@/lib/plan-pricing-display";
 
 export const PLAN_PRIMARY_CTA_CLASS =
-  "flex h-auto min-h-12 w-full items-center justify-center whitespace-normal bg-blue-600 px-4 py-5 text-center text-base font-semibold leading-snug text-white shadow-xl transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-2xl sm:px-8 sm:py-6 sm:text-lg";
+  "flex h-auto min-h-12 w-full items-center justify-center whitespace-normal bg-primary px-4 py-5 text-center text-base font-semibold leading-snug text-primary-foreground shadow-[var(--shadow-elevation-3)] transition-all hover:scale-105 hover:bg-primary/90 hover:shadow-[var(--shadow-elevation-3)] sm:px-8 sm:py-6 sm:text-lg";
 
 /** CTA principal no topo da página pública de planos — destaque acima dos cards. */
 export const PLAN_SIGNUP_HERO_CTA_CLASS =
-  "h-auto min-h-14 w-full whitespace-normal bg-blue-600 px-6 py-5 text-3xl font-semibold leading-tight text-white shadow-xl transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-2xl sm:px-8 sm:py-6 sm:text-3xl";
+  "h-auto min-h-14 w-full whitespace-normal bg-primary px-6 py-5 text-3xl font-semibold leading-tight text-primary-foreground shadow-[var(--shadow-elevation-3)] transition-all hover:scale-105 hover:bg-primary/90 hover:shadow-[var(--shadow-elevation-3)] sm:px-8 sm:py-6 sm:text-3xl";
 
 type Props = {
   segment: PlanSegment;
@@ -41,11 +41,11 @@ function PriceBlock({
   if (isAnnual) {
     return (
       <>
-        <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">
+        <span className="text-3xl font-bold text-foreground">
           R$ {annualPerMonth}
         </span>
-        <span className="ml-1 text-sm text-slate-500 dark:text-slate-400">/mês</span>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+        <span className="ml-1 text-sm text-muted-foreground">/mês</span>
+        <p className="mt-1 text-xs text-muted-foreground">
           Cobrado anualmente: R$ {annualTotal}
         </p>
       </>
@@ -54,8 +54,8 @@ function PriceBlock({
 
   return (
     <>
-      <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">R$ {monthly}</span>
-      <span className="ml-1 text-sm text-slate-500 dark:text-slate-400">/mês</span>
+      <span className="text-3xl font-bold text-foreground">R$ {monthly}</span>
+      <span className="ml-1 text-sm text-muted-foreground">/mês</span>
     </>
   );
 }
@@ -76,30 +76,30 @@ export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
   return (
     <div className={`grid gap-6 ${isClinica ? "md:grid-cols-2 md:max-w-3xl md:mx-auto" : "md:grid-cols-3"}`}>
       {!isClinica ? (
-      <Card className="flex flex-col border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <Card className="flex flex-col border-border bg-white dark:border-border dark:bg-card">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-            <Check className="h-5 w-5 text-slate-500" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Check className="h-5 w-5 text-muted-foreground" />
             Free
           </CardTitle>
-          <CardDescription className="text-slate-600 dark:text-slate-400">
+          <CardDescription className="text-muted-foreground">
             Para experimentar e conhecer o AI.Evolui
           </CardDescription>
           <div className="mt-4">
-            <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">R$ 0</span>
-            <span className="ml-1 text-sm text-slate-500 dark:text-slate-400">/mês</span>
+            <span className="text-3xl font-bold text-foreground">R$ 0</span>
+            <span className="ml-1 text-sm text-muted-foreground">/mês</span>
           </div>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col">
-          <ul className="mb-6 space-y-3 text-slate-600 dark:text-slate-400">
+          <ul className="mb-6 space-y-3 text-muted-foreground">
             {freePlanFeatures(getPlanLimits("FREE")).map((f) => (
               <li key={f} className="flex items-start gap-2 text-sm">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" />
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <span>{f}</span>
               </li>
             ))}
             <li className="flex items-start gap-2 text-sm">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" />
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
               <span>1 acesso simultâneo por conta</span>
             </li>
           </ul>
@@ -112,13 +112,13 @@ export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
       </Card>
       ) : null}
 
-      <Card className="flex flex-col border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <Card className="flex flex-col border-border bg-white dark:border-border dark:bg-card">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-            <Zap className="h-5 w-5 text-green-600 dark:text-green-400" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Zap className="h-5 w-5 text-success" />
             {starterTitle}
           </CardTitle>
-          <CardDescription className="text-slate-600 dark:text-slate-400">
+          <CardDescription className="text-muted-foreground">
             {isClinica
               ? "Recursos Pro completos para equipes com até 3 acessos"
               : "Tração e engajamento na prática clínica"}
@@ -133,16 +133,16 @@ export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
           </div>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col">
-          <ul className="mb-6 space-y-3 text-slate-600 dark:text-slate-400">
+          <ul className="mb-6 space-y-3 text-muted-foreground">
             {starterFeatures.map((f) => (
               <li key={f} className="flex items-start gap-2 text-sm">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" />
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <span>{f}</span>
               </li>
             ))}
             {!isClinica ? (
               <li className="flex items-start gap-2 text-sm">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" />
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <span>1 acesso simultâneo por conta</span>
               </li>
             ) : null}
@@ -155,16 +155,16 @@ export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
         </CardContent>
       </Card>
 
-      <Card className="relative flex flex-col border-2 border-green-600 bg-white shadow-lg shadow-green-600/15 dark:border-green-500 dark:bg-slate-900">
-        <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-green-600 px-3 py-1 text-xs font-bold text-white">
+      <Card className="relative flex flex-col border-2 border-success bg-card shadow-[var(--shadow-elevation-2)] shadow-success/15">
+        <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-success px-3 py-1 text-xs font-bold text-success-foreground">
           Recomendado
         </div>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-            <Crown className="h-5 w-5 text-green-600 dark:text-green-400" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Crown className="h-5 w-5 text-success" />
             {proTitle}
           </CardTitle>
-          <CardDescription className="text-slate-600 dark:text-slate-400">
+          <CardDescription className="text-muted-foreground">
             {isClinica ? "Clínica em escala com até 6 acessos simultâneos" : "Escala e clínica inteligente"}
           </CardDescription>
           <div className="mt-4">
@@ -177,16 +177,16 @@ export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
           </div>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col">
-          <ul className="mb-6 space-y-3 text-slate-600 dark:text-slate-400">
+          <ul className="mb-6 space-y-3 text-muted-foreground">
             {proFeatures.map((f) => (
               <li key={f} className="flex items-start gap-2 text-sm">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" />
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <span>{f}</span>
               </li>
             ))}
             {!isClinica ? (
               <li className="flex items-start gap-2 text-sm">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" />
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <span>1 acesso simultâneo por conta</span>
               </li>
             ) : null}

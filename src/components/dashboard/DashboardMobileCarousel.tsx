@@ -66,7 +66,7 @@ export function DashboardMobileCarousel({
 
   return (
     <div className={className}>
-      <p className="mb-2 px-1 text-xs text-slate-500 md:hidden">{hint}</p>
+      <p className="mb-2 px-1 text-xs text-muted-foreground md:hidden">{hint}</p>
       <div
         ref={scrollRef}
         className={cn(
@@ -91,7 +91,7 @@ export function DashboardMobileCarousel({
             aria-label={label}
             className={cn(
               "h-1.5 rounded-full transition-all",
-              index === activeIndex ? "w-5 bg-blue-600" : "w-1.5 bg-slate-300 dark:bg-slate-600",
+              index === activeIndex ? "w-5 bg-primary" : "w-1.5 bg-muted dark:bg-muted",
             )}
             onClick={() => scrollToIndex(index)}
           />

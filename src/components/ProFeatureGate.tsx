@@ -25,23 +25,18 @@ export function ProFeatureGate({
   if (allowed) return <>{children}</>;
 
   return (
-    <Card className="border-green-500/30 bg-gradient-to-b from-green-50/50 to-white dark:from-green-950/20 dark:to-slate-900">
+    <Card className="border-success/30 bg-gradient-to-b from-success/10 to-card">
       <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2 text-slate-900 dark:text-slate-100">
-          <Crown className="h-5 w-5 text-green-600 dark:text-green-400" aria-hidden />
+        <CardTitle className="flex flex-wrap items-center gap-2 text-foreground">
+          <Crown className="h-5 w-5 text-success" aria-hidden />
           {title}
-          <Badge className="border-green-500/30 bg-green-500/15 text-green-800 dark:text-green-300">
-            PRO
-          </Badge>
+          <Badge className="border-success/30 bg-success/15 text-success">PRO</Badge>
         </CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
-        <p className="mb-4 text-sm text-slate-600 dark:text-slate-400">{upsellMessage}</p>
-        <Button
-          asChild
-          className="bg-gradient-to-r from-green-600 to-emerald-600 text-white hover:from-green-700 hover:to-emerald-700"
-        >
+        <p className="mb-4 text-sm text-muted-foreground">{upsellMessage}</p>
+        <Button asChild variant="clinical">
           <Link href="/dashboard/planos">Ver planos PRO</Link>
         </Button>
       </CardContent>

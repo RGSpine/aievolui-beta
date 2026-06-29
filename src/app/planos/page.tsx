@@ -16,19 +16,19 @@ export default function PublicPlanosPage() {
   const [isAnnual, setIsAnnual] = useState(false);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="border-b border-slate-200 bg-white/80 px-4 py-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
+    <div className="min-h-screen bg-background text-foreground ">
+      <header className="border-b border-border bg-card/80 px-4 py-4 backdrop-blur dark:bg-card/80">
         <div className="container mx-auto flex max-w-5xl items-center justify-between gap-4">
           <Link
             href="/"
-            className="text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+            className="text-sm font-medium text-muted-foreground hover:text-foreground dark:text-muted-foreground hover:text-foreground"
           >
             ← Voltar ao início
           </Link>
           <Link href="/login">
             <Button
               variant="outline"
-              className="border-slate-300 bg-white font-semibold text-blue-600 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-blue-400"
+              className="border-border bg-card font-semibold text-primary   dark:text-primary"
             >
               Fazer login
             </Button>
@@ -38,8 +38,8 @@ export default function PublicPlanosPage() {
 
       <div className="container mx-auto max-w-5xl px-4 py-8">
         <div className="mb-8 text-center">
-          <h1 className="mb-2 text-3xl font-bold text-slate-900 dark:text-slate-100">Planos</h1>
-          <p className="mb-6 text-slate-600 dark:text-slate-400">
+          <h1 className="mb-2 text-3xl font-bold text-foreground">Planos</h1>
+          <p className="mb-6 text-muted-foreground">
             Escolha o plano ideal para seu uso do AI.Evolui
           </p>
 
@@ -61,9 +61,9 @@ export default function PublicPlanosPage() {
 
         <PlanPricingCardsPublic segment={segment} isAnnual={isAnnual} />
 
-        <p className="mt-8 text-center text-sm text-slate-500 dark:text-slate-400">
+        <p className="mt-8 text-center text-sm text-muted-foreground">
           Já tem conta?{" "}
-          <Link href="/login" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+          <Link href="/login" className="font-medium text-primary hover:underline dark:text-primary">
             Faça login
           </Link>{" "}
           e assine direto no painel.

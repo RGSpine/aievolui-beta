@@ -31,16 +31,22 @@ import {
   toIsoDateLocal,
 } from "@/lib/agenda-week";
 import { getAccessToken } from "@/lib/auth";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 const WEEKDAY_SHORT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
-function confirmationBorderColor(status?: string): string {
-  if (status === "CONFIRMED") return "#16a34a";
-  if (status === "PENDING_CONFIRMATION") return "#eab308";
-  return "#94a3b8";
+function confirmationBorderColor(status: string | undefined, t: MobileTheme): string {
+  if (status === "CONFIRMED") return t.success;
+  if (status === "PENDING_CONFIRMATION") return t.warning;
+  return t.mutedForeground;
 }
 
 export default function AgendaScreen() {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const [weekStart, setWeekStart] = useState(() => startOfWeekMonday(new Date()));
   const [appointments, setAppointments] = useState<AppointmentRow[]>([]);
   const [patients, setPatients] = useState<AgendaPatientOption[]>([]);
@@ -158,7 +164,7 @@ export default function AgendaScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
   }
@@ -234,7 +240,7 @@ export default function AgendaScreen() {
                       styles.apptRow,
                       {
                         borderLeftColor:
-                          item.patientAgendaColor || confirmationBorderColor(item.confirmationStatus),
+                          item.patientAgendaColor || confirmationBorderColor(item.confirmationStatus, theme),
                       },
                     ]}
                   >
@@ -290,83 +296,95 @@ export default function AgendaScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f8fafc", paddingTop: 8 },
-  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 },
-  weekNav: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    gap: 8,
-    marginBottom: 4,
-  },
-  navBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    backgroundColor: "#e2e8f0",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  navBtnText: { fontSize: 22, color: "#334155", fontWeight: "700" },
-  weekLabel: { flex: 1, fontWeight: "700", color: "#0f172a", textAlign: "center" },
-  todayBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: "#dbeafe",
-  },
-  todayBtnText: { color: "#1d4ed8", fontWeight: "700", fontSize: 12 },
-  error: { color: "#b91c1c", paddingHorizontal: 16, marginBottom: 4 },
-  weekContent: { padding: 16, gap: 10, paddingBottom: 100 },
-  dayCard: {
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#e2e8f0",
-    overflow: "hidden",
-  },
-  dayCardToday: { borderColor: "#2563eb", borderWidth: 1 },
-  dayHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: "#f1f5f9",
-  },
-  dayName: { fontWeight: "700", color: "#0f172a" },
-  holiday: { fontSize: 12, color: "#b45309", marginTop: 2 },
-  addDay: { fontSize: 22, color: "#2563eb", fontWeight: "800" },
-  emptyDay: { padding: 14, color: "#94a3b8", fontSize: 13 },
-  apptRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 12,
-    gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#f1f5f9",
-    borderLeftWidth: 4,
-  },
-  apptName: { fontSize: 15, fontWeight: "700", color: "#0f172a" },
-  apptTime: { fontSize: 12, color: "#64748b", marginTop: 2 },
-  apptTitle: { fontSize: 12, color: "#475569", marginTop: 2 },
-  apptActions: { alignItems: "flex-end", gap: 6 },
-  evolve: { color: "#2563eb", fontWeight: "700", fontSize: 12 },
-  cancel: { color: "#b91c1c", fontWeight: "600", fontSize: 12 },
-  fab: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    bottom: 16,
-    backgroundColor: "#2563eb",
-    borderRadius: 10,
-    padding: 16,
-    alignItems: "center",
-  },
-  fabText: { color: "#fff", fontWeight: "700" },
-  blockTitle: { fontSize: 18, fontWeight: "800", color: "#0f172a", textAlign: "center" },
-  blockText: { color: "#64748b", textAlign: "center" },
-  linkBtn: { backgroundColor: "#2563eb", paddingHorizontal: 20, paddingVertical: 12, borderRadius: 10 },
-  linkBtnText: { color: "#fff", fontWeight: "700" },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    container: { flex: 1, backgroundColor: t.background, paddingTop: 8 },
+    center: { flex: 1, justifyContent: "center" as const, alignItems: "center" as const, padding: 24, gap: 12 },
+    weekNav: {
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      paddingHorizontal: 16,
+      gap: 8,
+      marginBottom: 4,
+    },
+    navBtn: {
+      width: clinicalCalmTouch.minSizePx,
+      height: clinicalCalmTouch.minSizePx,
+      borderRadius: 8,
+      backgroundColor: t.border,
+      alignItems: "center" as const,
+      justifyContent: "center" as const,
+    },
+    navBtnText: { fontSize: 22, color: t.foreground, fontWeight: "700" as const },
+    weekLabel: { flex: 1, fontWeight: "700" as const, color: t.foreground, textAlign: "center" as const },
+    todayBtn: {
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 8,
+      backgroundColor: `${t.primary}20`,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    todayBtnText: { color: t.primary, fontWeight: "700" as const, fontSize: 12 },
+    error: { color: t.destructive, paddingHorizontal: 16, marginBottom: 4 },
+    weekContent: { padding: 16, gap: 10, paddingBottom: 100 },
+    dayCard: {
+      backgroundColor: t.card,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+      overflow: "hidden" as const,
+    },
+    dayCardToday: { borderColor: t.primary, borderWidth: 1 },
+    dayHeader: {
+      flexDirection: "row" as const,
+      justifyContent: "space-between" as const,
+      alignItems: "center" as const,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: t.background,
+    },
+    dayName: { fontWeight: "700" as const, color: t.foreground },
+    holiday: { fontSize: 12, color: t.warning, marginTop: 2 },
+    addDay: { fontSize: 22, color: t.primary, fontWeight: "800" as const },
+    emptyDay: { padding: 14, color: t.mutedForeground, fontSize: 13 },
+    apptRow: {
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      padding: 12,
+      gap: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.border,
+      borderLeftWidth: 4,
+    },
+    apptName: { fontSize: 15, fontWeight: "700" as const, color: t.foreground },
+    apptTime: { fontSize: 12, color: t.mutedForeground, marginTop: 2 },
+    apptTitle: { fontSize: 12, color: t.mutedForeground, marginTop: 2 },
+    apptActions: { alignItems: "flex-end" as const, gap: 6 },
+    evolve: { color: t.primary, fontWeight: "700" as const, fontSize: 12 },
+    cancel: { color: t.destructive, fontWeight: "600" as const, fontSize: 12 },
+    fab: {
+      position: "absolute" as const,
+      left: 16,
+      right: 16,
+      bottom: 16,
+      backgroundColor: t.primary,
+      borderRadius: 10,
+      padding: 16,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    fabText: { color: t.primaryForeground, fontWeight: "700" as const },
+    blockTitle: { fontSize: 18, fontWeight: "800" as const, color: t.foreground, textAlign: "center" as const },
+    blockText: { color: t.mutedForeground, textAlign: "center" as const },
+    linkBtn: {
+      backgroundColor: t.primary,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      borderRadius: 10,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    linkBtnText: { color: t.primaryForeground, fontWeight: "700" as const },
+  };
+}

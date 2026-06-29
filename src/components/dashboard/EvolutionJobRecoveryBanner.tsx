@@ -127,20 +127,20 @@ export function EvolutionJobRecoveryBanner() {
   return (
     <div className="container mx-auto max-w-7xl px-4 pt-4">
       <Card
-        className="border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/50"
+        className="border-warning/40 bg-warning/10 dark:border-warning/50 dark:bg-warning/15"
         role="alert"
       >
         <CardContent className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex gap-3">
             <AlertCircle
-              className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300"
+              className="mt-0.5 h-5 w-5 shrink-0 text-warning"
               aria-hidden
             />
             <div className="space-y-1">
-              <p className="font-medium text-amber-950 dark:text-amber-50">{copy.title}</p>
-              <p className="text-sm text-amber-900/85 dark:text-amber-100/85">{copy.body}</p>
+              <p className="font-medium text-warning">{copy.title}</p>
+              <p className="text-sm text-warning/85 ">{copy.body}</p>
               {jobs.length > 1 && (
-                <p className="text-xs text-amber-800/70 dark:text-amber-200/70">
+                <p className="text-xs text-warning/70 dark:text-warning/70">
                   + {jobs.length - 1} outro(s) áudio(s) recente(s) na fila de recuperação.
                 </p>
               )}
@@ -149,7 +149,7 @@ export function EvolutionJobRecoveryBanner() {
           <div className="flex shrink-0 flex-wrap gap-2 sm:flex-col sm:items-stretch">
             <Button
               type="button"
-              className="gap-2 bg-amber-600 text-white hover:bg-amber-700"
+              className="gap-2 bg-warning hover:bg-warning/90"
               onClick={openRecovery}
             >
               <RefreshCw className="h-4 w-4" aria-hidden />

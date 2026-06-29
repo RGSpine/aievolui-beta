@@ -27,19 +27,16 @@ export function InstallTutorialCard({ tutorial }: Props) {
   }
 
   return (
-    <Card
-      id={tutorial.id}
-      className="flex flex-col border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-    >
+    <Card id={tutorial.id} className="flex flex-col border-border bg-card">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
-          <Smartphone className="h-5 w-5 text-blue-600 dark:text-blue-400" aria-hidden />
+        <CardTitle className="flex items-center gap-2 text-foreground">
+          <Smartphone className="h-5 w-5 text-primary" aria-hidden />
           {tutorial.title}
         </CardTitle>
         <CardDescription>Tutorial em vídeo passo a passo</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
-        <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-slate-200 bg-black dark:border-slate-700">
+        <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border bg-black">
           <video
             ref={videoRef}
             src={tutorial.videoSrc}
@@ -53,21 +50,19 @@ export function InstallTutorialCard({ tutorial }: Props) {
           />
 
           {status === "loading" && (
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900/40">
-              <Loader2 className="h-8 w-8 animate-spin text-white" aria-hidden />
-              <p className="text-xs text-white/90">Carregando vídeo…</p>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/60">
+              <Loader2 className="h-8 w-8 animate-spin text-foreground" aria-hidden />
+              <p className="text-xs text-foreground/90">Carregando vídeo…</p>
             </div>
           )}
 
           {status === "missing" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-100 px-4 py-8 text-center dark:bg-slate-950">
-              <Play className="h-10 w-10 text-slate-400" aria-hidden />
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                Vídeo em breve
-              </p>
-              <p className="max-w-xs text-xs text-slate-500 dark:text-slate-400">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted px-4 py-8 text-center">
+              <Play className="h-10 w-10 text-muted-foreground" aria-hidden />
+              <p className="text-sm font-medium text-foreground">Vídeo em breve</p>
+              <p className="max-w-xs text-xs text-muted-foreground">
                 Envie o arquivo para{" "}
-                <code className="rounded bg-slate-200 px-1 py-0.5 text-[11px] dark:bg-slate-800">
+                <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
                   {INSTALL_TUTORIALS_UPLOAD_DIR}/{tutorial.id}.mp4
                 </code>
               </p>
@@ -78,7 +73,7 @@ export function InstallTutorialCard({ tutorial }: Props) {
         <Button
           type="button"
           variant="outline"
-          className="w-full border-slate-300 bg-white font-semibold text-blue-600 hover:bg-slate-50 dark:border-slate-600 dark:bg-white dark:text-blue-600 dark:hover:bg-slate-100"
+          className="w-full font-semibold text-primary"
           onClick={openTutorial}
           disabled={status === "missing"}
         >

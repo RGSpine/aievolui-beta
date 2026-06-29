@@ -129,25 +129,25 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
   const isPj = regime === "PJ_SIMPLES" || regime === "PJ_PRESUMIDO";
 
   return (
-    <Card className="mb-8 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <Card className="mb-8 border-border bg-white dark:border-border dark:bg-card">
       <CardHeader>
-        <CardTitle className="text-slate-900 dark:text-slate-100">Dados fiscais</CardTitle>
+        <CardTitle className="text-foreground">Dados fiscais</CardTitle>
       </CardHeader>
       <CardContent>
         {loading ? (
-          <p className="flex items-center gap-2 text-sm text-slate-500">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> A carregar…
           </p>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            <p className="text-sm text-slate-600 dark:text-slate-400">
+            <p className="text-sm text-muted-foreground">
               O AI.Evolui prepara exportação para Receita Saúde (PF) ou emissão de NFS-e (PJ).{" "}
               <strong>Não substitui contador</strong> — valide códigos de serviço e alíquota ISS com
               seu contador.
             </p>
 
             <fieldset className="space-y-2">
-              <legend className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <legend className="text-sm font-medium text-foreground/90">
                 Regime tributário
               </legend>
               {(
@@ -183,13 +183,13 @@ export function ProfileFiscalSection({ profession }: ProfileFiscalSectionProps) 
                     onChange={(e) => setCpf(formatCpfInput(e.target.value))}
                     autoComplete="off"
                   />
-                  <p className="text-xs text-slate-500">Mesmo CPF usado no Carnê-Leão Web.</p>
+                  <p className="text-xs text-muted-foreground">Mesmo CPF usado no Carnê-Leão Web.</p>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="fiscal-occ">Código ocupação Carnê-Leão</Label>
                   <select
                     id="fiscal-occ"
-                    className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+                    className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-background"
                     value={occupationCode}
                     onChange={(e) => setOccupationCode(e.target.value)}
                   >

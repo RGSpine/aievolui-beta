@@ -80,19 +80,19 @@ export function ShareButton({ title, url, text = "", className = "", hidden = fa
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className={`p-1.5 rounded-lg transition-colors text-slate-600 dark:text-slate-400 hover:text-blue-500 dark:hover:text-blue-400 hover:bg-blue-500/10 ${className}`}
+        className={`rounded-lg p-1.5 transition-colors text-muted-foreground hover:text-primary hover:bg-primary/10 ${className}`}
         title="Compartilhar"
       >
         <Share2 className="h-4 w-4" />
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 z-50 min-w-[180px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-2 px-3">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2 px-1">Compartilhar</p>
-          <div className="flex gap-2 justify-center">
+        <div className="absolute right-0 top-full z-50 mt-1 min-w-[180px] rounded-lg border border-border bg-popover py-2 px-3 shadow-[var(--shadow-elevation-3)]">
+          <p className="mb-2 px-1 text-xs font-medium text-muted-foreground">Compartilhar</p>
+          <div className="flex justify-center gap-2">
             <button
               type="button"
               onClick={() => handleShare("gmail")}
-              className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="rounded-lg p-2 transition-colors hover:bg-muted"
               title="Enviar por Gmail"
             >
               <GmailIcon />
@@ -100,7 +100,7 @@ export function ShareButton({ title, url, text = "", className = "", hidden = fa
             <button
               type="button"
               onClick={() => handleShare("whatsapp")}
-              className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="rounded-lg p-2 transition-colors hover:bg-muted"
               title="Enviar por WhatsApp"
             >
               <WhatsAppIcon />
@@ -108,7 +108,7 @@ export function ShareButton({ title, url, text = "", className = "", hidden = fa
             <button
               type="button"
               onClick={() => handleShare("telegram")}
-              className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="rounded-lg p-2 transition-colors hover:bg-muted"
               title="Enviar por Telegram"
             >
               <TelegramIcon />

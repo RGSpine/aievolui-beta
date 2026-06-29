@@ -5,6 +5,7 @@ import { ArrowLeft, Crown, Sparkles, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DASHBOARD_HOME_LINK_LABELS } from "@/lib/dashboard-nav-pages";
 import {
   premiumAvailabilityMessage,
   premiumFeatureUpsellPath,
@@ -20,14 +21,14 @@ type Props = {
 function PlanBadge({ requiredPlan }: { requiredPlan: PremiumRequiredPlan }) {
   if (requiredPlan === "PRO") {
     return (
-      <Badge className="border-green-500/30 bg-green-500/15 text-green-800 dark:text-green-300">
+      <Badge className="border-success/30 bg-success/15 text-success">
         <Crown className="mr-1 h-3 w-3" aria-hidden />
         PRO
       </Badge>
     );
   }
   return (
-    <Badge className="border-blue-500/30 bg-blue-500/15 text-blue-800 dark:text-blue-300">
+    <Badge className="border-primary/30 bg-primary/15 text-primary">
       <Zap className="mr-1 h-3 w-3" aria-hidden />
       STARTER
     </Badge>
@@ -36,48 +37,42 @@ function PlanBadge({ requiredPlan }: { requiredPlan: PremiumRequiredPlan }) {
 
 export function PremiumFeatureUpsellScreen({ feature, featureId }: Props) {
   return (
-    <div className="min-h-[calc(100dvh-3.5rem)] bg-gradient-to-b from-slate-100 via-blue-50/80 to-slate-50 px-4 py-10 dark:from-slate-950 dark:via-blue-950/30 dark:to-slate-950">
+    <div className="min-h-[calc(100dvh-3.5rem)] bg-gradient-to-b from-muted via-primary/10 to-background px-4 py-10 dark:from-background dark:via-primary/20 dark:to-background">
       <div className="container mx-auto max-w-lg">
         <Button
           variant="ghost"
           size="sm"
-          className="mb-6 -ml-2 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+          className="-ml-2 mb-6 text-muted-foreground hover:text-foreground"
           asChild
         >
           <Link href="/dashboard">
             <ArrowLeft className="mr-2 h-4 w-4" aria-hidden />
-            Voltar ao dashboard
+            {DASHBOARD_HOME_LINK_LABELS.voltarAo}
           </Link>
         </Button>
 
-        <Card className="overflow-hidden border-2 border-blue-200/80 bg-white shadow-xl shadow-blue-500/10 dark:border-blue-800/50 dark:bg-slate-900 dark:shadow-blue-950/30">
-          <div className="h-1.5 bg-gradient-to-r from-blue-600 via-emerald-500 to-green-600" aria-hidden />
+        <Card className="overflow-hidden border-2 border-primary/30 bg-card shadow-[var(--shadow-elevation-3)]">
+          <div className="h-1.5 bg-gradient-to-r from-primary via-clinical to-success" aria-hidden />
           <CardHeader className="space-y-4 pb-2 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-emerald-600 shadow-lg shadow-blue-500/25">
-              <Sparkles className="h-8 w-8 text-white" aria-hidden />
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-clinical shadow-[var(--shadow-elevation-2)]">
+              <Sparkles className="h-8 w-8 text-primary-foreground" aria-hidden />
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <CardTitle className="text-2xl text-slate-900 dark:text-slate-100">
-                {feature.title}
-              </CardTitle>
+              <CardTitle className="text-2xl text-foreground">{feature.title}</CardTitle>
               <PlanBadge requiredPlan={feature.requiredPlan} />
             </div>
-            <CardDescription className="text-base leading-relaxed text-slate-600 dark:text-slate-400">
+            <CardDescription className="text-base leading-relaxed text-muted-foreground">
               {feature.description}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6 pb-8 pt-2 text-center">
-            <p className="text-lg font-semibold text-slate-800 dark:text-slate-100">
+            <p className="text-lg font-semibold text-foreground">
               {premiumAvailabilityMessage(feature.requiredPlan)}
             </p>
-            <p className="text-base text-slate-600 dark:text-slate-400">
+            <p className="text-base text-muted-foreground">
               Quer ter acesso a essas ferramentas? Faça seu upgrade!
             </p>
-            <Button
-              asChild
-              size="lg"
-              className="h-12 w-full bg-gradient-to-r from-green-600 to-emerald-600 text-base font-semibold text-white hover:from-green-700 hover:to-emerald-700"
-            >
+            <Button asChild size="lg" variant="clinical" className="h-12 w-full text-base font-semibold">
               <Link href="/dashboard/planos">Ver planos e fazer upgrade</Link>
             </Button>
           </CardContent>

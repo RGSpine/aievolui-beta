@@ -97,17 +97,17 @@ export function EvolutionEnrichmentTools({
     "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
 
   const actionButtonBaseClass =
-    "h-12 min-w-[12.75rem] justify-center px-4 text-sm font-semibold text-white [&_svg]:text-white touch-manipulation";
+    "h-12 min-w-[12.75rem] justify-center px-4 text-sm font-semibold [&_svg]:text-white touch-manipulation";
 
   return (
-    <Card className="bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 mb-6">
+    <Card className="bg-card/50 border-border mb-6">
       <CardContent className="pt-6">
         <div className="space-y-4">
-          <p className="text-center text-blue-700 dark:text-white text-2xl font-bold leading-snug">
+          <p className="text-center text-primary dark:text-white text-2xl font-bold leading-snug">
             {subtitle}
           </p>
           {attachDisabled && attachDisabledHint ? (
-            <p className="text-green-800 dark:text-green-300 text-xs text-center px-2">
+            <p className="text-success text-xs text-center px-2">
               {attachDisabledHint}
             </p>
           ) : null}
@@ -121,7 +121,7 @@ export function EvolutionEnrichmentTools({
                   isRevisingWithAI ||
                   isExtractingClinicalSummary
                 }
-                className={`${actionButtonBaseClass} bg-blue-600 hover:bg-blue-700`}
+                className={`${actionButtonBaseClass} bg-primary hover:bg-primary/90`}
                 size="sm"
               >
                 <Mic className="h-4 w-4" />
@@ -131,7 +131,7 @@ export function EvolutionEnrichmentTools({
               <>
                 <Button
                   onClick={stopAdditionalRecording}
-                  className={`bg-red-600 hover:bg-red-700 gap-2 ${additionalRecordingPaused ? "" : "animate-pulse"}`}
+                  className={`bg-destructive hover:bg-destructive/90 gap-2 ${additionalRecordingPaused ? "" : "animate-pulse"}`}
                   size="sm"
                 >
                   <Square className="h-4 w-4" />
@@ -144,7 +144,7 @@ export function EvolutionEnrichmentTools({
                     size="sm"
                     onClick={pauseAdditionalRecording}
                     disabled={isProcessingAdditional}
-                    className="gap-2 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black disabled:opacity-50 [&_svg]:text-black"
+                    className="gap-2 border-0 bg-white text-black shadow-sm hover:bg-muted hover:text-black focus-visible:ring-2 focus-visible:ring-ring dark:bg-white dark:text-black dark:hover:bg-muted dark:hover:text-black disabled:opacity-50 [&_svg]:text-black"
                   >
                     <Pause className="h-4 w-4 shrink-0 text-black" />
                     Pausar gravação
@@ -155,7 +155,7 @@ export function EvolutionEnrichmentTools({
                     variant="secondary"
                     size="sm"
                     onClick={resumeAdditionalRecording}
-                    className="gap-2 border-0 bg-white text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black [&_svg]:text-black"
+                    className="gap-2 border-0 bg-white text-black shadow-sm hover:bg-muted hover:text-black focus-visible:ring-2 focus-visible:ring-ring dark:bg-white dark:text-black dark:hover:bg-muted dark:hover:text-black [&_svg]:text-black"
                   >
                     <Play className="h-4 w-4 shrink-0 text-black" />
                     Continuar gravação
@@ -180,13 +180,13 @@ export function EvolutionEnrichmentTools({
               type="button"
               disabled={filePickerDisabled}
               size="sm"
-              className={`${actionButtonBaseClass} bg-green-600 hover:bg-green-700 focus-visible:ring-green-500/35`}
+              className={`${actionButtonBaseClass} bg-success hover:bg-success/90 focus-visible:ring-success/35`}
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload className="h-4 w-4" />
               Anexar arquivos
               {additionalExamFiles.length > 0 && (
-                <span className="rounded bg-green-800 px-1.5 py-0.5 text-xs">
+                <span className="rounded bg-success px-1.5 py-0.5 text-xs">
                   {additionalExamFiles.length}
                 </span>
               )}
@@ -200,7 +200,7 @@ export function EvolutionEnrichmentTools({
                 isAddingAudio ||
                 isExtractingClinicalSummary
               }
-              className={`${actionButtonBaseClass} bg-emerald-600 hover:bg-emerald-700`}
+              className={`${actionButtonBaseClass} bg-clinical hover:bg-clinical/90`}
               size="sm"
             >
               {isRevisingWithAI ? (
@@ -227,7 +227,7 @@ export function EvolutionEnrichmentTools({
                   isAddingAudio ||
                   isRevisingWithAI
                 }
-                className="bg-teal-600 hover:bg-teal-700 gap-2"
+                className="bg-clinical hover:bg-clinical/90 gap-2"
                 size="sm"
               >
                 {isExtractingClinicalSummary ? (
@@ -249,10 +249,10 @@ export function EvolutionEnrichmentTools({
             <div className="mt-4">
               <div className="flex items-center gap-2 justify-center mb-2">
                 <div
-                  className={`h-2 w-2 rounded-full ${additionalRecordingPaused ? "bg-green-500" : "bg-red-500 animate-pulse"}`}
+                  className={`h-2 w-2 rounded-full ${additionalRecordingPaused ? "bg-success" : "bg-destructive animate-pulse"}`}
                 />
                 <p
-                  className={`text-sm ${additionalRecordingPaused ? "text-green-700 dark:text-green-400" : "text-red-400"}`}
+                  className={`text-sm ${additionalRecordingPaused ? "text-success" : "text-destructive"}`}
                 >
                   {additionalRecordingPaused
                     ? "Áudio adicional em pausa"
@@ -269,8 +269,8 @@ export function EvolutionEnrichmentTools({
                 </div>
               ) : null}
               {additionalRawTranscription && (
-                <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg p-3 max-h-32 overflow-y-auto">
-                  <p className="text-slate-700 dark:text-slate-300 text-sm">
+                <div className="bg-background border border-border rounded-lg p-3 max-h-32 overflow-y-auto">
+                  <p className="text-foreground/90 text-sm">
                     {additionalRawTranscription}
                   </p>
                 </div>
@@ -281,7 +281,7 @@ export function EvolutionEnrichmentTools({
                   variant="secondary"
                   size="sm"
                   onClick={discardAdditionalRecording}
-                  className="border-0 bg-white px-4 text-black shadow-sm hover:bg-slate-100 hover:text-black focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-white dark:text-black dark:hover:bg-slate-100 dark:hover:text-black"
+                  className="border-0 bg-white px-4 text-black shadow-sm hover:bg-muted hover:text-black focus-visible:ring-2 focus-visible:ring-ring dark:bg-white dark:text-black dark:hover:bg-muted dark:hover:text-black"
                 >
                   {additionalRecordingPaused
                     ? "Descartar o que foi gravado"
@@ -293,8 +293,8 @@ export function EvolutionEnrichmentTools({
 
           {isProcessingAdditional && (
             <div className="flex items-center gap-2 justify-center mt-4">
-              <Loader2 className="h-5 w-5 animate-spin text-blue-500" />
-              <p className="text-slate-600 dark:text-slate-300 text-sm">
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              <p className="text-muted-foreground dark:text-muted-foreground text-sm">
                 Processando informações...
               </p>
             </div>
@@ -302,10 +302,10 @@ export function EvolutionEnrichmentTools({
 
           {additionalExamFiles.length > 0 && (
             <div className="space-y-2 mt-4">
-              <p className="text-slate-500 dark:text-slate-400 text-xs text-center">
+              <p className="text-muted-foreground text-xs text-center">
                 Arquivos para processar:
               </p>
-              <p className="text-slate-500 dark:text-slate-400 text-[11px] text-center px-1">
+              <p className="text-muted-foreground text-[11px] text-center px-1">
                 Toque em «Processar» para a IA ler os ficheiros e acrescentar ao texto-base de forma complementar.
               </p>
               {additionalExamFiles.map((file, index) => (
@@ -314,16 +314,16 @@ export function EvolutionEnrichmentTools({
                     additionalExamStableKeys?.[index] ??
                     `${file.name}-${file.size}-${file.lastModified}-${index}`
                   }
-                  className="flex justify-between items-center bg-slate-100 dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700 gap-2"
+                  className="flex justify-between items-center bg-muted dark:bg-muted p-2 rounded border border-border gap-2"
                 >
-                  <p className="text-sm text-slate-700 dark:text-slate-300 truncate flex-1 min-w-0">
+                  <p className="text-sm text-foreground/90 truncate flex-1 min-w-0">
                     {additionalExamDisplayNames?.[index]?.trim() ||
                       file.name?.trim() ||
                       `Anexo ${index + 1}`}
                   </p>
                   <button
                     onClick={() => handleRemoveAdditionalExam(index)}
-                    className="text-red-500 hover:text-red-700 transition-colors shrink-0"
+                    className="text-destructive hover:text-destructive transition-colors shrink-0"
                     type="button"
                   >
                     <X size={16} />
@@ -333,7 +333,7 @@ export function EvolutionEnrichmentTools({
               <Button
                 onClick={processAdditionalExams}
                 disabled={isProcessingAdditional}
-                className="mt-2 w-full gap-2 bg-green-600 hover:bg-green-700"
+                className="mt-2 w-full gap-2 bg-success hover:bg-success/90"
                 size="sm"
               >
                 {isProcessingAdditional ? (

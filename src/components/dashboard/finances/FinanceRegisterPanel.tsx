@@ -154,7 +154,7 @@ export function FinanceRegisterPanel({
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
           <CardHeader>
             <CardTitle>Venda ao paciente</CardTitle>
             <CardDescription>Consulta única ou pacote de sessões do catálogo</CardDescription>
@@ -165,7 +165,7 @@ export function FinanceRegisterPanel({
                 <Label htmlFor="pp-patient">Paciente</Label>
                 <select
                   id="pp-patient"
-                  className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm shadow-sm dark:border-border dark:bg-card"
                   value={purchasePatientId}
                   onChange={(e) => onPurchasePatientId(e.target.value)}
                 >
@@ -180,7 +180,7 @@ export function FinanceRegisterPanel({
                 <Label htmlFor="pp-svc">Serviço</Label>
                 <select
                   id="pp-svc"
-                  className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm shadow-sm dark:border-border dark:bg-card"
                   value={purchaseServiceId}
                   onChange={(e) => onPurchaseServiceId(e.target.value)}
                 >
@@ -259,7 +259,7 @@ export function FinanceRegisterPanel({
                     <Label htmlFor="pay-m">Forma de pagamento</Label>
                     <select
                       id="pay-m"
-                      className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                      className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                       value={paymentMethod}
                       onChange={(e) => onPaymentMethod(e.target.value as FinancialTransactionMethod)}
                     >
@@ -290,7 +290,7 @@ export function FinanceRegisterPanel({
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
           <CardHeader>
             <CardTitle>Lançamento avulso</CardTitle>
             <CardDescription>
@@ -303,7 +303,7 @@ export function FinanceRegisterPanel({
                 <Label htmlFor="tv-kind">Tipo</Label>
                 <select
                   id="tv-kind"
-                  className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                   value={txKind}
                   onChange={(e) => onTxKind(e.target.value as FinancialTransactionKind)}
                 >
@@ -333,7 +333,7 @@ export function FinanceRegisterPanel({
                 <Label htmlFor="tv-m">Forma</Label>
                 <select
                   id="tv-m"
-                  className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                   value={txMethod}
                   onChange={(e) => onTxMethod(e.target.value as FinancialTransactionMethod)}
                 >
@@ -350,7 +350,7 @@ export function FinanceRegisterPanel({
                 <Label htmlFor="tv-patient">Paciente (opcional)</Label>
                 <select
                   id="tv-patient"
-                  className="flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+                  className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                   value={txPatientId}
                   onChange={(e) => onTxPatientId(e.target.value)}
                 >
@@ -379,7 +379,7 @@ export function FinanceRegisterPanel({
         </Card>
       </div>
 
-      <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
         <CardHeader>
           <CardTitle>Sessões do paciente</CardTitle>
           <CardDescription>
@@ -392,7 +392,7 @@ export function FinanceRegisterPanel({
             <Label htmlFor="ph-patient">Paciente</Label>
             <select
               id="ph-patient"
-              className="mt-1 flex h-10 max-w-lg rounded-md border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+              className="mt-1 flex h-10 max-w-lg rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
               value={purchasePatientId}
               onChange={(e) => onPurchasePatientId(e.target.value)}
             >
@@ -404,24 +404,24 @@ export function FinanceRegisterPanel({
             </select>
           </div>
           {!purchaseHistory || purchaseHistory.length === 0 ? (
-            <p className="text-sm text-slate-500">Este paciente ainda não tem compras registradas.</p>
+            <p className="text-sm text-muted-foreground">Este paciente ainda não tem compras registradas.</p>
           ) : (
             <ul className="space-y-4">
               {purchaseHistory.map((row) => (
                 <li
                   key={row.purchase.id}
-                  className="rounded-xl border border-slate-200 p-4 dark:border-slate-800"
+                  className="rounded-xl border border-border p-4 dark:border-border"
                 >
                   <div className="flex flex-wrap items-baseline gap-2">
                     <p className="font-semibold">{row.purchase.serviceName}</p>
                     <Badge variant="outline">
                       {row.purchase.type === "SINGLE" ? "Única" : "Pacote"}
                     </Badge>
-                    <span className="text-sm text-slate-500">
+                    <span className="text-sm text-muted-foreground">
                       {formatBrl(row.purchase.agreedPriceCents)}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {row.pendingCount} pendente(s) · {row.consumedCount} realizada(s) · total{" "}
                     {row.sessions.length}
                   </p>
@@ -429,12 +429,12 @@ export function FinanceRegisterPanel({
                     {row.sessions.map((s) => (
                       <li
                         key={s.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/70"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2 dark:bg-muted/70"
                       >
                         <span>
                           #{s.sequence} · {s.status}
                           {s.consumedAt && (
-                            <span className="ml-2 text-xs text-slate-500">
+                            <span className="ml-2 text-xs text-muted-foreground">
                               {new Date(s.consumedAt).toLocaleString("pt-BR")}
                             </span>
                           )}

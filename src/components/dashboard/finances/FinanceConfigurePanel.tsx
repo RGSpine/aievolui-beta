@@ -44,7 +44,7 @@ export function FinanceConfigurePanel({
 }) {
   return (
     <div className="space-y-6">
-      <Card className="border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
         <CardHeader>
           <CardTitle>Serviços e preços</CardTitle>
           <CardDescription>
@@ -91,7 +91,7 @@ export function FinanceConfigurePanel({
                 <Button
                   type="button"
                   variant="ghost"
-                  className="text-slate-700 dark:text-slate-200"
+                  className="text-foreground/90 dark:text-foreground"
                   onClick={onCancelEditSvc}
                 >
                   Cancelar edição

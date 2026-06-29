@@ -13,19 +13,19 @@ export function PageHeader({ title, showBack = true }: PageHeaderProps) {
   const router = useRouter();
 
   return (
-    <div className="flex items-center gap-4 mb-8">
+    <div className="mb-8 flex items-center gap-4">
       {showBack && (
         <Button
           variant="ghost"
           size="sm"
           onClick={() => router.back()}
-          className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800"
+          className="text-muted-foreground hover:bg-muted hover:text-foreground"
         >
-          <ArrowLeft className="w-4 h-4 mr-2" />
+          <ArrowLeft className="mr-2 h-4 w-4" />
           Voltar
         </Button>
       )}
-      <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100">{title}</h1>
+      <h1 className="text-3xl font-bold text-foreground">{title}</h1>
     </div>
   );
 }

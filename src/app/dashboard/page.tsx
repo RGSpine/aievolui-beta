@@ -14,6 +14,8 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 import { PlanUsageNearLimitBanner } from "@/components/dashboard/PlanUsageNearLimitBanner";
+import { DashboardHubStagger } from "@/components/dashboard/DashboardHubStagger";
+import { DASHBOARD_HOME_TITLE } from "@/lib/dashboard-nav-pages";
 import { getPlanUsageWarnings, type PlanUsageMetrics } from "@/lib/plan-usage-banner";
 
 function DashboardContent() {
@@ -118,14 +120,14 @@ function DashboardContent() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen bg-background text-foreground">
       <div className="container mx-auto px-4 py-8">
         {/* Coluna centralizada no desktop (evita faixa vazia à direita) */}
         <div className="mx-auto w-full max-w-2xl lg:max-w-3xl xl:max-w-6xl 2xl:max-w-7xl">
           <div className="mb-8">
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-2.5 mb-1.5"
+            className="inline-flex items-center gap-2.5 mb-1.5 lg:hidden"
           >
             <Image
               src="/logo-light.png"
@@ -145,11 +147,14 @@ function DashboardContent() {
               unoptimized
               priority
             />
-            <h1 className="text-4xl font-bold leading-tight text-slate-900 dark:text-slate-100">
-              AI.Evolui Dashboard
+            <h1 className="text-3xl font-bold leading-tight text-foreground">
+              {DASHBOARD_HOME_TITLE}
             </h1>
           </Link>
-          <p className="text-slate-600 dark:text-slate-400">
+          <h1 className="hidden text-4xl font-bold leading-tight text-foreground lg:block">
+            {DASHBOARD_HOME_TITLE}
+          </h1>
+          <p className="mt-1.5 text-muted-foreground lg:hidden">
             Sistema inteligente para criação de evoluções clínicas
           </p>
           </div>
@@ -161,15 +166,15 @@ function DashboardContent() {
         {/* Plano atual + link para planos */}
         <div className="mb-6">
           <Link href="/dashboard/planos" className="group block">
-            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:shadow-md transition-shadow cursor-pointer">
+            <Card className="bg-card border-border hover:shadow-md transition-shadow cursor-pointer">
               <CardContent className="py-4 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div
                     className={cn(
                       "flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium",
                       plan === "PRO" || plan === "STARTER"
-                        ? "border border-green-600/40 bg-green-100 text-green-900 dark:border-green-500/35 dark:bg-green-500/20 dark:text-green-300"
-                        : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400"
+                        ? "border border-success/40 bg-success/10 text-success dark:border-success/35 dark:bg-success/20"
+                        : "bg-muted dark:bg-muted text-muted-foreground"
                     )}
                   >
                     {plan === null ? (
@@ -183,7 +188,7 @@ function DashboardContent() {
                     )}
                     {plan === null ? null : plan}
                   </div>
-                  <span className="text-sm text-slate-600 dark:text-slate-400">
+                  <span className="text-sm text-muted-foreground">
                     {isOwnerLifetimePro
                       ? "Plano PRO vitalício (dono)"
                       : plan === "PRO" || plan === "STARTER"
@@ -191,7 +196,7 @@ function DashboardContent() {
                         : "Ver planos e assinar"}
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400 text-sm font-semibold group-hover:bg-blue-500/25 dark:group-hover:bg-blue-500/30 transition-colors">
+                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary/15 text-primary dark:bg-primary/20 text-sm font-semibold group-hover:bg-primary/25 dark:group-hover:bg-primary/30 transition-colors">
                   Ver planos →
                 </span>
               </CardContent>
@@ -202,20 +207,20 @@ function DashboardContent() {
           <div className="flex flex-col gap-6 xl:grid xl:grid-cols-12 xl:items-stretch xl:gap-8">
             {/* Em xl+: coluna esquerda em destaque. Abaixo de xl: mesma ordem vertical de antes. */}
             <div className="flex flex-col gap-6 xl:col-span-5 xl:h-full xl:min-h-0">
-              <Card className="flex shrink-0 flex-col hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 xl:border-blue-200/90 xl:shadow-lg xl:shadow-blue-500/10 dark:xl:border-blue-700/40 dark:xl:shadow-blue-950/20 xl:min-h-[300px]">
+              <Card className="flex shrink-0 flex-col hover:shadow-lg transition-shadow bg-card border-border xl:border-primary/30 xl:shadow-lg xl:shadow-primary/10 dark:xl:border-primary/40 xl:min-h-[300px]">
                 <CardHeader className="text-center">
-                  <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+                  <CardTitle className="flex items-center justify-center gap-2 text-foreground">
                     <FileText className="w-5 h-5" />
                     Nova Evolução
                   </CardTitle>
-                  <CardDescription className="text-slate-600 dark:text-slate-400">
+                  <CardDescription className="text-muted-foreground">
                     Crie uma nova evolução clínica usando reconhecimento de voz e IA
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-1 flex-col justify-center px-6 pb-6 pt-2 xl:pb-8">
                   <Link
                     href="/dashboard/new-evolution"
-                    className="group flex min-h-[7.5rem] w-full items-center justify-center gap-3 rounded-full bg-blue-600 px-6 py-5 text-white shadow-lg ring-4 ring-blue-500/25 transition hover:bg-blue-700 hover:ring-blue-400/35 active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:ring-blue-400/20 dark:focus-visible:ring-offset-slate-900 xl:min-h-[10rem] xl:gap-4 xl:py-8"
+                    className="group flex min-h-[7.5rem] w-full items-center justify-center gap-3 rounded-full bg-primary px-6 py-5 text-primary-foreground shadow-lg ring-4 ring-primary/25 transition hover:bg-primary/90 hover:ring-primary/35 active:scale-[0.99] outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background dark:ring-primary/20 dark:focus-visible:ring-offset-background xl:min-h-[10rem] xl:gap-4 xl:py-8"
                     aria-label="Criar evolução com áudio e IA"
                   >
                     <Mic className="h-6 w-6 shrink-0 xl:h-7 xl:w-7" strokeWidth={2.25} aria-hidden />
@@ -224,43 +229,43 @@ function DashboardContent() {
                 </CardContent>
               </Card>
 
-              <Card className="hidden min-h-0 flex-col gap-3 py-5 hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 xl:flex xl:flex-col">
+              <Card className="hidden min-h-0 flex-col gap-3 py-5 hover:shadow-lg transition-shadow bg-card border-border xl:flex xl:flex-col">
                 <CardHeader className="text-center gap-1.5 px-6 pb-0 pt-0">
-                  <CardTitle className="flex items-center justify-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100 sm:text-lg">
-                    <Lightbulb className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <CardTitle className="flex items-center justify-center gap-2 text-base font-semibold text-foreground sm:text-lg">
+                    <Lightbulb className="h-5 w-5 shrink-0 text-success dark:text-success" />
                     Dicas para a gravação
                   </CardTitle>
-                  <CardDescription className="text-base leading-snug text-slate-600 dark:text-slate-400">
+                  <CardDescription className="text-base leading-snug text-muted-foreground">
                     Pequenos hábitos que melhoram a transcrição e o texto da evolução
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="px-6 pb-5 pt-0">
-                  <ul className="space-y-3 text-left text-base leading-relaxed text-slate-600 dark:text-slate-400">
+                  <ul className="space-y-3 text-left text-base leading-relaxed text-muted-foreground">
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden />
                       <span>Prefira local silencioso e microfone próximo, sem ruído de ventilador ou teclado alto.</span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden />
                       <span>No início, diga o nome do paciente e o contexto (motivo da consulta ou evolução) para orientar a IA.</span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden />
                       <span>Fale em frases completas; pausas curtas entre tópicos ajudam na organização do texto.</span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden />
                       <span>Revise sempre o resultado antes de salvar — a IA apoia o registro, mas o critério clínico é seu.</span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden />
                       <span>
                         A depender do tamanho do seu áudio, a transcrição da IA pode demorar até cerca de 2 minutos para carregar.
                       </span>
                     </li>
                     <li className="flex gap-2.5">
-                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-green-600 dark:bg-green-500" aria-hidden />
-                      <span className="font-bold text-slate-800 dark:text-slate-100">
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden />
+                      <span className="font-bold text-foreground">
                         {recordingAudioLimitBulletText(maxAudioMinutes)}
                       </span>
                     </li>
@@ -316,12 +321,12 @@ function DashboardContent() {
                               : undefined
                           }
                           className={cn(
-                            "relative aspect-[4/3] w-full rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80",
+                            "relative aspect-[4/3] w-full rounded-xl border border-border bg-muted dark:border-border dark:bg-muted/80",
                             isLastStep &&
-                              "transition-transform duration-300 ease-out outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900",
+                              "transition-transform duration-300 ease-out outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background dark:focus-visible:ring-offset-background",
                             isLastStep &&
                               recordingTipLastImagePinned &&
-                              "z-30 scale-[1.38] cursor-zoom-out overflow-visible shadow-2xl ring-2 ring-blue-500/35 dark:ring-blue-400/40",
+                              "z-30 scale-[1.38] cursor-zoom-out overflow-visible shadow-2xl ring-2 ring-primary/35 dark:ring-primary/40",
                             isLastStep &&
                               !recordingTipLastImagePinned &&
                               "cursor-zoom-in overflow-hidden hover:z-20 group-hover/lasttip:scale-[1.12] group-hover/lasttip:shadow-lg",
@@ -344,7 +349,7 @@ function DashboardContent() {
                             unoptimized
                           />
                         </div>
-                        <figcaption className="text-center text-sm leading-snug text-slate-600 dark:text-slate-400">
+                        <figcaption className="text-center text-sm leading-snug text-muted-foreground">
                           {step.caption}
                         </figcaption>
                       </figure>
@@ -356,22 +361,23 @@ function DashboardContent() {
             </div>
 
             <div className="flex flex-col gap-6 xl:col-span-7">
+            <DashboardHubStagger className="flex flex-col gap-6">
           {/* Card Pacientes - Meio */}
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
                 <Users className="w-5 h-5" />
                 Pacientes
               </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
+              <CardDescription className="text-muted-foreground">
                 Visualize histórico de evoluções dos pacientes
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="mb-4 p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg">
+              <div className="mb-4 p-3 bg-muted dark:bg-muted/50 rounded-lg">
                 <div className="flex justify-between items-center">
-                  <span className="text-sm text-slate-600 dark:text-slate-400">Pacientes cadastrados:</span>
-                  <span className="text-lg font-semibold text-blue-400">
+                  <span className="text-sm text-muted-foreground">Pacientes cadastrados:</span>
+                  <span className="text-lg font-semibold text-primary">
                     {isLoadingStats ? (
                       <Loader2 className="w-4 h-4 animate-spin inline" />
                     ) : (
@@ -381,26 +387,26 @@ function DashboardContent() {
                 </div>
               </div>
               <Link href="/dashboard/patients">
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                <Button className="w-full bg-primary hover:bg-primary/90">
                   Ver Todos
                 </Button>
               </Link>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
-                <Bot className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
+                <Bot className="w-5 h-5 text-success dark:text-success" />
                 Chat clínico
               </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
+              <CardDescription className="text-muted-foreground">
                 Converse com IA sobre cada paciente usando evoluções, resumo e exames da pasta
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/clinical-chat">
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                <Button className="w-full bg-primary hover:bg-primary/90">
                   Abrir chat
                 </Button>
               </Link>
@@ -408,38 +414,38 @@ function DashboardContent() {
           </Card>
 
           {/* Card Agenda */}
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
-                <CalendarDays className="w-5 h-5 text-blue-500" />
+              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
+                <CalendarDays className="w-5 h-5 text-primary" />
                 Agenda semanal
               </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
+              <CardDescription className="text-muted-foreground">
                 Visualize sua semana, feriados nacionais, marcações manuais e por áudio/foto (Starter+)
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/agenda">
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                <Button className="w-full bg-primary hover:bg-primary/90">
                   Abrir agenda
                 </Button>
               </Link>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
-                <Wallet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
+                <Wallet className="w-5 h-5 text-success dark:text-success" />
                 Consultório financeiro
               </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
+              <CardDescription className="text-muted-foreground">
                 Catálogo, vendas, sessões consumidas pela agenda/evoluções e livro-caixa
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/finances">
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+                <Button className="w-full bg-clinical hover:bg-clinical/90">
                   Abrir finanças
                 </Button>
               </Link>
@@ -447,19 +453,19 @@ function DashboardContent() {
           </Card>
 
           {/* Gerar documento clínico (IA) */}
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
-                <FileStack className="w-5 h-5 text-blue-500" />
+              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
+                <FileStack className="w-5 h-5 text-primary" />
                 Gerar documento
               </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
+              <CardDescription className="text-muted-foreground">
                 Pedidos de exames, recibos, laudos e outros PDFs com IA — guardados na pasta do paciente
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/generate-document">
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                <Button className="w-full bg-primary hover:bg-primary/90">
                   Criar documento
                 </Button>
               </Link>
@@ -467,13 +473,13 @@ function DashboardContent() {
           </Card>
 
           {/* Card Estatísticas - Base */}
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
                 <Activity className="w-5 h-5" />
                 Estatísticas
               </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
+              <CardDescription className="text-muted-foreground">
                 Visualize métricas e relatórios do sistema
               </CardDescription>
             </CardHeader>
@@ -481,8 +487,8 @@ function DashboardContent() {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-sm text-slate-600 dark:text-slate-400">Total de Evoluções</span>
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="text-sm text-muted-foreground">Total de Evoluções</span>
+                    <span className="font-semibold text-foreground">
                       {isLoadingStats ? (
                         <Loader2 className="w-4 h-4 animate-spin inline" />
                       ) : (
@@ -491,8 +497,8 @@ function DashboardContent() {
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-sm text-slate-600 dark:text-slate-400">Pacientes Cadastrados</span>
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="text-sm text-muted-foreground">Pacientes Cadastrados</span>
+                    <span className="font-semibold text-foreground">
                       {isLoadingStats ? (
                         <Loader2 className="w-4 h-4 animate-spin inline" />
                       ) : (
@@ -502,7 +508,7 @@ function DashboardContent() {
                   </div>
                 </div>
                 <Link href="/dashboard/stats">
-                  <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                  <Button className="w-full bg-primary hover:bg-primary/90">
                     Acessar Estatísticas Completas
                   </Button>
                 </Link>
@@ -511,19 +517,19 @@ function DashboardContent() {
           </Card>
 
           {/* Card Meu Perfil */}
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
                 <User className="w-5 h-5" />
                 Meu Perfil
               </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
+              <CardDescription className="text-muted-foreground">
                 Visualize e edite seus dados cadastrais
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/profile">
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                <Button className="w-full bg-primary hover:bg-primary/90">
                   Ver Perfil
                 </Button>
               </Link>
@@ -531,19 +537,19 @@ function DashboardContent() {
           </Card>
 
           {/* Card Suporte */}
-          <Card className="hover:shadow-lg transition-shadow bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+          <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-slate-900 dark:text-slate-100">
+              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
                 <MessageSquareText className="w-5 h-5" />
                 Suporte & Feedback
               </CardTitle>
-              <CardDescription className="text-slate-600 dark:text-slate-400">
+              <CardDescription className="text-muted-foreground">
                 Envie dúvidas, sugestões ou reporte problemas
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/suporte">
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                <Button className="w-full bg-primary hover:bg-primary/90">
                   Abrir Suporte
                 </Button>
               </Link>
@@ -552,19 +558,19 @@ function DashboardContent() {
 
           {/* Card Admin - Apenas para administradores */}
           {isAdmin && (
-            <Card className="border-green-600/35 hover:shadow-lg transition-shadow bg-gradient-to-r from-green-100 to-slate-100 dark:from-green-900/45 dark:to-slate-900 dark:border-green-500/35">
+            <Card className="border-success/35 bg-gradient-to-r from-success/10 to-muted transition-shadow hover:shadow-[var(--shadow-elevation-2)] dark:border-success/35 dark:from-success/20 dark:to-card">
               <CardHeader className="text-center">
-                <CardTitle className="flex items-center justify-center gap-2 text-green-800 dark:text-green-300">
+                <CardTitle className="flex items-center justify-center gap-2 text-success">
                   <Shield className="w-5 h-5" />
                   Painel Administrativo
                 </CardTitle>
-                <CardDescription className="text-slate-600 dark:text-slate-400">
+                <CardDescription className="text-muted-foreground">
                   Gerencie usuários e configurações do sistema
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <Link href="/admin">
-                  <Button className="w-full bg-green-600 hover:bg-green-700 text-white">
+                  <Button className="w-full bg-success hover:bg-success/90">
                     Acessar Painel Admin
                   </Button>
                 </Link>
@@ -572,13 +578,15 @@ function DashboardContent() {
             </Card>
           )}
 
+            </DashboardHubStagger>
+
           {/* Botão Sair */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+          <div className="pt-4 border-t border-border">
             <Button
               onClick={handleLogout}
               disabled={isLoggingOut}
               variant="outline"
-              className="w-full border-red-500/50 text-red-400 hover:bg-red-500/10 hover:text-red-300 hover:border-red-500"
+              className="w-full border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive"
             >
               {isLoggingOut ? (
                 <>
@@ -605,8 +613,8 @@ export default function DashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
+        <div className="min-h-screen bg-background flex items-center justify-center">
+          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
         </div>
       }
     >

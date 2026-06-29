@@ -31,6 +31,10 @@ import {
   type PatientSummary,
 } from "@/lib/api-client";
 import { getAccessToken } from "@/lib/auth";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 import { getLocalFileSize, putLocalFileToSignedUrl } from "@/lib/local-file-upload";
 import { mimeFromAudioUri } from "@/lib/mime-audio";
 import { sharePdfFromBase64 } from "@/lib/share-pdf";
@@ -49,6 +53,8 @@ function parseEvolutionText(raw: unknown): string {
 }
 
 export default function DocumentsScreen() {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const [types, setTypes] = useState<DocumentTypeRow[]>([]);
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [templates, setTemplates] = useState<DocumentTemplateRow[]>([]);
@@ -314,7 +320,7 @@ export default function DocumentsScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
   }
@@ -370,7 +376,7 @@ export default function DocumentsScreen() {
         style={styles.input}
         multiline
         placeholder="Cole ou digite o conteúdo para gerar o PDF…"
-        placeholderTextColor="#94a3b8"
+        placeholderTextColor={theme.mutedForeground}
         value={transcription}
         onChangeText={setTranscription}
         textAlignVertical="top"
@@ -418,7 +424,7 @@ export default function DocumentsScreen() {
       <TextInput
         style={styles.emailInput}
         placeholder="enviar@exemplo.com"
-        placeholderTextColor="#94a3b8"
+        placeholderTextColor={theme.mutedForeground}
         value={destinationEmail}
         onChangeText={setDestinationEmail}
         keyboardType="email-address"
@@ -436,76 +442,89 @@ export default function DocumentsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f8fafc" },
-  content: { padding: 16, gap: 12, paddingBottom: 32 },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
-  error: { color: "#b91c1c", fontWeight: "600" },
-  subtitle: { color: "#64748b", fontWeight: "600" },
-  label: { fontSize: 13, fontWeight: "700", color: "#475569", marginTop: 8 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: "#e2e8f0",
-  },
-  chipActive: { backgroundColor: "#2563eb" },
-  chipText: { color: "#334155", fontSize: 13, fontWeight: "600" },
-  chipTextActive: { color: "#fff" },
-  card: {
-    backgroundColor: "#fff",
-    borderRadius: 10,
-    padding: 12,
-    gap: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#e2e8f0",
-  },
-  cardTitle: { fontSize: 12, fontWeight: "700", color: "#64748b", textTransform: "uppercase" },
-  templateRow: { fontSize: 13, color: "#334155" },
-  input: {
-    minHeight: 140,
-    backgroundColor: "#fff",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 12,
-    fontSize: 15,
-    color: "#0f172a",
-  },
-  emailInput: {
-    backgroundColor: "#fff",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 12,
-    fontSize: 15,
-    color: "#0f172a",
-  },
-  toolRow: { flexDirection: "row", gap: 8 },
-  toolBtn: {
-    flex: 1,
-    backgroundColor: "#7c3aed",
-    borderRadius: 10,
-    padding: 12,
-    alignItems: "center",
-  },
-  toolBtnText: { color: "#fff", fontWeight: "700", fontSize: 13 },
-  toolBtnSecondary: {
-    flex: 1,
-    backgroundColor: "#e2e8f0",
-    borderRadius: 10,
-    padding: 12,
-    alignItems: "center",
-  },
-  toolBtnSecondaryText: { color: "#334155", fontWeight: "700", fontSize: 13 },
-  btn: {
-    backgroundColor: "#2563eb",
-    borderRadius: 10,
-    padding: 16,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  btnDisabled: { opacity: 0.6 },
-  btnText: { color: "#fff", fontWeight: "700" },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    container: { flex: 1, backgroundColor: t.background },
+    content: { padding: 16, gap: 12, paddingBottom: 32 },
+    center: { flex: 1, justifyContent: "center" as const, alignItems: "center" as const },
+    error: { color: t.destructive, fontWeight: "600" as const },
+    subtitle: { color: t.mutedForeground, fontWeight: "600" as const },
+    label: { fontSize: 13, fontWeight: "700" as const, color: t.mutedForeground, marginTop: 8 },
+    chips: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 },
+    chip: {
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: t.border,
+    },
+    chipActive: { backgroundColor: t.primary },
+    chipText: { color: t.foreground, fontSize: 13, fontWeight: "600" as const },
+    chipTextActive: { color: t.primaryForeground },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 10,
+      padding: 12,
+      gap: 4,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.border,
+    },
+    cardTitle: {
+      fontSize: 12,
+      fontWeight: "700" as const,
+      color: t.mutedForeground,
+      textTransform: "uppercase" as const,
+    },
+    templateRow: { fontSize: 13, color: t.foreground },
+    input: {
+      minHeight: 140,
+      backgroundColor: t.card,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 12,
+      fontSize: 15,
+      color: t.foreground,
+    },
+    emailInput: {
+      backgroundColor: t.card,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 12,
+      fontSize: 15,
+      color: t.foreground,
+    },
+    toolRow: { flexDirection: "row" as const, gap: 8 },
+    toolBtn: {
+      flex: 1,
+      backgroundColor: t.primary,
+      borderRadius: 10,
+      padding: 12,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    toolBtnText: { color: t.primaryForeground, fontWeight: "700" as const, fontSize: 13 },
+    toolBtnSecondary: {
+      flex: 1,
+      backgroundColor: t.border,
+      borderRadius: 10,
+      padding: 12,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    toolBtnSecondaryText: { color: t.foreground, fontWeight: "700" as const, fontSize: 13 },
+    btn: {
+      backgroundColor: t.primary,
+      borderRadius: 10,
+      padding: 16,
+      alignItems: "center" as const,
+      marginTop: 8,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    btnDisabled: { opacity: 0.6 },
+    btnText: { color: t.primaryForeground, fontWeight: "700" as const },
+  };
+}

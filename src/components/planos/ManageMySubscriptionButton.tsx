@@ -27,7 +27,7 @@ export function ManageMySubscriptionButton({
         variant="outline"
         className={
           className ??
-          "w-full border-slate-300 bg-white font-medium text-black hover:bg-slate-100 dark:border-slate-300 dark:bg-white dark:text-black"
+          "w-full border-border bg-card font-medium text-foreground hover:bg-muted"
         }
         asChild
       >

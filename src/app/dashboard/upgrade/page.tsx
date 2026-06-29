@@ -26,7 +26,7 @@ export default function UpgradePage() {
     <Suspense
       fallback={
         <div className="flex min-h-[50vh] items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-slate-400" aria-label="Carregando" />
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-label="Carregando" />
         </div>
       }
     >

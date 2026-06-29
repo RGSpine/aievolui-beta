@@ -3,15 +3,18 @@ import {
   ActivityIndicator,
   Linking,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { router } from "expo-router";
 import { ApiClientError, fetchMe, type MeProfile } from "@/lib/api-client";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useThemedStyles } from "@/lib/use-themed-styles";
 import { getAccessToken, signOut } from "@/lib/auth";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 export default function ProfileScreen() {
+  const styles = useThemedStyles(createStyles);
   const [profile, setProfile] = useState<MeProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -39,7 +42,7 @@ export default function ProfileScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={styles.loaderColor.color} />
       </View>
     );
   }
@@ -47,7 +50,7 @@ export default function ProfileScreen() {
   if (!profile) {
     return (
       <View style={styles.center}>
-        <Text>Não foi possível carregar o perfil.</Text>
+        <Text style={styles.emptyText}>Não foi possível carregar o perfil.</Text>
       </View>
     );
   }
@@ -80,27 +83,31 @@ export default function ProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, backgroundColor: "#f8fafc" },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
-  label: { fontSize: 12, color: "#64748b", marginTop: 16 },
-  value: { fontSize: 16, color: "#0f172a", fontWeight: "500" },
-  linkButton: {
-    marginTop: 32,
-    backgroundColor: "#e0e7ff",
-    padding: 14,
-    borderRadius: 10,
-    minHeight: 48,
-    justifyContent: "center",
-  },
-  linkText: { color: "#1d4ed8", fontWeight: "600", textAlign: "center" },
-  logout: {
-    marginTop: 16,
-    padding: 14,
-    borderRadius: 10,
-    minHeight: 48,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logoutText: { color: "#b91c1c", fontWeight: "600" },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    loaderColor: { color: t.primary },
+    container: { flex: 1, padding: 20, backgroundColor: t.background },
+    center: { flex: 1, justifyContent: "center" as const, alignItems: "center" as const },
+    emptyText: { color: t.mutedForeground },
+    label: { fontSize: 12, color: t.mutedForeground, marginTop: 16 },
+    value: { fontSize: 16, color: t.foreground, fontWeight: "500" as const },
+    linkButton: {
+      marginTop: 32,
+      backgroundColor: `${t.primary}20`,
+      padding: 14,
+      borderRadius: 10,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    linkText: { color: t.primary, fontWeight: "600" as const, textAlign: "center" as const },
+    logout: {
+      marginTop: 16,
+      padding: 14,
+      borderRadius: 10,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+      alignItems: "center" as const,
+    },
+    logoutText: { color: t.destructive, fontWeight: "600" as const },
+  };
+}

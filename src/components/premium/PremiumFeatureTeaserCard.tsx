@@ -14,7 +14,6 @@ import {
 type Props = {
   featureId: PremiumFeatureId;
   className?: string;
-  /** Conteúdo real quando o usuário tem acesso — passado pelo pai via ProFeatureGate pattern */
   children?: React.ReactNode;
   allowed: boolean;
 };
@@ -40,22 +39,18 @@ export function PremiumFeatureTeaserCard({
     <Link href={href} className={cn("group block", className)}>
       <Card
         className={cn(
-          "h-full cursor-pointer border-dashed transition-all hover:shadow-lg",
+          "h-full cursor-pointer border-dashed transition-all hover:shadow-[var(--shadow-elevation-2)]",
           isPro
-            ? "border-green-500/40 bg-gradient-to-b from-green-50/60 to-white hover:border-green-500/60 dark:from-green-950/20 dark:to-slate-900 dark:hover:border-green-500/50"
-            : "border-blue-500/40 bg-gradient-to-b from-blue-50/60 to-white hover:border-blue-500/60 dark:from-blue-950/20 dark:to-slate-900 dark:hover:border-blue-500/50",
+            ? "border-success/40 bg-gradient-to-b from-success/10 to-card hover:border-success/60 dark:from-success/20 dark:to-card"
+            : "border-primary/40 bg-gradient-to-b from-primary/10 to-card hover:border-primary/60 dark:from-primary/20 dark:to-card",
         )}
       >
         <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2 text-slate-900 dark:text-slate-100">
+          <CardTitle className="flex flex-wrap items-center gap-2 text-foreground">
             {feature.title}
             <Badge
               variant="outline"
-              className={
-                isPro
-                  ? "border-green-500/40 text-green-800 dark:text-green-300"
-                  : "border-blue-500/40 text-blue-800 dark:text-blue-300"
-              }
+              className={isPro ? "border-success/40 text-success" : "border-primary/40 text-primary"}
             >
               {isPro ? (
                 <>
@@ -77,8 +72,8 @@ export function PremiumFeatureTeaserCard({
             className={cn(
               "flex items-center justify-center gap-2 rounded-lg border px-4 py-6 text-sm font-medium transition-colors",
               isPro
-                ? "border-green-500/30 bg-green-500/10 text-green-800 group-hover:bg-green-500/15 dark:text-green-300"
-                : "border-blue-500/30 bg-blue-500/10 text-blue-800 group-hover:bg-blue-500/15 dark:text-blue-300",
+                ? "border-success/30 bg-success/10 text-success group-hover:bg-success/15"
+                : "border-primary/30 bg-primary/10 text-primary group-hover:bg-primary/15",
             )}
           >
             <Lock className="h-4 w-4 shrink-0" aria-hidden />

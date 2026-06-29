@@ -2,7 +2,7 @@
  * Rotas exibidas no menu rápido (ícone ☰) em todas as páginas do dashboard,
  * exceto na raiz `/dashboard` — ver `DashboardSubnavChrome`.
  *
- * A primeira entrada costuma ser o **Dashboard** (`/dashboard`). O botão
+ * A primeira entrada costuma ser o **Menu Principal** (`/dashboard`). O botão
  * **Sair** é renderizado à parte no componente do menu.
  *
  * **Ao adicionar uma nova página “tipo card” do dashboard:** inclua aqui um
@@ -32,10 +32,20 @@ export type DashboardNavPageDef = {
   icon: DashboardNavIcon;
 };
 
+export const DASHBOARD_HOME_HREF = "/dashboard" as const;
+export const DASHBOARD_HOME_TITLE = "Menu Principal" as const;
+
+/** Rótulos de navegação para a raiz `/dashboard` (UI). */
+export const DASHBOARD_HOME_LINK_LABELS = {
+  voltarAo: `Voltar ao ${DASHBOARD_HOME_TITLE}`,
+  voltarPara: `Voltar para o ${DASHBOARD_HOME_TITLE}`,
+  irPara: `Ir para o ${DASHBOARD_HOME_TITLE}`,
+} as const;
+
 export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
   {
-    href: "/dashboard",
-    title: "Dashboard",
+    href: DASHBOARD_HOME_HREF,
+    title: DASHBOARD_HOME_TITLE,
     description: "Resumo, atalhos e plano",
     icon: "layoutDashboard",
   },
@@ -117,4 +127,10 @@ export function isDashboardNavPageActive(pathname: string, item: DashboardNavPag
     return /^\/dashboard\/patients\/[^/]+$/.test(pathname);
   }
   return pathname === item.href;
+}
+
+/** Título da secção ativa para o chrome do dashboard (barra superior). */
+export function getDashboardNavPageTitle(pathname: string): string {
+  const match = DASHBOARD_NAV_PAGES.find((item) => isDashboardNavPageActive(pathname, item));
+  return match?.title ?? DASHBOARD_HOME_TITLE;
 }

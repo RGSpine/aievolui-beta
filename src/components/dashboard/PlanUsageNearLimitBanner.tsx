@@ -19,10 +19,10 @@ export function PlanUsageNearLimitBanner({ warnings, className }: Props) {
   return (
     <div
       className={cn(
-        "mb-6 rounded-xl border px-4 py-4 shadow-sm",
+        "mb-6 rounded-xl border px-4 py-4 shadow-[var(--shadow-elevation-1)]",
         hasHardLimit
-          ? "border-amber-300 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/30"
-          : "border-blue-200 bg-blue-50/80 dark:border-blue-900/50 dark:bg-blue-950/25",
+          ? "border-warning/40 bg-warning/10 dark:border-warning/50 dark:bg-warning/15"
+          : "border-primary/30 bg-primary/10 dark:border-primary/40 dark:bg-primary/15",
         className,
       )}
       role="status"
@@ -33,8 +33,8 @@ export function PlanUsageNearLimitBanner({ warnings, className }: Props) {
             className={cn(
               "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
               hasHardLimit
-                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                : "bg-blue-500/15 text-blue-700 dark:text-blue-300",
+                ? "bg-warning/15 text-warning"
+                : "bg-primary/15 text-primary",
             )}
           >
             {hasHardLimit ? (
@@ -46,21 +46,13 @@ export function PlanUsageNearLimitBanner({ warnings, className }: Props) {
           <div className="space-y-2">
             {warnings.map((warning) => (
               <div key={warning.kind}>
-                <p className="font-semibold text-slate-900 dark:text-slate-100">
-                  {warning.title}
-                </p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  {warning.message}
-                </p>
+                <p className="font-semibold text-foreground">{warning.title}</p>
+                <p className="text-sm text-muted-foreground">{warning.message}</p>
               </div>
             ))}
           </div>
         </div>
-        <Button
-          asChild
-          size="sm"
-          className="shrink-0 bg-gradient-to-r from-green-600 to-emerald-600 text-white hover:from-green-700 hover:to-emerald-700"
-        >
+        <Button asChild size="sm" variant="clinical" className="shrink-0">
           <Link href="/dashboard/planos">Ver planos e fazer upgrade</Link>
         </Button>
       </div>

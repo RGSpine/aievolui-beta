@@ -19,6 +19,9 @@ import {
   type SuggestedSlotRow,
 } from "@/lib/api-client";
 import { parseTimeOnDate, suggestedSlotsFromError, toIsoDateLocal } from "@/lib/agenda-week";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 type Props = {
   visible: boolean;
@@ -44,6 +47,7 @@ export function AppointmentFormModal({
   onClose,
   onSaved,
 }: Props) {
+  const styles = useThemedStyles(createStyles);
   const [patientId, setPatientId] = useState("");
   const [newPatientName, setNewPatientName] = useState("");
   const [useNewPatient, setUseNewPatient] = useState(false);
@@ -273,7 +277,7 @@ export function AppointmentFormModal({
             </Pressable>
             <Pressable style={styles.saveBtn} onPress={() => void handleSave()} disabled={saving}>
               {saving ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={styles.saveBtnText.color} />
               ) : (
                 <Text style={styles.saveBtnText}>Salvar</Text>
               )}
@@ -285,55 +289,61 @@ export function AppointmentFormModal({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
-  sheet: {
-    backgroundColor: "#fff",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
-    gap: 12,
-  },
-  title: { fontSize: 18, fontWeight: "800", color: "#0f172a" },
-  label: { fontSize: 13, fontWeight: "700", color: "#475569" },
-  input: {
-    backgroundColor: "#f8fafc",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 12,
-    fontSize: 15,
-    color: "#0f172a",
-  },
-  row: { flexDirection: "row", gap: 8 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: "#e2e8f0",
-  },
-  chipActive: { backgroundColor: "#2563eb" },
-  chipText: { color: "#334155", fontSize: 13, fontWeight: "600" },
-  chipTextActive: { color: "#fff" },
-  toggle: { paddingVertical: 6 },
-  toggleText: { color: "#2563eb", fontWeight: "700", fontSize: 13 },
-  footer: { flexDirection: "row", gap: 10 },
-  cancelBtn: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    alignItems: "center",
-  },
-  cancelBtnText: { color: "#64748b", fontWeight: "700" },
-  saveBtn: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 10,
-    backgroundColor: "#2563eb",
-    alignItems: "center",
-  },
-  saveBtnText: { color: "#fff", fontWeight: "800" },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" as const },
+    sheet: {
+      backgroundColor: t.card,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
+      padding: 16,
+      gap: 12,
+    },
+    title: { fontSize: 18, fontWeight: "800" as const, color: t.foreground },
+    label: { fontSize: 13, fontWeight: "700" as const, color: t.mutedForeground },
+    input: {
+      backgroundColor: t.background,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 12,
+      fontSize: 15,
+      color: t.foreground,
+    },
+    row: { flexDirection: "row" as const, gap: 8 },
+    chips: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 },
+    chip: {
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: t.border,
+    },
+    chipActive: { backgroundColor: t.primary },
+    chipText: { color: t.foreground, fontSize: 13, fontWeight: "600" as const },
+    chipTextActive: { color: t.primaryForeground },
+    toggle: { paddingVertical: 6 },
+    toggleText: { color: t.primary, fontWeight: "700" as const, fontSize: 13 },
+    footer: { flexDirection: "row" as const, gap: 10 },
+    cancelBtn: {
+      flex: 1,
+      padding: 14,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    cancelBtnText: { color: t.mutedForeground, fontWeight: "700" as const },
+    saveBtn: {
+      flex: 1,
+      padding: 14,
+      borderRadius: 10,
+      backgroundColor: t.primary,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    saveBtnText: { color: t.primaryForeground, fontWeight: "800" as const },
+  };
+}

@@ -83,7 +83,7 @@ export function CopyLastEvolutionPanel({
     return (
       <div
         className={cn(
-          "mb-6 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-400",
+          "mb-6 flex items-center gap-2 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground dark:border-border dark:bg-card/50 dark:text-muted-foreground",
           className,
         )}
       >
@@ -98,19 +98,19 @@ export function CopyLastEvolutionPanel({
   return (
     <div
       className={cn(
-        "mb-6 rounded-xl border border-violet-200/80 bg-violet-50/80 px-4 py-3 dark:border-violet-500/30 dark:bg-violet-950/30",
+        "mb-6 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 dark:border-primary/40 dark:bg-primary/15",
         className,
       )}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-violet-900 dark:text-violet-100">
+          <p className="text-sm font-semibold text-primary">
             Última evolução — {draft.dateLabel}
           </p>
-          <p className="mt-1 line-clamp-3 text-sm text-violet-900/85 dark:text-violet-100/85">
+          <p className="mt-1 line-clamp-3 text-sm text-primary/85">
             {draft.preview}
           </p>
-          <p className="mt-2 text-xs text-violet-800/70 dark:text-violet-200/70">
+          <p className="mt-2 text-xs text-primary/70">
             Use como base e grave áudio ou edite manualmente; a IA pode mesclar o que mudou hoje.
           </p>
         </div>
@@ -118,7 +118,7 @@ export function CopyLastEvolutionPanel({
           type="button"
           variant="outline"
           size="sm"
-          className="shrink-0 border-violet-300 bg-white/90 text-violet-900 hover:bg-white dark:border-violet-500/40 dark:bg-slate-900/60 dark:text-violet-100"
+          className="shrink-0 border-primary/30 bg-card/90 text-primary hover:bg-card dark:border-primary/40"
           disabled={applied && autoApply}
           onClick={() => applyDraft(draft.content)}
         >

@@ -136,7 +136,7 @@ export function AgendaIntakePanel({
     <>
       <Card
         className={cn(
-          "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 h-full flex flex-col min-h-0",
+          "bg-card border-border h-full flex flex-col min-h-0",
           className,
         )}
       >
@@ -161,7 +161,7 @@ export function AgendaIntakePanel({
             />
           </div>
 
-          <div className="space-y-2 border-t border-slate-200 dark:border-slate-700 pt-4">
+          <div className="space-y-2 border-t border-border pt-4">
             <p className="text-sm font-medium text-center">Foto de anotação / exame</p>
             <AgendaMediaUploadButton
               disabled={processing}

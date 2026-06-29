@@ -29,6 +29,7 @@ import {
   extractClinicalSummaryFromPatientEvolutions,
   type UserTemplateSummary,
 } from "@/app/actions/generated-documents";
+import { DASHBOARD_HOME_LINK_LABELS } from "@/lib/dashboard-nav-pages";
 import { EvolutionEnrichmentTools } from "@/components/dashboard/EvolutionEnrichmentTools";
 import {
   CLINICAL_DOCUMENT_TYPE_KEYS,
@@ -118,8 +119,8 @@ export default function GenerateDocumentPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-          <Loader2 className="h-10 w-10 animate-spin text-teal-500" />
+        <div className="min-h-screen flex items-center justify-center bg-background">
+          <Loader2 className="h-10 w-10 animate-spin text-clinical" />
         </div>
       }
     >
@@ -870,17 +871,17 @@ function GenerateDocumentContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <Loader2 className="h-10 w-10 animate-spin text-teal-500" />
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="h-10 w-10 animate-spin text-clinical" />
       </div>
     );
   }
 
   if (patients.length === 0) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10 px-4">
+      <div className="min-h-screen bg-background py-10 px-4">
         <div className="max-w-lg mx-auto text-center space-y-4">
-          <p className="text-slate-600 dark:text-slate-400">
+          <p className="text-muted-foreground">
             Cadastre um paciente ao criar uma Nova Evolução; depois poderá gerar documentos aqui.
           </p>
           <Button asChild>
@@ -892,30 +893,30 @@ function GenerateDocumentContent() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4">
+    <div className="min-h-screen bg-background text-foreground py-8 px-4">
       <div className="max-w-4xl mx-auto">
         <h1 className="text-3xl font-bold mb-2 flex items-center gap-2">
-          <FileText className="h-8 w-8 text-teal-500" />
+          <FileText className="h-8 w-8 text-clinical" />
           Gerar documento clínico
         </h1>
-        <p className="text-slate-600 dark:text-slate-400 mb-6">
+        <p className="text-muted-foreground mb-6">
           Pedidos de exames, recibos, laudos e outros — com IA, guardados na pasta
           Exames/Documentos do paciente.
         </p>
 
         {quota && !quota.unlimited && quota.limit != null && (
-          <p className="mb-4 text-sm text-green-700 dark:text-green-400">
+          <p className="mb-4 text-sm text-success">
             Plano FREE: {quota.used}/{quota.limit} documentos por IA este mês (UTC).
           </p>
         )}
 
         {done ? (
-          <Card className="border-teal-500/30 bg-white dark:bg-slate-900">
+          <Card className="border-clinical/30 bg-card">
             <CardHeader>
               <CardTitle>Documento pronto</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-sm text-slate-600 dark:text-slate-400">
+              <p className="text-sm text-muted-foreground">
                 {done.emailSent
                   ? "O PDF foi enviado para o e-mail indicado e descarregado neste dispositivo."
                   : "O PDF foi descarregado neste dispositivo. Não foi pedido envio por e-mail ou o servidor de e-mail não está configurado."}
@@ -923,7 +924,7 @@ function GenerateDocumentContent() {
               {(done.shareUrl || done.publicUrl) && (
                 <Button
                   type="button"
-                  className="w-full gap-2 bg-green-600 hover:bg-green-700 text-white"
+                  className="w-full gap-2 bg-success hover:bg-success/90"
                   onClick={() =>
                     window.open(
                       `https://wa.me/?text=${encodeURIComponent(
@@ -942,19 +943,19 @@ function GenerateDocumentContent() {
               )}
               <Button
                 type="button"
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                className="w-full bg-primary hover:bg-primary/90"
                 onClick={resetAnother}
               >
                 Gerar outro documento
               </Button>
-              <Button type="button" className="w-full bg-blue-600 hover:bg-blue-700 text-white" asChild>
-                <Link href="/dashboard">Voltar para o dashboard</Link>
+              <Button type="button" className="w-full bg-primary hover:bg-primary/90" asChild>
+                <Link href="/dashboard">{DASHBOARD_HOME_LINK_LABELS.voltarPara}</Link>
               </Button>
             </CardContent>
           </Card>
         ) : (
           <>
-            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+            <Card className="bg-card border-border mb-6">
               <CardHeader>
                 <CardTitle>Paciente e tipo de documento</CardTitle>
               </CardHeader>
@@ -964,7 +965,7 @@ function GenerateDocumentContent() {
                   <select
                     value={patientId}
                     onChange={(e) => setPatientId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-card"
                   >
                     <option value="">Selecione…</option>
                     {patients.map((p) => (
@@ -981,7 +982,7 @@ function GenerateDocumentContent() {
                     onChange={(e) =>
                       setDocumentType(e.target.value as ClinicalDocumentTypeKey)
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-card"
                   >
                     {CLINICAL_DOCUMENT_TYPE_KEYS.map((k) => (
                       <option key={k} value={k}>
@@ -997,9 +998,9 @@ function GenerateDocumentContent() {
                     value={destinationEmail}
                     onChange={(e) => setDestinationEmail(e.target.value)}
                     placeholder="Deixe vazio para só descarregar o PDF neste dispositivo"
-                    className="bg-white dark:bg-slate-950"
+                    className="bg-card"
                   />
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-muted-foreground">
                     O documento será enviado para o endereço de e-mail preenchido.
                   </p>
                 </div>
@@ -1047,13 +1048,13 @@ function GenerateDocumentContent() {
               }
             />
 
-            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+            <Card className="bg-card border-border mb-6">
               <CardHeader>
                 <CardTitle>Transcrição / texto-base</CardTitle>
               </CardHeader>
               <CardContent>
                 <Textarea
-                  className="min-h-[200px] bg-white dark:bg-slate-950"
+                  className="min-h-[200px] bg-card"
                   value={transcription}
                   onChange={(e) => setTranscription(e.target.value)}
                   placeholder="Descreva o conteúdo desejado, dados clínicos relevantes, exames a pedir, etc."
@@ -1061,12 +1062,12 @@ function GenerateDocumentContent() {
               </CardContent>
             </Card>
 
-            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+            <Card className="bg-card border-border mb-6">
               <CardHeader>
                 <CardTitle>Modelos de referência (opcional)</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <p className="text-sm text-slate-600 dark:text-slate-400">
+                <p className="text-sm text-muted-foreground">
                   Envie PDF ou imagem para a IA imitar estrutura e tom. Identifique o modelo
                   abaixo. Os modelos filtram pelo tipo de documento selecionado acima.
                 </p>
@@ -1075,20 +1076,20 @@ function GenerateDocumentContent() {
                     placeholder="Identificação (ex.: modelo da clínica 2025)"
                     value={templateLabel}
                     onChange={(e) => setTemplateLabel(e.target.value)}
-                    className="bg-white dark:bg-slate-950"
+                    className="bg-card"
                   />
                   <Input
                     ref={templateFileRef}
                     type="file"
                     accept=".pdf,.jpg,.jpeg,.png,.webp"
-                    className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                    className="bg-card border-border text-foreground file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-white hover:file:bg-primary/90 cursor-pointer"
                   />
                 </div>
                 <Button
                   type="button"
                   onClick={() => void handleUploadTemplate()}
                   disabled={templateUploading}
-                  className="gap-2 bg-blue-600 hover:bg-blue-700 text-white"
+                  className="gap-2 bg-primary hover:bg-primary/90"
                 >
                   {templateUploading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1099,13 +1100,13 @@ function GenerateDocumentContent() {
                 </Button>
                 {templates.filter((t) => t.documentType === documentType).length >
                   0 && (
-                  <ul className="space-y-2 text-sm border-t border-slate-200 dark:border-slate-700 pt-4">
+                  <ul className="space-y-2 text-sm border-t border-border pt-4">
                     {templates
                       .filter((t) => t.documentType === documentType)
                       .map((t) => (
                         <li
                           key={t.id}
-                          className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/50 p-2 rounded"
+                          className="flex items-center justify-between gap-2 bg-muted/50 p-2 rounded"
                         >
                           <span className="truncate">
                             {t.label || "Sem rótulo"} ·{" "}
@@ -1116,7 +1117,7 @@ function GenerateDocumentContent() {
                             variant="ghost"
                             size="sm"
                             onClick={() => void handleDeleteTemplate(t.id)}
-                            className="text-red-600"
+                            className="text-destructive"
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -1127,7 +1128,7 @@ function GenerateDocumentContent() {
               </CardContent>
             </Card>
 
-            <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+            <Card className="bg-card border-border mb-6">
               <CardHeader>
                 <CardTitle>Dados profissionais</CardTitle>
               </CardHeader>
@@ -1143,7 +1144,7 @@ function GenerateDocumentContent() {
                           nome: e.target.value,
                         })
                       }
-                      className="bg-white dark:bg-slate-950"
+                      className="bg-card"
                     />
                   </div>
                   <div className="space-y-2">
@@ -1151,7 +1152,7 @@ function GenerateDocumentContent() {
                     <select
                       value={professionalData.profissao}
                       onChange={(e) => handleProfessionChange(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      className="w-full px-3 py-2 rounded-lg border border-border bg-card"
                     >
                       <option value="">Selecione…</option>
                       {PROFESSIONS.map((p) => (
@@ -1168,7 +1169,7 @@ function GenerateDocumentContent() {
                     <Input
                       value={professionalData.conselho}
                       readOnly
-                      className="bg-slate-100 dark:bg-slate-800"
+                      className="bg-muted"
                     />
                   </div>
                   <div className="space-y-2">
@@ -1182,7 +1183,7 @@ function GenerateDocumentContent() {
                         })
                       }
                       placeholder={councilNumberLabel}
-                      className="bg-white dark:bg-slate-950"
+                      className="bg-card"
                     />
                   </div>
                 </div>
@@ -1196,7 +1197,7 @@ function GenerateDocumentContent() {
                         officeAddress: e.target.value,
                       })
                     }
-                    className="bg-white dark:bg-slate-950"
+                    className="bg-card"
                   />
                 </div>
                 <div className="space-y-2">
@@ -1209,7 +1210,7 @@ function GenerateDocumentContent() {
                         phone: e.target.value,
                       })
                     }
-                    className="bg-white dark:bg-slate-950"
+                    className="bg-card"
                   />
                 </div>
                 <div className="space-y-2">
@@ -1223,7 +1224,7 @@ function GenerateDocumentContent() {
                         email: e.target.value,
                       })
                     }
-                    className="bg-white dark:bg-slate-950"
+                    className="bg-card"
                   />
                 </div>
                 <div className="space-y-2">
@@ -1235,7 +1236,7 @@ function GenerateDocumentContent() {
                       className="h-16 w-16 object-contain rounded border mb-2"
                     />
                   )}
-                  <Input type="file" accept="image/*" onChange={handleLogoUpload} className="bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer" />
+                  <Input type="file" accept="image/*" onChange={handleLogoUpload} className="bg-card border-border text-foreground file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-white hover:file:bg-primary/90 cursor-pointer" />
                 </div>
               </CardContent>
             </Card>
@@ -1246,7 +1247,7 @@ function GenerateDocumentContent() {
                 size="lg"
                 disabled={generating}
                 onClick={() => void handleGenerate()}
-                className="bg-green-600 hover:bg-green-700 gap-2"
+                className="bg-success hover:bg-success/90 gap-2"
               >
                 {generating ? (
                   <>

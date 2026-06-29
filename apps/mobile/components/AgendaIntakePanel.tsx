@@ -3,19 +3,24 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { Audio, InterruptionModeIOS } from "expo-av";
 import * as DocumentPicker from "expo-document-picker";
 import { ApiClientError, submitAgendaIntake } from "@/lib/api-client";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 type Props = {
   onBooked: () => void;
 };
 
 export function AgendaIntakePanel({ onBooked }: Props) {
+  const theme = useMobileTheme();
+  const styles = useThemedStyles(createStyles);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [busy, setBusy] = useState(false);
   const recordingRef = useRef<Audio.Recording | null>(null);
@@ -150,28 +155,37 @@ export function AgendaIntakePanel({ onBooked }: Props) {
           <Text style={styles.btnText}>Foto / PDF</Text>
         </Pressable>
       </View>
-      {busy ? <ActivityIndicator color="#2563eb" /> : null}
+      {busy ? <ActivityIndicator color={theme.primary} /> : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    backgroundColor: "#eff6ff",
-    borderRadius: 12,
-    padding: 14,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: "#bfdbfe",
-    marginHorizontal: 16,
-    marginBottom: 8,
-  },
-  title: { fontSize: 14, fontWeight: "800", color: "#1e3a8a" },
-  help: { fontSize: 12, color: "#475569" },
-  actions: { flexDirection: "row", gap: 8 },
-  btn: { flex: 1, paddingVertical: 12, borderRadius: 10, alignItems: "center" },
-  primary: { backgroundColor: "#2563eb" },
-  secondary: { backgroundColor: "#0f766e" },
-  danger: { backgroundColor: "#dc2626" },
-  btnText: { color: "#fff", fontWeight: "700", fontSize: 13 },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    wrap: {
+      backgroundColor: `${t.primary}15`,
+      borderRadius: 12,
+      padding: 14,
+      gap: 8,
+      borderWidth: 1,
+      borderColor: `${t.primary}40`,
+      marginHorizontal: 16,
+      marginBottom: 8,
+    },
+    title: { fontSize: 14, fontWeight: "800" as const, color: t.primary },
+    help: { fontSize: 12, color: t.mutedForeground },
+    actions: { flexDirection: "row" as const, gap: 8 },
+    btn: {
+      flex: 1,
+      paddingVertical: 12,
+      borderRadius: 10,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    primary: { backgroundColor: t.primary },
+    secondary: { backgroundColor: t.clinical },
+    danger: { backgroundColor: t.destructive },
+    btnText: { color: t.primaryForeground, fontWeight: "700" as const, fontSize: 13 },
+  };
+}

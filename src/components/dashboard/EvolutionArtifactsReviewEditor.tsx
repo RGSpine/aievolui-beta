@@ -137,21 +137,21 @@ export function EvolutionArtifactsReviewEditor({
   const bulletsText = (patientHandout.bullets ?? []).join("\n");
 
   return (
-    <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 mb-6">
+    <Card className="bg-card border-border mb-6">
       <CardHeader className="pb-2">
-        <CardTitle className="text-slate-900 dark:text-slate-100 flex items-center gap-2 text-base">
-          <ListChecks className="h-5 w-5 text-indigo-500 shrink-0" />
+        <CardTitle className="text-foreground flex items-center gap-2 text-base">
+          <ListChecks className="h-5 w-5 text-clinical shrink-0" />
           Ações (profissional) e orientações (paciente)
         </CardTitle>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
+        <p className="text-xs text-muted-foreground">
           Editáveis aqui e gravados nos campos específicos da evolução (não entram no texto da
           transcrição técnica acima). Úteis para checklist do profissional e handout ao paciente.
         </p>
       </CardHeader>
       <CardContent className="space-y-8">
-        <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 border-l-4 border-l-indigo-500 bg-slate-50/80 dark:bg-slate-800/40 p-4">
+        <section className="space-y-3 rounded-xl border border-border border-l-4 border-l-clinical bg-muted/80 dark:bg-muted/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+            <h3 className="text-sm font-semibold text-foreground">
               Pontos de ação — profissional
             </h3>
             <Button
@@ -167,7 +167,7 @@ export function EvolutionArtifactsReviewEditor({
             </Button>
           </div>
           {items.length === 0 ? (
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-sm text-muted-foreground">
               Nenhum item. Adicione manualmente ou aguarde a IA ao processar áudio/exames.
             </p>
           ) : (
@@ -175,17 +175,17 @@ export function EvolutionArtifactsReviewEditor({
               {items.map((item, idx) => (
                 <li
                   key={idx}
-                  className="rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 p-3 space-y-2"
+                  className="rounded-lg border border-border dark:border-border bg-card p-3 space-y-2"
                 >
                   <div className="flex justify-between gap-2">
-                    <Label className="text-xs text-slate-600 dark:text-slate-400">
+                    <Label className="text-xs text-muted-foreground">
                       Descrição da ação
                     </Label>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 text-red-600 hover:text-red-700 hover:bg-red-500/10 shrink-0"
+                      className="h-7 text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
                       onClick={() => removeItem(idx)}
                       aria-label="Remover ação"
                     >
@@ -193,16 +193,16 @@ export function EvolutionArtifactsReviewEditor({
                     </Button>
                   </div>
                   <Textarea
-                    className="min-h-[56px] text-sm bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"
+                    className="min-h-[56px] text-sm bg-card border-border dark:border-border"
                     value={item.label}
                     onChange={(e) => updateItem(idx, { label: e.target.value })}
                     placeholder="Ex.: Agendar retorno em 15 dias"
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
-                      <Label className="text-xs text-slate-500">Tipo</Label>
+                      <Label className="text-xs text-muted-foreground">Tipo</Label>
                       <select
-                        className="mt-1 w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                        className="mt-1 w-full px-3 py-2 rounded-md border border-border dark:border-border bg-card text-sm text-foreground"
                         value={item.type ?? ""}
                         onChange={(e) =>
                           updateItem(idx, {
@@ -218,9 +218,9 @@ export function EvolutionArtifactsReviewEditor({
                       </select>
                     </div>
                     <div>
-                      <Label className="text-xs text-slate-500">Prioridade</Label>
+                      <Label className="text-xs text-muted-foreground">Prioridade</Label>
                       <select
-                        className="mt-1 w-full px-3 py-2 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                        className="mt-1 w-full px-3 py-2 rounded-md border border-border dark:border-border bg-card text-sm text-foreground"
                         value={item.priority ?? ""}
                         onChange={(e) =>
                           updateItem(idx, {
@@ -243,18 +243,18 @@ export function EvolutionArtifactsReviewEditor({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
-                      <Label className="text-xs text-slate-500">Prazo / lembrete</Label>
+                      <Label className="text-xs text-muted-foreground">Prazo / lembrete</Label>
                       <Input
-                        className="text-sm bg-white dark:bg-slate-950"
+                        className="text-sm bg-card"
                         value={item.dueHint ?? ""}
                         onChange={(e) => updateItem(idx, { dueHint: e.target.value || undefined })}
                         placeholder="Ex.: em 2 semanas"
                       />
                     </div>
                     <div>
-                      <Label className="text-xs text-slate-500">Notas (opcional)</Label>
+                      <Label className="text-xs text-muted-foreground">Notas (opcional)</Label>
                       <Input
-                        className="text-sm bg-white dark:bg-slate-950"
+                        className="text-sm bg-card"
                         value={item.rationale ?? ""}
                         onChange={(e) =>
                           updateItem(idx, { rationale: e.target.value || undefined })
@@ -269,15 +269,15 @@ export function EvolutionArtifactsReviewEditor({
           )}
         </section>
 
-        <section className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 border-l-4 border-l-emerald-500 bg-slate-50/80 dark:bg-slate-800/40 p-4">
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <UserCircle className="h-4 w-4 text-emerald-500" />
+        <section className="space-y-3 rounded-xl border border-border border-l-4 border-l-clinical bg-muted/80 dark:bg-muted/40 p-4">
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <UserCircle className="h-4 w-4 text-clinical" />
             Orientações ao paciente (handout)
           </h3>
           <div>
-            <Label className="text-xs text-slate-500">Resumo (opcional)</Label>
+            <Label className="text-xs text-muted-foreground">Resumo (opcional)</Label>
             <Textarea
-              className="mt-1 min-h-[72px] text-sm bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"
+              className="mt-1 min-h-[72px] text-sm bg-card border-border dark:border-border"
               value={patientHandout.summary ?? ""}
               onChange={(e) =>
                 onPatientHandoutChange(
@@ -292,9 +292,9 @@ export function EvolutionArtifactsReviewEditor({
             />
           </div>
           <div>
-            <Label className="text-xs text-slate-500">Pontos (um por linha)</Label>
+            <Label className="text-xs text-muted-foreground">Pontos (um por linha)</Label>
             <Textarea
-              className="mt-1 min-h-[120px] text-sm bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700"
+              className="mt-1 min-h-[120px] text-sm bg-card border-border dark:border-border"
               value={bulletsText}
               onChange={(e) =>
                 onPatientHandoutChange(

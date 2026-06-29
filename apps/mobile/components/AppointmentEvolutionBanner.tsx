@@ -1,4 +1,6 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 type Props = {
   slotLabel: string;
@@ -6,6 +8,8 @@ type Props = {
 };
 
 export function AppointmentEvolutionBanner({ slotLabel, patientName }: Props) {
+  const styles = useThemedStyles(createStyles);
+
   return (
     <View style={styles.wrap}>
       <Text style={styles.title}>Evolução da consulta</Text>
@@ -15,16 +19,23 @@ export function AppointmentEvolutionBanner({ slotLabel, patientName }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    backgroundColor: "#172554",
-    borderRadius: 10,
-    padding: 12,
-    gap: 4,
-    borderWidth: 1,
-    borderColor: "#1d4ed8",
-  },
-  title: { color: "#93c5fd", fontSize: 12, fontWeight: "700", textTransform: "uppercase" },
-  text: { color: "#f8fafc", fontSize: 16, fontWeight: "700" },
-  slot: { color: "#bfdbfe", fontSize: 13 },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    wrap: {
+      backgroundColor: `${t.primary}20`,
+      borderRadius: 10,
+      padding: 12,
+      gap: 4,
+      borderWidth: 1,
+      borderColor: t.primary,
+    },
+    title: {
+      color: t.primary,
+      fontSize: 12,
+      fontWeight: "700" as const,
+      textTransform: "uppercase" as const,
+    },
+    text: { color: t.foreground, fontSize: 16, fontWeight: "700" as const },
+    slot: { color: t.mutedForeground, fontSize: 13 },
+  };
+}

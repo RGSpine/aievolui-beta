@@ -5,38 +5,38 @@ import { ArrowLeft } from "lucide-react";
 
 export default function PrivacyPolicyPage() {
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8 px-4">
+    <div className="min-h-screen bg-background py-8 px-4">
       <div className="max-w-4xl mx-auto">
         <div className="mb-8">
           <Link
             href="/"
-            className="flex items-center gap-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors mb-6"
+            className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors mb-6"
           >
             <ArrowLeft className="h-4 w-4" />
             Voltar ao início
           </Link>
 
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">
+          <h1 className="text-3xl font-bold text-foreground mb-2">
             Política de Privacidade
           </h1>
-          <p className="text-slate-600 dark:text-slate-400">
+          <p className="text-muted-foreground">
             AI.Evolui — <span className="font-medium">www.aievolui.com.br</span>
           </p>
-          <p className="text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-muted-foreground mt-1">
             Última atualização: 28 de maio de 2026
           </p>
-          <p className="text-sm text-slate-500 dark:text-slate-500 mt-3">
+          <p className="text-sm text-muted-foreground mt-3">
             Documento complementar aos{" "}
-            <Link href="/terms" className="text-blue-500 hover:underline">
+            <Link href="/terms" className="text-primary hover:underline">
               Termos de Uso
             </Link>
             .
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl p-6 md:p-8 space-y-6 text-slate-700 dark:text-slate-300">
+        <div className="bg-card border border-border rounded-xl p-6 md:p-8 space-y-6 text-foreground/90">
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               1. Quem somos e escopo
             </h2>
             <p className="mb-3">
@@ -52,7 +52,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               2. Dados que coletamos
             </h2>
             <ul className="list-disc list-inside space-y-2 ml-2">
@@ -75,7 +75,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               3. Finalidades e bases legais (LGPD)
             </h2>
             <ul className="list-disc list-inside space-y-2 ml-2">
@@ -88,7 +88,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               4. Dados de pacientes
             </h2>
             <p className="mb-3">
@@ -106,7 +106,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               5. Compartilhamento com subprocessadores
             </h2>
             <p className="mb-3">Utilizamos provedores essenciais, entre outros:</p>
@@ -124,7 +124,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               6. Segurança
             </h2>
             <ul className="list-disc list-inside space-y-2 ml-2">
@@ -137,7 +137,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               7. Retenção e exclusão
             </h2>
             <p className="mb-3">
@@ -147,7 +147,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section id="integracao-google">
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               8. Integração Google (opcional) — Agenda e Drive
             </h2>
             <p className="mb-3">
@@ -155,25 +155,25 @@ export default function PrivacyPolicyPage() {
               <strong>Agenda → Conectar Google</strong>. Sem essa ação, não acessamos Google Calendar nem Google Drive.
             </p>
 
-            <h3 className="text-lg font-medium text-slate-900 dark:text-white mt-4 mb-2">
+            <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
               8.1 Escopos OAuth solicitados
             </h3>
             <ul className="list-disc list-inside space-y-2 ml-2 mb-4">
               <li>
-                <code className="text-sm bg-slate-100 dark:bg-slate-800 px-1 rounded">openid</code>,{" "}
-                <code className="text-sm bg-slate-100 dark:bg-slate-800 px-1 rounded">email</code>,{" "}
-                <code className="text-sm bg-slate-100 dark:bg-slate-800 px-1 rounded">profile</code> — identificar a
+                <code className="text-sm bg-muted px-1 rounded">openid</code>,{" "}
+                <code className="text-sm bg-muted px-1 rounded">email</code>,{" "}
+                <code className="text-sm bg-muted px-1 rounded">profile</code> — identificar a
                 conta Google ligada ao profissional.
               </li>
               <li>
-                <code className="text-sm bg-slate-100 dark:bg-slate-800 px-1 rounded">
+                <code className="text-sm bg-muted px-1 rounded">
                   https://www.googleapis.com/auth/calendar.events
                 </code>{" "}
                 — sincronizar <strong>marcações de consulta</strong> entre a agenda da AI.Evolui e o calendário
                 principal (<em>primary</em>) do Google Agenda do profissional.
               </li>
               <li>
-                <code className="text-sm bg-slate-100 dark:bg-slate-800 px-1 rounded">
+                <code className="text-sm bg-muted px-1 rounded">
                   https://www.googleapis.com/auth/drive.file
                 </code>{" "}
                 — criar e gerenciar <strong>apenas arquivos</strong> que a aplicação gera ou envia para o Google Drive
@@ -182,7 +182,7 @@ export default function PrivacyPolicyPage() {
               </li>
             </ul>
 
-            <h3 className="text-lg font-medium text-slate-900 dark:text-white mt-4 mb-2">
+            <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
               8.2 Google Calendar — o que fazemos
             </h3>
             <ul className="list-disc list-inside space-y-2 ml-2 mb-4">
@@ -212,7 +212,7 @@ export default function PrivacyPolicyPage() {
               </li>
             </ul>
 
-            <h3 className="text-lg font-medium text-slate-900 dark:text-white mt-4 mb-2">
+            <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
               8.3 Google Drive — o que fazemos
             </h3>
             <ul className="list-disc list-inside space-y-2 ml-2 mb-4">
@@ -226,7 +226,7 @@ export default function PrivacyPolicyPage() {
               </li>
             </ul>
 
-            <h3 className="text-lg font-medium text-slate-900 dark:text-white mt-4 mb-2">
+            <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
               8.4 Tokens e armazenamento
             </h3>
             <p className="mb-3">
@@ -235,14 +235,14 @@ export default function PrivacyPolicyPage() {
               operações descritas acima enquanto a ligação estiver ativa.
             </p>
 
-            <h3 className="text-lg font-medium text-slate-900 dark:text-white mt-4 mb-2">
+            <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
               8.5 Revogação
             </h3>
             <p className="mb-3">
               O profissional pode revogar o acesso a qualquer momento em{" "}
               <a
                 href="https://myaccount.google.com/permissions"
-                className="text-blue-500 hover:underline"
+                className="text-primary hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -251,14 +251,14 @@ export default function PrivacyPolicyPage() {
               . Após revogação, deixamos de sincronizar com Google até nova autorização.
             </p>
 
-            <h3 className="text-lg font-medium text-slate-900 dark:text-white mt-4 mb-2">
+            <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
               8.6 Google API Services User Data Policy
             </h3>
             <p>
               O uso de dados obtidos via Google APIs cumpre a{" "}
               <a
                 href="https://developers.google.com/terms/api-services-user-data-policy"
-                className="text-blue-500 hover:underline"
+                className="text-primary hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -270,7 +270,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               9. Direitos do titular (LGPD)
             </h2>
             <p className="mb-3">
@@ -283,7 +283,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               10. Alterações desta política
             </h2>
             <p>
@@ -293,21 +293,21 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-3">
+            <h2 className="text-xl font-semibold text-foreground mb-3">
               11. Contato
             </h2>
             <ul className="space-y-1 ml-2">
               <li>
                 <strong>Privacidade e dados:</strong>{" "}
-                <span className="text-blue-400">privacidade@aievolui.com.br</span>
+                <span className="text-primary">privacidade@aievolui.com.br</span>
               </li>
               <li>
                 <strong>Contato geral:</strong>{" "}
-                <span className="text-blue-400">contato@aievolui.com.br</span>
+                <span className="text-primary">contato@aievolui.com.br</span>
               </li>
               <li>
                 <strong>Suporte:</strong>{" "}
-                <span className="text-blue-400">suporte@aievolui.com.br</span>
+                <span className="text-primary">suporte@aievolui.com.br</span>
               </li>
             </ul>
           </section>
@@ -316,13 +316,13 @@ export default function PrivacyPolicyPage() {
         <div className="mt-8 flex flex-wrap gap-4 justify-center">
           <Link
             href="/terms"
-            className="inline-flex items-center gap-2 border border-slate-300 dark:border-slate-600 px-6 py-3 rounded-lg font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-2 border border-border px-6 py-3 rounded-lg font-medium transition-colors hover:bg-muted"
           >
             Termos de Uso
           </Link>
           <Link
             href="/register"
-            className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium transition-colors"
+            className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-6 py-3 rounded-lg font-medium transition-colors"
           >
             Criar conta
           </Link>

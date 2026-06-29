@@ -1,5 +1,7 @@
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 import type { MeProfile } from "@/lib/api-client";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 type Props = {
   profile: MeProfile;
@@ -17,6 +19,7 @@ function formatAudioLimit(minutes: number): string {
 }
 
 export function PlanLimitsBanner({ profile }: Props) {
+  const styles = useThemedStyles(createStyles);
   const { plan, usage, billing } = profile;
   const audioLabel = formatAudioLimit(plan.limits.maxAudioMinutes);
   const evoLabel = formatLimit(usage.evolutionsUsedThisMonth, usage.evolutionsLimit);
@@ -40,17 +43,19 @@ export function PlanLimitsBanner({ profile }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    backgroundColor: "#1e293b",
-    borderRadius: 10,
-    padding: 12,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: "#334155",
-  },
-  title: { color: "#cbd5e1", fontSize: 13, fontWeight: "600" },
-  warn: { color: "#fcd34d", fontSize: 12 },
-  link: { alignSelf: "flex-start" },
-  linkText: { color: "#93c5fd", fontSize: 12, fontWeight: "600" },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    wrap: {
+      backgroundColor: t.card,
+      borderRadius: 10,
+      padding: 12,
+      gap: 6,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    title: { color: t.foreground, fontSize: 13, fontWeight: "600" as const },
+    warn: { color: t.warning, fontSize: 12 },
+    link: { alignSelf: "flex-start" as const },
+    linkText: { color: t.primary, fontSize: 12, fontWeight: "600" as const },
+  };
+}

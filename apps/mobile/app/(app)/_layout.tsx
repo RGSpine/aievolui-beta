@@ -1,15 +1,25 @@
+import { useMemo } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useMobileTheme } from "@/lib/use-mobile-theme";
 
 export default function AppLayout() {
+  const theme = useMobileTheme();
+
+  const screenOptions = useMemo(
+    () => ({
+      headerShown: true,
+      tabBarActiveTintColor: theme.primary,
+      tabBarInactiveTintColor: theme.mutedForeground,
+      tabBarStyle: { backgroundColor: theme.card, borderTopColor: theme.border },
+      headerStyle: { backgroundColor: theme.card },
+      headerTintColor: theme.foreground,
+    }),
+    [theme],
+  );
+
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: true,
-        tabBarActiveTintColor: "#2563eb",
-        tabBarInactiveTintColor: "#64748b",
-      }}
-    >
+    <Tabs screenOptions={screenOptions}>
       <Tabs.Screen
         name="patients"
         options={{

@@ -533,21 +533,21 @@ export default function FinancesPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-14 text-slate-900 dark:text-slate-50">
+    <div className="min-h-screen bg-background pb-14 text-foreground ">
       <div className="container mx-auto max-w-7xl px-4 py-8">
         <div className="mb-6">
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
-            <Wallet className="h-8 w-8 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            <Wallet className="h-8 w-8 text-success dark:text-success" aria-hidden />
             Consultório financeiro
           </h1>
-          <p className="mt-2 max-w-2xl text-slate-600 dark:text-slate-400">
+          <p className="mt-2 max-w-2xl text-muted-foreground">
             Analise o seu caixa, registe entradas e despesas, configure o catálogo e exporte para o
             fisco — com confirmação humana antes de qualquer gravação.
           </p>
         </div>
 
         {(loadingPatients || busy) && (
-          <div className="mb-4 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+          <div className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Atualizando…
           </div>
         )}
@@ -655,7 +655,7 @@ export default function FinancesPage() {
 
         {activeTab === "fiscal" && (
           <div className="space-y-4">
-            <p className="text-sm text-slate-600 dark:text-slate-400">
+            <p className="text-sm text-muted-foreground">
               Período alinhado com a aba Analisar:{" "}
               <strong>
                 {periodBounds.start.toLocaleDateString("pt-BR")} –{" "}

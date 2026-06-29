@@ -37,7 +37,7 @@ export default function ClinicalChatPage() {
     <Suspense
       fallback={
         <div className="flex min-h-[50vh] items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-green-600" aria-label="Carregando" />
+          <Loader2 className="h-8 w-8 animate-spin text-success" aria-label="Carregando" />
         </div>
       }
     >
@@ -286,7 +286,7 @@ function ClinicalChatContent() {
   if (allowed === null) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-green-600" aria-label="Carregando" />
+        <Loader2 className="h-8 w-8 animate-spin text-success" aria-label="Carregando" />
       </div>
     );
   }
@@ -298,7 +298,7 @@ function ClinicalChatContent() {
   }
 
   return (
-    <div className="relative flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col overflow-hidden bg-slate-100/80 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex-row">
+    <div className="relative flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col overflow-hidden bg-muted/80 text-foreground  md:flex-row">
         {/* Desktop: coluna fixa */}
         <div className="hidden h-full min-h-0 shrink-0 md:flex md:w-72 lg:w-80">
           <PatientChatSidebar {...sidebarProps} onSelectPatient={handleSelectPatient} />
@@ -310,7 +310,7 @@ function ClinicalChatContent() {
             {selectedPatientId ? (
               <button
                 type="button"
-                className="fixed inset-0 z-40 bg-slate-950/30 backdrop-blur-[1px] dark:bg-black/50 md:hidden"
+                className="fixed inset-0 z-40 bg-background/30 backdrop-blur-[1px] dark:bg-black/50 md:hidden"
                 aria-label="Fechar lista de pacientes"
                 onClick={() => setSidebarOpen(false)}
               />
@@ -320,7 +320,7 @@ function ClinicalChatContent() {
                 "fixed z-50 flex min-h-0 flex-col shadow-2xl md:hidden",
                 "top-[calc(3.5rem+env(safe-area-inset-top,0px))]",
                 "bottom-[max(0.75rem,env(safe-area-inset-bottom))]",
-                "overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900",
+                "overflow-hidden rounded-xl border border-border bg-muted  ",
                 selectedPatientId
                   ? "left-3 w-[min(calc(100vw-1.5rem),20rem)]"
                   : "inset-x-3",
@@ -341,20 +341,20 @@ function ClinicalChatContent() {
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           {!selectedPatientId ? (
-            <div className="flex flex-1 flex-col items-center justify-center bg-gradient-to-b from-white via-slate-50/50 to-white px-6 text-center dark:from-slate-950 dark:via-slate-900/50 dark:to-slate-950">
-              <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-green-700 shadow-lg shadow-emerald-500/25">
-                <MessagesSquare className="h-8 w-8 text-white" aria-hidden />
+            <div className="flex flex-1 flex-col items-center justify-center bg-gradient-to-b from-card via-muted/50 to-card px-6 text-center dark:from-background dark:via-card/50 dark:to-background">
+              <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-clinical to-success shadow-lg shadow-clinical/25">
+                <MessagesSquare className="h-8 w-8" aria-hidden />
               </div>
-              <p className="text-2xl font-semibold tracking-tight text-slate-800 dark:text-slate-100">
+              <p className="text-2xl font-semibold tracking-tight text-foreground ">
                 Por onde começamos?
               </p>
-              <p className="mt-4 max-w-md text-base font-semibold leading-relaxed text-slate-700 dark:text-slate-200">
+              <p className="mt-4 max-w-md text-base font-semibold leading-relaxed text-foreground/90 dark:text-foreground/90">
                 Selecione um paciente na lista para conversar sobre o caso com base nas
                 evoluções, com referências quando relevante.
               </p>
               <Button
                 type="button"
-                className="mt-6 gap-2 bg-green-600 hover:bg-green-700 md:hidden"
+                className="mt-6 gap-2 bg-success hover:bg-success/90 md:hidden"
                 onClick={() => setSidebarOpen(true)}
               >
                 <Users className="h-4 w-4" aria-hidden />
@@ -363,7 +363,7 @@ function ClinicalChatContent() {
             </div>
           ) : sessionLoading ? (
             <div className="flex flex-1 items-center justify-center">
-              <Loader2 className="h-8 w-8 animate-spin text-green-600" aria-label="Carregando conversa" />
+              <Loader2 className="h-8 w-8 animate-spin text-success" aria-label="Carregando conversa" />
             </div>
           ) : (
             <>

@@ -13,6 +13,7 @@ import type {
   AppointmentCareSettingValue,
   AppointmentVisitKindValue,
 } from "@/lib/appointment-fields-schema";
+import { ClinicalCalmModal } from "@/components/ui/ClinicalCalmModal";
 import { cn } from "@/lib/utils";
 import {
   AgendaAppointmentMetaFields,
@@ -106,7 +107,7 @@ export function AgendaEditAppointmentModal({
     });
   }, [open, appointment]);
 
-  if (!open || !appointment) return null;
+  if (!appointment) return null;
 
   const effectivePatientId = linkMode === "existing" ? patientId : appointment.patientId;
 
@@ -159,19 +160,18 @@ export function AgendaEditAppointmentModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 dark:bg-black/70"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-appointment-title"
+    <ClinicalCalmModal
+      open={open}
+      onClose={onClose}
+      labelledBy="edit-appointment-title"
+      className="max-w-md max-h-[90vh] overflow-y-auto p-5"
     >
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h2 id="edit-appointment-title" className="text-lg font-semibold">
               Editar marcação
             </h2>
-            <p className="text-sm text-slate-500">Corrija dados se a IA interpretou mal.</p>
+            <p className="text-sm text-muted-foreground">Corrija dados se a IA interpretou mal.</p>
           </div>
           <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onClose}>
             <X className="h-4 w-4" aria-hidden />
@@ -186,9 +186,7 @@ export function AgendaEditAppointmentModal({
                 type="button"
                 variant={linkMode === "rename" ? "default" : "outline"}
                 size="sm"
-                className={cn(
-                  linkMode === "rename" ? "bg-blue-600 hover:bg-blue-700 text-white" : outlineBtnClass,
-                )}
+                className={cn(linkMode === "rename" ? undefined : outlineBtnClass)}
                 onClick={() => setLinkMode("rename")}
               >
                 Corrigir nome
@@ -197,9 +195,7 @@ export function AgendaEditAppointmentModal({
                 type="button"
                 variant={linkMode === "existing" ? "default" : "outline"}
                 size="sm"
-                className={cn(
-                  linkMode === "existing" ? "bg-blue-600 hover:bg-blue-700 text-white" : outlineBtnClass,
-                )}
+                className={cn(linkMode === "existing" ? undefined : outlineBtnClass)}
                 onClick={() => setLinkMode("existing")}
               >
                 Outro cadastrado
@@ -275,7 +271,7 @@ export function AgendaEditAppointmentModal({
             </Button>
             <Button
               type="submit"
-              className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
+              className="flex-1"
               disabled={saving || (linkMode === "rename" && patientName.trim().length < 2)}
             >
               {saving ? (
@@ -289,7 +285,6 @@ export function AgendaEditAppointmentModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </ClinicalCalmModal>
   );
 }

@@ -4,7 +4,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -12,8 +11,12 @@ import {
 import { router } from "expo-router";
 import { signIn } from "@/lib/auth";
 import { assertMobileEnv } from "@/lib/config";
+import { clinicalCalmTouch } from "@/lib/design-tokens";
+import { useThemedStyles } from "@/lib/use-themed-styles";
+import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 export default function LoginScreen() {
+  const styles = useThemedStyles(createStyles);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +51,7 @@ export default function LoginScreen() {
           autoComplete="email"
           keyboardType="email-address"
           placeholder="E-mail"
-          placeholderTextColor="#94a3b8"
+          placeholderTextColor={styles.placeholderColor.color}
           value={email}
           onChangeText={setEmail}
         />
@@ -57,7 +60,7 @@ export default function LoginScreen() {
           secureTextEntry
           autoComplete="password"
           placeholder="Senha"
-          placeholderTextColor="#94a3b8"
+          placeholderTextColor={styles.placeholderColor.color}
           value={password}
           onChangeText={setPassword}
         />
@@ -70,7 +73,7 @@ export default function LoginScreen() {
           disabled={loading}
         >
           {loading ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color={styles.buttonText.color} />
           ) : (
             <Text style={styles.buttonText}>Entrar</Text>
           )}
@@ -80,53 +83,58 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: "center",
-    padding: 24,
-    backgroundColor: "#0f172a",
-  },
-  card: {
-    gap: 12,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: "#f8fafc",
-  },
-  subtitle: {
-    fontSize: 14,
-    color: "#94a3b8",
-    marginBottom: 8,
-  },
-  input: {
-    backgroundColor: "#1e293b",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    fontSize: 16,
-    color: "#f8fafc",
-    minHeight: 48,
-  },
-  button: {
-    marginTop: 8,
-    backgroundColor: "#2563eb",
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: "center",
-    minHeight: 48,
-  },
-  buttonDisabled: {
-    opacity: 0.7,
-  },
-  buttonText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  error: {
-    color: "#fca5a5",
-    fontSize: 13,
-  },
-});
+function createStyles(t: MobileTheme) {
+  return {
+    placeholderColor: { color: t.mutedForeground },
+    container: {
+      flex: 1,
+      justifyContent: "center" as const,
+      padding: 24,
+      backgroundColor: t.background,
+    },
+    card: {
+      gap: 12,
+    },
+    title: {
+      fontSize: 28,
+      fontWeight: "700" as const,
+      color: t.foreground,
+    },
+    subtitle: {
+      fontSize: 14,
+      color: t.mutedForeground,
+      marginBottom: 8,
+    },
+    input: {
+      backgroundColor: t.card,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+      fontSize: 16,
+      color: t.foreground,
+      minHeight: clinicalCalmTouch.minSizePx,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    button: {
+      marginTop: 8,
+      backgroundColor: t.primary,
+      borderRadius: 10,
+      paddingVertical: 14,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+    },
+    buttonDisabled: {
+      opacity: 0.7,
+    },
+    buttonText: {
+      color: t.primaryForeground,
+      fontSize: 16,
+      fontWeight: "600" as const,
+    },
+    error: {
+      color: t.destructive,
+      fontSize: 13,
+    },
+  };
+}
