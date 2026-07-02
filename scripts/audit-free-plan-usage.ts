@@ -35,7 +35,7 @@ async function main() {
 
   const freeUsers = await prisma.user.findMany({
     where: {
-      plan: "FREE",
+      plan: "BASICO",
       isInfluencer: false,
       isBlocked: false,
     },
@@ -123,7 +123,7 @@ async function main() {
   const overEvolutions = rows.filter((r) => r.overEvolutions);
   const overEither = rows.filter((r) => r.overPatients || r.overEvolutions);
 
-  console.log("=== Auditoria plano FREE (limites propostos) ===");
+  console.log("=== Auditoria plano BASICO (limites propostos) ===");
   console.log(`Data (UTC): ${now.toISOString()}`);
   console.log(`Mês UTC: ${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`);
   console.log(`Novos limites: ${NEW_MAX_PATIENTS} pacientes, ${NEW_MAX_EVOLUTIONS} evoluções/mês`);

@@ -38,7 +38,7 @@ type Props = {
 
 export function AgendaReportsPanel({
   outlineBtnClass,
-  currentPlan = "PRO",
+  currentPlan = "PREMIUM",
   maxAudioSeconds = 120,
   className,
   contentClassName,

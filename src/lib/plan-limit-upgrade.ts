@@ -1,5 +1,5 @@
 import {
-  FREE_AI_DOCUMENTS_PER_MONTH,
+  BASICO_AI_DOCUMENTS_PER_MONTH,
   formatAudioLimitPhrase,
   formatAudioLimitPhraseFromSeconds,
   getPlanLimits,
@@ -12,22 +12,22 @@ export type PlanLimitUpgradeCopy = {
   title: string;
   message: string;
   /** Plano sugerido no CTA (FREE → Starter; Starter → Pro). */
-  targetPlan: "STARTER" | "PRO";
+  targetPlan: "PROFISSIONAL" | "PREMIUM";
 };
 
 /** FREE sobe para Starter; Starter sobe para Pro. PRO não deveria abrir este fluxo. */
-export function suggestedUpgradePlan(currentPlan: PlanType): "STARTER" | "PRO" {
-  return currentPlan === "FREE" ? "STARTER" : "PRO";
+export function suggestedUpgradePlan(currentPlan: PlanType): "PROFISSIONAL" | "PREMIUM" {
+  return currentPlan === "BASICO" ? "PROFISSIONAL" : "PREMIUM";
 }
 
-function targetPlanLabel(target: "STARTER" | "PRO"): string {
-  return target === "STARTER" ? "Starter" : "Pro";
+function targetPlanLabel(target: "PROFISSIONAL" | "PREMIUM"): string {
+  return target === "PROFISSIONAL" ? "Profissional" : "Premium";
 }
 
 function currentPlanLabel(currentPlan: PlanType): string {
-  if (currentPlan === "FREE") return "Free";
-  if (currentPlan === "STARTER") return "Starter";
-  return "Pro";
+  if (currentPlan === "BASICO") return "Básico";
+  if (currentPlan === "PROFISSIONAL") return "Profissional";
+  return "Premium";
 }
 
 function formatMonthlyCap(value: number): string {
@@ -111,7 +111,7 @@ export function getPlanLimitUpgradeCopy(
     default: {
       return {
         title: "Limite de documentos atingido",
-        message: `Você atingiu o limite de ${FREE_AI_DOCUMENTS_PER_MONTH} documentos gerados por IA por mês no plano Free. No ${targetLabel}, a geração de documentos clínicos por IA fica ilimitada. ${upgradeInvite}`,
+        message: `Você atingiu o limite de ${BASICO_AI_DOCUMENTS_PER_MONTH} documentos gerados por IA por mês no plano Básico. No ${targetLabel}, a geração de documentos clínicos por IA fica ilimitada. ${upgradeInvite}`,
         targetPlan: target,
       };
     }

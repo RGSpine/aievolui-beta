@@ -19,7 +19,7 @@ function baseSignals(overrides: Partial<CrmAccountSignals> = {}): CrmAccountSign
     name: "Test",
     phone: null,
     profession: "Fisioterapeuta",
-    plan: "FREE",
+    plan: "BASICO",
     planInterval: null,
     isInfluencer: false,
     createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
@@ -51,19 +51,19 @@ const churnLow = computeChurnRisk(baseSignals(), health.total);
 assert.equal(churnLow, "LOW");
 
 const churnCritical = computeChurnRisk(
-  baseSignals({ plan: "PRO", daysSinceActive: 20 }),
+  baseSignals({ plan: "PREMIUM", daysSinceActive: 20 }),
   20,
 );
 assert.equal(churnCritical, "CRITICAL");
 
 const influencerLtv = estimateLtvCents(
-  baseSignals({ plan: "PRO", isInfluencer: true }),
+  baseSignals({ plan: "PREMIUM", isInfluencer: true }),
   new Date(),
 );
 assert.equal(influencerLtv, 0);
 
 const influencerChurn = computeChurnRisk(
-  baseSignals({ plan: "PRO", isInfluencer: true, daysSinceActive: 20 }),
+  baseSignals({ plan: "PREMIUM", isInfluencer: true, daysSinceActive: 20 }),
   20,
 );
 assert.notEqual(influencerChurn, "CRITICAL");

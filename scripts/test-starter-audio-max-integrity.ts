@@ -1,5 +1,5 @@
 /**
- * Teste de integridade para fluxo de evolução com áudio até ao limite do plano STARTER (paciente fictício).
+ * Teste de integridade para fluxo de evolução com áudio até ao limite do plano Profissional (paciente fictício).
  *
  * O que faz (sempre, sem custo de API):
  * - Confirma limites STARTER em `plan-limits` e usa `maxAudioMinutes` como duração do WAV de teste.
@@ -85,9 +85,9 @@ async function maybeGeminiSmoke(shortWav: Buffer, fullWav: Buffer, durationSec: 
 
 async function main() {
   loadEnvFromProjectRoot();
-  console.log("=== Teste áudio — plano STARTER (integridade, duração = limite do plano) ===\n");
+  console.log("=== Teste áudio — plano Profissional (integridade, duração = limite do plano) ===\n");
 
-  const starter = getPlanLimits("STARTER", null, false);
+  const starter = getPlanLimits("PROFISSIONAL", null, false);
   const maxSec = starter.maxAudioMinutes * 60;
   const durationSec = maxSec;
   console.log(`[Plano] STARTER: maxAudioMinutes = ${starter.maxAudioMinutes} (${maxSec}s)`);

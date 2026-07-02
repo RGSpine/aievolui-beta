@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { isPlatformOwnerEmail } from "@/lib/plan-limits";
+import { normalizePlanTier } from "@/lib/plan-tier";
 
 export const ACCESS_SESSION_COOKIE = "aievolui_device_id";
 /** Dispositivo registrado permanece válido — evita logout ao fechar aba/PWA. */
@@ -24,8 +25,9 @@ export function getMaxConcurrentSessionsForPlan(
 ): number {
   if (isPlatformOwnerEmail(email)) return Number.POSITIVE_INFINITY;
   if (isInfluencer) return Number.POSITIVE_INFINITY;
-  if (plan === "STARTER_CLINICA") return 3;
-  if (plan === "PRO_CLINICA") return 6;
+  const tier = normalizePlanTier(plan);
+  if (tier === "CONSULTORIO") return 3;
+  if (tier === "CLINICA") return 6;
   return 1;
 }
 

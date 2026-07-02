@@ -116,7 +116,7 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
             councilType: null,
             councilNumber: null,
             phone: null,
-            plan: "PRO",
+            plan: "PREMIUM",
             isInfluencer: false,
             createdAt: new Date(),
             totalEvolutions: 0,
@@ -166,7 +166,7 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
             councilType: null,
             councilNumber: null,
             phone: null,
-            plan: "PRO",
+            plan: "PREMIUM",
             isInfluencer: false,
             createdAt: new Date(),
             totalEvolutions: 0,
@@ -413,7 +413,7 @@ export async function toggleUserBlockStatus(
 
 /**
  * Marca ou remove parceria de influenciador: PRO com limites completos, sem Stripe.
- * Só ADMIN. Ao ativar: plano PRO e limpa vínculos Stripe. Ao desativar: remove flag e volta a FREE
+ * Só ADMIN. Ao ativar: plano PREMIUM e limpa vínculos Stripe. Ao desativar: remove flag e volta a FREE
  * (quem paga via Stripe deve ser reativado pelo fluxo normal ou webhook).
  */
 export async function setUserInfluencerStatus(
@@ -446,7 +446,7 @@ export async function setUserInfluencerStatus(
         where: { id: userId },
         data: {
           isInfluencer: true,
-          plan: "PRO",
+          plan: "PREMIUM",
           stripeCustomerId: null,
           stripeSubscriptionId: null,
           stripePriceId: null,
@@ -459,7 +459,7 @@ export async function setUserInfluencerStatus(
         where: { id: userId },
         data: {
           isInfluencer: false,
-          plan: "FREE",
+          plan: "BASICO",
           stripeSubscriptionId: null,
           stripePriceId: null,
           currentPeriodEnd: null,

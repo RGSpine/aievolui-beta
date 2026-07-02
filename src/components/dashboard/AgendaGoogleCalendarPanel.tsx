@@ -324,7 +324,7 @@ export function AgendaGoogleCalendarPanel({
             </form>
           ) : !manualSyncEligible ? (
             <p className="text-center text-xs text-warning dark:text-warning">
-              Disponível nos planos Starter e Pro.
+              Disponível nos planos Profissional e Premium.
             </p>
           ) : null}
         </div>

@@ -4,13 +4,13 @@ import { canUseCheckoutCoupon } from "./coupon-eligibility";
 
 describe("canUseCheckoutCoupon", () => {
   it("permite no cadastro e no Free", () => {
-    assert.equal(canUseCheckoutCoupon("FREE"), true);
-    assert.equal(canUseCheckoutCoupon("FREE", true), true);
-    assert.equal(canUseCheckoutCoupon("STARTER", true), false);
+    assert.equal(canUseCheckoutCoupon("BASICO"), true);
+    assert.equal(canUseCheckoutCoupon("BASICO", true), true);
+    assert.equal(canUseCheckoutCoupon("PROFISSIONAL", true), false);
   });
 
   it("bloqueia Starter, Pro e upgrades pagos", () => {
-    assert.equal(canUseCheckoutCoupon("STARTER"), false);
-    assert.equal(canUseCheckoutCoupon("PRO"), false);
+    assert.equal(canUseCheckoutCoupon("PROFISSIONAL"), false);
+    assert.equal(canUseCheckoutCoupon("PREMIUM"), false);
   });
 });

@@ -303,7 +303,7 @@ export async function uploadPatientExam(formData: FormData): Promise<UploadPatie
     if (!canUsePatientExamFolder(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
       return {
         success: false,
-        error: "Pasta de Exames está disponível no plano PRO.",
+        error: "Pasta de Exames está disponível no plano PREMIUM.",
       };
     }
 

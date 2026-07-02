@@ -13,8 +13,8 @@ import {
   canUseAgendaFinanceProjection,
   canUseAgendaReports,
   getPlanLimits,
-  FREE_AI_DOCUMENTS_PER_MONTH,
-  isFreePlanForDocumentQuota,
+  BASICO_AI_DOCUMENTS_PER_MONTH,
+  isBasicoPlanForDocumentQuota,
   isPlatformOwnerEmail,
   resolveSessionEmail,
   type PlanLimits,
@@ -76,7 +76,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
     if (isPlatformOwnerEmail(sessionEmail)) {
       return {
         success: true,
-        plan: "PRO",
+        plan: "PREMIUM",
         planInterval: null,
         currentPeriodEnd: null,
         isInfluencer: false,
@@ -88,7 +88,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
     if (dbUser.isInfluencer) {
       return {
         success: true,
-        plan: "PRO",
+        plan: "PREMIUM",
         planInterval: null,
         currentPeriodEnd: null,
         isInfluencer: true,
@@ -205,9 +205,9 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
 
     const ownerLifetime = isPlatformOwnerEmail(sessionEmail);
     const plan: PlanType = ownerLifetime
-      ? "PRO"
+      ? "PREMIUM"
       : dbUser.isInfluencer
-        ? "PRO"
+        ? "PREMIUM"
         : normalizePlanTier(dbUser.plan);
 
     const isAdmin = hasAdminRole(dbUser.role, sessionEmail);
@@ -215,7 +215,7 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
     const [totalPatients, totalEvolutions, documentsUsedThisMonth] = await Promise.all([
       prisma.patient.count({ where: { userId: dbUser.id } }),
       prisma.evolution.count({ where: { patient: { userId: dbUser.id } } }),
-      isFreePlanForDocumentQuota(dbUser.plan, sessionEmail, dbUser.isInfluencer)
+      isBasicoPlanForDocumentQuota(dbUser.plan, sessionEmail, dbUser.isInfluencer)
         ? prisma.patientExam.count({
             where: {
               source: "AI_GENERATED",
@@ -254,7 +254,7 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
           patientsLimit: limits.maxPatients,
           documentsUsedThisMonth,
           documentsLimit:
-            documentsUsedThisMonth != null ? FREE_AI_DOCUMENTS_PER_MONTH : null,
+            documentsUsedThisMonth != null ? BASICO_AI_DOCUMENTS_PER_MONTH : null,
         },
       },
     };
@@ -285,9 +285,9 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
     }
     const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
     const plan: PlanType = isPlatformOwnerEmail(sessionEmail)
-      ? "PRO"
+      ? "PREMIUM"
       : dbUser.isInfluencer
-        ? "PRO"
+        ? "PREMIUM"
         : normalizePlanTier(dbUser.plan);
     const limits = getPlanLimits(dbUser.plan, dbUser.email, dbUser.isInfluencer);
     return {

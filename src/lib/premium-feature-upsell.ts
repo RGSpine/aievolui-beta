@@ -9,7 +9,7 @@ export type PremiumFeatureId =
   | "exam-folder-upload"
   | "priority-support";
 
-export type PremiumRequiredPlan = "STARTER" | "PRO";
+export type PremiumRequiredPlan = "PROFISSIONAL" | "PREMIUM";
 
 export type PremiumFeatureDef = {
   requiredPlan: PremiumRequiredPlan;
@@ -19,48 +19,48 @@ export type PremiumFeatureDef = {
 
 export const PREMIUM_FEATURES: Record<PremiumFeatureId, PremiumFeatureDef> = {
   "clinical-chat": {
-    requiredPlan: "PRO",
+    requiredPlan: "PREMIUM",
     title: "Chat clínico",
     description:
       "Converse com IA sobre cada paciente usando evoluções, resumo clínico e exames da pasta.",
   },
   "voice-agenda": {
-    requiredPlan: "STARTER",
+    requiredPlan: "PROFISSIONAL",
     title: "Agenda por voz ou foto",
     description: "Marque consultas falando ou enviando uma foto — a IA organiza na sua agenda.",
   },
   "agenda-reports": {
-    requiredPlan: "PRO",
+    requiredPlan: "PREMIUM",
     title: "Relatórios da agenda",
     description: "Pergunte por voz ou texto quantos pacientes você tem amanhã, na semana ou no feriado.",
   },
   "finance-assistant": {
-    requiredPlan: "PRO",
+    requiredPlan: "PREMIUM",
     title: "Assistente financeiro",
     description: "Registre entradas e despesas por texto, áudio ou comprovante com IA.",
   },
   "goals": {
-    requiredPlan: "STARTER",
+    requiredPlan: "PROFISSIONAL",
     title: "Metas de volume",
     description: "Defina metas semanais e mensais de atendimentos e acompanhe seu progresso.",
   },
   "clinical-insights": {
-    requiredPlan: "STARTER",
+    requiredPlan: "PROFISSIONAL",
     title: "Perfil clínico avançado",
     description: "Insights de atuação, tags frequentes e estatísticas clínicas detalhadas.",
   },
   "visual-evolution": {
-    requiredPlan: "STARTER",
+    requiredPlan: "PROFISSIONAL",
     title: "Evolução visual",
     description: "Gráficos gamificados do progresso do paciente para compartilhar ou acompanhar.",
   },
   "exam-folder-upload": {
-    requiredPlan: "PRO",
+    requiredPlan: "PREMIUM",
     title: "Upload na pasta de exames",
     description: "Anexe PDFs e imagens manualmente na pasta de exames de cada paciente.",
   },
   "priority-support": {
-    requiredPlan: "PRO",
+    requiredPlan: "PREMIUM",
     title: "Suporte prioritário",
     description: "Atendimento via WhatsApp com resposta em até 24 horas úteis.",
   },
@@ -76,13 +76,13 @@ export function parsePremiumFeatureId(raw: string | null | undefined): PremiumFe
 }
 
 export function premiumPlanLabel(requiredPlan: PremiumRequiredPlan): string {
-  return requiredPlan === "PRO" ? "Pro" : "Starter e Pro";
+  return requiredPlan === "PREMIUM" ? "Premium" : "Profissional e Premium";
 }
 
 export function premiumAvailabilityMessage(requiredPlan: PremiumRequiredPlan): string {
-  return requiredPlan === "PRO"
-    ? "Função disponível só para usuários Pro."
-    : "Função disponível só para usuários Starter e Pro.";
+  return requiredPlan === "PREMIUM"
+    ? "Disponível no plano Premium."
+    : "Disponível nos planos Profissional e Premium.";
 }
 
 export function premiumFeatureUpsellMessage(featureId: PremiumFeatureId): string {

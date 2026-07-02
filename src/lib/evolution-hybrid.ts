@@ -192,8 +192,8 @@ export async function runEvolutionFromPayload(
         if (!audioBase64) {
           throw new Error(
             mergeMode
-              ? "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano STARTER ou superior."
-              : "A análise de exames por IA é exclusiva do plano PRO. Faça upgrade para usar esta funcionalidade.",
+              ? "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano Profissional ou superior."
+              : "A análise de exames por IA é exclusiva do plano PREMIUM. Faça upgrade para usar esta funcionalidade.",
           );
         }
       }

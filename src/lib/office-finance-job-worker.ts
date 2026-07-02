@@ -160,7 +160,7 @@ export async function processOfficeFinanceJobById(jobId: string): Promise<void> 
       envelope: extractResult.envelope,
       limits: {
         maxAudioMinutes: limits.maxAudioMinutes,
-        attachmentsAllowed: effectivePlan !== "FREE",
+        attachmentsAllowed: effectivePlan !== "BASICO",
       },
     });
   } catch (err) {

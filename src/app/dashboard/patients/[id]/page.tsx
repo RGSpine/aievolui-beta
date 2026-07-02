@@ -60,10 +60,10 @@ export default function PatientDetailsPage() {
     evolutionId: "",
   });
   const [isDeleting, setIsDeleting] = useState(false);
-  const [userPlan, setUserPlan] = useState<string>("FREE");
+  const [userPlan, setUserPlan] = useState<string>("BASICO");
   const [examTabAllowed, setExamTabAllowed] = useState(false);
   const [examUploadAllowed, setExamUploadAllowed] = useState(false);
-  const isStarterPlus = userPlan === "STARTER" || userPlan === "PRO";
+  const isStarterPlus = userPlan === "PROFISSIONAL" || userPlan === "PREMIUM";
   const [activeTab, setActiveTab] = useState<"history" | "visual" | "exams">(
     "history"
   );
@@ -477,7 +477,7 @@ export default function PatientDetailsPage() {
             patientId={patient.id}
             tabAllowed={examTabAllowed}
             canUploadManual={examUploadAllowed}
-            isFreePlan={userPlan === "FREE"}
+            isFreePlan={userPlan === "BASICO"}
           />
         ) : activeTab === "visual" ? (
           <VisualProgress

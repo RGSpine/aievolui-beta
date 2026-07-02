@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
 
     if (!dbUser.stripeCustomerId) {
       return NextResponse.json(
-        { error: "Nenhuma assinatura encontrada. Assine o plano PRO primeiro." },
+        { error: "Nenhuma assinatura encontrada. Assine o plano PREMIUM primeiro." },
         { status: 400 }
       );
     }

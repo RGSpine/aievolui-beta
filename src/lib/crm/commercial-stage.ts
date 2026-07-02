@@ -7,9 +7,9 @@ import type { CrmChurnRisk } from "@prisma/client";
 
 function planTypeForLimits(plan: string): PlanType {
   const tier = normalizePlanTier(plan);
-  if (tier === "STARTER_CLINICA" || tier === "PRO_CLINICA") return "PRO";
-  if (tier === "STARTER" || tier === "PRO") return tier;
-  return "FREE";
+  if (tier === "CONSULTORIO" || tier === "CLINICA") return "PREMIUM";
+  if (tier === "PROFISSIONAL" || tier === "PREMIUM") return tier;
+  return "BASICO";
 }
 
 function isNearLimit(current: number, max: number, ratio = 0.8): boolean {
@@ -27,7 +27,7 @@ export function resolveCommercialStage(
   const paid = isPaidPlan(signals.plan, false);
   const tier = normalizePlanTier(signals.plan);
 
-  if (hasRecentChurnEvent || (!paid && tier === "FREE" && hasRecentChurnEvent)) {
+  if (hasRecentChurnEvent || (!paid && tier === "BASICO" && hasRecentChurnEvent)) {
     return "CHURNED";
   }
 
@@ -54,9 +54,9 @@ export function resolveCommercialStage(
 
 export function suggestUpgradeTarget(currentPlan: PlanTier): PlanTier | null {
   const tier = normalizePlanTier(currentPlan);
-  if (tier === "FREE") return "STARTER";
-  if (tier === "STARTER") return "PRO";
-  if (tier === "PRO") return "PRO_CLINICA";
-  if (tier === "STARTER_CLINICA") return "PRO_CLINICA";
+  if (tier === "BASICO") return "PROFISSIONAL";
+  if (tier === "PROFISSIONAL") return "PREMIUM";
+  if (tier === "PREMIUM") return "CLINICA";
+  if (tier === "CONSULTORIO") return "CLINICA";
   return null;
 }

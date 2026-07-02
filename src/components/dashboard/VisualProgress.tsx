@@ -192,7 +192,7 @@ export function VisualProgress({
 
   const handleGenerateFromSkillFile = async (file: File) => {
     if (!canAnalyzeExamFile) {
-      toast.error("Análise de exame/foto requer plano PRO (Pasta de Exames).");
+      toast.error("Análise de exame/foto requer plano PREMIUM (Pasta de Exames).");
       return;
     }
     let mime = file.type;
@@ -542,7 +542,7 @@ export function VisualProgress({
               Extração estruturada (IA)
             </p>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Texto clínico (STARTER+) ou exame em ficheiro (PRO). Opcional: métricas prioritárias para orientar o modelo.
+              Texto clínico (Profissional+) ou exame em ficheiro (Premium). Opcional: métricas prioritárias para orientar o modelo.
             </p>
           </div>
 
@@ -671,12 +671,12 @@ export function VisualProgress({
           </div>
           {!canGenerateFromText && (
             <p className="text-[11px] text-success">
-              Geração a partir de texto: plano STARTER ou PRO.
+              Geração a partir de texto: plano Profissional ou Premium.
             </p>
           )}
           {!canAnalyzeExamFile && (
             <p className="text-[11px] text-success">
-              Análise de ficheiro: plano PRO (inclui armazenamento na pasta de exames).
+              Análise de ficheiro: plano PREMIUM (inclui armazenamento na pasta de exames).
             </p>
           )}
         </div>

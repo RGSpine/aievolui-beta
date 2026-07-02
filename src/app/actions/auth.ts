@@ -505,7 +505,12 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
     }
 
     try {
-      const created = await prisma.user.create({ data: userData });
+      const created = await prisma.user.create({
+        data: {
+          ...userData,
+          basicoCheckoutRequired: true,
+        },
+      });
       const { ensureCrmProfile } = await import("@/lib/crm/sync-account");
       await ensureCrmProfile(created.id);
     } catch (dbError) {

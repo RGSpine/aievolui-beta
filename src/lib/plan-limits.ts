@@ -1,10 +1,11 @@
 /**
- * Limites e permissões por plano (FREE, STARTER, PRO).
+ * Limites e permissões por plano (Básico, Profissional, Premium).
  * Usado para validar criação de evoluções, pacientes e uso de áudio/imagens.
- * O Super Admin (ADMIN_EMAIL) tem acesso total independente do plano.
  */
 
-export type PlanType = "FREE" | "STARTER" | "PRO";
+import { normalizePlanTier } from "@/lib/plan-tier";
+
+export type PlanType = "BASICO" | "PROFISSIONAL" | "PREMIUM";
 
 /** E-mail do dono do SaaS: acesso total (limites ignorados) e painel /admin. */
 export const ADMIN_EMAIL = "robertoguanaes@gmail.com";
@@ -69,19 +70,19 @@ export function formatAudioLimitPhraseFromSeconds(maxAudioSeconds: number): stri
 }
 
 const LIMITS: Record<PlanType, PlanLimits> = {
-  FREE: {
+  BASICO: {
     maxEvolutions: 20,
     maxPatients: 10,
-    maxAudioMinutes: 0.5,
+    maxAudioMinutes: 2,
     canAnalyzeImages: false,
   },
-  STARTER: {
+  PROFISSIONAL: {
     maxEvolutions: 80,
     maxPatients: 100,
     maxAudioMinutes: 3,
     canAnalyzeImages: false,
   },
-  PRO: {
+  PREMIUM: {
     maxEvolutions: Infinity,
     maxPatients: Infinity,
     maxAudioMinutes: 6,
@@ -103,16 +104,18 @@ const ADMIN_LIMITS: PlanLimits = {
  */
 export function effectivePlanForFeatures(
   storedPlan: string | null | undefined,
-  isInfluencer: boolean
+  isInfluencer: boolean,
 ): PlanType {
-  if (isInfluencer) return "PRO";
-  if (storedPlan === "STARTER_CLINICA") return "PRO";
-  if (storedPlan === "PRO_CLINICA") return "PRO";
-  return (storedPlan === "STARTER" || storedPlan === "PRO" ? storedPlan : "FREE") as PlanType;
+  if (isInfluencer) return "PREMIUM";
+  const tier = normalizePlanTier(storedPlan);
+  if (tier === "CONSULTORIO" || tier === "CLINICA") return "PREMIUM";
+  if (tier === "PROFISSIONAL") return "PROFISSIONAL";
+  if (tier === "PREMIUM") return "PREMIUM";
+  return "BASICO";
 }
 
 /**
- * Retorna os limites do plano. Planos desconhecidos são tratados como FREE.
+ * Retorna os limites do plano. Planos desconhecidos são tratados como Básico.
  * Se email === ADMIN_EMAIL, retorna limites totais (Super Admin).
  * Influenciadores recebem os mesmos limites do PRO.
  */
@@ -171,34 +174,47 @@ export function canAnalyzeImages(
 }
 
 /**
- * Visão (imagem/PDF) no fluxo com `mergeMode` (ex.: enriquecer rascunho na geração de documentos).
- * STARTER ou PRO; FREE não. Alinha com anexos na página «Gerar documento» sem abrir IA Clínica completa na evolução.
+ * Visão (imagem/PDF) no fluxo com `mergeMode`: Profissional ou Premium; Básico não.
  */
 export function canUseVisionInDocumentMerge(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  return isStarterOrAbove(userPlan, email, isInfluencer);
+  return isProfissionalOrAbove(userPlan, email, isInfluencer);
 }
 
 /**
- * Verifica se o plano é STARTER ou superior (STARTER, PRO).
+ * Verifica se o plano é Profissional ou superior (Profissional, Premium).
  * Features como detecção de homônimos, metas e compartilhamento gamificado
- * requerem pelo menos STARTER. Super Admin sempre tem acesso.
+ * requerem pelo menos Profissional. Super Admin sempre tem acesso.
  */
-export function isStarterOrAbove(
+export function isProfissionalOrAbove(
   userPlan: string | null | undefined,
   email?: string | null,
-  isInfluencer?: boolean
+  isInfluencer?: boolean,
 ): boolean {
   if (isPlatformOwnerEmail(email)) return true;
   if (isInfluencer) return true;
-  return userPlan === "STARTER" || userPlan === "PRO";
+  const tier = effectivePlanForFeatures(userPlan, !!isInfluencer);
+  return tier === "PROFISSIONAL" || tier === "PREMIUM";
+}
+
+/** @deprecated Alias legado — use isProfissionalOrAbove */
+export const isStarterOrAbove = isProfissionalOrAbove;
+
+function isPremiumFeatureTier(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean,
+): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  if (isInfluencer) return true;
+  return effectivePlanForFeatures(userPlan, !!isInfluencer) === "PREMIUM";
 }
 
 /**
- * Pasta de Exames no perfil do paciente: apenas PRO (Super Admin ignora).
+ * Pasta de Exames no perfil do paciente: apenas Premium (Super Admin ignora).
  */
 export function canUsePatientExamFolder(
   userPlan: string | null | undefined,
@@ -207,53 +223,51 @@ export function canUsePatientExamFolder(
 ): boolean {
   if (isPlatformOwnerEmail(email)) return true;
   if (isInfluencer) return true;
-  return userPlan === "PRO";
+  return isPremiumFeatureTier(userPlan, email, isInfluencer);
 }
 
 /**
- * Agendar consultas por áudio ou foto na agenda: STARTER ou superior.
+ * Agendar consultas por áudio ou foto na agenda: Profissional ou superior.
  */
 export function canUseAgendaIntake(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  return isStarterOrAbove(userPlan, email, isInfluencer);
+  return isProfissionalOrAbove(userPlan, email, isInfluencer);
 }
 
 /**
- * Cores de confirmação na agenda (amarelo/verde): STARTER ou superior.
+ * Cores de confirmação na agenda (amarelo/verde): Profissional ou superior.
  */
 export function canUseAgendaConfirmationColors(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  return isStarterOrAbove(userPlan, email, isInfluencer);
+  return isProfissionalOrAbove(userPlan, email, isInfluencer);
 }
 
 /**
- * Projeção financeira na agenda (valores da semana): STARTER ou superior.
+ * Projeção financeira na agenda (valores da semana): Profissional ou superior.
  */
 export function canUseAgendaFinanceProjection(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  return isStarterOrAbove(userPlan, email, isInfluencer);
+  return isProfissionalOrAbove(userPlan, email, isInfluencer);
 }
 
 /**
- * Relatórios curtos da agenda (voz/texto): apenas PRO.
+ * Relatórios curtos da agenda (voz/texto): apenas Premium.
  */
 export function canUseAgendaReports(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isPlatformOwnerEmail(email)) return true;
-  if (isInfluencer) return true;
-  return userPlan === "PRO";
+  return isPremiumFeatureTier(userPlan, email, isInfluencer);
 }
 
 /** @deprecated Use canUseAgendaReports — mantido para compatibilidade. */
@@ -266,45 +280,39 @@ export function canUseVoiceAgenda(
 }
 
 /**
- * Agente financeiro (texto/áudio/comprovante com IA): apenas PRO.
+ * Agente financeiro (texto/áudio/comprovante com IA): apenas Premium.
  */
 export function canUseFinanceAssistant(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isPlatformOwnerEmail(email)) return true;
-  if (isInfluencer) return true;
-  return userPlan === "PRO";
+  return isPremiumFeatureTier(userPlan, email, isInfluencer);
 }
 
 /**
- * Chat clínico por paciente (contexto das evoluções + IA): apenas PRO.
+ * Chat clínico por paciente (contexto das evoluções + IA): apenas Premium.
  */
 export function canUsePatientClinicalChat(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isPlatformOwnerEmail(email)) return true;
-  if (isInfluencer) return true;
-  return userPlan === "PRO";
+  return isPremiumFeatureTier(userPlan, email, isInfluencer);
 }
 
 /**
- * Suporte prioritário (WhatsApp direto): apenas PRO.
+ * Suporte prioritário (WhatsApp direto): apenas Premium.
  */
 export function canUsePrioritySupport(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  if (isPlatformOwnerEmail(email)) return true;
-  if (isInfluencer) return true;
-  return userPlan === "PRO";
+  return isPremiumFeatureTier(userPlan, email, isInfluencer);
 }
 
-/** Aba Exames/Documentos (listar e ver PDFs gerados): FREE, STARTER e PRO. */
+/** Aba Exames/Documentos (listar e ver PDFs gerados): todos os planos. */
 export function canAccessPatientDocumentsTab(
   userPlan: string | null | undefined,
   email?: string | null,
@@ -312,18 +320,20 @@ export function canAccessPatientDocumentsTab(
 ): boolean {
   if (isPlatformOwnerEmail(email)) return true;
   if (isInfluencer) return true;
-  const p = effectivePlanForFeatures(userPlan, !!isInfluencer);
-  return p === "FREE" || p === "STARTER" || p === "PRO";
+  return true;
 }
 
-/** Limite mensal de documentos gerados por IA no plano FREE (mês civil UTC). */
-export const FREE_AI_DOCUMENTS_PER_MONTH = 5;
+/** Limite mensal de documentos gerados por IA no plano Básico (mês civil UTC). */
+export const BASICO_AI_DOCUMENTS_PER_MONTH = 5;
+
+/** @deprecated Alias legado — use BASICO_AI_DOCUMENTS_PER_MONTH */
+export const FREE_AI_DOCUMENTS_PER_MONTH = BASICO_AI_DOCUMENTS_PER_MONTH;
 
 /**
- * Buscas de evidência externa (PubMed/Perplexity) no chat clínico PRO — mês civil UTC.
+ * Buscas de evidência externa (PubMed/Perplexity) no chat clínico Premium — mês civil UTC.
  * Cada resposta do assistente que consultou literatura conta 1 (não cada chamada Perplexity).
  */
-export const PRO_CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH = 40;
+export const CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH = 40;
 
 /** Limite efetivo (env `CLINICAL_CHAT_EVIDENCE_MONTHLY_LIMIT` sobrescreve o padrão). */
 export function getClinicalChatEvidenceMonthlyLimit(): number {
@@ -332,7 +342,7 @@ export function getClinicalChatEvidenceMonthlyLimit(): number {
     const n = parseInt(raw, 10);
     if (Number.isFinite(n) && n >= 0) return n;
   }
-  return PRO_CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH;
+  return CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH;
 }
 
 /** Dono da plataforma e influenciadores: sem teto de buscas de evidência. */
@@ -345,12 +355,15 @@ export function isClinicalChatEvidenceQuotaUnlimited(
   return false;
 }
 
-export function isFreePlanForDocumentQuota(
+export function isBasicoPlanForDocumentQuota(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
   if (isPlatformOwnerEmail(email)) return false;
   if (isInfluencer) return false;
-  return effectivePlanForFeatures(userPlan, !!isInfluencer) === "FREE";
+  return effectivePlanForFeatures(userPlan, !!isInfluencer) === "BASICO";
 }
+
+/** @deprecated Alias legado — use isBasicoPlanForDocumentQuota */
+export const isFreePlanForDocumentQuota = isBasicoPlanForDocumentQuota;

@@ -14,8 +14,8 @@ import {
   DOCUMENT_GENERATION_RATE_LIMIT,
 } from "@/lib/rate-limit";
 import {
-  FREE_AI_DOCUMENTS_PER_MONTH,
-  isFreePlanForDocumentQuota,
+  BASICO_AI_DOCUMENTS_PER_MONTH,
+  isBasicoPlanForDocumentQuota,
   resolveSessionEmail,
 } from "@/lib/plan-limits";
 import {

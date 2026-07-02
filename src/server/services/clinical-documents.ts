@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import type { AuthenticatedContext } from "@/lib/auth/session-user";
-import { resolveSessionEmail, FREE_AI_DOCUMENTS_PER_MONTH, isFreePlanForDocumentQuota } from "@/lib/plan-limits";
+import { resolveSessionEmail, BASICO_AI_DOCUMENTS_PER_MONTH, isBasicoPlanForDocumentQuota } from "@/lib/plan-limits";
 import {
   CLINICAL_DOCUMENT_TYPE_KEYS,
   CLINICAL_DOCUMENT_TYPE_LABELS,
@@ -50,11 +50,11 @@ export async function getDocumentGenerationQuotaForUser(
       createdAt: { gte: start, lte: end },
     },
   });
-  const free = isFreePlanForDocumentQuota(user.plan, user.sessionEmail, user.isInfluencer);
+  const free = isBasicoPlanForDocumentQuota(user.plan, user.sessionEmail, user.isInfluencer);
   return {
     plan: user.plan,
     usedThisMonth: used,
-    limitThisMonth: free ? FREE_AI_DOCUMENTS_PER_MONTH : null,
+    limitThisMonth: free ? BASICO_AI_DOCUMENTS_PER_MONTH : null,
     unlimited: !free,
   };
 }
@@ -139,7 +139,7 @@ export async function generateClinicalDocumentForUser(
     return { success: false as const, error: "Tipo de documento inválido." };
   }
 
-  if (isFreePlanForDocumentQuota(user.plan, user.sessionEmail, user.isInfluencer)) {
+  if (isBasicoPlanForDocumentQuota(user.plan, user.sessionEmail, user.isInfluencer)) {
     const { start, end } = startEndUtcMonth();
     const used = await prisma.patientExam.count({
       where: {
@@ -148,11 +148,11 @@ export async function generateClinicalDocumentForUser(
         createdAt: { gte: start, lte: end },
       },
     });
-    if (used >= FREE_AI_DOCUMENTS_PER_MONTH) {
+    if (used >= BASICO_AI_DOCUMENTS_PER_MONTH) {
       return {
         success: false as const,
         quotaExceeded: true,
-        error: `Limite do plano FREE: ${FREE_AI_DOCUMENTS_PER_MONTH} documentos por IA por mês (UTC).`,
+        error: `Limite do plano BASICO: ${BASICO_AI_DOCUMENTS_PER_MONTH} documentos por IA por mês (UTC).`,
       };
     }
   }

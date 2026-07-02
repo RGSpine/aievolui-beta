@@ -104,7 +104,7 @@ type EvolutionApiSuccess = {
 };
 
 /** Pré-carregamento do cronómetro antes de `getMyPlanLimits()` — alinhado ao FREE em `plan-limits`. */
-const FREE_AUDIO_DEFAULT_SECONDS = 30;
+const BASICO_AUDIO_DEFAULT_SECONDS = 120;
 
 function applyEvolutionArtifactsFromApi(data: {
   clinicalMeta?: Record<string, string | undefined>;
@@ -295,7 +295,7 @@ function NewEvolutionPage() {
   const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
   const [upgradeLimitKind, setUpgradeLimitKind] = useState<PlanLimitKind | null>(null);
   const [upgradeLimitPdfGenerated, setUpgradeLimitPdfGenerated] = useState(false);
-  const [currentPlan, setCurrentPlan] = useState<"FREE" | "STARTER" | "PRO">("FREE");
+  const [currentPlan, setCurrentPlan] = useState<"BASICO" | "PROFISSIONAL" | "PREMIUM">("BASICO");
   const attendanceDateInputRef = useRef<HTMLInputElement | null>(null);
   const todayIso = new Date().toISOString().split("T")[0]!;
 
@@ -454,14 +454,14 @@ function NewEvolutionPage() {
   const [examFiles, setExamFiles] = useState<File[]>([]);
 
   // Limites de áudio do plano
-  const [maxAudioSeconds, setMaxAudioSeconds] = useState<number>(FREE_AUDIO_DEFAULT_SECONDS);
+  const [maxAudioSeconds, setMaxAudioSeconds] = useState<number>(BASICO_AUDIO_DEFAULT_SECONDS);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   /** Mantém o valor exibido no cronómetro ao pausar/retomar (o interval não depende só do closure). */
   const recordingSecondsRef = useRef(0);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [mainRecordingPaused, setMainRecordingPaused] = useState(false);
   const [additionalRecordingPaused, setAdditionalRecordingPaused] = useState(false);
-  const maxAudioSecondsRef = useRef(FREE_AUDIO_DEFAULT_SECONDS);
+  const maxAudioSecondsRef = useRef(BASICO_AUDIO_DEFAULT_SECONDS);
   /** Quando true, o próximo `onstop` do MediaRecorder principal só limpa o stream e volta à tela inicial — sem `processAudio`. */
   const discardMainRecordingRef = useRef(false);
   const processAbortRef = useRef<AbortController | null>(null);
@@ -482,7 +482,7 @@ function NewEvolutionPage() {
         const secs = res.limits.maxAudioMinutes * 60;
         setMaxAudioSeconds(secs);
         maxAudioSecondsRef.current = secs;
-        if (res.plan === "FREE" || res.plan === "STARTER" || res.plan === "PRO") {
+        if (res.plan === "BASICO" || res.plan === "PROFISSIONAL" || res.plan === "PREMIUM") {
           setCurrentPlan(res.plan);
         }
       }
@@ -546,7 +546,7 @@ function NewEvolutionPage() {
     // Só verifica se NÃO veio da página do paciente e se o nome tem pelo menos 2 caracteres
     if (
       cameFromPatientPage.current ||
-      currentPlan === "FREE" ||
+      currentPlan === "BASICO" ||
       !nome ||
       nome.trim().length < 2
     ) {
@@ -2909,7 +2909,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               recordingMaxSeconds={
                 isAddingAudio ? maxAudioSeconds : undefined
               }
-              showAudioButton={currentPlan !== "FREE"}
+              showAudioButton={currentPlan !== "BASICO"}
             />
           )}
 

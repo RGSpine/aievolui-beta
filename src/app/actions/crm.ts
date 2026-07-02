@@ -368,9 +368,9 @@ export async function getCrmAccounts(
         email: p.user.email,
         phone: p.user.phone,
         profession: p.user.profession,
-        plan: p.user.isInfluencer ? "PRO" : p.user.plan,
+        plan: p.user.isInfluencer ? "PREMIUM" : p.user.plan,
         planLabel: p.user.isInfluencer
-          ? "Pro (Influencer)"
+          ? "Premium (Influencer)"
           : planDisplayName(p.user.plan as never),
         isInfluencer: p.user.isInfluencer,
         commercialStage: p.commercialStage,
@@ -452,9 +452,9 @@ export async function getCrmAccountDetail(
         email: profile.user.email,
         phone: profile.user.phone,
         profession: profile.user.profession,
-        plan: profile.user.isInfluencer ? "PRO" : profile.user.plan,
+        plan: profile.user.isInfluencer ? "PREMIUM" : profile.user.plan,
         planLabel: profile.user.isInfluencer
-          ? "Pro (Influencer)"
+          ? "Premium (Influencer)"
           : planDisplayName(profile.user.plan as never),
         planInterval: profile.user.planInterval,
         isInfluencer: profile.user.isInfluencer,

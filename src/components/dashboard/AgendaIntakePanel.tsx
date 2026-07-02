@@ -36,7 +36,7 @@ type Props = {
 
 export function AgendaIntakePanel({
   onBooked,
-  currentPlan = "PRO",
+  currentPlan = "PREMIUM",
   maxAudioSeconds = 120,
   className,
   contentClassName,

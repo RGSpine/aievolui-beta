@@ -35,7 +35,7 @@ export async function runFinanceAgentRequest(
     input;
 
   const effectivePlan = effectivePlanForFeatures(userPlan, isInfluencer);
-  const planAllowsAttachments = effectivePlan !== "FREE";
+  const planAllowsAttachments = effectivePlan !== "BASICO";
   const limits = getPlanLimits(userPlan, userEmail, isInfluencer);
 
   let mediaText = "";

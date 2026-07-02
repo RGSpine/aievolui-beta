@@ -96,7 +96,7 @@ assert_patch_user_blocked() {
     -H "Authorization: Bearer ${JWT}" \
     -H "Content-Type: application/json" \
     -H "Prefer: return=minimal" \
-    -d '{"plan":"PRO","role":"ADMIN"}' \
+    -d '{"plan":"PREMIUM","role":"ADMIN"}' \
     "${REST_BASE}/User?select=id" 2>/dev/null || true)"
   http="$(echo "$body" | tail -n1)"
   body="$(echo "$body" | sed '$d')"

@@ -1,5 +1,5 @@
 /**
- * Script para colocar todos os usuários no plano FREE, com período inicial
+ * Script para colocar todos os usuários no plano BASICO, com período inicial
  * em 01/03/2026 e renovação mensal (currentPeriodEnd = 01/04/2026).
  * Não altera configurações de admin (role, isBlocked, etc.).
  *
@@ -22,7 +22,7 @@ async function main() {
   }
 
   console.log("\n════════════════════════════════════════════════════════════");
-  console.log("  Definir todos os usuários no plano FREE (01/03/2026)");
+  console.log("  Definir todos os usuários no plano BASICO (01/03/2026)");
   console.log("════════════════════════════════════════════════════════════\n");
 
   const total = await prisma.user.count();
@@ -36,7 +36,7 @@ async function main() {
 
   const result = await prisma.user.updateMany({
     data: {
-      plan: "FREE",
+      plan: "BASICO",
       planInterval: null,
       currentPeriodEnd: PERIOD_END,
       evolutionCount: 0,

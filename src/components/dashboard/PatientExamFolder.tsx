@@ -29,7 +29,7 @@ interface PatientExamFolderProps {
   tabAllowed: boolean;
   /** Upload manual “Enviar arquivo”: apenas PRO */
   canUploadManual: boolean;
-  /** Exibe aviso de quota de documentos por IA (apenas plano FREE) */
+  /** Exibe aviso de quota de documentos por IA (apenas plano BASICO) */
   isFreePlan?: boolean;
 }
 
@@ -229,14 +229,14 @@ export function PatientExamFolder({
                 <Badge className="mr-2 border-success/30 bg-success/15 text-success">
                   PRO
                 </Badge>
-                Envio manual de ficheiros (PDF/imagem) está disponível no plano PRO. Documentos
+                Envio manual de ficheiros (PDF/imagem) está disponível no plano PREMIUM. Documentos
                 gerados por IA aparecem aqui em todos os planos.
               </p>
             )}
           </div>
           <p className="text-xs text-muted-foreground">
             PDF ou imagem, até 8 MB.
-            {isFreePlan ? " Plano FREE: até 5 documentos gerados por IA." : null}
+            {isFreePlan ? " Plano BASICO: até 5 documentos gerados por IA." : null}
           </p>
         </CardHeader>
         <CardContent>

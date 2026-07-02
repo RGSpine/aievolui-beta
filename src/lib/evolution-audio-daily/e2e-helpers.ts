@@ -29,7 +29,7 @@ export async function resolveE2EUser(): Promise<E2EUserContext | null> {
   const user = await prisma.user.findFirst({
     where: emailHint
       ? { email: { equals: emailHint, mode: "insensitive" } }
-      : { OR: [{ plan: "PRO" }, { isInfluencer: true }] },
+      : { OR: [{ plan: "PREMIUM" }, { isInfluencer: true }] },
     orderBy: { updatedAt: "desc" },
     select: {
       id: true,
@@ -95,7 +95,7 @@ export async function pollJobUntilTerminal(
 }
 
 export function proMaxAudioSeconds(): number {
-  const limits = getPlanLimits("PRO", null, false);
+  const limits = getPlanLimits("PREMIUM", null, false);
   return Math.max(1, Math.round(limits.maxAudioMinutes * 60));
 }
 

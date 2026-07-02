@@ -6,9 +6,9 @@ import { suggestUpgradeTarget } from "@/lib/crm/commercial-stage";
 
 function planLimitsForUser(plan: string): PlanType {
   const tier = normalizePlanTier(plan);
-  if (tier === "STARTER_CLINICA" || tier === "PRO_CLINICA") return "PRO";
-  if (tier === "STARTER" || tier === "PRO") return tier;
-  return "FREE";
+  if (tier === "CONSULTORIO" || tier === "CLINICA") return "PREMIUM";
+  if (tier === "PROFISSIONAL" || tier === "PREMIUM") return tier;
+  return "BASICO";
 }
 
 function displayName(signals: CrmAccountSignals): string {
@@ -56,9 +56,9 @@ export function buildCrmAlertsForAccount(signals: CrmAccountSignals): CrmAlertDe
       alertType: "TRIAL_ENGAGED_UPSELL",
       severity: "HIGH",
       title: "Trial engajado — oportunidade de upgrade",
-      message: `${name} já fez ${signals.totalEvolutions} evoluções no Free e não assinou há ${signupDays} dias.`,
+      message: `${name} já fez ${signals.totalEvolutions} evoluções no Básico e não assinou há ${signupDays} dias.`,
       suggestedChannel: "WHATSAPP",
-      suggestedMessage: `Olá, ${name}! Vi que você já usa o AI.Evolui com frequência (${signals.totalEvolutions} evoluções). No plano ${target ?? "Starter"}, você remove os limites e libera agenda + documentos. Quer ajuda para escolher?`,
+      suggestedMessage: `Olá, ${name}! Vi que você já usa o AI.Evolui com frequência (${signals.totalEvolutions} evoluções). No plano ${target ?? "Profissional"}, você remove os limites e libera agenda + documentos. Quer ajuda para escolher?`,
       metadata: { suggestedPlan: target },
     });
   }
@@ -74,10 +74,10 @@ export function buildCrmAlertsForAccount(signals: CrmAccountSignals): CrmAlertDe
     alerts.push({
       alertType: "PLAN_LIMIT_NEAR",
       severity: "CRITICAL",
-      title: "Próximo do limite do plano Free",
+      title: "Próximo do limite do plano Básico",
       message: `${name} está perto do limite (${signals.evolutionCount} evoluções/mês, ${signals.patientCount} pacientes).`,
       suggestedChannel: "WHATSAPP",
-      suggestedMessage: `Oi, ${name}! Você está quase no limite do plano Free. Posso te ajudar a migrar para o Starter sem perder nada do que já cadastrou?`,
+      suggestedMessage: `Oi, ${name}! Você está quase no limite do plano Básico. Posso te ajudar a migrar para o Profissional sem perder nada do que já cadastrou?`,
       metadata: {
         evolutionCount: signals.evolutionCount,
         patientCount: signals.patientCount,

@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
     }
 
     const effectivePlan = effectivePlanForFeatures(dbUser.plan, dbUser.isInfluencer);
-    const planAllowsAttachments = effectivePlan !== "FREE";
+    const planAllowsAttachments = effectivePlan !== "BASICO";
     const limits = getPlanLimits(dbUser.plan, dbUser.email, dbUser.isInfluencer);
 
     const formData = await request.formData();
@@ -173,7 +173,7 @@ export async function POST(request: NextRequest) {
           {
             success: false,
             error:
-              "Plano gratuito permite apenas áudio. Faça upgrade (STARTER ou PRO) para anexar fotos ou PDF.",
+              "Plano gratuito permite apenas áudio. Faça upgrade (Profissional ou Premium) para anexar fotos ou PDF.",
           },
           { status: 403 },
         );

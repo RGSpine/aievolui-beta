@@ -107,6 +107,7 @@ export async function POST(request: NextRequest) {
               currentPeriodEnd: periodEnd,
               plan: planType,
               planInterval,
+              basicoCheckoutRequired: false,
               ...(couponCode && !existing?.couponRedeemedAt
                 ? {
                     couponRedemptionCode: couponCode,
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest) {
           console.log(`[stripe/webhook] Plano ${planType} (${planInterval}) ativado para userId=${dbUserId}`);
           scheduleCrmPlanChange({
             userId: dbUserId,
-            fromPlan: existing?.plan ?? "FREE",
+            fromPlan: existing?.plan ?? "BASICO",
             toPlan: planType,
             reason: couponCode ? "COUPON" : "UPGRADE_USAGE",
             source: "STRIPE_WEBHOOK",
@@ -167,7 +168,7 @@ export async function POST(request: NextRequest) {
                 stripePriceId: null,
                 currentPeriodEnd: null,
                 planInterval: null,
-                plan: "PRO",
+                plan: "PREMIUM",
               },
             });
             console.log(
@@ -181,7 +182,7 @@ export async function POST(request: NextRequest) {
                 stripeSubscriptionId: null,
                 stripePriceId: null,
                 currentPeriodEnd: null,
-                plan: "FREE",
+                plan: "BASICO",
                 planInterval: null,
               },
             });
@@ -189,7 +190,7 @@ export async function POST(request: NextRequest) {
             scheduleCrmPlanChange({
               userId: user.id,
               fromPlan,
-              toPlan: "FREE",
+              toPlan: "BASICO",
               reason: "CHURN_VOLUNTARY",
               source: "STRIPE_WEBHOOK",
               stripeEventId: event.id,
@@ -207,7 +208,7 @@ export async function POST(request: NextRequest) {
           const planFromPrice = planTierFromStripePriceId(priceId);
           const intervalFromPrice = planIntervalFromStripePriceId(priceId);
           const planType: PlanTier =
-            planFromPrice !== "FREE"
+            planFromPrice !== "BASICO"
               ? planFromPrice
               : normalizePlanTier(subscription.metadata?.planType);
           const planInterval =
@@ -219,8 +220,8 @@ export async function POST(request: NextRequest) {
           const nextPlan = active
             ? planType
             : user.isInfluencer
-              ? "PRO"
-              : "FREE";
+              ? "PREMIUM"
+              : "BASICO";
 
           await prisma.user.update({
             where: { id: user.id },
@@ -228,7 +229,8 @@ export async function POST(request: NextRequest) {
               stripePriceId: priceId,
               currentPeriodEnd: periodEnd,
               plan: nextPlan,
-              planInterval: active && nextPlan !== "FREE" ? planInterval : null,
+              planInterval: active ? planInterval : null,
+              basicoCheckoutRequired: active ? false : user.basicoCheckoutRequired,
             },
           });
           console.log(

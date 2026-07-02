@@ -93,7 +93,7 @@ export async function listClinicalChatPatients(): Promise<ListClinicalChatPatien
       return { success: false, error: "Não autenticado." };
     }
     if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-      return { success: false, error: "Chat clínico disponível no plano PRO." };
+      return { success: false, error: "Chat clínico disponível no plano PREMIUM." };
     }
 
     const rows = await prisma.patient.findMany({
@@ -137,7 +137,7 @@ export async function getClinicalChatSession(
       return { success: false, error: "Não autenticado." };
     }
     if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-      return { success: false, error: "Chat clínico disponível no plano PRO." };
+      return { success: false, error: "Chat clínico disponível no plano PREMIUM." };
     }
 
     const patient = await prisma.patient.findFirst({
@@ -217,7 +217,7 @@ export async function fetchClinicalChatEvidenceQuota(): Promise<GetClinicalChatE
       return { success: false, error: "Não autenticado." };
     }
     if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-      return { success: false, error: "Chat clínico disponível no plano PRO." };
+      return { success: false, error: "Chat clínico disponível no plano PREMIUM." };
     }
     const quota = await getClinicalChatEvidenceQuota(
       dbUser.id,
@@ -241,7 +241,7 @@ export async function clearClinicalChatSession(
       return { success: false, error: "Não autenticado." };
     }
     if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-      return { success: false, error: "Chat clínico disponível no plano PRO." };
+      return { success: false, error: "Chat clínico disponível no plano PREMIUM." };
     }
 
     const owned = await prisma.patient.findFirst({

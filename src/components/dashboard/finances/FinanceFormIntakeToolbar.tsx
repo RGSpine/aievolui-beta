@@ -171,7 +171,7 @@ export function FinanceFormIntakeToolbar({
   function onFilesPick(files: File[]) {
     if (!files.length) return;
     if (!allowImageUpload) {
-      toast.error("Seu plano só permite áudio. Faça upgrade (STARTER+) para anexar ficheiros.");
+      toast.error("Seu plano só permite áudio. Faça upgrade (Profissional+) para anexar ficheiros.");
       return;
     }
     setImageFiles((prev) => [...prev, ...files].slice(0, MAX_ATTACHMENTS));

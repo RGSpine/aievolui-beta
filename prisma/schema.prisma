@@ -245,8 +245,14 @@ model User {
   stripeSubscriptionId  String?   @unique @map("stripe_subscription_id")
   stripePriceId         String?   @map("stripe_price_id")
   currentPeriodEnd      DateTime? @map("current_period_end")
-  plan                  String    @default("FREE") // "FREE", "STARTER", "PRO", "STARTER_CLINICA", "PRO_CLINICA"
+  plan                  String    @default("BASICO") // "BASICO", "PROFISSIONAL", "PREMIUM", "CONSULTORIO", "CLINICA"
   planInterval          String?   @map("plan_interval") // "MONTHLY" ou "ANNUAL"
+  /** Novos cadastros pós-Fase 2: exige checkout do plano Básico (trial Stripe). */
+  basicoCheckoutRequired Boolean  @default(false) @map("basico_checkout_required")
+  /** E-mail de aviso de fim do gratuito legado enviado. */
+  legacyFreeSunsetNoticeSentAt DateTime? @map("legacy_free_sunset_notice_sent_at")
+  /** Fim do período de graça de 7 dias (base legada sem assinatura). */
+  legacyFreeSunsetEndsAt     DateTime? @map("legacy_free_sunset_ends_at")
   // Controle de cupom: cada usuário pode resgatar no máximo 1 cupom no ciclo de vida.
   couponRedemptionCode  String?   @map("coupon_redemption_code")
   couponRedeemedAt      DateTime? @map("coupon_redeemed_at")

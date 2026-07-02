@@ -54,6 +54,8 @@ export default function PlanosPage() {
 function PlanosContent() {
   const searchParams = useSearchParams();
   const fromSignup = searchParams.get("from") === "signup";
+  const checkoutBasico = searchParams.get("checkout") === "basico";
+  const legacyExpired = searchParams.get("legacy") === "expired";
   const [result, setResult] = useState<GetCurrentPlanResult | null>(null);
   const [segment, setSegment] = useState<PlanSegment>("INDIVIDUAL");
   const [isAnnual, setIsAnnual] = useState(false);
@@ -70,7 +72,36 @@ function PlanosContent() {
     }
   }, [searchParams]);
 
-  const plan: PlanTier = (result?.plan ?? "FREE") as PlanTier;
+  const plan: PlanTier = (result?.plan ?? "BASICO") as PlanTier;
+  const [checkoutTriggered, setCheckoutTriggered] = useState(false);
+
+  useEffect(() => {
+    if (!checkoutBasico || checkoutTriggered || !result?.success) return;
+    if (result.hasStripeSubscription) return;
+
+    setCheckoutTriggered(true);
+    void (async () => {
+      try {
+        const res = await fetch("/api/stripe/checkout", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            planType: "BASICO",
+            interval: isAnnual ? "ANNUAL" : "MONTHLY",
+            couponCode: couponCode.trim() || undefined,
+          }),
+        });
+        const data = (await res.json()) as { url?: string; error?: string };
+        if (data.url) {
+          window.location.href = data.url;
+        }
+      } catch {
+        /* usuário pode clicar no botão manualmente */
+      }
+    })();
+  }, [checkoutBasico, checkoutTriggered, result, isAnnual, couponCode]);
+
   const couponEligible = canUseCheckoutCoupon(plan, fromSignup);
 
   useEffect(() => {
@@ -111,7 +142,7 @@ function PlanosContent() {
   useEffect(() => {
     getCurrentPlan()
       .then(setResult)
-      .catch(() => setResult({ success: false, plan: "FREE" }));
+      .catch(() => setResult({ success: false, plan: "BASICO" }));
   }, []);
   const planInterval = result?.planInterval;
   const isInfluencer = result?.isInfluencer === true;
@@ -120,22 +151,23 @@ function PlanosContent() {
   const currentPeriodEnd = result?.currentPeriodEnd ?? null;
   const isLoading = result === null;
   useEffect(() => {
-    if (plan !== "FREE") {
+    if (plan !== "BASICO") {
       setSegment(planSegment(plan));
     }
   }, [plan]);
 
   const isClinicaView = segment === "CLINICA";
-  const starterCardPlan: PlanTier = isClinicaView ? "STARTER_CLINICA" : "STARTER";
-  const proCardPlan: PlanTier = isClinicaView ? "PRO_CLINICA" : "PRO";
-  const starterPricing = isClinicaView ? PRICING.STARTER_CLINICA : PRICING.STARTER;
-  const proPricing = isClinicaView ? PRICING.PRO_CLINICA : PRICING.PRO;
+  const starterCardPlan: PlanTier = isClinicaView ? "CONSULTORIO" : "PROFISSIONAL";
+  const proCardPlan: PlanTier = isClinicaView ? "CLINICA" : "PREMIUM";
+  const profissionalPricing = isClinicaView ? PRICING.CONSULTORIO : PRICING.PROFISSIONAL;
+  const premiumPricing = isClinicaView ? PRICING.CLINICA : PRICING.PREMIUM;
+  const basicoPricing = PRICING.BASICO;
   const starterFeatures = isClinicaView
-    ? starterClinicaPlanFeatures(getPlanLimits("PRO"))
-    : starterPlanFeatures(getPlanLimits("STARTER"));
+    ? starterClinicaPlanFeatures(getPlanLimits("PREMIUM"))
+    : starterPlanFeatures(getPlanLimits("PROFISSIONAL"));
   const proFeatures = isClinicaView
-    ? proClinicaPlanFeatures(getPlanLimits("PRO"))
-    : proPlanFeatures(getPlanLimits("PRO"));
+    ? proClinicaPlanFeatures(getPlanLimits("PREMIUM"))
+    : proPlanFeatures(getPlanLimits("PREMIUM"));
   const interval = isAnnual ? "ANNUAL" : "MONTHLY";
 
   return (
@@ -165,6 +197,15 @@ function PlanosContent() {
           </div>
         ) : (
           <>
+            {legacyExpired && (
+              <Card className="mb-6 border-warning/40 bg-warning/10">
+                <CardContent className="py-4 text-sm text-foreground">
+                  <strong>Período gratuito encerrado.</strong> Assine o Plano Básico para continuar usando o AI.Evolui.
+                  Você ainda ganha 14 dias de teste ao cadastrar o cartão.
+                </CardContent>
+              </Card>
+            )}
+
             {fromSignup && (
               <Card className="mb-6 bg-primary/10 dark:bg-primary/20 border-primary/30">
                 <CardContent className="py-4 text-sm text-primary">
@@ -195,9 +236,9 @@ function PlanosContent() {
                     Seu plano atual:
                   </span>
                   <span className="inline-flex items-center gap-2 rounded-lg border border-success/40 bg-success/15 px-3 py-1.5 font-semibold text-success dark:border-success/35 dark:bg-success/20 dark:text-success">
-                    {plan === "PRO" || plan === "PRO_CLINICA" ? (
+                    {plan === "PREMIUM" || plan === "CLINICA" ? (
                       <Crown className="h-4 w-4" />
-                    ) : plan === "STARTER" || plan === "STARTER_CLINICA" ? (
+                    ) : plan === "PROFISSIONAL" || plan === "CONSULTORIO" ? (
                       <Zap className="h-4 w-4" />
                     ) : (
                       <Check className="h-4 w-4" />
@@ -221,7 +262,7 @@ function PlanosContent() {
                   </p>
                 ) : isOwnerLifetimePro ? (
                   <p className="max-w-xs text-right text-sm font-medium text-success dark:text-success sm:max-w-md">
-                    Plano PRO vitalício (dono da plataforma). Sem assinatura Stripe.
+                    Plano PREMIUM vitalício (dono da plataforma). Sem assinatura Stripe.
                   </p>
                 ) : (
                   <ManageMySubscriptionButton
@@ -240,21 +281,21 @@ function PlanosContent() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-foreground">
                     <Check className="w-5 h-5 text-muted-foreground" />
-                    Free
+                    Básico
                   </CardTitle>
                   <CardDescription className="text-muted-foreground">
-                    Para experimentar e conhecer o AI.Evolui
+                    Essencial para sua rotina clínica — 14 dias grátis ao assinar
                   </CardDescription>
-                  <div className="mt-4">
-                    <span className="text-3xl font-bold text-foreground">
-                      R$ 0
-                    </span>
-                    <span className="text-muted-foreground text-sm ml-1">/mês</span>
-                  </div>
+                  <PlanPriceDisplay
+                    perMonthPrice={isAnnual ? basicoPricing.annualPerMonth : basicoPricing.monthly}
+                    annualTotalPrice={isAnnual ? basicoPricing.annualTotal : undefined}
+                    isAnnual={isAnnual}
+                    discountPercent={couponEligible ? couponDiscountPercent : null}
+                  />
                 </CardHeader>
                 <CardContent className="flex-1 flex flex-col">
                   <ul className="space-y-3 text-muted-foreground mb-6">
-                    {freePlanFeatures(getPlanLimits("FREE")).map((f) => (
+                    {freePlanFeatures(getPlanLimits("BASICO")).map((f) => (
                       <li key={f} className="flex items-start gap-2 text-sm">
                         <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
                         <span>{f}</span>
@@ -263,7 +304,7 @@ function PlanosContent() {
                   </ul>
                   <div className="mt-auto pt-4">
                     <PlanCardActions
-                      cardPlan="FREE"
+                      cardPlan="BASICO"
                       currentPlan={plan}
                       fromSignup={fromSignup}
                       isInfluencer={isInfluencer}
@@ -283,7 +324,7 @@ function PlanosContent() {
               </Card>
               ) : null}
 
-              {/* STARTER / STARTER CLÍNICA */}
+              {/* Profissional / Consultório */}
               <Card className="bg-card border-border flex flex-col">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-foreground">
@@ -292,14 +333,14 @@ function PlanosContent() {
                   </CardTitle>
                   <CardDescription className="text-muted-foreground">
                     {isClinicaView
-                      ? "Recursos Pro completos para equipes com até 3 acessos"
+                      ? "Recursos Premium completos para equipes com até 3 acessos"
                       : "Tração e engajamento na prática clínica"}
                   </CardDescription>
                   <PlanPriceDisplay
                     perMonthPrice={
-                      isAnnual ? starterPricing.annualPerMonth : starterPricing.monthly
+                      isAnnual ? profissionalPricing.annualPerMonth : profissionalPricing.monthly
                     }
-                    annualTotalPrice={isAnnual ? starterPricing.annualTotal : undefined}
+                    annualTotalPrice={isAnnual ? profissionalPricing.annualTotal : undefined}
                     isAnnual={isAnnual}
                     discountPercent={couponEligible ? couponDiscountPercent : null}
                   />
@@ -350,8 +391,8 @@ function PlanosContent() {
                       : "Escala e clínica inteligente"}
                   </CardDescription>
                   <PlanPriceDisplay
-                    perMonthPrice={isAnnual ? proPricing.annualPerMonth : proPricing.monthly}
-                    annualTotalPrice={isAnnual ? proPricing.annualTotal : undefined}
+                    perMonthPrice={isAnnual ? premiumPricing.annualPerMonth : premiumPricing.monthly}
+                    annualTotalPrice={isAnnual ? premiumPricing.annualTotal : undefined}
                     isAnnual={isAnnual}
                     discountPercent={couponEligible ? couponDiscountPercent : null}
                   />

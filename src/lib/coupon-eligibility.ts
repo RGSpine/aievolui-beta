@@ -8,6 +8,6 @@ export function canUseCheckoutCoupon(
   currentPlan: PlanTier,
   fromSignup = false,
 ): boolean {
-  if (currentPlan === "STARTER" || currentPlan === "PRO" || currentPlan === "STARTER_CLINICA" || currentPlan === "PRO_CLINICA") return false;
-  return currentPlan === "FREE" || fromSignup;
+  if (currentPlan === "PROFISSIONAL" || currentPlan === "PREMIUM" || currentPlan === "CONSULTORIO" || currentPlan === "CLINICA") return false;
+  return currentPlan === "BASICO" || fromSignup;
 }

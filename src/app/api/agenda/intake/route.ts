@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
     }
     if (!canUseAgendaIntake(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
       return NextResponse.json(
-        { error: "Agenda por voz ou foto está disponível no plano Starter. Faça upgrade para continuar." },
+        { error: "Agenda por voz ou foto está disponível no plano Premiumfissional. Faça upgrade para continuar." },
         { status: 403 },
       );
     }

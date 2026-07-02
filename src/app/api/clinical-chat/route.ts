@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: "O chat clínico está disponível no plano PRO. Faça upgrade para continuar.",
+          error: "O chat clínico está disponível no plano PREMIUM. Faça upgrade para continuar.",
         },
         { status: 403 },
       );

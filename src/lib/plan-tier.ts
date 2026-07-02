@@ -1,19 +1,40 @@
-export type PlanTier = "FREE" | "STARTER" | "PRO" | "STARTER_CLINICA" | "PRO_CLINICA";
+/** Tiers persistidos em `User.plan` e metadata Stripe. */
+export type PlanTier =
+  | "BASICO"
+  | "PROFISSIONAL"
+  | "PREMIUM"
+  | "CONSULTORIO"
+  | "CLINICA";
 
 export type PlanSegment = "INDIVIDUAL" | "CLINICA";
 
-export type CheckoutPlanType = "STARTER" | "PRO" | "STARTER_CLINICA" | "PRO_CLINICA";
+/** Planos pagos disponíveis no checkout Stripe. */
+export type CheckoutPlanType =
+  | "BASICO"
+  | "PROFISSIONAL"
+  | "PREMIUM"
+  | "CONSULTORIO"
+  | "CLINICA";
 
 const TIER_RANK: Record<PlanTier, number> = {
-  FREE: 0,
-  STARTER: 1,
-  PRO: 2,
-  STARTER_CLINICA: 3,
-  PRO_CLINICA: 4,
+  BASICO: 0,
+  PROFISSIONAL: 1,
+  PREMIUM: 2,
+  CONSULTORIO: 3,
+  CLINICA: 4,
+};
+
+/** Mapeia valores legados (pré-refatoração de nomenclatura). */
+const LEGACY_TIER_MAP: Record<string, PlanTier> = {
+  FREE: "BASICO",
+  STARTER: "PROFISSIONAL",
+  PRO: "PREMIUM",
+  STARTER_CLINICA: "CONSULTORIO",
+  PRO_CLINICA: "CLINICA",
 };
 
 export function planSegment(tier: PlanTier): PlanSegment {
-  if (tier === "STARTER_CLINICA" || tier === "PRO_CLINICA") return "CLINICA";
+  if (tier === "CONSULTORIO" || tier === "CLINICA") return "CLINICA";
   return "INDIVIDUAL";
 }
 
@@ -22,23 +43,34 @@ export function isClinicaPlanTier(tier: PlanTier): boolean {
 }
 
 export function normalizePlanTier(value: string | null | undefined): PlanTier {
-  if (value === "STARTER_CLINICA" || value === "PRO_CLINICA") return value;
-  if (value === "STARTER" || value === "PRO") return value;
-  return "FREE";
+  if (!value) return "BASICO";
+  const trimmed = value.trim();
+  const upper = trimmed.toUpperCase();
+  if (upper in LEGACY_TIER_MAP) return LEGACY_TIER_MAP[upper]!;
+  if (
+    upper === "BASICO" ||
+    upper === "PROFISSIONAL" ||
+    upper === "PREMIUM" ||
+    upper === "CONSULTORIO" ||
+    upper === "CLINICA"
+  ) {
+    return upper as PlanTier;
+  }
+  return "BASICO";
 }
 
-export function planDisplayName(tier: PlanTier): string {
-  switch (tier) {
-    case "STARTER_CLINICA":
-      return "Starter Clínica";
-    case "PRO_CLINICA":
-      return "Pro Clínica";
-    case "STARTER":
-      return "Starter";
-    case "PRO":
-      return "Pro";
+export function planDisplayName(tier: PlanTier | string | null | undefined): string {
+  switch (normalizePlanTier(tier)) {
+    case "CONSULTORIO":
+      return "Consultório";
+    case "CLINICA":
+      return "Clínica";
+    case "PROFISSIONAL":
+      return "Profissional";
+    case "PREMIUM":
+      return "Premium";
     default:
-      return "Free";
+      return "Básico";
   }
 }
 

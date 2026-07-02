@@ -28,7 +28,7 @@ function DashboardContent() {
   const [totalPatients, setTotalPatients] = useState(0);
   const [totalEvolutions, setTotalEvolutions] = useState(0);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
-  const [plan, setPlan] = useState<"FREE" | "STARTER" | "PRO" | null>(null);
+  const [plan, setPlan] = useState<"BASICO" | "PROFISSIONAL" | "PREMIUM" | null>(null);
   /** Minutos por gravação (servidor); default FREE até carregar. */
   const [maxAudioMinutes, setMaxAudioMinutes] = useState(0.5);
   const [planUsage, setPlanUsage] = useState<PlanUsageMetrics | null>(null);
@@ -53,7 +53,7 @@ function DashboardContent() {
           setTotalPatients(result.data.totalPatients);
           setTotalEvolutions(result.data.totalEvolutions);
           setPlanUsage(result.data.usage);
-        } else setPlan("FREE");
+        } else setPlan("BASICO");
       });
       router.replace("/dashboard", { scroll: false });
     } else if (checkout === "cancelled") {
@@ -77,12 +77,12 @@ function DashboardContent() {
           setPlanUsage(result.data.usage);
         } else {
           console.error("[dashboard] getDashboardData erro:", result.error);
-          setPlan("FREE");
+          setPlan("BASICO");
         }
       })
       .catch((err) => {
         console.error("[dashboard] getDashboardData falhou:", err);
-        if (mounted) setPlan("FREE");
+        if (mounted) setPlan("BASICO");
       })
       .finally(() => {
         if (mounted) setIsLoadingStats(false);
@@ -172,16 +172,16 @@ function DashboardContent() {
                   <div
                     className={cn(
                       "flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium",
-                      plan === "PRO" || plan === "STARTER"
+                      plan === "PREMIUM" || plan === "PROFISSIONAL"
                         ? "border border-success/40 bg-success/10 text-success dark:border-success/35 dark:bg-success/20"
                         : "bg-muted dark:bg-muted text-muted-foreground"
                     )}
                   >
                     {plan === null ? (
                       <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                    ) : plan === "FREE" ? (
+                    ) : plan === "BASICO" ? (
                       <Check className="h-4 w-4 shrink-0" aria-hidden />
-                    ) : plan === "STARTER" ? (
+                    ) : plan === "PROFISSIONAL" ? (
                       <Zap className="h-4 w-4 shrink-0" aria-hidden />
                     ) : (
                       <Crown className="h-4 w-4 shrink-0" aria-hidden />
@@ -190,8 +190,8 @@ function DashboardContent() {
                   </div>
                   <span className="text-sm text-muted-foreground">
                     {isOwnerLifetimePro
-                      ? "Plano PRO vitalício (dono)"
-                      : plan === "PRO" || plan === "STARTER"
+                      ? "Plano PREMIUM vitalício (dono)"
+                      : plan === "PREMIUM" || plan === "PROFISSIONAL"
                         ? "Plano ativo"
                         : "Ver planos e assinar"}
                   </span>
@@ -421,7 +421,7 @@ function DashboardContent() {
                 Agenda semanal
               </CardTitle>
               <CardDescription className="text-muted-foreground">
-                Visualize sua semana, feriados nacionais, marcações manuais e por áudio/foto (Starter+)
+                Visualize sua semana, feriados nacionais, marcações manuais e por áudio/foto (Profissional+)
               </CardDescription>
             </CardHeader>
             <CardContent>

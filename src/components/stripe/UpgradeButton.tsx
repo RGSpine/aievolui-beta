@@ -15,7 +15,7 @@ export function UpgradeButton({
 }: {
   className?: string;
   children?: React.ReactNode;
-  planType?: "STARTER" | "PRO" | "STARTER_CLINICA" | "PRO_CLINICA";
+  planType?: "BASICO" | "PROFISSIONAL" | "PREMIUM" | "CONSULTORIO" | "CLINICA";
   interval?: "MONTHLY" | "ANNUAL";
   couponCode?: string;
   onCouponAlreadyUsed?: () => void;
@@ -31,7 +31,7 @@ export function UpgradeButton({
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          planType: planType ?? "PRO",
+          planType: planType ?? "PREMIUM",
           interval: interval ?? "MONTHLY",
           couponCode: couponCode?.trim() || undefined,
         }),

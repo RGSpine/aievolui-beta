@@ -13,7 +13,7 @@ describe("plan-usage-banner", () => {
   });
 
   it("avisa FREE perto do limite de evoluções", () => {
-    const warnings = getPlanUsageWarnings("FREE", {
+    const warnings = getPlanUsageWarnings("BASICO", {
       evolutionsUsedThisMonth: 18,
       evolutionsLimit: 20,
       patientsUsed: 2,
@@ -25,7 +25,7 @@ describe("plan-usage-banner", () => {
   });
 
   it("marca limite esgotado de documentos no FREE", () => {
-    const warnings = getPlanUsageWarnings("FREE", {
+    const warnings = getPlanUsageWarnings("BASICO", {
       evolutionsUsedThisMonth: 0,
       evolutionsLimit: 20,
       patientsUsed: 0,
@@ -38,7 +38,7 @@ describe("plan-usage-banner", () => {
   });
 
   it("PRO não gera avisos", () => {
-    const warnings = getPlanUsageWarnings("PRO", {
+    const warnings = getPlanUsageWarnings("PREMIUM", {
       evolutionsUsedThisMonth: 999,
       evolutionsLimit: Infinity,
       patientsUsed: 999,

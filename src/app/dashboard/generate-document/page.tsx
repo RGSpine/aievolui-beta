@@ -37,7 +37,7 @@ import {
   type ClinicalDocumentTypeKey,
 } from "@/lib/clinical-document-types";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
-import { FREE_AI_DOCUMENTS_PER_MONTH } from "@/lib/plan-limits";
+import { BASICO_AI_DOCUMENTS_PER_MONTH } from "@/lib/plan-limits";
 import { PlanLimitUpgradeModal } from "@/components/PlanLimitUpgradeModal";
 import type { PlanLimitKind } from "@/lib/plan-limit-upgrade";
 import type { PlanType } from "@/lib/plan-limits";
@@ -155,7 +155,7 @@ function GenerateDocumentContent() {
     limit: number | null;
     unlimited: boolean;
   } | null>(null);
-  const [currentPlan, setCurrentPlan] = useState<PlanType>("FREE");
+  const [currentPlan, setCurrentPlan] = useState<PlanType>("BASICO");
   const [upgradeLimitKind, setUpgradeLimitKind] = useState<PlanLimitKind | null>(
     null,
   );
@@ -267,7 +267,7 @@ function GenerateDocumentContent() {
         }
         if (limRes.success && limRes.plan) {
           setCurrentPlan(limRes.plan);
-          setMergeVisionAllowed(limRes.plan !== "FREE");
+          setMergeVisionAllowed(limRes.plan !== "BASICO");
         }
         if (qRes.success && qRes.usedThisMonth !== undefined) {
           setQuota({
@@ -581,7 +581,7 @@ function GenerateDocumentContent() {
 
     if (!mergeVisionAllowed) {
       toast.error(
-        "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano STARTER ou PRO."
+        "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano Profissional ou Premium."
       );
       event.target.value = "";
       return;
@@ -635,7 +635,7 @@ function GenerateDocumentContent() {
     }
     if (!mergeVisionAllowed) {
       toast.error(
-        "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano STARTER ou PRO."
+        "Para anexar ficheiros e a IA interpretar no rascunho do documento é necessário plano Profissional ou Premium."
       );
       return;
     }
@@ -824,7 +824,7 @@ function GenerateDocumentContent() {
         toast.error(formatAiProviderErrorForUser(result.error || "Erro ao gerar"));
         if (result.quotaExceeded) {
           toast.warning("Limite de documentos atingido", {
-            description: `Plano Free: até ${FREE_AI_DOCUMENTS_PER_MONTH} documentos por IA por mês (UTC).`,
+            description: `Plano Básico: até ${BASICO_AI_DOCUMENTS_PER_MONTH} documentos por IA por mês (UTC).`,
           });
           setUpgradeLimitKind("documents");
         }
@@ -906,7 +906,7 @@ function GenerateDocumentContent() {
 
         {quota && !quota.unlimited && quota.limit != null && (
           <p className="mb-4 text-sm text-success">
-            Plano FREE: {quota.used}/{quota.limit} documentos por IA este mês (UTC).
+            Plano BASICO: {quota.used}/{quota.limit} documentos por IA este mês (UTC).
           </p>
         )}
 
@@ -1032,7 +1032,7 @@ function GenerateDocumentContent() {
               attachDisabledHint={
                 mergeVisionAllowed
                   ? undefined
-                  : "Anexar ficheiros para a IA ler no rascunho requer plano STARTER ou PRO."
+                  : "Anexar ficheiros para a IA ler no rascunho requer plano Profissional ou Premium."
               }
               handleAdditionalExamUpload={handleAdditionalExamUpload}
               handleRemoveAdditionalExam={handleRemoveAdditionalExam}

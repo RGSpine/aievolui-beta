@@ -6,7 +6,7 @@ const MAX_AUDIO_BYTES_ROUTE = 40 * 1024 * 1024;
 /** Categoria #6 — limites STARTER sem custo Gemini. */
 export function runStarterLimitChecks(): DailySuiteResult {
   try {
-    const starter = getPlanLimits("STARTER", null, false);
+    const starter = getPlanLimits("PROFISSIONAL", null, false);
     const maxSec = starter.maxAudioMinutes * 60;
     if (maxSec <= 0) throw new Error("maxAudioMinutes STARTER inválido");
 
@@ -19,7 +19,7 @@ export function runStarterLimitChecks(): DailySuiteResult {
 
     return {
       id: 6,
-      name: "Limites plano STARTER (integridade ficheiro)",
+      name: "Limites plano Profissional (integridade ficheiro)",
       ok: true,
       skipped: false,
       detail: `${starter.maxAudioMinutes} min (${maxSec}s) ≤ 40 MB rota`,
@@ -27,7 +27,7 @@ export function runStarterLimitChecks(): DailySuiteResult {
   } catch (e) {
     return {
       id: 6,
-      name: "Limites plano STARTER (integridade ficheiro)",
+      name: "Limites plano Profissional (integridade ficheiro)",
       ok: false,
       skipped: false,
       detail: e instanceof Error ? e.message : String(e),

@@ -139,7 +139,7 @@ async function loadProductSignals(userId: string): Promise<CrmAccountSignals | n
     prisma.crmPlanChangeEvent.findFirst({
       where: {
         profile: { userId },
-        toPlan: { not: "FREE" },
+        toPlan: { not: "BASICO" },
       },
       orderBy: { createdAt: "asc" },
       select: { createdAt: true },

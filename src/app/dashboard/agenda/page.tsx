@@ -127,7 +127,7 @@ export default function AgendaPage() {
   const [canUseAgendaReports, setCanUseAgendaReports] = useState<boolean | null>(null);
   const [canUseAgendaConfirmationColors, setCanUseAgendaConfirmationColors] = useState<boolean | null>(null);
   const [canUseAgendaFinanceProjection, setCanUseAgendaFinanceProjection] = useState<boolean | null>(null);
-  const [currentPlan, setCurrentPlan] = useState<PlanType>("FREE");
+  const [currentPlan, setCurrentPlan] = useState<PlanType>("BASICO");
   const [maxAudioSeconds, setMaxAudioSeconds] = useState(120);
   const weekDateInputRef = useRef<HTMLInputElement>(null);
 
@@ -504,7 +504,7 @@ export default function AgendaPage() {
                 />
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Disponível nos planos Starter e Pro.{" "}
+                  Disponível nos planos Profissional e Premium.{" "}
                   <Link href="/dashboard/planos" className="text-primary underline dark:text-primary">
                     Ver planos
                   </Link>

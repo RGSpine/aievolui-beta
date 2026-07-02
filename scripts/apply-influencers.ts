@@ -40,7 +40,7 @@ async function main() {
       where: { id: user.id },
       data: {
         isInfluencer: true,
-        plan: "PRO",
+        plan: "PREMIUM",
         stripeCustomerId: null,
         stripeSubscriptionId: null,
         stripePriceId: null,

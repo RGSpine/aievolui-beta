@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     }
     if (!canUseAgendaReports(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
       return NextResponse.json(
-        { error: "Relatórios de agenda por voz estão disponíveis no plano PRO. Faça upgrade para continuar." },
+        { error: "Relatórios de agenda por voz estão disponíveis no plano PREMIUM. Faça upgrade para continuar." },
         { status: 403 },
       );
     }

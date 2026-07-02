@@ -4,7 +4,7 @@ import Stripe from "stripe";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { normalizePlanTier } from "@/lib/plan-tier";
+import { normalizePlanTier, planDisplayName } from "@/lib/plan-tier";
 import {
   planIntervalFromStripePriceId,
   resolveStripePriceId,
@@ -12,7 +12,7 @@ import {
 } from "@/lib/stripe-price-map";
 
 const DowngradeSchema = z.object({
-  targetPlan: z.enum(["FREE", "STARTER"]),
+  targetPlan: z.enum(["BASICO", "PROFISSIONAL"]),
 });
 
 const DOWNGRADE_RATE_LIMIT = { maxRequests: 5, windowSeconds: 600 };
@@ -77,13 +77,13 @@ export async function POST(request: NextRequest) {
     const currentPlan = normalizePlanTier(dbUser.plan);
     const { targetPlan } = parsed.data;
 
-    if (currentPlan === "FREE") {
-      return NextResponse.json({ error: "Você já está no plano Free." }, { status: 400 });
+    if (currentPlan === "BASICO") {
+      return NextResponse.json({ error: "Você já está no plano Básico." }, { status: 400 });
     }
 
-    if (targetPlan === "STARTER" && currentPlan !== "PRO") {
+    if (targetPlan === "PROFISSIONAL" && currentPlan !== "PREMIUM") {
       return NextResponse.json(
-        { error: "Downgrade para Starter só está disponível a partir do plano Pro." },
+        { error: "Downgrade para Profissional só está disponível a partir do plano Premium." },
         { status: 400 },
       );
     }
@@ -112,15 +112,15 @@ export async function POST(request: NextRequest) {
         }).format(periodEnd)
       : "o fim do período pago";
 
-    if (targetPlan === "FREE") {
+    if (targetPlan === "BASICO") {
       await stripe.subscriptions.update(subscription.id, {
         cancel_at_period_end: true,
       });
 
       return NextResponse.json({
         success: true,
-        targetPlan: "FREE",
-        message: `Downgrade para Free agendado. Você mantém o plano ${currentPlan} até ${periodEndLabel}, sem estorno. Depois disso volta ao Free.`,
+        targetPlan: "BASICO",
+        message: `Downgrade para Básico agendado. Você mantém o plano ${planDisplayName(currentPlan)} até ${periodEndLabel}, sem estorno. Depois disso volta ao Básico.`,
         effectiveAt: periodEnd?.toISOString() ?? null,
       });
     }
@@ -130,10 +130,10 @@ export async function POST(request: NextRequest) {
         ? dbUser.planInterval
         : planIntervalFromStripePriceId(primaryItem.price.id) ?? "MONTHLY";
 
-    const starterPriceId = resolveStripePriceId("STARTER", interval);
+    const starterPriceId = resolveStripePriceId("PROFISSIONAL", interval);
     if (!starterPriceId) {
       return NextResponse.json(
-        { error: "Preço Starter não configurado no servidor." },
+        { error: "Preço Profissional não configurado no servidor." },
         { status: 500 },
       );
     }
@@ -159,15 +159,15 @@ export async function POST(request: NextRequest) {
         {
           items: [{ price: starterPriceId, quantity: 1 }],
           start_date: primaryItem.current_period_end,
-          metadata: { planType: "STARTER", interval },
+          metadata: { planType: "PROFISSIONAL", interval },
         },
       ],
     });
 
     return NextResponse.json({
       success: true,
-      targetPlan: "STARTER",
-      message: `Downgrade para Starter agendado. Você mantém o Pro até ${periodEndLabel}, sem estorno. O novo valor passa a valer no ciclo seguinte.`,
+      targetPlan: "PROFISSIONAL",
+      message: `Downgrade para Profissional agendado. Você mantém o Premium até ${periodEndLabel}, sem estorno. O novo valor passa a valer no ciclo seguinte.`,
       effectiveAt: periodEnd?.toISOString() ?? null,
     });
   } catch (error) {

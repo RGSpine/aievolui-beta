@@ -1,5 +1,5 @@
 import {
-  FREE_AI_DOCUMENTS_PER_MONTH,
+  BASICO_AI_DOCUMENTS_PER_MONTH,
   getPlanLimits,
   type PlanType,
 } from "@/lib/plan-limits";
@@ -83,7 +83,7 @@ export function getPlanUsageWarnings(
   usage: PlanUsageMetrics,
   nearRatio = PLAN_USAGE_NEAR_LIMIT_RATIO,
 ): PlanUsageWarning[] {
-  if (plan === "PRO") return [];
+  if (plan === "PREMIUM") return [];
 
   const limits = getPlanLimits(plan);
   const warnings: PlanUsageWarning[] = [];
@@ -109,11 +109,11 @@ export function getPlanUsageWarnings(
   }
 
   if (
-    plan === "FREE" &&
+    plan === "BASICO" &&
     usage.documentsLimit != null &&
     usage.documentsUsedThisMonth != null
   ) {
-    const limit = usage.documentsLimit ?? FREE_AI_DOCUMENTS_PER_MONTH;
+    const limit = usage.documentsLimit ?? BASICO_AI_DOCUMENTS_PER_MONTH;
     const used = usage.documentsUsedThisMonth;
     if (used >= limit) {
       warnings.push(

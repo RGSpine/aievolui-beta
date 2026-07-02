@@ -62,16 +62,16 @@ function PriceBlock({
 
 export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
   const isClinica = segment === "CLINICA";
-  const starterPricing = isClinica ? PRICING.STARTER_CLINICA : PRICING.STARTER;
-  const proPricing = isClinica ? PRICING.PRO_CLINICA : PRICING.PRO;
-  const starterTitle = isClinica ? "Starter Clínica" : "Starter";
-  const proTitle = isClinica ? "Pro Clínica" : "Pro";
+  const profissionalPricing = isClinica ? PRICING.CONSULTORIO : PRICING.PROFISSIONAL;
+  const premiumPricing = isClinica ? PRICING.CLINICA : PRICING.PREMIUM;
+  const profissionalTitle = isClinica ? "Consultório" : "Profissional";
+  const premiumTitle = isClinica ? "Clínica" : "Premium";
   const starterFeatures = isClinica
-    ? starterClinicaPlanFeatures(getPlanLimits("PRO"))
-    : starterPlanFeatures(getPlanLimits("STARTER"));
+    ? starterClinicaPlanFeatures(getPlanLimits("PREMIUM"))
+    : starterPlanFeatures(getPlanLimits("PROFISSIONAL"));
   const proFeatures = isClinica
-    ? proClinicaPlanFeatures(getPlanLimits("PRO"))
-    : proPlanFeatures(getPlanLimits("PRO"));
+    ? proClinicaPlanFeatures(getPlanLimits("PREMIUM"))
+    : proPlanFeatures(getPlanLimits("PREMIUM"));
 
   return (
     <div className={`grid gap-6 ${isClinica ? "md:grid-cols-2 md:max-w-3xl md:mx-auto" : "md:grid-cols-3"}`}>
@@ -80,19 +80,23 @@ export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-foreground">
             <Check className="h-5 w-5 text-muted-foreground" />
-            Free
+            Básico
           </CardTitle>
           <CardDescription className="text-muted-foreground">
-            Para experimentar e conhecer o AI.Evolui
+            Essencial para sua rotina — 14 dias grátis ao assinar
           </CardDescription>
           <div className="mt-4">
-            <span className="text-3xl font-bold text-foreground">R$ 0</span>
-            <span className="ml-1 text-sm text-muted-foreground">/mês</span>
+            <PriceBlock
+              monthly={PRICING.BASICO.monthly}
+              annualPerMonth={PRICING.BASICO.annualPerMonth}
+              annualTotal={PRICING.BASICO.annualTotal}
+              isAnnual={isAnnual}
+            />
           </div>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col">
           <ul className="mb-6 space-y-3 text-muted-foreground">
-            {freePlanFeatures(getPlanLimits("FREE")).map((f) => (
+            {freePlanFeatures(getPlanLimits("BASICO")).map((f) => (
               <li key={f} className="flex items-start gap-2 text-sm">
                 <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <span>{f}</span>
@@ -116,18 +120,18 @@ export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-foreground">
             <Zap className="h-5 w-5 text-success" />
-            {starterTitle}
+            {profissionalTitle}
           </CardTitle>
           <CardDescription className="text-muted-foreground">
             {isClinica
-              ? "Recursos Pro completos para equipes com até 3 acessos"
+              ? "Recursos Premium completos para equipes com até 3 acessos"
               : "Tração e engajamento na prática clínica"}
           </CardDescription>
           <div className="mt-4">
             <PriceBlock
-              monthly={starterPricing.monthly}
-              annualPerMonth={starterPricing.annualPerMonth}
-              annualTotal={starterPricing.annualTotal}
+              monthly={profissionalPricing.monthly}
+              annualPerMonth={profissionalPricing.annualPerMonth}
+              annualTotal={profissionalPricing.annualTotal}
               isAnnual={isAnnual}
             />
           </div>
@@ -162,16 +166,16 @@ export function PlanPricingCardsPublic({ segment, isAnnual }: Props) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-foreground">
             <Crown className="h-5 w-5 text-success" />
-            {proTitle}
+            {premiumTitle}
           </CardTitle>
           <CardDescription className="text-muted-foreground">
             {isClinica ? "Clínica em escala com até 6 acessos simultâneos" : "Escala e clínica inteligente"}
           </CardDescription>
           <div className="mt-4">
             <PriceBlock
-              monthly={proPricing.monthly}
-              annualPerMonth={proPricing.annualPerMonth}
-              annualTotal={proPricing.annualTotal}
+              monthly={premiumPricing.monthly}
+              annualPerMonth={premiumPricing.annualPerMonth}
+              annualTotal={premiumPricing.annualTotal}
               isAnnual={isAnnual}
             />
           </div>

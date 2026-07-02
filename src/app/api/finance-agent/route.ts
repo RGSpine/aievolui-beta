@@ -74,14 +74,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: "O assistente financeiro está disponível no plano PRO. Faça upgrade para continuar.",
+          error: "O assistente financeiro está disponível no plano PREMIUM. Faça upgrade para continuar.",
         },
         { status: 403 },
       );
     }
 
     const effectivePlan = effectivePlanForFeatures(dbUser.plan, dbUser.isInfluencer);
-    const planAllowsAttachments = effectivePlan !== "FREE";
+    const planAllowsAttachments = effectivePlan !== "BASICO";
     const limits = getPlanLimits(dbUser.plan, dbUser.email, dbUser.isInfluencer);
 
     const formData = await request.formData();

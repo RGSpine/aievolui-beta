@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { PlanTier } from "@/lib/plan-tier";
 
 type Props = {
-  targetPlan: Extract<PlanTier, "FREE" | "STARTER">;
+  targetPlan: Extract<PlanTier, "BASICO" | "PROFISSIONAL">;
   currentPeriodEnd?: Date | null;
   className?: string;
 };
@@ -25,7 +25,7 @@ export function DowngradeButton({ targetPlan, currentPeriodEnd, className }: Pro
   const [loading, setLoading] = useState(false);
 
   const label =
-    targetPlan === "FREE" ? "Downgrade para Free" : "Downgrade para Starter";
+    targetPlan === "BASICO" ? "Downgrade para Básico" : "Downgrade para Profissional";
 
   async function handleDowngrade() {
     const confirmed = window.confirm(

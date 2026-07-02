@@ -43,7 +43,7 @@ export function AgendaAudioRecorder({
   onProcessingCancel,
   exampleText,
   onAudioReady,
-  currentPlan = "PRO",
+  currentPlan = "PREMIUM",
 }: AgendaAudioRecorderProps) {
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -82,7 +82,7 @@ export function AgendaAudioRecorder({
     toast.warning("Limite de gravação atingido", {
       description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxSeconds)} por gravação.`,
     });
-    if (currentPlan !== "PRO") {
+    if (currentPlan !== "PREMIUM") {
       setAudioLimitModalOpen(true);
     }
   }

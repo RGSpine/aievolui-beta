@@ -176,7 +176,7 @@ export async function requestGoogleCalendarManualSync(
   if (!canRequestGoogleCalendarManualSync(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
     return {
       success: false,
-      error: "A integração Google Agenda está disponível nos planos Starter e Pro.",
+      error: "A integração Google Agenda está disponível nos planos Profissional e Premium.",
     };
   }
 

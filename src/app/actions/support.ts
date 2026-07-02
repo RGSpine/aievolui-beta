@@ -64,7 +64,7 @@ export async function sendFeedbackAction(data: {
     });
 
     const userName = dbUser?.name || authUser.email;
-    const userPlan = dbUser?.plan || "FREE";
+    const userPlan = dbUser?.plan || "BASICO";
     const userProfession = dbUser?.profession || "Não informada";
     const categoryLabel =
       CATEGORY_LABELS[category as FeedbackCategory] || "Feedback geral";

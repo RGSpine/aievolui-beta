@@ -19,18 +19,18 @@ type Props = {
 };
 
 function PlanBadge({ requiredPlan }: { requiredPlan: PremiumRequiredPlan }) {
-  if (requiredPlan === "PRO") {
+  if (requiredPlan === "PREMIUM") {
     return (
       <Badge className="border-success/30 bg-success/15 text-success">
         <Crown className="mr-1 h-3 w-3" aria-hidden />
-        PRO
+        Premium
       </Badge>
     );
   }
   return (
     <Badge className="border-primary/30 bg-primary/15 text-primary">
       <Zap className="mr-1 h-3 w-3" aria-hidden />
-      STARTER
+      Profissional
     </Badge>
   );
 }
@@ -86,7 +86,7 @@ export function PremiumFeatureUpsellFallback() {
   return (
     <PremiumFeatureUpsellScreen
       feature={{
-        requiredPlan: "PRO",
+        requiredPlan: "PREMIUM",
         title: "Recurso premium",
         description: "Esta ferramenta faz parte dos planos pagos do AI.Evolui.",
       }}

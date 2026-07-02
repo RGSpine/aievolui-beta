@@ -190,7 +190,7 @@ export async function POST(request: NextRequest) {
           {
             success: false,
             error:
-              "Análise multimodal de exames requer plano PRO (ou conta autorizada).",
+              "Análise multimodal de exames requer plano PREMIUM (ou conta autorizada).",
           },
           { status: 403 }
         );
@@ -200,7 +200,7 @@ export async function POST(request: NextRequest) {
           {
             success: false,
             error:
-              "Armazenar o exame na pasta do paciente requer plano PRO (Pasta de Exames).",
+              "Armazenar o exame na pasta do paciente requer plano PREMIUM (Pasta de Exames).",
           },
           { status: 403 }
         );
@@ -211,7 +211,7 @@ export async function POST(request: NextRequest) {
           {
             success: false,
             error:
-              "Geração de métricas a partir de texto requer plano STARTER ou PRO.",
+              "Geração de métricas a partir de texto requer plano Profissional ou Premium.",
           },
           { status: 403 }
         );

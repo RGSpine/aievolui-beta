@@ -47,7 +47,7 @@ export async function processAgendaIntakeForUser(
       ok: false,
       status: 403,
       error:
-        "Agenda por voz ou foto está disponível no plano Starter. Faça upgrade para continuar.",
+        "Agenda por voz ou foto está disponível no plano Premiumfissional. Faça upgrade para continuar.",
     };
   }
 

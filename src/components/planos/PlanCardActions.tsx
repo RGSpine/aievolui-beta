@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { UpgradeButton } from "@/components/stripe/UpgradeButton";
 import { DowngradeButton } from "@/components/planos/DowngradeButton";
@@ -48,15 +47,36 @@ export function PlanCardActions({
   const allowsCoupon = canUseCheckoutCoupon(currentPlan, fromSignup);
 
   if (isCurrentPlanTier(currentPlan, cardPlan)) {
-    if (cardPlan === "FREE" && fromSignup) {
+    if (cardPlan === "BASICO" && fromSignup) {
       return (
-        <Button variant="outline" className="w-full" asChild>
-          <Link href="/dashboard">Escolher Free</Link>
-        </Button>
+        <div className="space-y-2">
+          {allowsCoupon ? (
+            <>
+              <input
+                type="text"
+                value={couponCode}
+                onChange={(event) => onCouponChange(event.target.value.toUpperCase())}
+                placeholder="CUPOM (OPCIONAL)"
+                className="h-9 w-full rounded-md border border-border bg-card px-3 text-sm uppercase tracking-wide text-foreground placeholder:text-muted-foreground"
+              />
+              {couponErrorMessage ? (
+                <p className="text-xs text-destructive">{couponErrorMessage}</p>
+              ) : null}
+            </>
+          ) : null}
+          <UpgradeButton
+            planType="BASICO"
+            interval={interval}
+            couponCode={allowsCoupon ? couponCode : undefined}
+            onCouponAlreadyUsed={onCouponAlreadyUsed}
+          >
+            Assinar Básico — 14 dias grátis
+          </UpgradeButton>
+        </div>
       );
     }
 
-    if ((cardPlan === "PRO" || cardPlan === "PRO_CLINICA") && isInfluencer) {
+    if ((cardPlan === "PREMIUM" || cardPlan === "CLINICA") && isInfluencer) {
       return (
         <p className="py-2 text-center text-sm text-success">
           Seu PRO é via parceria (Influencer).
@@ -64,10 +84,10 @@ export function PlanCardActions({
       );
     }
 
-    if ((cardPlan === "PRO" || cardPlan === "PRO_CLINICA") && isOwnerLifetimePro) {
+    if ((cardPlan === "PREMIUM" || cardPlan === "CLINICA") && isOwnerLifetimePro) {
       return (
         <p className="py-2 text-center text-sm text-success">
-          Plano PRO vitalício — sem assinatura Stripe.
+          Plano PREMIUM vitalício — sem assinatura Stripe.
         </p>
       );
     }
@@ -81,8 +101,6 @@ export function PlanCardActions({
   }
 
   if (isUpgradeTarget(currentPlan, cardPlan)) {
-    if (cardPlan === "FREE") return null;
-
     const planType = cardPlan as CheckoutPlanType;
     const upgradeLabel = `Upgrade para ${planDisplayName(planType)}`;
 
@@ -131,9 +149,9 @@ export function PlanCardActions({
       );
     }
 
-    const targetPlan = cardPlan === "FREE" ? "FREE" : "STARTER";
-    if (currentPlan === "STARTER" && cardPlan === "STARTER") return null;
-    if (currentPlan === "STARTER_CLINICA" && cardPlan === "STARTER_CLINICA") return null;
+    const targetPlan = cardPlan === "BASICO" ? "BASICO" : "PROFISSIONAL";
+    if (currentPlan === "PROFISSIONAL" && cardPlan === "PROFISSIONAL") return null;
+    if (currentPlan === "CONSULTORIO" && cardPlan === "CONSULTORIO") return null;
 
     return (
       <div className="space-y-2">

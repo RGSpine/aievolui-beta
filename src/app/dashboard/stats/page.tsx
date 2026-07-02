@@ -80,8 +80,8 @@ export default function StatsPage() {
   const [goalType, setGoalType] = useState<string>("MONTHLY");
   const [isSavingGoal, setIsSavingGoal] = useState(false);
   const [shownAlerts, setShownAlerts] = useState<Set<string>>(new Set());
-  const [userPlan, setUserPlan] = useState<string>("FREE");
-  const isStarterPlus = userPlan === "STARTER" || userPlan === "PRO";
+  const [userPlan, setUserPlan] = useState<string>("BASICO");
+  const isStarterPlus = userPlan === "PROFISSIONAL" || userPlan === "PREMIUM";
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 

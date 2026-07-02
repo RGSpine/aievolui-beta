@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { Suspense } from "react";
 import { DashboardSubnavChrome } from "@/components/dashboard/DashboardSubnavChrome";
 import { EvolutionJobRecoveryBanner } from "@/components/dashboard/EvolutionJobRecoveryBanner";
+import { PlanAccessGateClient } from "@/components/dashboard/PlanAccessGateClient";
+import { getPlanAccessGate } from "@/app/actions/plan-access";
 
 export default async function DashboardLayout({
   children,
@@ -34,11 +36,14 @@ export default async function DashboardLayout({
     redirect("/login?reason=blocked");
   }
 
+  const planAccessGate = await getPlanAccessGate();
+
   return (
     <DashboardSubnavChrome>
       <Suspense fallback={null}>
         <EvolutionJobRecoveryBanner />
       </Suspense>
+      {planAccessGate ? <PlanAccessGateClient gate={planAccessGate} /> : null}
       {children}
     </DashboardSubnavChrome>
   );

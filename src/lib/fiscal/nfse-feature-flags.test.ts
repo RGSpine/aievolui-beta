@@ -18,23 +18,23 @@ describe("nfse-feature-flags", () => {
   });
 
   it("identifica planos elegíveis", () => {
-    assert.equal(isNfseEligibleStoredPlan("PRO"), true);
-    assert.equal(isNfseEligibleStoredPlan("STARTER_CLINICA"), true);
-    assert.equal(isNfseEligibleStoredPlan("PRO_CLINICA"), true);
-    assert.equal(isNfseEligibleStoredPlan("FREE"), false);
-    assert.equal(isNfseEligibleStoredPlan("STARTER"), false);
+    assert.equal(isNfseEligibleStoredPlan("PREMIUM"), true);
+    assert.equal(isNfseEligibleStoredPlan("CONSULTORIO"), true);
+    assert.equal(isNfseEligibleStoredPlan("CLINICA"), true);
+    assert.equal(isNfseEligibleStoredPlan("BASICO"), false);
+    assert.equal(isNfseEligibleStoredPlan("PROFISSIONAL"), false);
   });
 
   it("mostra em breve quando plano elegível e público desligado", () => {
     process.env.FISCAL_NFSE_PUBLIC_ENABLED = "false";
-    assert.equal(shouldShowNfseComingSoon("PRO"), true);
-    assert.equal(shouldShowNfseComingSoon("FREE"), false);
+    assert.equal(shouldShowNfseComingSoon("PREMIUM"), true);
+    assert.equal(shouldShowNfseComingSoon("BASICO"), false);
   });
 
   it("activa UI quando público ligado", () => {
     process.env.FISCAL_NFSE_PUBLIC_ENABLED = "true";
-    assert.equal(isNfseUserFacingActive("PRO"), true);
-    assert.equal(shouldShowNfseComingSoon("PRO"), false);
+    assert.equal(isNfseUserFacingActive("PREMIUM"), true);
+    assert.equal(shouldShowNfseComingSoon("PREMIUM"), false);
   });
 
   it("permite emissão legacy dev sem expor UI", () => {
@@ -43,7 +43,7 @@ describe("nfse-feature-flags", () => {
     assert.equal(isNfsePublicEnabled(), false);
     assert.equal(isNfseLegacyDevEnabled(), true);
     assert.equal(isNfseServerEmitAllowed(), true);
-    assert.equal(isNfseUserFacingActive("PRO"), false);
+    assert.equal(isNfseUserFacingActive("PREMIUM"), false);
   });
 
   it("valida prefixo org token", () => {

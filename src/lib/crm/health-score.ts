@@ -41,7 +41,7 @@ export function computeHealthBreakdown(signals: CrmAccountSignals): CrmHealthBre
   const paid = generatesDirectRevenue(signals.plan, signals.isInfluencer);
   const hasProAccess = isPaidPlan(signals.plan, signals.isInfluencer);
   const planTier = normalizePlanTier(signals.plan) as PlanType;
-  const limits = getPlanLimits(planTier === "STARTER_CLINICA" || planTier === "PRO_CLINICA" ? "PRO" : planTier);
+  const limits = getPlanLimits(planTier === "CONSULTORIO" || planTier === "CLINICA" ? "PREMIUM" : planTier);
 
   if (paid && signals.evolutionsLast30Days >= 2) {
     planFit = 15;

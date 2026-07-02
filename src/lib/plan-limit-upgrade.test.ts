@@ -7,9 +7,9 @@ import {
 } from "./plan-limit-upgrade";
 
 describe("plan-limit-upgrade", () => {
-  it("FREE sobe para Starter; Starter sobe para Pro", () => {
-    assert.equal(suggestedUpgradePlan("FREE"), "STARTER");
-    assert.equal(suggestedUpgradePlan("STARTER"), "PRO");
+  it("Básico sobe para Profissional; Profissional sobe para Premium", () => {
+    assert.equal(suggestedUpgradePlan("BASICO"), "PROFISSIONAL");
+    assert.equal(suggestedUpgradePlan("PROFISSIONAL"), "PREMIUM");
   });
 
   it("detecta tipo de limite a partir da mensagem do servidor", () => {
@@ -24,16 +24,16 @@ describe("plan-limit-upgrade", () => {
   });
 
   it("mensagem de evoluções menciona PDF quando aplicável", () => {
-    const copy = getPlanLimitUpgradeCopy("evolutions", "FREE", {
+    const copy = getPlanLimitUpgradeCopy("evolutions", "BASICO", {
       pdfGenerated: true,
     });
     assert.match(copy.message, /PDF foi gerado/);
-    assert.match(copy.message, /Starter/);
+    assert.match(copy.message, /Profissional/);
   });
 
-  it("mensagem de documentos cita limite Free e upgrade", () => {
-    const copy = getPlanLimitUpgradeCopy("documents", "FREE");
+  it("mensagem de documentos cita limite Básico e upgrade", () => {
+    const copy = getPlanLimitUpgradeCopy("documents", "BASICO");
     assert.match(copy.message, /5 documentos/);
-    assert.equal(copy.targetPlan, "STARTER");
+    assert.equal(copy.targetPlan, "PROFISSIONAL");
   });
 });

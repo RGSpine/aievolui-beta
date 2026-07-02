@@ -13,7 +13,7 @@ type Props = {
 };
 
 /**
- * Plano Free → perfil (cancelar conta).
+ * Plano Básico → perfil (cancelar conta).
  * Planos pagos com Stripe → portal de assinatura.
  */
 export function ManageMySubscriptionButton({
@@ -21,7 +21,7 @@ export function ManageMySubscriptionButton({
   hasStripeSubscription,
   className,
 }: Props) {
-  if (currentPlan === "FREE" || !hasStripeSubscription) {
+  if (currentPlan === "BASICO" || !hasStripeSubscription) {
     return (
       <Button
         variant="outline"

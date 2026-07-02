@@ -339,3 +339,97 @@ export async function sendGoogleCalendarManualEnrollmentEmail(input: {
   }
 }
 
+export type LegacyFreeSunsetEmailParams = {
+  userName?: string | null;
+  monthlyPrice: string;
+  annualPerMonth: string;
+  trialDays: number;
+  graceDays: number;
+};
+
+/** E-mail transacional: transição do gratuito legado para o Plano Básico pago. */
+export async function sendLegacyFreeSunsetEmail(
+  to: string,
+  upgradeUrl: string,
+  params: LegacyFreeSunsetEmailParams,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const emailUser = process.env.EMAIL_USER;
+    const emailPass = process.env.EMAIL_PASS;
+
+    if (!emailUser || !emailPass) {
+      console.error("[LEGACY SUNSET] EMAIL_USER / EMAIL_PASS não configurados");
+      return { success: false, error: "Configuração de e-mail incompleta." };
+    }
+
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user: emailUser, pass: emailPass },
+    });
+
+    const greeting = params.userName?.trim() ? `Olá, ${params.userName.trim()}` : "Olá";
+
+    await transporter.sendMail({
+      from: `"AI.Evolui" <${emailUser}>`,
+      to,
+      subject: "O AI.Evolui está de cara nova (e com mais tempo de áudio!) 🚀",
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f8fafc;">
+          <div style="background-color: #0f172a; padding: 28px; border-radius: 12px;">
+            <h1 style="color: #3b82f6; margin: 0 0 8px 0; font-size: 26px;">AI.Evolui</h1>
+            <p style="color: #94a3b8; margin: 0; font-size: 14px;">Evoluções clínicas com mais inteligência</p>
+          </div>
+
+          <div style="background-color: white; padding: 28px; border-radius: 12px; margin-top: 16px;">
+            <p style="font-size: 18px; color: #1e293b; margin: 0 0 16px 0;">${greeting}! 👋</p>
+
+            <p style="font-size: 16px; line-height: 1.65; color: #475569; margin: 0 0 16px 0;">
+              O <strong>AI.Evolui está crescendo</strong>! Para continuarmos oferecendo a melhor inteligência artificial
+              e um tempo maior de gravação — <strong>agora 2 minutos por evolução</strong> — nosso plano gratuito passa
+              a ser o <strong>Plano Básico</strong>.
+            </p>
+
+            <div style="background: #eff6ff; border-left: 4px solid #3b82f6; padding: 16px; border-radius: 8px; margin: 20px 0;">
+              <p style="margin: 0 0 8px 0; font-size: 15px; color: #1e40af; font-weight: bold;">
+                O que muda para você
+              </p>
+              <ul style="margin: 0; padding-left: 18px; color: #334155; font-size: 15px; line-height: 1.6;">
+                <li>Mais <strong>${params.graceDays} dias de acesso livre</strong> a partir de agora</li>
+                <li>Depois, assine por <strong>R$ ${params.monthlyPrice}/mês</strong> (ou <strong>R$ ${params.annualPerMonth}/mês</strong> no anual)</li>
+                <li>Ao cadastrar o cartão, você ganha <strong>+${params.trialDays} dias de teste grátis</strong></li>
+              </ul>
+            </div>
+
+            <p style="font-size: 15px; line-height: 1.6; color: #475569; margin: 0 0 24px 0;">
+              Seus pacientes, evoluções e histórico permanecem intactos. Basta ativar o Plano Básico quando estiver pronto.
+            </p>
+
+            <div style="text-align: center; margin: 28px 0;">
+              <a href="${upgradeUrl}"
+                 style="display: inline-block; background-color: #3b82f6; color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 16px;">
+                Fazer upgrade agora
+              </a>
+            </div>
+
+            <p style="font-size: 13px; color: #64748b; margin: 0; text-align: center;">
+              Dúvidas? Responda este e-mail — estamos aqui para ajudar.
+            </p>
+          </div>
+
+          <div style="text-align: center; padding: 16px; color: #94a3b8; font-size: 12px;">
+            <p style="margin: 0;">Enviado por AI.Evolui &lt;${emailUser}&gt;</p>
+          </div>
+        </div>
+      `,
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("[LEGACY SUNSET] Erro ao enviar e-mail:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao enviar e-mail",
+    };
+  }
+}
+

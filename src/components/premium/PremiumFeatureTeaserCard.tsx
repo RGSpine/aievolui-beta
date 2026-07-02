@@ -33,7 +33,7 @@ export function PremiumFeatureTeaserCard({
 
   const feature = PREMIUM_FEATURES[featureId];
   const href = premiumFeatureUpsellPath(featureId);
-  const isPro = feature.requiredPlan === "PRO";
+  const isPro = feature.requiredPlan === "PREMIUM";
 
   return (
     <Link href={href} className={cn("group block", className)}>
@@ -55,12 +55,12 @@ export function PremiumFeatureTeaserCard({
               {isPro ? (
                 <>
                   <Crown className="mr-1 h-3 w-3" aria-hidden />
-                  PRO
+                  Premium
                 </>
               ) : (
                 <>
                   <Zap className="mr-1 h-3 w-3" aria-hidden />
-                  STARTER
+                  Profissional
                 </>
               )}
             </Badge>

@@ -155,11 +155,11 @@ export default function RegisterPage() {
       }
 
       clearFormData();
-      toast.success("Cadastro realizado! Escolha seu plano abaixo e comece!!");
-      const target = normalizedCoupon
-        ? `/dashboard/planos?from=signup&coupon=${encodeURIComponent(normalizedCoupon)}`
-        : "/dashboard/planos?from=signup";
-      router.push(target);
+      toast.success("Cadastro realizado! Vamos ativar seu plano Básico com 14 dias grátis.");
+      const couponQuery = normalizedCoupon
+        ? `&coupon=${encodeURIComponent(normalizedCoupon)}`
+        : "";
+      router.push(`/dashboard/planos?from=signup&checkout=basico${couponQuery}`);
     } catch (error) {
       console.error("Erro ao cadastrar:", error);
       toast.error("Erro inesperado ao cadastrar.");

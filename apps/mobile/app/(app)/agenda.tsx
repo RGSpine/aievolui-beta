@@ -101,7 +101,7 @@ export default function AgendaScreen() {
         return;
       }
       const me = await fetchMe();
-      if (me.plan.effective === "FREE") {
+      if (me.plan.effective === "BASICO") {
         setPlanBlocked(true);
         setLoading(false);
         return;
@@ -172,7 +172,7 @@ export default function AgendaScreen() {
   if (planBlocked) {
     return (
       <View style={styles.center}>
-        <Text style={styles.blockTitle}>Agenda — plano STARTER ou PRO</Text>
+        <Text style={styles.blockTitle}>Agenda — plano Profissional ou Premium</Text>
         <Text style={styles.blockText}>
           Faça upgrade na web para usar a agenda no app mobile.
         </Text>

@@ -45,7 +45,7 @@ export interface EvolutionEnrichmentToolsProps {
   additionalExamStableKeys?: string[];
   /** Nomes mostrados na lista (fallback quando `file.name` vem vazio no mobile). */
   additionalExamDisplayNames?: string[];
-  /** Bloquear anexos (ex.: plano FREE na página «Gerar documento»). */
+  /** Bloquear anexos (ex.: plano BASICO na página «Gerar documento»). */
   attachDisabled?: boolean;
   attachDisabledHint?: string;
   /** Segundos decorridos na gravação adicional (para marcador MM:SS / limite). */

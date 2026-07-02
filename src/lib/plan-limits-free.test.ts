@@ -13,7 +13,7 @@ import {
 
 describe("limites STARTER atualizados", () => {
   it("STARTER: 80 evoluções, 100 pacientes, 3 min de áudio", () => {
-    const starter = getPlanLimits("STARTER");
+    const starter = getPlanLimits("PROFISSIONAL");
     assert.equal(starter.maxEvolutions, 80);
     assert.equal(starter.maxPatients, 100);
     assert.equal(starter.maxAudioMinutes, 3);
@@ -22,44 +22,42 @@ describe("limites STARTER atualizados", () => {
 });
 
 describe("limites FREE atualizados", () => {
-  it("FREE: 20 evoluções, 10 pacientes, 30s de áudio", () => {
-    const free = getPlanLimits("FREE");
-    assert.equal(free.maxEvolutions, 20);
-    assert.equal(free.maxPatients, 10);
-    assert.equal(free.maxAudioMinutes, 0.5);
-    assert.equal(maxAudioSecondsFromLimit(free.maxAudioMinutes), 30);
+  it("BASICO: 20 evoluções, 10 pacientes, 2 min de áudio", () => {
+    const basico = getPlanLimits("BASICO");
+    assert.equal(basico.maxEvolutions, 20);
+    assert.equal(basico.maxPatients, 10);
+    assert.equal(basico.maxAudioMinutes, 2);
+    assert.equal(maxAudioSecondsFromLimit(basico.maxAudioMinutes), 120);
   });
 
-  it("formata áudio abaixo de 1 minuto em segundos", () => {
-    assert.equal(formatAudioLimitLabel(0.5), "30 seg");
-    assert.equal(formatAudioLimitPhrase(0.5), "30 segundos");
-    assert.equal(formatAudioLimitLabel(3), "3 min");
-    assert.equal(formatAudioLimitPhrase(3), "3 minutos");
+  it("formata áudio de 2 minutos", () => {
+    assert.equal(formatAudioLimitLabel(2), "2 min");
+    assert.equal(formatAudioLimitPhrase(2), "2 minutos");
   });
 });
 
 describe("agenda — gates por plano", () => {
   it("FREE não usa agendamento por áudio/foto nem relatórios", () => {
-    assert.equal(canUseAgendaIntake("FREE"), false);
-    assert.equal(canUseAgendaReports("FREE"), false);
+    assert.equal(canUseAgendaIntake("BASICO"), false);
+    assert.equal(canUseAgendaReports("BASICO"), false);
   });
 
   it("STARTER usa agendamento por áudio/foto, não relatórios", () => {
-    assert.equal(canUseAgendaIntake("STARTER"), true);
-    assert.equal(canUseAgendaReports("STARTER"), false);
-    assert.equal(canUseAgendaConfirmationColors("STARTER"), true);
-    assert.equal(canUseAgendaFinanceProjection("STARTER"), true);
+    assert.equal(canUseAgendaIntake("PROFISSIONAL"), true);
+    assert.equal(canUseAgendaReports("PROFISSIONAL"), false);
+    assert.equal(canUseAgendaConfirmationColors("PROFISSIONAL"), true);
+    assert.equal(canUseAgendaFinanceProjection("PROFISSIONAL"), true);
   });
 
   it("PRO usa agendamento e relatórios", () => {
-    assert.equal(canUseAgendaIntake("PRO"), true);
-    assert.equal(canUseAgendaReports("PRO"), true);
-    assert.equal(canUseAgendaConfirmationColors("PRO"), true);
-    assert.equal(canUseAgendaFinanceProjection("PRO"), true);
+    assert.equal(canUseAgendaIntake("PREMIUM"), true);
+    assert.equal(canUseAgendaReports("PREMIUM"), true);
+    assert.equal(canUseAgendaConfirmationColors("PREMIUM"), true);
+    assert.equal(canUseAgendaFinanceProjection("PREMIUM"), true);
   });
 
   it("FREE não usa cores de confirmação na agenda", () => {
-    assert.equal(canUseAgendaConfirmationColors("FREE"), false);
-    assert.equal(canUseAgendaFinanceProjection("FREE"), false);
+    assert.equal(canUseAgendaConfirmationColors("BASICO"), false);
+    assert.equal(canUseAgendaFinanceProjection("BASICO"), false);
   });
 });

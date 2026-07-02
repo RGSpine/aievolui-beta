@@ -67,7 +67,7 @@ CREATE POLICY "user_update_own" ON "User"
 
 Como o Supabase concede por padrão `UPDATE` em todas as colunas para a role `authenticated`, um usuário autenticado no Supabase Auth (o app sincroniza `auth_user_id` no login) pode, via REST API com a anon key + seu JWT, fazer `PATCH /rest/v1/User?auth_user_id=eq.<seu-uuid>` e alterar:
 
-- `plan` → `'PRO'`, `planInterval`, `currentPeriodEnd` (**bypass de billing**)
+- `plan` → `'PREMIUM'`, `planInterval`, `currentPeriodEnd` (**bypass de billing**)
 - `role` → `'ADMIN'` (**escalação de privilégio**)
 - `isBlocked` → `false`, `isInfluencer` → `true`
 - `evolutionCount`/`patientCount` → `0` (**bypass de limites de plano**)

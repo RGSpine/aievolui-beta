@@ -51,11 +51,11 @@ import {
 import { cn } from "@/lib/utils";
 import { formatAdminDateTime } from "@/lib/admin-user-activity";
 
-type BillingPlanLabel = "FREE" | "STARTER" | "PRO";
+type BillingPlanLabel = "BASICO" | "PROFISSIONAL" | "PREMIUM";
 
 function normalizeUserPlan(plan: string | null | undefined): BillingPlanLabel {
-  if (plan === "STARTER" || plan === "PRO") return plan;
-  return "FREE";
+  if (plan === "PROFISSIONAL" || plan === "PREMIUM") return plan;
+  return "BASICO";
 }
 
 export default function AdminDashboard() {
@@ -226,7 +226,7 @@ export default function AdminDashboard() {
             ? {
                 ...u,
                 isInfluencer: next,
-                plan: next ? "PRO" : "FREE",
+                plan: next ? "PREMIUM" : "BASICO",
               }
             : u
         )
@@ -655,7 +655,7 @@ export default function AdminDashboard() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {users.map((user) => {
-              const billingPlan = user.isInfluencer ? "PRO" : normalizeUserPlan(user.plan);
+              const billingPlan = user.isInfluencer ? "PREMIUM" : normalizeUserPlan(user.plan);
               return (
               <Card 
                 key={user.id} 
@@ -769,16 +769,16 @@ export default function AdminDashboard() {
                     <Badge
                       variant="secondary"
                       className={
-                        billingPlan === "PRO"
+                        billingPlan === "PREMIUM"
                           ? "border border-success/40 bg-success/20 text-success"
-                          : billingPlan === "STARTER"
+                          : billingPlan === "PROFISSIONAL"
                             ? "border border-success/40 bg-success/20 text-success"
                             : "border-border bg-muted text-foreground/90"
                       }
                     >
-                      {billingPlan === "PRO" ? (
+                      {billingPlan === "PREMIUM" ? (
                         <Crown className="h-3 w-3 mr-1" />
-                      ) : billingPlan === "STARTER" ? (
+                      ) : billingPlan === "PROFISSIONAL" ? (
                         <Zap className="h-3 w-3 mr-1" />
                       ) : (
                         <UserIcon className="h-3 w-3 mr-1" />

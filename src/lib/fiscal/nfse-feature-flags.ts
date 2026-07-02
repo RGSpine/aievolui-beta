@@ -1,8 +1,8 @@
 /** Planos em que a emissão NFS-e será oferecida aos utilizadores. */
 const NFSE_ELIGIBLE_STORED_PLANS = new Set([
-  "PRO",
-  "STARTER_CLINICA",
-  "PRO_CLINICA",
+  "PREMIUM",
+  "CONSULTORIO",
+  "CLINICA",
 ]);
 
 export function isNfseEligibleStoredPlan(storedPlan: string | null | undefined): boolean {

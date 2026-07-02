@@ -46,7 +46,7 @@ export function FinanceUnifiedIntake({
         <CardTitle>Registrar com áudio, texto ou comprovante</CardTitle>
         <CardDescription>
           Um único ponto de entrada: descreva a venda ou despesa e a IA preenche o formulário abaixo
-          para revisão. Com o assistente STARTER+, pode confirmar e gravar directamente.
+          para revisão. Com o assistente Profissional+, pode confirmar e gravar directamente.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -88,13 +88,13 @@ export function FinanceUnifiedIntake({
               hint={
                 allowImageUpload
                   ? "Áudio, PDF, imagem ou foto. Revise o formulário manual antes de guardar."
-                  : "Áudio disponível no seu plano. Upgrade STARTER+ para PDF e fotos."
+                  : "Áudio disponível no seu plano. Upgrade Profissional+ para PDF e fotos."
               }
               onEnvelope={onEnvelope}
             />
             <p className="text-xs text-muted-foreground">
               O assistente conversacional (confirmação e gravação directa) está disponível no plano
-              STARTER ou superior.
+              Profissional ou superior.
             </p>
           </>
         )}

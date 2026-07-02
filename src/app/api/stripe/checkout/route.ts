@@ -9,9 +9,10 @@ import { resolveStripePromotionCode } from "@/lib/stripe-promotion-code";
 import type { CheckoutPlanType, PlanTier } from "@/lib/plan-tier";
 import { normalizePlanTier } from "@/lib/plan-tier";
 import { resolveStripePriceId } from "@/lib/stripe-price-map";
+import { BASICO_TRIAL_DAYS } from "@/lib/basico-plan";
 
 const CheckoutSchema = z.object({
-  planType: z.enum(["STARTER", "PRO", "STARTER_CLINICA", "PRO_CLINICA"], {
+  planType: z.enum(["BASICO", "PROFISSIONAL", "PREMIUM", "CONSULTORIO", "CLINICA"], {
     error: "planType inválido.",
   }),
   interval: z.enum(["MONTHLY", "ANNUAL"], { error: "interval deve ser 'MONTHLY' ou 'ANNUAL'" }),
@@ -129,7 +130,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Cupom disponível apenas no cadastro ou no primeiro upgrade a partir do plano Free.",
+            "Cupom disponível apenas no cadastro ou no primeiro upgrade a partir do plano Básico.",
         },
         { status: 400 },
       );
@@ -193,7 +194,7 @@ export async function POST(request: NextRequest) {
         },
       ],
       success_url: `${appUrl}/dashboard?checkout=success`,
-      cancel_url: `${appUrl}/dashboard?checkout=cancelled`,
+      cancel_url: `${appUrl}/dashboard/planos?checkout=cancelled`,
       metadata: {
         userId: dbUser.id,
         planType,
@@ -202,6 +203,9 @@ export async function POST(request: NextRequest) {
       },
       subscription_data: {
         metadata: { userId: dbUser.id, planType, interval, couponCode },
+        ...(planType === "BASICO"
+          ? { trial_period_days: BASICO_TRIAL_DAYS }
+          : {}),
       },
     });
 
