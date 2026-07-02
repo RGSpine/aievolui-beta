@@ -18,12 +18,11 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { professionOptions } from "@/lib/profession-options";
+import { LANDING_FAQ } from "@/lib/seo/faq";
+import { LANDING_FUNCIONALIDADES } from "@/lib/seo/landing-copy";
 import { cn } from "@/lib/utils";
 
 /** Altura e padding unificados dos CTAs do hero (referência: botão «Fazer Login»). */
-const HERO_CTA_CLASS =
-  "flex h-[4.75rem] w-full items-center justify-center px-6 text-center text-xl font-semibold leading-tight shadow-xl transition-all hover:scale-105 hover:shadow-2xl sm:px-8 sm:text-2xl whitespace-normal";
-
 function NavAnchor({
   href,
   children,
@@ -247,78 +246,6 @@ export function HomeLandingContent() {
         </nav>
       </header>
 
-      {/* 1. Hero */}
-      <section className="relative bg-gradient-to-b from-muted via-primary/10 to-background px-4 pt-16 pb-12 dark:from-background dark:via-primary/20 dark:to-background md:pt-24 md:pb-16">
-        <div className="container mx-auto max-w-4xl text-center">
-          <h1 className="mb-4 text-4xl leading-tight font-bold text-foreground md:text-6xl dark:text-white">
-            Faça seus atendimentos.
-            <br />
-            <span className="text-primary">Deixe a burocracia com a IA.</span>
-          </h1>
-          <p className="mx-auto mb-8 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl dark:text-muted-foreground">
-            Com áudios rápidos e imagens fáceis, você cria prontuários e documentos, cuida da sua agenda e do
-            financeiro e ainda discute casos. Mais foco no paciente, menos foco na tela e no teclado.
-          </p>
-          <div className="mb-10 flex w-full max-w-xl flex-col items-center gap-5 mx-auto">
-            <Link href="/login" className="w-full">
-              <Button
-                size="lg"
-                className={cn(
-                  HERO_CTA_CLASS,
-                  "bg-white text-primary hover:bg-muted dark:bg-white dark:text-primary dark:hover:bg-muted",
-                )}
-              >
-                Fazer Login
-              </Button>
-            </Link>
-            <Link href="/register" className="w-full">
-              <Button
-                size="lg"
-                className={cn(
-                  HERO_CTA_CLASS,
-                  "bg-primary text-primary-foreground hover:bg-primary/90",
-                )}
-              >
-                Cadastre-se e aproveite 14 dias grátis
-              </Button>
-            </Link>
-            <Button
-              size="lg"
-              variant="outline"
-              className={cn(
-                HERO_CTA_CLASS,
-                "border-border bg-white text-primary hover:bg-muted dark:border-border dark:bg-white dark:text-primary dark:hover:bg-muted",
-              )}
-              asChild
-            >
-              <a href="#como-funciona">Ver a plataforma</a>
-            </Button>
-            <Link href="/planos" className="w-full">
-              <Button
-                size="lg"
-                className={cn(
-                  HERO_CTA_CLASS,
-                  "bg-primary text-primary-foreground hover:bg-primary/90",
-                )}
-              >
-                Ver planos e preços
-              </Button>
-            </Link>
-            <Link href="/como-baixar-app" className="w-full">
-              <Button
-                size="lg"
-                className={cn(
-                  HERO_CTA_CLASS,
-                  "bg-white text-primary hover:bg-muted dark:bg-white dark:text-primary dark:hover:bg-muted",
-                )}
-              >
-                Veja como baixar o app
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </section>
-
       {/* 2. Barra de benefícios (prints 19, 3 e 7 — acima do texto, enquadrados) */}
       <section className="border-y border-border bg-white px-4 py-10 dark:border-border dark:bg-card">
         <div className="container mx-auto grid max-w-5xl gap-8 md:grid-cols-3 md:gap-8">
@@ -508,11 +435,10 @@ export function HomeLandingContent() {
       <section id="funcionalidades" className="scroll-mt-24 bg-white px-4 py-14 dark:bg-card md:py-20">
         <div className="container mx-auto max-w-6xl">
           <h2 className="mb-3 text-center text-3xl font-bold text-foreground md:text-4xl dark:text-white">
-            Além da evolução em texto
+            {LANDING_FUNCIONALIDADES.title}
           </h2>
           <p className="mx-auto mb-10 max-w-2xl text-center text-muted-foreground">
-            A plataforma reúne fluxos que acompanham o ciclo do atendimento — da captação do áudio à organização do que
-            importa para o cuidado.
+            {LANDING_FUNCIONALIDADES.subtitle}
           </p>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-5">
             {FUNCIONALIDADES_GALERIA.map((item) => (
@@ -566,28 +492,7 @@ export function HomeLandingContent() {
             Dúvidas frequentes
           </h2>
           <div className="space-y-2">
-            {[
-              {
-                q: "Preciso instalar algum programa no computador?",
-                a: "Não. Você usa a AI.Evolui pelo navegador, com experiência otimizada para desktop e mobile.",
-              },
-              {
-                q: "Funciona no celular?",
-                a: "Sim. Você pode acompanhar fluxos e revisões no smartphone quando fizer sentido para a sua rotina.",
-              },
-              {
-                q: "Quanto tempo leva para gerar o material após o áudio?",
-                a: "Em condições normais de uso, o processamento é rápido; o tempo exato pode variar com duração do áudio e carga do serviço.",
-              },
-              {
-                q: "Eu posso revisar e editar antes de considerar pronto?",
-                a: "Sim. A proposta é IA como assistente: você mantém a palavra final sobre o que fica registrado.",
-              },
-              {
-                q: "Quem pode acessar os dados dos meus pacientes?",
-                a: "O acesso é vinculado à sua conta autenticada e às regras do produto. Detalhes de plano e equipe aparecem na área logada.",
-              },
-            ].map((item) => (
+            {LANDING_FAQ.map((item) => (
               <details
                 key={item.q}
                 className="group rounded-xl border border-border bg-muted px-4 py-3 dark:border-border dark:bg-background"

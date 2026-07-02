@@ -1,0 +1,31 @@
+/** FAQ pública da landing — fonte única para UI e schema FAQPage. */
+export const LANDING_FAQ = [
+  {
+    q: "Preciso instalar algum programa no computador?",
+    a: "Não. Você usa a AI.Evolui pelo navegador, com experiência otimizada para desktop e mobile.",
+  },
+  {
+    q: "Funciona no celular?",
+    a: "Sim. Você pode acompanhar fluxos e revisões no smartphone quando fizer sentido para a sua rotina.",
+  },
+  {
+    q: "Quanto tempo leva para gerar o material após o áudio?",
+    a: "Em condições normais de uso, o processamento é rápido; o tempo exato pode variar com duração do áudio e carga do serviço.",
+  },
+  {
+    q: "Eu posso revisar e editar antes de considerar pronto?",
+    a: "Sim. A proposta é IA como assistente: você mantém a palavra final sobre o que fica registrado.",
+  },
+  {
+    q: "Quem pode acessar os dados dos meus pacientes?",
+    a: "O acesso é vinculado à sua conta autenticada e às regras do produto. Detalhes de plano e equipe aparecem na área logada.",
+  },
+  {
+    q: "A AI.Evolui substitui o profissional de saúde?",
+    a: "Não. A plataforma usa inteligência artificial como assistente na documentação e organização clínica. O diagnóstico, a conduta e a revisão final do prontuário continuam sendo de responsabilidade do profissional habilitado.",
+  },
+  {
+    q: "É adequado para clínicas com equipe?",
+    a: "Sim. Os planos Consultório (até 3 acessos simultâneos) e Clínica (até 6 acessos) foram desenhados para equipes multiprofissionais que compartilham agenda, pacientes e fluxos administrativos.",
+  },
+] as const;

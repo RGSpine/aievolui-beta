@@ -1,7 +1,17 @@
-"use client";
-
 import { HomeLandingContent } from "@/components/landing/HomeLandingContent";
+import { HomeLandingHero } from "@/components/landing/HomeLandingHero";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { homePageJsonLdGraph } from "@/lib/seo/structured-data";
+
+/** Pré-render estático da home — hero e JSON-LD no HTML inicial para crawlers. */
+export const dynamic = "force-static";
 
 export default function Home() {
-  return <HomeLandingContent />;
+  return (
+    <>
+      <JsonLd data={homePageJsonLdGraph()} />
+      <HomeLandingHero />
+      <HomeLandingContent />
+    </>
+  );
 }

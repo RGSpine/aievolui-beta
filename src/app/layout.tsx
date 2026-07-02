@@ -2,7 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { CLINICAL_THEME_BOOTSTRAP_SCRIPT } from "@/lib/clinical-theme";
+import { globalJsonLdGraph } from "@/lib/seo/structured-data";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/seo/site-config";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -15,10 +18,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://www.aievolui.com.br"),
-  title: "AI.Evolui - Evoluções Clínicas Inteligentes",
-  description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
-  applicationName: "AI.Evolui",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: `${SITE_NAME} — Prontuário Eletrônico com IA para Profissionais de Saúde`,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -35,10 +41,10 @@ export const metadata: Metadata = {
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
-    title: "AI.Evolui - Evoluções Clínicas Inteligentes",
-    description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
-    url: "https://www.aievolui.com.br",
-    siteName: "AI.Evolui",
+    title: `${SITE_NAME} — Prontuário Eletrônico com IA para Profissionais de Saúde`,
+    description: SITE_DESCRIPTION,
+    url: SITE_URL,
+    siteName: SITE_NAME,
     locale: "pt_BR",
     type: "website",
     images: [
@@ -46,14 +52,14 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "AI.Evolui - Evoluções Clínicas Inteligentes",
+        alt: `${SITE_NAME} — Prontuário Eletrônico com IA`,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "AI.Evolui - Evoluções Clínicas Inteligentes",
-    description: "Sistema inteligente para criação de evoluções clínicas. Grave o áudio e receba o prontuário pronto em segundos.",
+    title: `${SITE_NAME} — Prontuário Eletrônico com IA para Profissionais de Saúde`,
+    description: SITE_DESCRIPTION,
     images: ["/og-image.png"],
   },
 };
@@ -75,6 +81,7 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" suppressHydrationWarning className="scroll-smooth">
       <head>
+        <JsonLd data={globalJsonLdGraph()} />
         <script
           dangerouslySetInnerHTML={{
             __html: CLINICAL_THEME_BOOTSTRAP_SCRIPT,
