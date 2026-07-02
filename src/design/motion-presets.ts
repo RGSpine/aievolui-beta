@@ -48,6 +48,20 @@ export const recordButtonVariants: Variants = {
   tap: { scale: 0.96, transition: { duration: 0.12 } },
 };
 
+/** CTA pill (ex.: white-label nos planos) — pulse mais suave que o mic */
+export const clinicalCtaPillVariants: Variants = {
+  idle: { scale: 1 },
+  pulse: {
+    scale: [1, 1.02, 1],
+    transition: {
+      duration: 2.5,
+      repeat: Infinity,
+      ease: "easeInOut",
+    },
+  },
+  tap: { scale: 0.98, transition: { duration: 0.12 } },
+};
+
 export const processingDotVariants: Variants = {
   animate: {
     opacity: [0.4, 1, 0.4],

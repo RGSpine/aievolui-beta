@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { PlanSegment } from "@/lib/plan-tier";
 import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
 import { PlanWhiteLabelHook } from "@/components/planos/PlanWhiteLabelHook";
+import { PlanPageHero } from "@/components/planos/PlanPageHero";
 import {
   PLAN_SIGNUP_HERO_CTA_CLASS,
   PlanPricingCardsPublic,
@@ -37,12 +38,7 @@ export default function PublicPlanosPage() {
       </header>
 
       <div className="container mx-auto max-w-5xl px-4 py-8">
-        <div className="mb-8 text-center">
-          <h1 className="mb-2 text-3xl font-bold text-foreground">Planos</h1>
-          <p className="mb-6 text-muted-foreground">
-            Escolha o plano ideal para seu uso do AI.Evolui
-          </p>
-
+        <PlanPageHero>
           <div className="mx-auto mb-6 max-w-md">
             <Button className={PLAN_SIGNUP_HERO_CTA_CLASS} asChild>
               <Link href="/register">Se cadastre agora!</Link>
@@ -57,7 +53,7 @@ export default function PublicPlanosPage() {
           />
 
           <PlanWhiteLabelHook href="/plataforma-personalizada" className="mt-6" />
-        </div>
+        </PlanPageHero>
 
         <PlanPricingCardsPublic segment={segment} isAnnual={isAnnual} />
 

@@ -6,6 +6,7 @@ type Props = {
   annualTotalPrice?: string;
   isAnnual: boolean;
   discountPercent: number | null;
+  featured?: boolean;
 };
 
 export function PlanPriceDisplay({
@@ -13,16 +14,20 @@ export function PlanPriceDisplay({
   annualTotalPrice,
   isAnnual,
   discountPercent,
+  featured = false,
 }: Props) {
+  const priceClass = featured
+    ? "text-4xl font-extrabold tracking-tight text-primary"
+    : "text-4xl font-extrabold tracking-tight text-foreground";
   if (!discountPercent || discountPercent <= 0) {
     return (
       <div className="mt-4">
-        <span className="text-3xl font-bold text-foreground">
+        <span className={priceClass}>
           R$ {perMonthPrice}
         </span>
-        <span className="ml-1 text-sm text-muted-foreground">/mês</span>
+        <span className="ml-1.5 text-sm font-medium text-foreground/65">/mês</span>
         {isAnnual && annualTotalPrice ? (
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-1.5 text-xs font-medium text-foreground/60">
             Cobrado anualmente: R$ {annualTotalPrice}
           </p>
         ) : null}
@@ -42,10 +47,10 @@ export function PlanPriceDisplay({
         <span className="text-xl font-medium text-muted-foreground line-through dark:text-muted-foreground">
           R$ {monthlyPreview.original}
         </span>
-        <span className="text-3xl font-bold text-foreground">
+        <span className="text-4xl font-extrabold tracking-tight text-foreground">
           R$ {monthlyPreview.discounted}
         </span>
-        <span className="text-sm text-muted-foreground">/mês</span>
+        <span className="text-sm font-medium text-foreground/65">/mês</span>
         <span className="text-sm font-semibold text-success">
           {discountPercent}%
         </span>

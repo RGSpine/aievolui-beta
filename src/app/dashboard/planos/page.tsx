@@ -2,7 +2,7 @@
 
 import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { getCurrentPlan, type GetCurrentPlanResult } from "@/app/actions/billing";
 import { validateCouponForDisplay } from "@/app/actions/coupon";
 import { PlanCardActions } from "@/components/planos/PlanCardActions";
@@ -26,6 +26,9 @@ import {
 } from "@/lib/plan-pricing-display";
 import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
 import { PlanWhiteLabelHook } from "@/components/planos/PlanWhiteLabelHook";
+import { PlanPageHero } from "@/components/planos/PlanPageHero";
+import { PlanCurrentPlanBanner } from "@/components/planos/PlanCurrentPlanBanner";
+import { PlanPricingCard } from "@/components/planos/PlanPricingCard";
 import { Check, Loader2, Zap, Crown } from "lucide-react";
 
 function formatRenewalDate(date: Date | null | undefined): string {
@@ -173,14 +176,7 @@ function PlanosContent() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="container mx-auto px-4 py-8 max-w-5xl">
-        <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold text-foreground mb-2">
-            Planos
-          </h1>
-          <p className="text-muted-foreground mb-6">
-            Escolha o plano ideal para seu uso do AI.Evolui
-          </p>
-
+        <PlanPageHero>
           <PlanBillingToggles
             segment={segment}
             isAnnual={isAnnual}
@@ -189,7 +185,7 @@ function PlanosContent() {
           />
 
           <PlanWhiteLabelHook href="/dashboard/plataforma-personalizada" className="mt-6" />
-        </div>
+        </PlanPageHero>
 
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
@@ -229,39 +225,21 @@ function PlanosContent() {
                 Validando cupom na Stripe…
               </p>
             ) : null}
-            <Card className="mb-8 border-border bg-card dark:bg-card">
-              <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-sm font-medium text-muted-foreground">
-                    Seu plano atual:
-                  </span>
-                  <span className="inline-flex items-center gap-2 rounded-lg border border-success/40 bg-success/15 px-3 py-1.5 font-semibold text-success dark:border-success/35 dark:bg-success/20 dark:text-success">
-                    {plan === "PREMIUM" || plan === "CLINICA" ? (
-                      <Crown className="h-4 w-4" />
-                    ) : plan === "PROFISSIONAL" || plan === "CONSULTORIO" ? (
-                      <Zap className="h-4 w-4" />
-                    ) : (
-                      <Check className="h-4 w-4" />
-                    )}
-                    {planDisplayName(plan)}
-                    {planInterval && (
-                      <span className="text-xs font-normal opacity-90">
-                        ({planInterval === "ANNUAL" ? "Anual" : "Mensal"})
-                      </span>
-                    )}
-                  </span>
-                  {currentPeriodEnd && !isInfluencer && !isOwnerLifetimePro && (
-                    <span className="text-sm text-muted-foreground">
-                      Renovação em {formatRenewalDate(currentPeriodEnd)}
-                    </span>
-                  )}
-                </div>
-                {isInfluencer ? (
-                  <p className="max-w-xs text-right text-sm font-medium text-success dark:text-success sm:max-w-md">
+            <PlanCurrentPlanBanner
+              plan={plan}
+              planInterval={planInterval ?? null}
+              renewalLabel={
+                currentPeriodEnd && !isInfluencer && !isOwnerLifetimePro
+                  ? `Renovação em ${formatRenewalDate(currentPeriodEnd)}`
+                  : null
+              }
+              trailing={
+                isInfluencer ? (
+                  <p className="text-sm font-semibold leading-relaxed text-primary">
                     Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
                   </p>
                 ) : isOwnerLifetimePro ? (
-                  <p className="max-w-xs text-right text-sm font-medium text-success dark:text-success sm:max-w-md">
+                  <p className="text-sm font-semibold leading-relaxed text-primary">
                     Plano PREMIUM vitalício (dono da plataforma). Sem assinatura Stripe.
                   </p>
                 ) : (
@@ -270,39 +248,32 @@ function PlanosContent() {
                     hasStripeSubscription={hasStripeSubscription}
                     className="w-auto shrink-0"
                   />
-                )}
-              </CardContent>
-            </Card>
+                )
+              }
+            />
 
             {/* Pricing cards */}
-            <div className={`grid gap-6 ${isClinicaView ? "md:grid-cols-2 md:max-w-3xl md:mx-auto" : "md:grid-cols-3"}`}>
+            <div className={`grid gap-6 ${isClinicaView ? "md:mx-auto md:max-w-3xl md:grid-cols-2" : "md:grid-cols-3"}`}>
               {!isClinicaView ? (
-              <Card className="bg-card border-border flex flex-col">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-foreground">
-                    <Check className="w-5 h-5 text-muted-foreground" />
-                    Básico
-                  </CardTitle>
-                  <CardDescription className="text-muted-foreground">
-                    Essencial para sua rotina clínica — 14 dias grátis ao assinar
-                  </CardDescription>
-                  <PlanPriceDisplay
-                    perMonthPrice={isAnnual ? basicoPricing.annualPerMonth : basicoPricing.monthly}
-                    annualTotalPrice={isAnnual ? basicoPricing.annualTotal : undefined}
-                    isAnnual={isAnnual}
-                    discountPercent={couponEligible ? couponDiscountPercent : null}
-                  />
-                </CardHeader>
-                <CardContent className="flex-1 flex flex-col">
-                  <ul className="space-y-3 text-muted-foreground mb-6">
-                    {freePlanFeatures(getPlanLimits("BASICO")).map((f) => (
-                      <li key={f} className="flex items-start gap-2 text-sm">
-                        <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-auto pt-4">
+                <PlanPricingCard
+                  index={0}
+                  title={
+                    <>
+                      <Check className="h-5 w-5 text-muted-foreground" aria-hidden />
+                      Básico
+                    </>
+                  }
+                  description="Essencial para sua rotina clínica — 14 dias grátis ao assinar"
+                  price={
+                    <PlanPriceDisplay
+                      perMonthPrice={isAnnual ? basicoPricing.annualPerMonth : basicoPricing.monthly}
+                      annualTotalPrice={isAnnual ? basicoPricing.annualTotal : undefined}
+                      isAnnual={isAnnual}
+                      discountPercent={couponEligible ? couponDiscountPercent : null}
+                    />
+                  }
+                  features={freePlanFeatures(getPlanLimits("BASICO"))}
+                  footer={
                     <PlanCardActions
                       cardPlan="BASICO"
                       currentPlan={plan}
@@ -319,23 +290,24 @@ function PlanosContent() {
                         setCouponErrorMessage("Você já usou seu cupom único.")
                       }
                     />
-                  </div>
-                </CardContent>
-              </Card>
+                  }
+                />
               ) : null}
 
-              {/* Profissional / Consultório */}
-              <Card className="bg-card border-border flex flex-col">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-foreground">
-                    <Zap className="w-5 h-5 text-success dark:text-success" />
+              <PlanPricingCard
+                index={isClinicaView ? 0 : 1}
+                title={
+                  <>
+                    <Zap className="h-5 w-5 text-primary" aria-hidden />
                     {planDisplayName(starterCardPlan)}
-                  </CardTitle>
-                  <CardDescription className="text-muted-foreground">
-                    {isClinicaView
-                      ? "Recursos Premium completos para equipes com até 3 acessos"
-                      : "Tração e engajamento na prática clínica"}
-                  </CardDescription>
+                  </>
+                }
+                description={
+                  isClinicaView
+                    ? "Recursos Premium completos para equipes com até 3 acessos"
+                    : "Tração e engajamento na prática clínica"
+                }
+                price={
                   <PlanPriceDisplay
                     perMonthPrice={
                       isAnnual ? profissionalPricing.annualPerMonth : profissionalPricing.monthly
@@ -344,88 +316,72 @@ function PlanosContent() {
                     isAnnual={isAnnual}
                     discountPercent={couponEligible ? couponDiscountPercent : null}
                   />
-                </CardHeader>
-                <CardContent className="flex-1 flex flex-col">
-                  <ul className="space-y-3 text-muted-foreground mb-6">
-                    {starterFeatures.map((f) => (
-                      <li key={f} className="flex items-start gap-2 text-sm">
-                        <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-auto pt-4">
-                    <PlanCardActions
-                      cardPlan={starterCardPlan}
-                      currentPlan={plan}
-                      fromSignup={fromSignup}
-                      isInfluencer={isInfluencer}
-                      isOwnerLifetimePro={isOwnerLifetimePro}
-                      hasStripeSubscription={hasStripeSubscription}
-                      currentPeriodEnd={currentPeriodEnd}
-                      interval={interval}
-                      couponCode={couponCode}
-                      couponErrorMessage={couponErrorMessage}
-                      onCouponChange={setCouponCode}
-                      onCouponAlreadyUsed={() =>
-                        setCouponErrorMessage("Você já usou seu cupom único.")
-                      }
-                    />
-                  </div>
-                </CardContent>
-              </Card>
+                }
+                features={starterFeatures}
+                footer={
+                  <PlanCardActions
+                    cardPlan={starterCardPlan}
+                    currentPlan={plan}
+                    fromSignup={fromSignup}
+                    isInfluencer={isInfluencer}
+                    isOwnerLifetimePro={isOwnerLifetimePro}
+                    hasStripeSubscription={hasStripeSubscription}
+                    currentPeriodEnd={currentPeriodEnd}
+                    interval={interval}
+                    couponCode={couponCode}
+                    couponErrorMessage={couponErrorMessage}
+                    onCouponChange={setCouponCode}
+                    onCouponAlreadyUsed={() =>
+                      setCouponErrorMessage("Você já usou seu cupom único.")
+                    }
+                  />
+                }
+              />
 
-              {/* PRO / PRO CLÍNICA - Destaque */}
-              <Card className="bg-card border-2 border-success dark:border-success flex flex-col shadow-lg shadow-success/15 relative">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-success text-xs font-bold px-3 py-1 rounded-full">
-                  Recomendado
-                </div>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-foreground">
-                    <Crown className="w-5 h-5 text-success dark:text-success" />
+              <PlanPricingCard
+                index={isClinicaView ? 1 : 2}
+                variant="featured"
+                badge="Recomendado"
+                title={
+                  <>
+                    <Crown className="h-5 w-5 text-primary" aria-hidden />
                     {planDisplayName(proCardPlan)}
-                  </CardTitle>
-                  <CardDescription className="text-muted-foreground">
-                    {isClinicaView
-                      ? "Clínica em escala com até 6 acessos simultâneos"
-                      : "Escala e clínica inteligente"}
-                  </CardDescription>
+                  </>
+                }
+                description={
+                  isClinicaView
+                    ? "Clínica em escala com até 6 acessos simultâneos"
+                    : "Escala e clínica inteligente"
+                }
+                price={
                   <PlanPriceDisplay
                     perMonthPrice={isAnnual ? premiumPricing.annualPerMonth : premiumPricing.monthly}
                     annualTotalPrice={isAnnual ? premiumPricing.annualTotal : undefined}
                     isAnnual={isAnnual}
                     discountPercent={couponEligible ? couponDiscountPercent : null}
+                    featured
                   />
-                </CardHeader>
-                <CardContent className="flex-1 flex flex-col">
-                  <ul className="space-y-3 text-muted-foreground mb-6">
-                    {proFeatures.map((f) => (
-                      <li key={f} className="flex items-start gap-2 text-sm">
-                        <Check className="w-4 h-4 text-success shrink-0 mt-0.5" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-auto pt-4">
-                    <PlanCardActions
-                      cardPlan={proCardPlan}
-                      currentPlan={plan}
-                      fromSignup={fromSignup}
-                      isInfluencer={isInfluencer}
-                      isOwnerLifetimePro={isOwnerLifetimePro}
-                      hasStripeSubscription={hasStripeSubscription}
-                      currentPeriodEnd={currentPeriodEnd}
-                      interval={interval}
-                      couponCode={couponCode}
-                      couponErrorMessage={couponErrorMessage}
-                      onCouponChange={setCouponCode}
-                      onCouponAlreadyUsed={() =>
-                        setCouponErrorMessage("Você já usou seu cupom único.")
-                      }
-                    />
-                  </div>
-                </CardContent>
-              </Card>
+                }
+                features={proFeatures}
+                footer={
+                  <PlanCardActions
+                    cardPlan={proCardPlan}
+                    currentPlan={plan}
+                    fromSignup={fromSignup}
+                    isInfluencer={isInfluencer}
+                    isOwnerLifetimePro={isOwnerLifetimePro}
+                    hasStripeSubscription={hasStripeSubscription}
+                    currentPeriodEnd={currentPeriodEnd}
+                    interval={interval}
+                    couponCode={couponCode}
+                    couponErrorMessage={couponErrorMessage}
+                    onCouponChange={setCouponCode}
+                    onCouponAlreadyUsed={() =>
+                      setCouponErrorMessage("Você já usou seu cupom único.")
+                    }
+                  />
+                }
+              />
             </div>
           </>
         )}

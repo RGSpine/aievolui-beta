@@ -1,33 +1,35 @@
 import Link from "next/link";
 import { PlatformCustomizationForm } from "@/components/platform-customization/PlatformCustomizationForm";
+import { PlatformCustomizationScene } from "@/components/platform-customization/PlatformCustomizationScene";
+import { platformCustomizationGlassHeaderClass } from "@/components/platform-customization/platform-customization-scenes";
 
 export default function PublicPlatformCustomizationPage() {
   return (
-    <div className="min-h-screen bg-background text-foreground ">
-      <header className="border-b border-border bg-card/80 px-4 py-4 backdrop-blur dark:bg-card/80">
-        <div className="container mx-auto flex max-w-2xl items-center justify-between gap-4">
-          <Link
-            href="/planos"
-            className="text-sm font-medium text-muted-foreground hover:text-foreground dark:text-muted-foreground hover:text-foreground"
-          >
-            ← Voltar aos planos
-          </Link>
-          <Link
-            href="/login"
-            className="text-sm font-medium text-primary hover:underline dark:text-primary"
-          >
-            Fazer login
-          </Link>
-        </div>
-      </header>
-
-      <div className="container mx-auto max-w-2xl px-4 py-8">
+    <PlatformCustomizationScene
+      className="min-h-screen"
+      contentClassName="items-center justify-center pb-10"
+      header={
+        <header
+          className={`border-b px-4 py-4 safe-area-pt ${platformCustomizationGlassHeaderClass}`}
+        >
+          <div className="container mx-auto flex max-w-2xl justify-end">
+            <Link
+              href="/login"
+              className="text-sm font-semibold text-primary drop-shadow-sm hover:underline"
+            >
+              Fazer login
+            </Link>
+          </div>
+        </header>
+      }
+    >
+      <div className="mx-auto w-full max-w-2xl">
         <PlatformCustomizationForm
           source="public"
           backHref="/planos"
           backLabel="Voltar aos planos"
         />
       </div>
-    </div>
+    </PlatformCustomizationScene>
   );
 }
