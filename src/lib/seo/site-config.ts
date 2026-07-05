@@ -6,7 +6,7 @@ export const SITE_NAME = "AI.Evolui" as const;
 export const ORGANIZATION_NAME = "Spine Labs" as const;
 
 export const SITE_DESCRIPTION =
-  "Plataforma de prontuário eletrônico com IA para profissionais de saúde: evoluções clínicas por áudio, agenda inteligente, assistente financeiro, documentos clínicos e chat de caso — com conformidade LGPD.";
+  "Plataforma que automatiza o processo clínico para profissionais de saúde: evoluções, pacientes, agenda, financeiro, documentos clínicos e chat de caso — com IA e conformidade LGPD.";
 
 export const SITE_KEYWORDS = [
   "prontuário eletrônico",

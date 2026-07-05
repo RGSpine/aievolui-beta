@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Smartphone } from "lucide-react";
+import { Smartphone } from "lucide-react";
+import { BackNavLink } from "@/components/navigation/BackNav";
 import { Button } from "@/components/ui/button";
-import { DASHBOARD_HOME_LINK_LABELS } from "@/lib/dashboard-nav-pages";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const IPHONE_VIDEO_SRC = "/videos/tutorials/iphone.mp4";
@@ -12,18 +12,7 @@ export default function DashboardInstalarIphonePage() {
   return (
     <div className="min-h-screen bg-background px-4 py-8 text-foreground ">
       <div className="mx-auto max-w-2xl">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="mb-6 gap-1.5 text-muted-foreground"
-          asChild
-        >
-          <Link href="/dashboard">
-            <ArrowLeft className="h-4 w-4" aria-hidden />
-            {DASHBOARD_HOME_LINK_LABELS.voltarAo}
-          </Link>
-        </Button>
+        <BackNavLink href="/dashboard" className="mb-6" />
 
         <Card className="border-border bg-card dark:bg-card">
           <CardHeader>

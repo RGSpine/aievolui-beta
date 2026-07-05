@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { motion } from "motion/react";
 import { clinicalPanelTransition } from "@/design/motion-presets";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
+import { landingPanelLeadClass } from "@/components/landing/landing-panel-styles";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -31,7 +32,7 @@ export function PlanPageHero({
       <h1 className="mb-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
         {title}
       </h1>
-      <p className="mx-auto mb-6 max-w-xl text-base font-medium leading-relaxed text-foreground/75 sm:text-lg">
+      <p className={cn(landingPanelLeadClass, "mb-6")}>
         {subtitle}
       </p>
       {children}

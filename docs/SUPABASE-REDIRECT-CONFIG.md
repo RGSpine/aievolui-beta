@@ -9,7 +9,11 @@ Para o fluxo de confirmação de e-mail funcionar corretamente, é necessário c
 3. Em **Redirect URLs**, adicione:
    - `http://localhost:3000/auth/confirm` (desenvolvimento)
    - `https://www.aievolui.com.br/auth/confirm` (produção)
+   - `http://localhost:3000/auth/callback` (OAuth Google — dev)
+   - `https://www.aievolui.com.br/auth/callback` (OAuth Google — prod)
 4. Confira se o **Site URL** está correto (ex.: `https://www.aievolui.com.br`)
+
+Guia completo (Google Cloud + Supabase + Agenda): `docs/GOOGLE-OAUTH-SETUP.md`
 
 ## Link expirado (otp_expired)
 

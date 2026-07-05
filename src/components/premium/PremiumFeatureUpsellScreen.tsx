@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Crown, Sparkles, Zap } from "lucide-react";
+import { Crown, Sparkles, Zap } from "lucide-react";
+import { BackNavLink } from "@/components/navigation/BackNav";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DASHBOARD_HOME_LINK_LABELS } from "@/lib/dashboard-nav-pages";
 import {
   premiumAvailabilityMessage,
   premiumFeatureUpsellPath,
@@ -39,17 +39,7 @@ export function PremiumFeatureUpsellScreen({ feature, featureId }: Props) {
   return (
     <div className="min-h-[calc(100dvh-3.5rem)] bg-gradient-to-b from-muted via-primary/10 to-background px-4 py-10 dark:from-background dark:via-primary/20 dark:to-background">
       <div className="container mx-auto max-w-lg">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-2 mb-6 text-muted-foreground hover:text-foreground"
-          asChild
-        >
-          <Link href="/dashboard">
-            <ArrowLeft className="mr-2 h-4 w-4" aria-hidden />
-            {DASHBOARD_HOME_LINK_LABELS.voltarAo}
-          </Link>
-        </Button>
+        <BackNavLink href="/dashboard" className="mb-6" />
 
         <Card className="overflow-hidden border-2 border-primary/30 bg-card shadow-[var(--shadow-elevation-3)]">
           <div className="h-1.5 bg-gradient-to-r from-primary via-clinical to-success" aria-hidden />

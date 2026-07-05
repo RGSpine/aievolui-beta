@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { motion } from "motion/react";
 import { Check } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { clinicalPanelTransition } from "@/design/motion-presets";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
@@ -16,6 +17,8 @@ import {
   planFeatureListClass,
 } from "@/components/planos/plan-pricing-styles";
 
+const MOBILE_FEATURE_PREVIEW = 2;
+
 type Props = {
   variant?: "default" | "featured";
   badge?: string;
@@ -26,6 +29,9 @@ type Props = {
   footer: ReactNode;
   index?: number;
   className?: string;
+  /** Mobile carrossel — preview curto + botão para sheet. Desktop ignora. */
+  featuresMode?: "full" | "compact";
+  onViewAllFeatures?: () => void;
 };
 
 export function PlanPricingCard({
@@ -38,9 +44,14 @@ export function PlanPricingCard({
   footer,
   index = 0,
   className,
+  featuresMode = "full",
+  onViewAllFeatures,
 }: Props) {
   const reduced = useReducedMotion();
   const featured = variant === "featured";
+  const isCompact = featuresMode === "compact";
+  const visibleFeatures = isCompact ? features.slice(0, MOBILE_FEATURE_PREVIEW) : features;
+  const hiddenCount = isCompact ? Math.max(features.length - visibleFeatures.length, 0) : 0;
 
   return (
     <motion.div
@@ -48,14 +59,9 @@ export function PlanPricingCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...clinicalPanelTransition, delay: reduced ? 0 : index * 0.06 }}
       whileHover={reduced ? undefined : { y: featured ? -4 : -2 }}
-      className={cn("h-full", className)}
+      className={cn("h-full", badge && "relative pt-4", className)}
     >
-      <Card
-        className={cn(
-          "h-full",
-          featured ? planCardFeaturedClass : planCardBaseClass,
-        )}
-      >
+      <Card className={cn("relative h-full", featured ? planCardFeaturedClass : planCardBaseClass)}>
         {badge ? (
           <div className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground shadow-[var(--shadow-elevation-1)]">
             {badge}
@@ -66,9 +72,9 @@ export function PlanPricingCard({
           <p className={planCardDescriptionClass}>{description}</p>
           {price}
         </CardHeader>
-        <CardContent className="flex flex-1 flex-col">
-          <ul className={planFeatureListClass}>
-            {features.map((feature) => (
+        <CardContent className="flex flex-col">
+          <ul className={cn(planFeatureListClass, isCompact && "mb-3")}>
+            {visibleFeatures.map((feature) => (
               <li key={feature} className={planFeatureItemClass}>
                 <Check
                   className={cn(
@@ -81,7 +87,20 @@ export function PlanPricingCard({
               </li>
             ))}
           </ul>
-          <div className="mt-auto pt-4">{footer}</div>
+
+          {isCompact && onViewAllFeatures ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="mb-4 w-full border-primary/30 text-primary hover:bg-primary/5"
+              onClick={onViewAllFeatures}
+            >
+              Ver tudo que inclui
+              {hiddenCount > 0 ? ` (+${hiddenCount})` : ""}
+            </Button>
+          ) : null}
+
+          <div className={cn(!isCompact && "mt-auto", "pt-0")}>{footer}</div>
         </CardContent>
       </Card>
     </motion.div>

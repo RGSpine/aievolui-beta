@@ -13,6 +13,9 @@ import { toast } from "sonner";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 import { loginAction, logoutAction } from "@/app/actions/auth";
 import { claimAccessSessionClient } from "@/lib/access-session-client";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
+import { AuthDivider } from "@/components/auth/AuthDivider";
+import { BackNavLink } from "@/components/navigation/BackNav";
 
 const STORAGE_KEY = "ai_evolui_remember_me";
 
@@ -72,6 +75,12 @@ export default function LoginPage() {
     if (p.get("reason") === "access_limit") {
       toast.error(
         "Limite de acessos simultâneos atingido para este plano. Encerre a sessão em outro dispositivo e tente novamente.",
+        { duration: 9000 },
+      );
+    }
+    if (p.get("error") === "oauth") {
+      toast.error(
+        "Não foi possível entrar com Google. Verifique se o provedor está ativo no Supabase e tente novamente.",
         { duration: 9000 },
       );
     }
@@ -135,6 +144,7 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto max-w-md space-y-6">
+      <BackNavLink href="/" />
       <div className="space-y-2 text-center">
         <h1 className="text-3xl font-semibold text-foreground">
           Bem-vindo de volta
@@ -143,6 +153,9 @@ export default function LoginPage() {
           Acesse sua conta do AI.Evolui
         </p>
       </div>
+
+      <GoogleSignInButton intent="login" />
+      <AuthDivider />
 
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
         <div className="space-y-2">

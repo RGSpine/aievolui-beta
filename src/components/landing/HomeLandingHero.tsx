@@ -1,35 +1,92 @@
 import Link from "next/link";
-import { HERO_CTA_CLASS } from "@/components/landing/landing-cta-styles";
+import {
+  HERO_CTA_PRIMARY_CLASS,
+  HERO_CTA_PRIMARY_PANEL_CLASS,
+  HERO_CTA_LOGIN_CLASS,
+  HERO_CTA_LOGIN_PANEL_CLASS,
+  HERO_CTA_SECONDARY_CLASS,
+  HERO_CTA_SECONDARY_PANEL_CLASS,
+} from "@/components/landing/landing-cta-styles";
 import { LANDING_HERO } from "@/lib/seo/landing-copy";
+import { landingHeroPanelSubheadlineClass } from "@/components/landing/landing-panel-styles";
 import { cn } from "@/lib/utils";
+
+type Props = {
+  /** `panel` — primeiro slide do carrossel horizontal (onboarding). */
+  variant?: "page" | "panel";
+};
 
 /**
  * Hero renderizado no servidor — HTML semântico visível a crawlers e IAs
  * antes da hidratação do restante da landing (client).
  */
-export function HomeLandingHero() {
+export function HomeLandingHero({ variant = "page" }: Props) {
+  const isPanel = variant === "panel";
+
   return (
     <section
       aria-labelledby="landing-hero-heading"
-      className="relative bg-gradient-to-b from-muted via-primary/10 to-background px-4 pt-16 pb-12 dark:from-background dark:via-primary/20 dark:to-background md:pt-24 md:pb-16"
+      className={cn(
+        "relative w-full",
+        isPanel
+          ? "flex w-full shrink-0 flex-col md:min-h-0 md:flex-1 md:justify-center"
+          : "bg-gradient-to-b from-muted via-primary/10 to-background px-4 pt-16 pb-12 dark:from-background dark:via-primary/20 dark:to-background md:pt-24 md:pb-16",
+      )}
     >
-      <div className="container mx-auto max-w-4xl text-center">
+      <div
+        className={cn(
+          "mx-auto w-full text-center @container/hero",
+          isPanel ? "max-w-5xl max-md:px-0 px-2 sm:px-3 lg:max-w-6xl" : "container max-w-4xl px-4",
+        )}
+      >
         <h1
           id="landing-hero-heading"
-          className="mb-4 text-4xl leading-tight font-bold text-foreground md:text-6xl dark:text-white"
+          className={cn(
+            "font-bold tracking-tight text-foreground dark:text-white",
+            isPanel
+              ? "mb-2.5 max-md:text-[clamp(1.55rem,calc(100cqw/11.4),3.5rem)] max-md:tracking-normal leading-[1.12] md:mb-4 md:text-[clamp(1.65rem,6.8vw,3.5rem)] md:tracking-tight"
+              : "mb-5 text-4xl leading-[1.15] max-md:text-[clamp(1.55rem,calc(100cqw/11.4),3.5rem)] max-md:tracking-normal md:mb-6 md:text-6xl md:tracking-tight",
+          )}
         >
-          {LANDING_HERO.titleLine1}
-          <br />
-          <span className="text-primary">{LANDING_HERO.titleAccent}</span>
+          <span className="md:hidden max-md:overflow-x-hidden">
+            <span className="block whitespace-nowrap">Faça seus atendimentos,</span>
+            <span className="block text-primary">
+              <span className="block whitespace-nowrap">deixe a burocracia com a</span>
+              <span className="block text-center">IA</span>
+            </span>
+          </span>
+          <span className="hidden md:inline">
+            {LANDING_HERO.titleLine1}
+            <br />
+            <span className="text-primary">{LANDING_HERO.titleAccent}</span>
+          </span>
         </h1>
-        <p className="mx-auto mb-8 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl dark:text-muted-foreground">
+        <p
+          className={cn(
+            isPanel
+              ? cn(
+                  landingHeroPanelSubheadlineClass,
+                  "mb-3 max-w-sm sm:max-w-md md:mb-5 md:max-w-[44rem] lg:max-w-[54rem] lg:text-xl",
+                )
+              : cn(
+                  "mx-auto font-medium text-foreground/88",
+                  "[text-shadow:0_1px_0_rgb(255_255_255/0.85)] dark:text-foreground/92 dark:[text-shadow:0_1px_2px_rgb(0_0_0/0.35)]",
+                  "mb-8 max-w-2xl text-xl leading-relaxed max-md:text-justify md:mb-10 md:text-center md:text-2xl",
+                ),
+          )}
+        >
           {LANDING_HERO.subheadline}
         </p>
-        <div className="mx-auto mb-10 flex w-full max-w-xl flex-col items-center gap-5">
+        <div
+          className={cn(
+            "mx-auto flex w-full flex-col items-center",
+            isPanel ? "max-w-xl gap-2 pb-2 sm:max-w-2xl sm:gap-2.5 sm:pb-0 md:gap-3.5" : "max-w-xl gap-4 md:gap-5",
+          )}
+        >
           <Link
             href="/login"
             className={cn(
-              HERO_CTA_CLASS,
+              isPanel ? HERO_CTA_LOGIN_PANEL_CLASS : HERO_CTA_LOGIN_CLASS,
               "bg-white text-primary hover:bg-muted dark:bg-white dark:text-primary dark:hover:bg-muted",
             )}
           >
@@ -38,25 +95,16 @@ export function HomeLandingHero() {
           <Link
             href="/register"
             className={cn(
-              HERO_CTA_CLASS,
+              isPanel ? HERO_CTA_PRIMARY_PANEL_CLASS : HERO_CTA_PRIMARY_CLASS,
               "bg-primary text-primary-foreground hover:bg-primary/90",
             )}
           >
-            Cadastre-se e aproveite 14 dias grátis
+            Cadastre-se (14 dias grátis)
           </Link>
-          <a
-            href="#como-funciona"
-            className={cn(
-              HERO_CTA_CLASS,
-              "border border-border bg-white text-primary hover:bg-muted dark:border-border dark:bg-white dark:text-primary dark:hover:bg-muted",
-            )}
-          >
-            Ver a plataforma
-          </a>
           <Link
             href="/planos"
             className={cn(
-              HERO_CTA_CLASS,
+              isPanel ? HERO_CTA_SECONDARY_PANEL_CLASS : HERO_CTA_SECONDARY_CLASS,
               "bg-primary text-primary-foreground hover:bg-primary/90",
             )}
           >
@@ -65,11 +113,11 @@ export function HomeLandingHero() {
           <Link
             href="/como-baixar-app"
             className={cn(
-              HERO_CTA_CLASS,
+              isPanel ? HERO_CTA_SECONDARY_PANEL_CLASS : HERO_CTA_SECONDARY_CLASS,
               "bg-white text-primary hover:bg-muted dark:bg-white dark:text-primary dark:hover:bg-muted",
             )}
           >
-            Veja como baixar o app
+            Baixe o App
           </Link>
         </div>
       </div>

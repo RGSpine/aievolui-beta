@@ -4,6 +4,14 @@ import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/sup
 import { prisma } from "@/lib/prisma";
 import { enforceRateLimit, LOGIN_RATE_LIMIT, SIGNUP_RATE_LIMIT } from "@/lib/rate-limit";
 import { isPlatformOwnerEmail } from "@/lib/plan-limits";
+import { isProfessionalProfileComplete } from "@/lib/auth/google-profile";
+import { syncGoogleAuthUser } from "@/lib/auth/sync-google-auth-user";
+
+export interface GoogleSignInActionResult {
+  success: boolean;
+  url?: string;
+  error?: string;
+}
 
 export interface SignupActionResult {
   success: boolean;
@@ -141,13 +149,214 @@ export async function getAuthPrefillAction(): Promise<AuthPrefillResult> {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) return {};
-    const metaName = user.user_metadata?.name;
+    const metaName = user.user_metadata?.full_name ?? user.user_metadata?.name;
     return {
       email: user.email ?? undefined,
       name: typeof metaName === "string" && metaName.trim() ? metaName.trim() : undefined,
     };
   } catch {
     return {};
+  }
+}
+
+/** Inicia OAuth Google via Supabase (login ou cadastro parcial). */
+export async function signInWithGoogleAction(options?: {
+  intent?: "login" | "signup";
+  next?: string;
+}): Promise<GoogleSignInActionResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
+    const intent = options?.intent === "signup" ? "signup" : "login";
+    const next =
+      options?.next?.startsWith("/") && !options.next.startsWith("//")
+        ? options.next
+        : "/dashboard";
+
+    const callbackUrl = new URL("/auth/callback", appUrl);
+    callbackUrl.searchParams.set("next", next);
+    callbackUrl.searchParams.set("intent", intent);
+
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: callbackUrl.toString(),
+        queryParams: {
+          access_type: "offline",
+          prompt: "select_account",
+        },
+      },
+    });
+
+    if (error || !data.url) {
+      return {
+        success: false,
+        error: error?.message ?? "Não foi possível iniciar autenticação com Google.",
+      };
+    }
+
+    return { success: true, url: data.url };
+  } catch (err) {
+    console.error("[signInWithGoogleAction]", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Erro ao conectar com Google.",
+    };
+  }
+}
+
+/** Completa cadastro após OAuth Google (dados profissionais manuais). */
+export async function completeGoogleSignupAction(
+  formData: FormData,
+): Promise<SignupActionResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user: authUser },
+    } = await supabase.auth.getUser();
+
+    if (!authUser?.email) {
+      return { success: false, error: "Sessão inválida. Faça login com Google novamente." };
+    }
+
+    await syncGoogleAuthUser(authUser);
+
+    const profession = String(formData.get("profession") ?? "").trim();
+    const councilType = String(formData.get("councilType") ?? "").trim();
+    const councilNumber = String(formData.get("councilNumber") ?? "").trim();
+    const phone = String(formData.get("phone") ?? "").trim();
+    const officeAddress = String(formData.get("officeAddress") ?? "").trim();
+    const fullName = String(formData.get("fullName") ?? "").trim();
+
+    if (!profession || !councilType) {
+      return { success: false, error: "Informe profissão e conselho." };
+    }
+
+    if (profession !== "Estudante" && !councilNumber) {
+      return { success: false, error: "Informe o número do conselho." };
+    }
+
+    let clinicLogoUrl: string | null = null;
+    const clinicLogo = formData.get("clinicLogo");
+    if (clinicLogo && clinicLogo instanceof File && clinicLogo.size > 0) {
+      try {
+        const logoPath = `logos/${Date.now()}-${clinicLogo.name}`;
+        const buffer = Buffer.from(await clinicLogo.arrayBuffer());
+        const { error: uploadError } = await supabase.storage
+          .from("images")
+          .upload(logoPath, buffer, {
+            contentType: clinicLogo.type || "image/jpeg",
+            upsert: false,
+          });
+
+        if (uploadError) {
+          return {
+            success: false,
+            error: uploadError.message.includes("Bucket")
+              ? "Bucket 'images' não encontrado no Supabase Storage."
+              : `Erro ao enviar logo: ${uploadError.message}`,
+          };
+        }
+
+        const { data: publicData } = supabase.storage.from("images").getPublicUrl(logoPath);
+        clinicLogoUrl = publicData.publicUrl;
+      } catch (uploadErr) {
+        return {
+          success: false,
+          error: `Erro ao processar logo: ${uploadErr instanceof Error ? uploadErr.message : "Erro desconhecido"}`,
+        };
+      }
+    }
+
+    const email = authUser.email.trim().toLowerCase();
+    const name =
+      fullName ||
+      (typeof authUser.user_metadata?.full_name === "string"
+        ? authUser.user_metadata.full_name
+        : typeof authUser.user_metadata?.name === "string"
+          ? authUser.user_metadata.name
+          : email.split("@")[0]);
+
+    const existing = await prisma.user.findFirst({
+      where: { OR: [{ authUserId: authUser.id }, { email }] },
+      select: { id: true, basicoCheckoutRequired: true },
+    });
+
+    if (existing) {
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          authUserId: authUser.id,
+          name,
+          phone: phone || null,
+          profession,
+          councilType,
+          councilNumber: councilNumber || "",
+          officeAddress: officeAddress || null,
+          clinicLogoUrl: clinicLogoUrl ?? undefined,
+        },
+      });
+    } else {
+      const created = await prisma.user.create({
+        data: {
+          id: authUser.id,
+          authUserId: authUser.id,
+          email,
+          name,
+          phone: phone || null,
+          profession,
+          councilType,
+          councilNumber: councilNumber || "",
+          officeAddress: officeAddress || null,
+          clinicLogoUrl,
+          basicoCheckoutRequired: true,
+        },
+      });
+      const { ensureCrmProfile } = await import("@/lib/crm/sync-account");
+      await ensureCrmProfile(created.id);
+    }
+
+    if (isPlatformOwnerEmail(email)) {
+      await prisma.user.updateMany({
+        where: { email: { equals: email, mode: "insensitive" } },
+        data: { role: "ADMIN" },
+      });
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("[completeGoogleSignupAction]", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao completar cadastro.",
+    };
+  }
+}
+
+export interface AuthProfileStatusResult {
+  authenticated: boolean;
+  profileComplete: boolean;
+}
+
+export async function getAuthProfileStatusAction(): Promise<AuthProfileStatusResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user?.email) return { authenticated: false, profileComplete: false };
+
+    const dbUser = await prisma.user.findFirst({
+      where: { OR: [{ authUserId: user.id }, { email: user.email }] },
+      select: { profession: true, councilType: true, councilNumber: true },
+    });
+
+    return {
+      authenticated: true,
+      profileComplete: dbUser ? isProfessionalProfileComplete(dbUser) : false,
+    };
+  } catch {
+    return { authenticated: false, profileComplete: false };
   }
 }
 

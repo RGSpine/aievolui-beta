@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { BackNavLink } from "@/components/navigation/BackNav";
 
 export default function TermsPage() {
   return (
@@ -9,13 +10,7 @@ export default function TermsPage() {
       <div className="max-w-4xl mx-auto">
         {/* Header com botão voltar */}
         <div className="mb-8">
-          <Link
-            href="/register"
-            className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors mb-6"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Voltar ao Cadastro
-          </Link>
+          <BackNavLink href="/register" label="Voltar ao Cadastro" className="mb-6" />
           
           <h1 className="text-3xl font-bold text-foreground mb-2">
             Termos de Uso

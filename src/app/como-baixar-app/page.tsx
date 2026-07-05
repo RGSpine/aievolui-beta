@@ -1,19 +1,18 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { BackNavLink } from "@/components/navigation/BackNav";
 import { InstallTutorialCard } from "@/components/install-app/InstallTutorialCard";
+import { InstallTutorialsMobileCarousel } from "@/components/install-app/InstallTutorialsMobileCarousel";
+import { landingPanelLeadClass } from "@/components/landing/landing-panel-styles";
 import { INSTALL_TUTORIALS } from "@/lib/app-install-tutorials";
+import { cn } from "@/lib/utils";
 
 export default function ComoBaixarAppPage() {
   return (
     <div className="min-h-screen bg-background text-foreground ">
       <header className="border-b border-border bg-card/80 px-4 py-4 backdrop-blur dark:bg-card/80">
         <div className="container mx-auto flex max-w-5xl items-center justify-between gap-4">
-          <Link
-            href="/"
-            className="text-sm font-medium text-muted-foreground hover:text-foreground dark:text-muted-foreground hover:text-foreground"
-          >
-            ← Voltar ao início
-          </Link>
+          <BackNavLink href="/" />
           <Link href="/register">
             <Button className="bg-primary font-semibold hover:bg-primary/90">
               Criar conta grátis
@@ -27,13 +26,15 @@ export default function ComoBaixarAppPage() {
           <h1 className="mb-2 text-3xl font-bold text-foreground">
             Como baixar o app
           </h1>
-          <p className="mx-auto max-w-2xl text-muted-foreground">
+          <p className={cn(landingPanelLeadClass, "max-w-2xl")}>
             Escolha seu dispositivo e assista ao tutorial. O AI.Evolui funciona no navegador e pode ser
             instalado como aplicativo (PWA) no celular ou no computador.
           </p>
         </div>
 
-        <div className="grid gap-6 sm:grid-cols-2">
+        <InstallTutorialsMobileCarousel tutorials={INSTALL_TUTORIALS} />
+
+        <div className="hidden gap-6 md:grid md:grid-cols-2">
           {INSTALL_TUTORIALS.map((tutorial) => (
             <InstallTutorialCard key={tutorial.id} tutorial={tutorial} />
           ))}

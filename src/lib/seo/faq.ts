@@ -9,8 +9,8 @@ export const LANDING_FAQ = [
     a: "Sim. Você pode acompanhar fluxos e revisões no smartphone quando fizer sentido para a sua rotina.",
   },
   {
-    q: "Quanto tempo leva para gerar o material após o áudio?",
-    a: "Em condições normais de uso, o processamento é rápido; o tempo exato pode variar com duração do áudio e carga do serviço.",
+    q: "Quanto tempo leva para processar uma evolução ou documento?",
+    a: "Em condições normais de uso, o processamento é rápido; o tempo exato pode variar com o tipo de conteúdo e a carga do serviço.",
   },
   {
     q: "Eu posso revisar e editar antes de considerar pronto?",
@@ -22,7 +22,7 @@ export const LANDING_FAQ = [
   },
   {
     q: "A AI.Evolui substitui o profissional de saúde?",
-    a: "Não. A plataforma usa inteligência artificial como assistente na documentação e organização clínica. O diagnóstico, a conduta e a revisão final do prontuário continuam sendo de responsabilidade do profissional habilitado.",
+    a: "Não. A plataforma automatiza documentação e organização clínica com IA como assistente. O diagnóstico, a conduta e a revisão final continuam sendo de responsabilidade do profissional habilitado.",
   },
   {
     q: "É adequado para clínicas com equipe?",

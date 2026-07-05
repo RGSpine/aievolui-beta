@@ -1,11 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Loader2, Play, Smartphone } from "lucide-react";
+import { Loader2, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { landingPanelMobileLeadAccentClass } from "@/components/landing/landing-panel-styles";
 import type { InstallTutorialDef } from "@/lib/app-install-tutorials";
-import { INSTALL_TUTORIALS_UPLOAD_DIR } from "@/lib/app-install-tutorials";
+import { cn } from "@/lib/utils";
 
 type Props = {
   tutorial: InstallTutorialDef;
@@ -33,7 +34,9 @@ export function InstallTutorialCard({ tutorial }: Props) {
           <Smartphone className="h-5 w-5 text-primary" aria-hidden />
           {tutorial.title}
         </CardTitle>
-        <CardDescription>Tutorial em vídeo passo a passo</CardDescription>
+        <p className={cn("text-sm leading-relaxed", landingPanelMobileLeadAccentClass)}>
+          Tutorial em vídeo passo a passo
+        </p>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
         <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border bg-black">
@@ -57,15 +60,8 @@ export function InstallTutorialCard({ tutorial }: Props) {
           )}
 
           {status === "missing" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted px-4 py-8 text-center">
-              <Play className="h-10 w-10 text-muted-foreground" aria-hidden />
-              <p className="text-sm font-medium text-foreground">Vídeo em breve</p>
-              <p className="max-w-xs text-xs text-muted-foreground">
-                Envie o arquivo para{" "}
-                <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
-                  {INSTALL_TUTORIALS_UPLOAD_DIR}/{tutorial.id}.mp4
-                </code>
-              </p>
+            <div className="absolute inset-0 flex items-center justify-center bg-muted">
+              <p className="text-sm font-medium text-muted-foreground">Em breve</p>
             </div>
           )}
         </div>

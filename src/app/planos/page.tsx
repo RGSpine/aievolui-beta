@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { PlanSegment } from "@/lib/plan-tier";
+import { BackNavLink } from "@/components/navigation/BackNav";
 import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
 import { PlanWhiteLabelHook } from "@/components/planos/PlanWhiteLabelHook";
 import { PlanPageHero } from "@/components/planos/PlanPageHero";
@@ -20,12 +21,7 @@ export default function PublicPlanosPage() {
     <div className="min-h-screen bg-background text-foreground ">
       <header className="border-b border-border bg-card/80 px-4 py-4 backdrop-blur dark:bg-card/80">
         <div className="container mx-auto flex max-w-5xl items-center justify-between gap-4">
-          <Link
-            href="/"
-            className="text-sm font-medium text-muted-foreground hover:text-foreground dark:text-muted-foreground hover:text-foreground"
-          >
-            ← Voltar ao início
-          </Link>
+          <BackNavLink href="/" />
           <Link href="/login">
             <Button
               variant="outline"

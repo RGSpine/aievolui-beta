@@ -6,6 +6,7 @@ import { DashboardSubnavChrome } from "@/components/dashboard/DashboardSubnavChr
 import { EvolutionJobRecoveryBanner } from "@/components/dashboard/EvolutionJobRecoveryBanner";
 import { PlanAccessGateClient } from "@/components/dashboard/PlanAccessGateClient";
 import { getPlanAccessGate } from "@/app/actions/plan-access";
+import { isProfessionalProfileComplete } from "@/lib/auth/google-profile";
 
 export default async function DashboardLayout({
   children,
@@ -29,10 +30,23 @@ export default async function DashboardLayout({
         { email: authUser.email ?? "" },
       ],
     },
-    select: { isBlocked: true },
+    select: {
+      isBlocked: true,
+      profession: true,
+      councilType: true,
+      councilNumber: true,
+    },
   });
 
-  if (dbUser?.isBlocked) {
+  if (!dbUser) {
+    redirect("/register/complete");
+  }
+
+  if (!isProfessionalProfileComplete(dbUser)) {
+    redirect("/register/complete");
+  }
+
+  if (dbUser.isBlocked) {
     redirect("/login?reason=blocked");
   }
 

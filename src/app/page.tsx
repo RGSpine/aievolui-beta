@@ -1,4 +1,4 @@
-import { HomeLandingContent } from "@/components/landing/HomeLandingContent";
+import { HomeLandingHorizontalExperience } from "@/components/landing/HomeLandingHorizontalExperience";
 import { HomeLandingHero } from "@/components/landing/HomeLandingHero";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { homePageJsonLdGraph } from "@/lib/seo/structured-data";
@@ -10,8 +10,7 @@ export default function Home() {
   return (
     <>
       <JsonLd data={homePageJsonLdGraph()} />
-      <HomeLandingHero />
-      <HomeLandingContent />
+      <HomeLandingHorizontalExperience hero={<HomeLandingHero variant="panel" />} />
     </>
   );
 }

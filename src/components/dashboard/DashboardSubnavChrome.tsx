@@ -2,8 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence } from "motion/react";
-import { ArrowLeft } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { BackNavButton } from "@/components/navigation/BackNav";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { DashboardPagesMenu } from "@/components/dashboard/DashboardPagesMenu";
 import {
@@ -12,7 +11,7 @@ import {
 } from "@/components/dashboard/DashboardDesktopSidebar";
 import { DashboardSidebarProvider, useDashboardSidebar } from "@/components/dashboard/DashboardSidebarProvider";
 import { DashboardSidebarToggle } from "@/components/dashboard/DashboardSidebarToggle";
-import { getDashboardNavPageTitle } from "@/lib/dashboard-nav-pages";
+import { getDashboardNavPageTitle, DASHBOARD_HOME_LINK_LABELS } from "@/lib/dashboard-nav-pages";
 import { AccessSessionGuard } from "@/components/auth/AccessSessionGuard";
 
 function isDashboardRoot(pathname: string | null): boolean {
@@ -72,21 +71,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               <div className="container mx-auto max-w-7xl px-4 py-3">
                 <div className="flex w-full min-w-0 items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
+                    <BackNavButton
                       onClick={handleBack}
-                      aria-label="Voltar para a página anterior"
-                      className="-ml-2 h-9 shrink-0 px-2 text-foreground lg:hidden"
-                    >
-                      <ArrowLeft className="mr-2 h-4 w-4 shrink-0" aria-hidden />
-                      Voltar
-                    </Button>
-                    <div className="lg:hidden">
-                      <DashboardPagesMenu />
-                    </div>
-                    <p className="hidden text-lg font-bold text-foreground lg:block">
+                      ariaLabel={DASHBOARD_HOME_LINK_LABELS.voltarPara}
+                      className="shrink-0"
+                    />
+                    <DashboardPagesMenu />
+                    <p className="hidden truncate text-lg font-bold text-foreground lg:block">
                       {getDashboardNavPageTitle(pathname ?? "")}
                     </p>
                   </div>

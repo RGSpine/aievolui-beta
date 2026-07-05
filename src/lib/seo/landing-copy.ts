@@ -3,11 +3,15 @@ export const LANDING_HERO = {
   titleLine1: "Faça seus atendimentos.",
   titleAccent: "Deixe a burocracia com a IA.",
   subheadline:
-    "Grave o áudio da consulta e receba evolução clínica estruturada. Organize pacientes, agenda e financeiro do consultório — com IA como assistente e você no controle final do prontuário.",
+    "A AI.Evolui é a plataforma que automatiza evoluções, pacientes, agenda, documentos e financeiro — com IA a seu serviço e você no controle de cada etapa.",
 } as const;
 
 export const LANDING_FUNCIONALIDADES = {
-  title: "Do áudio ao prontuário: evolução, agenda, documentos e financeiro em um só lugar",
+  title: "Do atendimento ao consultório: processo clínico automatizado em um só lugar",
   subtitle:
-    "A plataforma reúne fluxos que acompanham o ciclo do atendimento — da captação do áudio à organização do que importa para o cuidado.",
+    "A plataforma conecta os fluxos do consultório — da evolução à agenda e ao financeiro — para você focar no cuidado.",
 } as const;
+
+/** Subtítulo mobile — painel benefícios (vídeo demonstrativo). */
+export const LANDING_BENEFICIOS_LEAD =
+  "A plataforma automatiza evoluções, agenda, pacientes e financeiro — direto no celular, entre uma consulta e outra." as const;

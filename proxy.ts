@@ -66,7 +66,8 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/integrations') ||
     pathname.startsWith('/auth/') ||
     pathname === '/login' ||
-    pathname === '/register';
+    pathname === '/register' ||
+    pathname === '/register/complete';
 
   if (!needsAuthCheck) {
     return supabaseResponse;

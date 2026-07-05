@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, Eye, EyeOff } from "lucide-react";
+import { Loader2, Eye, EyeOff } from "lucide-react";
+import { BackNavLink } from "@/components/navigation/BackNav";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -13,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { signupAction } from "@/app/actions/auth";
 import { professionOptions } from "@/lib/profession-options";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
+import { AuthDivider } from "@/components/auth/AuthDivider";
 
 const registerSchema = z
   .object({
@@ -168,13 +171,7 @@ export default function RegisterPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6">
-      <Link
-        href="/"
-        className="flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Voltar
-      </Link>
+      <BackNavLink href="/" />
       <div className="space-y-2 text-center">
         <h1 className="text-2xl font-semibold text-foreground">Criar conta</h1>
         <p className="text-sm text-muted-foreground">
@@ -184,6 +181,12 @@ export default function RegisterPage() {
           Os dados profissionais aqui preenchidos serão automaticamente inseridos em cada evolução gerada, agilizando seu trabalho.
         </p>
       </div>
+
+      <GoogleSignInButton intent="signup" label="Cadastrar com Google" />
+      <p className="text-center text-xs text-muted-foreground">
+        Nome e e-mail vêm do Google; profissão, conselho e logo você preenche na próxima etapa.
+      </p>
+      <AuthDivider />
 
       <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
         <div className="grid gap-4 md:grid-cols-2">

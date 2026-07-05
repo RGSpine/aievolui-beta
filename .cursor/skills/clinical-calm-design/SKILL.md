@@ -50,6 +50,7 @@ Profissional de saúde brasileiro (médico, dentista, fisioterapeuta, psicólogo
 ## Motion ([motion.dev](https://motion.dev/))
 
 - Presets: `src/design/motion-presets.ts`
+- **3D (landing/cards):** `.cursor/skills/motion-3d/SKILL.md` — `landingPanel3DVariants`, `cardTiltVariants`, etc.
 - Fluxo evolução: `EvolutionStateTransition`, `RecordMicButton`
 - **Proibição:** animações **>400ms** em gravação / processamento / revisão
 - Sempre usar `useReducedMotion()` ou `@media (prefers-reduced-motion: reduce)`
@@ -128,6 +129,7 @@ Profissional de saúde brasileiro (médico, dentista, fisioterapeuta, psicólogo
 - Guia: `src/design/clinical-calm.md`
 - Tokens: `src/design/tokens.css`, `src/design/tokens.ts`
 - Motion: `src/design/motion-presets.ts`
+- Motion 3D: `.cursor/skills/motion-3d/SKILL.md`
 - Tema: `src/lib/clinical-theme.ts`, `src/components/theme/ClinicalThemeSync.tsx`
 - Componentes: `src/components/ui/button.tsx`, `card.tsx`, `ThemeToggle.tsx`
 
