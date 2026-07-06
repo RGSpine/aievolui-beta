@@ -143,6 +143,12 @@ export const CLINICAL_CHAT_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 60,
 };
 
+/** Indicações proativas (Ester) — refresh manual por profissional. */
+export const CLINICAL_RECOMMENDATIONS_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 6,
+  windowSeconds: 3600,
+};
+
 /** GET /api/document-share — por IP. */
 export const DOCUMENT_SHARE_REDIRECT_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 45,

@@ -5,6 +5,10 @@ import { formatEvidenceBlockForPrompt } from "@/lib/clinical-chat/citations";
 import type { ClinicalChatCitation } from "@/lib/clinical-chat/citations";
 import type { OnDemandExamAnalysisBlock } from "@/lib/clinical-chat/analyze-requested-exam";
 import {
+  ESTER_AGENT_NAME,
+  ESTER_SYSTEM_IDENTITY,
+} from "@/lib/clinical-chat/ester-branding";
+import {
   CHAT_HISTORY_MESSAGES,
   CHAT_MAX_CHARS_PER_EXAM,
   CHAT_MAX_CHARS_PER_ROW,
@@ -182,7 +186,7 @@ export function formatChatHistoryForPrompt(messages: ChatHistoryMessage[]): stri
   if (messages.length === 0) return "(Sem mensagens anteriores nesta conversa.)";
   return messages
     .map((m) => {
-      const label = m.role === "user" ? "Profissional" : "Assistente";
+      const label = m.role === "user" ? "Profissional" : ESTER_AGENT_NAME;
       return `[${label}]: ${sanitizeText(m.content).slice(0, 4000)}`;
     })
     .join("\n\n");
@@ -214,7 +218,7 @@ ${evidenceQuotaExceeded ? "11" : "9"}. Há bloco ANÁLISE SOB DEMANDA DO EXAME: 
     ? `
 ${withOnDemandExam ? (evidenceQuotaExceeded ? "12" : "10") : evidenceQuotaExceeded ? "10" : "9"}. Há bloco(s) AGENDA e/ou FINANCEIRO DO PACIENTE injetados porque o profissional usou termos explícitos (marcação, pagamento, pacote, etc.). Use apenas esses dados administrativos; não invente horários, valores ou sessões.`
     : "";
-  return `Você é um assistente clínico de apoio à decisão no prontuário AI.Evolui.${prof}
+  return `${ESTER_SYSTEM_IDENTITY} Você apoia a decisão clínica com base no prontuário.${prof}
 Regras obrigatórias:
 1. Use informações da ficha, resumo clínico, tópicos do caso, métricas, pasta de exames (resumos IA), evoluções e histórico desta conversa.
 2. Não invente diagnósticos, exames, medicamentos ou datas que não constem no contexto interno.

@@ -46,6 +46,7 @@ import { getClinicalCalmChartColors } from "@/lib/chart-colors";
 import { VisualProgress } from "@/components/dashboard/VisualProgress";
 import { PatientEvolutionArtifacts } from "@/components/dashboard/PatientEvolutionArtifacts";
 import { PatientExamFolder } from "@/components/dashboard/PatientExamFolder";
+import { EsterBrandName } from "@/components/dashboard/clinical-chat/EsterBrandName";
 import { getPatientDocumentsAccess } from "@/app/actions/patient-exams";
 
 export default function PatientDetailsPage() {
@@ -317,7 +318,7 @@ export default function PatientDetailsPage() {
             >
               <Button className="h-auto w-full gap-2 whitespace-normal bg-success px-3 py-2.5 text-left text-sm font-semibold leading-tight hover:bg-success/90 sm:text-center">
                 <Bot className="h-4 w-4 shrink-0" />
-                Chat clínico
+                <EsterBrandName className="border-success-foreground/50 text-inherit hover:border-success-foreground" />
               </Button>
             </Link>
           ) : null}

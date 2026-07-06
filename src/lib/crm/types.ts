@@ -25,7 +25,7 @@ export const CRM_FEATURE_LABELS: Record<keyof CrmFeaturesActivated, string> = {
   patients: "Pacientes cadastrados",
   agenda: "Agenda semanal",
   finance: "Consultório financeiro",
-  chat: "Chat clínico",
+  chat: "Ester — agente clínica de pesquisa",
   documents: "Documentos / exames",
   googleCalendar: "Google Agenda sync",
 };

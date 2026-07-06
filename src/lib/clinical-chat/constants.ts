@@ -15,3 +15,18 @@ export const CHAT_MAX_EXAM_ROWS = 12;
 export const CHAT_MAX_CHARS_PER_EXAM = 2500;
 export const CHAT_MAX_METRIC_ROWS = 24;
 export const CHAT_TOTAL_BUDGET = 42_000;
+
+/** Sessões de chat recentes consideradas para indicações proativas. */
+export const RECOMMENDATIONS_RECENT_SESSIONS = 5;
+
+/** Máximo de trechos de perguntas do profissional enviados ao gerador de queries. */
+export const RECOMMENDATIONS_MAX_USER_SNIPPETS = 12;
+
+/** Queries PubMed/Perplexity por refresh de indicações. */
+export const RECOMMENDATIONS_MAX_QUERIES = 3;
+
+/** Artigos exibidos no painel de indicações. */
+export const RECOMMENDATIONS_MAX_ARTICLES = 8;
+
+/** Cache em memória por profissional (ms). */
+export const RECOMMENDATIONS_CACHE_TTL_MS = 12 * 60 * 60 * 1000;

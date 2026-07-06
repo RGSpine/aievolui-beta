@@ -1,5 +1,5 @@
 /**
- * Agente de busca PubMed (NCBI E-utilities) — papers gratuitos, sem PII nas queries.
+ * Ester (PubMed / NCBI E-utilities) — papers gratuitos, sem PII nas queries.
  *
  * Fluxo: esearch (PMIDs) → esummary (metadados JSON) → ClinicalChatCitation
  * Docs: https://www.ncbi.nlm.nih.gov/home/develop/api/

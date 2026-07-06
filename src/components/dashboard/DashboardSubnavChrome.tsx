@@ -11,7 +11,8 @@ import {
 } from "@/components/dashboard/DashboardDesktopSidebar";
 import { DashboardSidebarProvider, useDashboardSidebar } from "@/components/dashboard/DashboardSidebarProvider";
 import { DashboardSidebarToggle } from "@/components/dashboard/DashboardSidebarToggle";
-import { getDashboardNavPageTitle, DASHBOARD_HOME_LINK_LABELS } from "@/lib/dashboard-nav-pages";
+import { getDashboardNavPageTitle, DASHBOARD_HOME_LINK_LABELS, isEsterClinicalChatPath } from "@/lib/dashboard-nav-pages";
+import { EsterFeatureTitle } from "@/components/dashboard/clinical-chat/EsterFeatureTitle";
 import { AccessSessionGuard } from "@/components/auth/AccessSessionGuard";
 
 function isDashboardRoot(pathname: string | null): boolean {
@@ -77,9 +78,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                       className="shrink-0"
                     />
                     <DashboardPagesMenu />
-                    <p className="hidden truncate text-lg font-bold text-foreground lg:block">
-                      {getDashboardNavPageTitle(pathname ?? "")}
-                    </p>
+                    {isEsterClinicalChatPath(pathname ?? "") ? (
+                      <p className="hidden truncate text-lg font-bold text-foreground lg:block">
+                        <EsterFeatureTitle
+                          variant="chat"
+                          nameClassName="text-lg"
+                          subtitleClassName="text-sm"
+                        />
+                      </p>
+                    ) : (
+                      <p className="hidden truncate text-lg font-bold text-foreground lg:block">
+                        {getDashboardNavPageTitle(pathname ?? "")}
+                      </p>
+                    )}
                   </div>
                   <DashboardChromeToolbar className="flex shrink-0 items-center gap-2" />
                 </div>

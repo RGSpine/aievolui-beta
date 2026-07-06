@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { EsterBrandName } from "@/components/dashboard/clinical-chat/EsterBrandName";
 import { getMyPatients, deletePatient, type PatientWithLastEvolution } from "@/app/actions/patient";
 import {
   CARD_ENTITY_HEADER_ROW_CLASS,
@@ -157,7 +158,7 @@ export default function PatientsPage() {
             <Link href="/dashboard/clinical-chat" className="w-full sm:w-auto">
               <Button className="w-full gap-2 bg-success hover:bg-success/90 sm:w-auto">
                 <Bot className="h-4 w-4 shrink-0" aria-hidden />
-                Chat clínico
+                <EsterBrandName className="border-success-foreground/50 text-inherit hover:border-success-foreground" />
               </Button>
             </Link>
           </div>

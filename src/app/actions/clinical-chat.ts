@@ -1,5 +1,6 @@
 "use server";
 
+import { ESTER_PREMIUM_ERROR } from "@/lib/clinical-chat/ester-branding";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { canUsePatientClinicalChat } from "@/lib/plan-limits";
@@ -93,7 +94,7 @@ export async function listClinicalChatPatients(): Promise<ListClinicalChatPatien
       return { success: false, error: "Não autenticado." };
     }
     if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-      return { success: false, error: "Chat clínico disponível no plano PREMIUM." };
+      return { success: false, error: ESTER_PREMIUM_ERROR };
     }
 
     const rows = await prisma.patient.findMany({
@@ -137,7 +138,7 @@ export async function getClinicalChatSession(
       return { success: false, error: "Não autenticado." };
     }
     if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-      return { success: false, error: "Chat clínico disponível no plano PREMIUM." };
+      return { success: false, error: ESTER_PREMIUM_ERROR };
     }
 
     const patient = await prisma.patient.findFirst({
@@ -217,7 +218,7 @@ export async function fetchClinicalChatEvidenceQuota(): Promise<GetClinicalChatE
       return { success: false, error: "Não autenticado." };
     }
     if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-      return { success: false, error: "Chat clínico disponível no plano PREMIUM." };
+      return { success: false, error: ESTER_PREMIUM_ERROR };
     }
     const quota = await getClinicalChatEvidenceQuota(
       dbUser.id,
@@ -241,7 +242,7 @@ export async function clearClinicalChatSession(
       return { success: false, error: "Não autenticado." };
     }
     if (!canUsePatientClinicalChat(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
-      return { success: false, error: "Chat clínico disponível no plano PREMIUM." };
+      return { success: false, error: ESTER_PREMIUM_ERROR };
     }
 
     const owned = await prisma.patient.findFirst({

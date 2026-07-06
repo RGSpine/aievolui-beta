@@ -13,11 +13,12 @@ export const landingPanelInnerClass = cn(
   "md:!pt-[calc(5.5rem+env(safe-area-inset-top,0px))]",
   "md:!pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))]",
   "max-md:!px-11",
-  "flex min-h-0 flex-1 flex-col md:justify-center",
+  "flex min-h-0 w-full min-w-0 flex-1 flex-col md:justify-center",
 );
 
-/** Conteúdo do painel — altura natural no mobile para habilitar scroll. */
-export const landingPanelContentClass = "w-full shrink-0";
+/** Conteúdo do painel — largura total do slide; altura natural no mobile para scroll. */
+export const landingPanelContentClass =
+  "landing-panel-content w-full min-w-0 max-md:shrink-0";
 
 export const landingPanelHeadingClass =
   "mb-2 text-center text-2xl font-bold tracking-tight text-foreground md:mb-3 md:text-4xl";
@@ -100,11 +101,44 @@ export const landingPanelCardLightInDarkMutedTextClass = cn(
   "md:dark:font-normal md:dark:text-[#64748b] md:dark:[text-shadow:none]",
 );
 
-/** Subtítulo do hero (painel 1) — dark: branco com profundidade. */
+/** Subtítulo do hero (painel 1) — mobile accent; desktop compacto para caber em h-dvh. */
 export const landingHeroPanelSubheadlineClass = cn(
   landingPanelLeadClass,
-  "dark:font-bold dark:!text-white dark:![text-shadow:0_1px_0_rgb(255_255_255/0.15),0_1px_3px_rgb(0_0_0/0.5),0_2px_10px_rgb(0_0_0/0.28)]",
+  "mb-0 text-sm leading-snug max-md:text-justify sm:text-base",
+  "max-md:dark:font-bold max-md:dark:!text-white max-md:dark:![text-shadow:0_1px_0_rgb(255_255_255/0.15),0_1px_3px_rgb(0_0_0/0.5),0_2px_10px_rgb(0_0_0/0.28)]",
+  "md:mx-auto md:mb-4 md:max-w-xl md:font-medium md:!text-foreground/88 md:text-[0.9375rem] md:leading-snug md:text-center md:![text-shadow:0_1px_0_rgb(255_255_255/0.85)]",
+  "md:dark:!text-foreground/92 md:dark:![text-shadow:0_1px_2px_rgb(0_0_0/0.35)] lg:mb-5 lg:max-w-2xl lg:text-base lg:leading-relaxed",
 );
+
+/** Layout do painel hero — mobile distribui na altura; desktop preenche o slide. */
+export const landingHeroPanelSectionClass =
+  "flex w-full min-w-0 flex-1 flex-col max-md:min-h-0 max-md:flex-1 md:min-h-0 md:w-full md:flex-1 md:justify-center";
+
+/** Mobile: distribui na altura útil acima dos dots; desktop: fluxo normal. */
+export const landingHeroPanelInnerClass =
+  "max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:justify-evenly max-md:gap-2 max-md:py-0";
+
+/** Painéis com conteúdo alto (benefícios, FAQ) — scroll vertical no desktop para não cortar. */
+export const landingPanelTallDesktopInnerClass =
+  "md:!overflow-y-auto md:!justify-start md:!pt-[calc(4.5rem+env(safe-area-inset-top,0px))] md:!pb-[calc(3.25rem+env(safe-area-inset-bottom,0px))]";
+
+/** Layout compacto — painel Benefícios (mockup + título). */
+export const landingBeneficiosPanelLayoutClass =
+  "container mx-auto flex w-full max-w-4xl shrink-0 flex-col items-center py-1 md:py-2";
+
+export const landingBeneficiosPanelHeadingClass = cn(landingPanelHeadingClass, "mb-1 md:mb-1.5");
+
+export const landingBeneficiosPanelLeadClass = cn(
+  landingPanelLeadClass,
+  "mb-3 max-w-sm md:mb-4 md:max-w-xl md:text-base md:leading-snug lg:max-w-2xl",
+);
+
+/** Layout compacto — painel FAQ. */
+export const landingFaqPanelLayoutClass = "container mx-auto w-full max-w-3xl shrink-0 py-1 md:py-2";
+
+export const landingFaqPanelHeadingClass = cn(landingPanelHeadingClass, "mb-3 md:mb-4");
+
+export const landingFaqPanelListClass = "space-y-1.5 md:space-y-2";
 
 /** Links de navegação do header — claro: azul accent; escuro: branco com profundidade. */
 export const landingHeaderNavLinkClass = cn(
@@ -113,11 +147,50 @@ export const landingHeaderNavLinkClass = cn(
   "dark:font-bold dark:!text-white dark:![text-shadow:0_1px_0_rgb(255_255_255/0.15),0_1px_3px_rgb(0_0_0/0.5),0_2px_10px_rgb(0_0_0/0.28)]",
 );
 
-/** Layout com card centralizado abaixo do título (mobile). */
+/** Painel Antes (4) — espaçamento uniforme título · subtítulo · card (altura natural p/ scroll). */
+export const landingAntesPanelLayoutClass =
+  "container mx-auto flex max-w-lg shrink-0 flex-col gap-5 md:max-w-xl md:gap-6";
+
+export const landingAntesPanelHeadingClass = cn(landingPanelHeadingClass, "mb-0");
+
+export const landingAntesPanelLeadClass = cn(landingPanelLeadClass, "mb-0");
+
+/** Painel Depois (5) — mais espaço título→subtítulo; subtítulo→card inalterado. */
+export const landingDepoisPanelHeadingBlockClass =
+  "max-md:-mb-6 md:-mb-4";
+
+export const landingDepoisPanelHeadingClass = cn(
+  landingPanelHeadingClass,
+  "mb-0 max-md:pb-6 md:pb-4",
+);
+
+export const landingDepoisPanelLeadClass = cn(landingPanelLeadClass, "mb-5 max-md:mb-5 md:mb-8");
+
+/** Layout com card centralizado abaixo do título (mobile) — painel Depois. */
 export const landingPanelCardBelowHeadingLayoutClass =
   "flex min-h-[calc(100dvh-14rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex-col md:min-h-0";
 export const landingMobileNavButtonClass =
   "pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/80 bg-background/90 text-primary shadow-[var(--shadow-elevation-2)] backdrop-blur-md dark:border-white/15 dark:bg-card/90 dark:text-white";
+
+/** FAQ — card branco no dark; resposta em azul accent (claro e escuro). */
+export const landingFaqItemShellClass = cn(
+  "group rounded-xl border border-border bg-muted px-4 py-3",
+  "dark:bg-white dark:border-[#e2e8f0]",
+);
+
+export const landingFaqQuestionClass = cn(
+  "cursor-pointer list-none font-semibold text-foreground outline-none marker:content-none [&::-webkit-details-marker]:hidden",
+  "dark:text-[#0f172a]",
+);
+
+export const landingFaqChevronClass =
+  "text-muted-foreground transition group-open:rotate-180 dark:text-[#64748b]";
+
+export const landingFaqAnswerClass = cn(
+  "mt-3 border-t border-border pt-3 text-sm leading-relaxed",
+  landingPanelMobileLeadAccentClass,
+  "dark:border-[#e2e8f0] dark:font-bold dark:text-[#2563eb] dark:[text-shadow:none]",
+);
 
 /** Contorno dos mockups de dispositivo — claro: azul escuro; escuro: branco. */
 export const landingDeviceMockupBorderClass =

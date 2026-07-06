@@ -125,22 +125,25 @@ async function collectForQuery(
 }
 
 /**
- * Orquestra buscas para até 2 queries anonimizadas.
+ * Orquestra buscas para queries anonimizadas (chat ou indicações).
  */
 export async function searchClinicalEvidence(
   searchQueries: string[],
+  options?: { maxQueries?: number; maxCitations?: number },
 ): Promise<ClinicalChatCitation[]> {
   if (!isClinicalEvidenceSearchAvailable() || searchQueries.length === 0) {
     return [];
   }
 
+  const maxQueries = options?.maxQueries ?? MAX_QUERIES_PER_MESSAGE;
+  const maxCitations = options?.maxCitations ?? MAX_CITATIONS_COLLECT;
   const mode = getEvidenceProviderMode();
   const collected: ClinicalChatCitation[] = [];
 
-  for (const query of searchQueries.slice(0, MAX_QUERIES_PER_MESSAGE)) {
+  for (const query of searchQueries.slice(0, maxQueries)) {
     collected.push(...(await collectForQuery(mode, query)));
-    if (dedupeCitations(collected).length >= MAX_CITATIONS_COLLECT) break;
+    if (dedupeCitations(collected).length >= maxCitations) break;
   }
 
-  return dedupeCitations(collected);
+  return dedupeCitations(collected).slice(0, maxCitations);
 }

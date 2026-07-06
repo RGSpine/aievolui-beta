@@ -88,7 +88,7 @@ function softwareApplicationSchema(): JsonLd {
       "Assistente financeiro e projeção de receita",
       "Geração de documentos clínicos com IA",
       "Evolução Visual com gráficos de progresso do paciente",
-      "Chat clínico para discussão de casos",
+      "Ester — agente clínica de pesquisa por paciente",
       "Conformidade com a LGPD",
     ],
     provider: { "@id": `${SITE_URL}/#organization` },

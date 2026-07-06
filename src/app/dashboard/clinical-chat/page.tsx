@@ -11,6 +11,12 @@ import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
 import { PatientChatSidebar } from "@/components/dashboard/clinical-chat/PatientChatSidebar";
 import { PatientChatThread } from "@/components/dashboard/clinical-chat/PatientChatThread";
 import { PatientChatInput } from "@/components/dashboard/clinical-chat/PatientChatInput";
+import { EsterBrandName } from "@/components/dashboard/clinical-chat/EsterBrandName";
+import {
+  ClinicalRecommendationsPanel,
+  type ClinicalRecommendationsPayload,
+} from "@/components/dashboard/clinical-chat/ClinicalRecommendationsPanel";
+import { ClinicalRecommendationsTrigger } from "@/components/dashboard/clinical-chat/ClinicalRecommendationsTrigger";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import { ensureUniqueCitationIds } from "@/lib/clinical-chat/citations";
 import {
@@ -68,6 +74,13 @@ function ClinicalChatContent() {
   const [sessionMeta, setSessionMeta] = useState<ClinicalChatSessionMeta | null>(null);
   const [clearing, setClearing] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => !deepLinkPatientId);
+  const [recommendationsOpen, setRecommendationsOpen] = useState(false);
+  const [recommendationsLoading, setRecommendationsLoading] = useState(false);
+  const [recommendationsRefreshing, setRecommendationsRefreshing] = useState(false);
+  const [recommendations, setRecommendations] = useState<ClinicalRecommendationsPayload | null>(
+    null,
+  );
+  const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
 
   const sidebarProps = {
     patients,
@@ -132,6 +145,65 @@ function ClinicalChatContent() {
       })),
     );
   }, []);
+
+  const loadRecommendations = useCallback(
+    async (options?: { refresh?: boolean; showErrors?: boolean }) => {
+      const refresh = options?.refresh ?? false;
+      const showErrors = options?.showErrors ?? true;
+
+      if (refresh) {
+        setRecommendationsRefreshing(true);
+      } else {
+        setRecommendationsLoading(true);
+      }
+      if (showErrors) {
+        setRecommendationsError(null);
+      }
+
+      try {
+        const url = refresh
+          ? "/api/clinical-chat/recommendations?refresh=true"
+          : "/api/clinical-chat/recommendations";
+        const res = await fetch(url);
+        const data = (await res.json()) as {
+          success?: boolean;
+          error?: string;
+          recommendations?: ClinicalRecommendationsPayload;
+        };
+
+        if (!res.ok || !data.success || !data.recommendations) {
+          setRecommendations(null);
+          if (showErrors) {
+            setRecommendationsError(data.error ?? "Não foi possível carregar indicações.");
+          }
+          return;
+        }
+
+        setRecommendations(data.recommendations);
+        setRecommendationsError(null);
+      } catch {
+        setRecommendations(null);
+        if (showErrors) {
+          setRecommendationsError("Erro de rede ao carregar indicações.");
+        }
+      } finally {
+        setRecommendationsLoading(false);
+        setRecommendationsRefreshing(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (allowed) void loadRecommendations({ showErrors: false });
+  }, [allowed, loadRecommendations]);
+
+  const handleOpenRecommendations = useCallback(() => {
+    setRecommendationsOpen(true);
+    if (!recommendations && !recommendationsLoading) {
+      void loadRecommendations({ showErrors: true });
+    }
+  }, [loadRecommendations, recommendations, recommendationsLoading]);
 
   useEffect(() => {
     if (deepLinkHandled.current || !allowed || patientsLoading || !deepLinkPatientId) {
@@ -299,6 +371,16 @@ function ClinicalChatContent() {
 
   return (
     <div className="relative flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col overflow-hidden bg-muted/80 text-foreground  md:flex-row">
+        <ClinicalRecommendationsPanel
+          open={recommendationsOpen}
+          onClose={() => setRecommendationsOpen(false)}
+          loading={recommendationsLoading}
+          refreshing={recommendationsRefreshing}
+          data={recommendations}
+          error={recommendationsError}
+          onRefresh={() => void loadRecommendations({ refresh: true, showErrors: true })}
+        />
+
         {/* Desktop: coluna fixa */}
         <div className="hidden h-full min-h-0 shrink-0 md:flex md:w-72 lg:w-80">
           <PatientChatSidebar {...sidebarProps} onSelectPatient={handleSelectPatient} />
@@ -339,9 +421,19 @@ function ClinicalChatContent() {
           </>
         ) : null}
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <ClinicalRecommendationsTrigger
+            variant="floating"
+            className="absolute right-4 top-3 z-20"
+            onClick={handleOpenRecommendations}
+          />
           {!selectedPatientId ? (
-            <div className="flex flex-1 flex-col items-center justify-center bg-gradient-to-b from-card via-muted/50 to-card px-6 text-center dark:from-background dark:via-card/50 dark:to-background">
+            <div className="relative flex flex-1 flex-col items-center justify-center bg-gradient-to-b from-card via-muted/50 to-card px-6 text-center dark:from-background dark:via-card/50 dark:to-background">
+              <ClinicalRecommendationsTrigger
+                variant="header"
+                className="absolute right-4 top-4 md:hidden"
+                onClick={handleOpenRecommendations}
+              />
               <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-clinical to-success shadow-lg shadow-clinical/25">
                 <MessagesSquare className="h-8 w-8" aria-hidden />
               </div>
@@ -349,8 +441,9 @@ function ClinicalChatContent() {
                 Por onde começamos?
               </p>
               <p className="mt-4 max-w-md text-base font-semibold leading-relaxed text-foreground/90 dark:text-foreground/90">
-                Selecione um paciente na lista para conversar sobre o caso com base nas
-                evoluções, com referências quando relevante.
+                Selecione um paciente na lista para conversar com a{" "}
+                <EsterBrandName className="text-base" /> sobre o caso com base nas evoluções, com
+                referências quando relevante.
               </p>
               <Button
                 type="button"
@@ -373,6 +466,7 @@ function ClinicalChatContent() {
                 messages={messages}
                 thinking={sending}
                 onOpenPatients={() => setSidebarOpen(true)}
+                onOpenRecommendations={handleOpenRecommendations}
                 onNewConversation={handleNewConversation}
                 clearing={clearing}
               />

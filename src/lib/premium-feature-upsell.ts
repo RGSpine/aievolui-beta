@@ -1,3 +1,5 @@
+import { ESTER_AGENT_NAME, ESTER_UPSELL_DESCRIPTION } from "@/lib/clinical-chat/ester-branding";
+
 export type PremiumFeatureId =
   | "clinical-chat"
   | "voice-agenda"
@@ -20,9 +22,8 @@ export type PremiumFeatureDef = {
 export const PREMIUM_FEATURES: Record<PremiumFeatureId, PremiumFeatureDef> = {
   "clinical-chat": {
     requiredPlan: "PREMIUM",
-    title: "Chat clínico",
-    description:
-      "Converse com IA sobre cada paciente usando evoluções, resumo clínico e exames da pasta.",
+    title: ESTER_AGENT_NAME,
+    description: ESTER_UPSELL_DESCRIPTION,
   },
   "voice-agenda": {
     requiredPlan: "PROFISSIONAL",

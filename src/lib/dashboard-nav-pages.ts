@@ -1,3 +1,9 @@
+import {
+  ESTER_AGENT_NAME,
+  ESTER_FEATURE_TITLE,
+  ESTER_NAV_DESCRIPTION,
+} from "@/lib/clinical-chat/ester-branding";
+
 /**
  * Rotas exibidas no menu rápido (ícone ☰) em todas as páginas do dashboard,
  * exceto na raiz `/dashboard` — ver `DashboardSubnavChrome`.
@@ -28,6 +34,8 @@ export type DashboardNavIcon =
 export type DashboardNavPageDef = {
   href: string;
   title: string;
+  /** Título longo na barra superior; se omitido, usa `title`. */
+  headerTitle?: string;
   description: string;
   icon: DashboardNavIcon;
 };
@@ -63,8 +71,9 @@ export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
   },
   {
     href: "/dashboard/clinical-chat",
-    title: "Chat clínico",
-    description: "Converse sobre o caso de cada paciente com IA",
+    title: ESTER_AGENT_NAME,
+    headerTitle: ESTER_FEATURE_TITLE,
+    description: ESTER_NAV_DESCRIPTION,
     icon: "bot",
   },
   {
@@ -132,5 +141,9 @@ export function isDashboardNavPageActive(pathname: string, item: DashboardNavPag
 /** Título da secção ativa para o chrome do dashboard (barra superior). */
 export function getDashboardNavPageTitle(pathname: string): string {
   const match = DASHBOARD_NAV_PAGES.find((item) => isDashboardNavPageActive(pathname, item));
-  return match?.title ?? DASHBOARD_HOME_TITLE;
+  return match?.headerTitle ?? match?.title ?? DASHBOARD_HOME_TITLE;
+}
+
+export function isEsterClinicalChatPath(pathname: string): boolean {
+  return pathname === "/dashboard/clinical-chat";
 }

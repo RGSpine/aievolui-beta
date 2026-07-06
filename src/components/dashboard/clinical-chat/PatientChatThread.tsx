@@ -8,6 +8,8 @@ import type { ClinicalChatMessageItem } from "@/app/actions/clinical-chat";
 import { ChatCitationsList } from "@/components/dashboard/clinical-chat/ChatCitationsList";
 import { ChatAssistantMarkdown } from "@/components/dashboard/clinical-chat/ChatAssistantMarkdown";
 import { ChatTypingIndicator } from "@/components/dashboard/clinical-chat/ChatTypingIndicator";
+import { EsterBrandName } from "@/components/dashboard/clinical-chat/EsterBrandName";
+import { ClinicalRecommendationsTrigger } from "@/components/dashboard/clinical-chat/ClinicalRecommendationsTrigger";
 
 type PatientChatThreadProps = {
   patientName: string;
@@ -15,6 +17,7 @@ type PatientChatThreadProps = {
   messages: ClinicalChatMessageItem[];
   thinking?: boolean;
   onOpenPatients?: () => void;
+  onOpenRecommendations?: () => void;
   onNewConversation?: () => void;
   clearing?: boolean;
 };
@@ -39,6 +42,7 @@ export function PatientChatThread({
   messages,
   thinking = false,
   onOpenPatients,
+  onOpenRecommendations,
   onNewConversation,
   clearing = false,
 }: PatientChatThreadProps) {
@@ -63,6 +67,12 @@ export function PatientChatThread({
             >
               <Users className="h-4 w-4" />
             </Button>
+          ) : null}
+          {onOpenRecommendations ? (
+            <ClinicalRecommendationsTrigger
+              variant="header"
+              onClick={onOpenRecommendations}
+            />
           ) : null}
           <div
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-clinical to-accent text-sm font-bold text-clinical-foreground shadow-sm"
@@ -107,8 +117,8 @@ export function PatientChatThread({
               Por onde começamos?
             </p>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Pergunte sobre o histórico, a evolução do caso ou o que diz a evidência científica.
-              A IA cruza o prontuário com referências quando relevante.
+              Pergunte à <EsterBrandName className="text-sm" /> sobre o histórico, a evolução do caso ou o
+              que diz a evidência científica. Ela cruza o prontuário com referências quando relevante.
             </p>
           </div>
         ) : (
@@ -148,7 +158,12 @@ export function PatientChatThread({
                         {m.content}
                       </p>
                     ) : (
-                      <ChatAssistantMarkdown content={m.content} />
+                      <>
+                        <div className="mb-2 flex items-center gap-1.5 border-b border-border/60 pb-2">
+                          <EsterBrandName className="text-xs" />
+                        </div>
+                        <ChatAssistantMarkdown content={m.content} />
+                      </>
                     )}
                     {!isUser && m.citations && m.citations.length > 0 ? (
                       <ChatCitationsList citations={m.citations} />
@@ -175,6 +190,9 @@ export function PatientChatThread({
                   <Bot className="h-4 w-4 animate-pulse text-clinical-foreground" />
                 </div>
                 <div className="rounded-2xl rounded-tl-md border border-clinical/30 bg-card px-4 py-3.5 shadow-[var(--shadow-elevation-1)]">
+                  <div className="mb-2 flex items-center gap-1.5 border-b border-border/60 pb-2">
+                    <EsterBrandName className="text-xs" />
+                  </div>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <ChatTypingIndicator />
                     Analisando prontuário e buscando evidências…

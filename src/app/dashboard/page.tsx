@@ -16,6 +16,8 @@ import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/rec
 import { PlanUsageNearLimitBanner } from "@/components/dashboard/PlanUsageNearLimitBanner";
 import { DashboardHubStagger } from "@/components/dashboard/DashboardHubStagger";
 import { DASHBOARD_HOME_TITLE } from "@/lib/dashboard-nav-pages";
+import { EsterFeatureTitle } from "@/components/dashboard/clinical-chat/EsterFeatureTitle";
+import { ESTER_NAV_DESCRIPTION } from "@/lib/clinical-chat/ester-branding";
 import { getPlanUsageWarnings, type PlanUsageMetrics } from "@/lib/plan-usage-banner";
 
 function DashboardContent() {
@@ -396,18 +398,18 @@ function DashboardContent() {
 
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
-              <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                <Bot className="w-5 h-5 text-success dark:text-success" />
-                Chat clínico
+              <CardTitle className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-foreground">
+                <Bot className="w-5 h-5 shrink-0 text-primary" />
+                <EsterFeatureTitle variant="feature" />
               </CardTitle>
               <CardDescription className="text-muted-foreground">
-                Converse com IA sobre cada paciente usando evoluções, resumo e exames da pasta
+                {ESTER_NAV_DESCRIPTION}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <Link href="/dashboard/clinical-chat">
                 <Button className="w-full bg-primary hover:bg-primary/90">
-                  Abrir chat
+                  Conversar com a assistente
                 </Button>
               </Link>
             </CardContent>

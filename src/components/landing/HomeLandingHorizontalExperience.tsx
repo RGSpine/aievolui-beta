@@ -6,10 +6,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
-  Brain,
   CheckCircle2,
-  FileText,
-  Mic,
   Shield,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,19 +24,31 @@ import {
   HOME_LANDING_PANELS,
 } from "@/components/landing/home-landing-panels";
 import { LandingBeneficiosPanel } from "@/components/landing/LandingBeneficiosPanel";
+import { LandingComoFuncionaPanel } from "@/components/landing/LandingComoFuncionaPanel";
 import {
   landingPanelHeadingClass,
   landingPanelLeadClass,
-  landingPanelCardLightInDarkShellClass,
+  landingPanelTallDesktopInnerClass,
+  landingFaqPanelLayoutClass,
+  landingFaqPanelHeadingClass,
+  landingFaqPanelListClass,
   landingPanelAntesDepoisCardShellClass,
-  landingPanelCardLightInDarkTitleClass,
-  landingPanelCardLightInDarkTextClass,
   landingPanelAntesCardLabelClass,
   landingPanelAntesCardMutedTextClass,
   landingPanelDepoisCardAccentLabelClass,
   landingPanelDepoisCardAccentListTextClass,
   landingPanelCardBelowHeadingLayoutClass,
   landingHeaderNavLinkClass,
+  landingAntesPanelLayoutClass,
+  landingAntesPanelHeadingClass,
+  landingAntesPanelLeadClass,
+  landingDepoisPanelHeadingClass,
+  landingDepoisPanelHeadingBlockClass,
+  landingDepoisPanelLeadClass,
+  landingFaqItemShellClass,
+  landingFaqQuestionClass,
+  landingFaqChevronClass,
+  landingFaqAnswerClass,
 } from "@/components/landing/landing-panel-styles";
 
 function PanelNavButton({
@@ -142,6 +151,7 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
       <LandingSlide
         panelId="inicio"
         surfaceClassName="bg-gradient-to-b from-muted via-primary/10 to-background dark:from-background dark:via-primary/20 dark:to-background"
+        innerClassName="max-md:!pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] max-md:[&_.landing-panel-content]:flex max-md:[&_.landing-panel-content]:min-h-0 max-md:[&_.landing-panel-content]:flex-1 max-md:[&_.landing-panel-content]:flex-col md:!pt-[calc(4.75rem+env(safe-area-inset-top,0px))] md:!pb-[calc(3.75rem+env(safe-area-inset-bottom,0px))]"
         disableMotion
       >
         {hero}
@@ -150,6 +160,7 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
       <LandingSlide
         panelId="beneficios"
         surfaceClassName="border-y border-border bg-card"
+        innerClassName={landingPanelTallDesktopInnerClass}
       >
         <LandingBeneficiosPanel />
       </LandingSlide>
@@ -158,57 +169,13 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
         panelId="como-funciona"
         surfaceClassName="bg-muted dark:bg-background"
       >
-        <div className="container mx-auto max-w-6xl">
-          <h2 className={landingPanelHeadingClass}>Simples assim</h2>
-          <p className={landingPanelLeadClass}>
-            Três passos para manter o processo clínico organizado e pronto para revisão.
-          </p>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3 md:gap-6">
-            {(
-              [
-                {
-                  icon: Mic,
-                  title: "1. Capture",
-                  text: "Registre o atendimento — áudio, texto ou anexos — com fluxo guiado no app.",
-                },
-                {
-                  icon: Brain,
-                  title: "2. A plataforma organiza",
-                  text: "IA e automações estruturam evoluções, agenda e documentos para você validar.",
-                },
-                {
-                  icon: FileText,
-                  title: "3. Pronto para seguir",
-                  text: "Histórico clínico alinhado ao consultório — você mantém o controle final.",
-                },
-              ] as const
-            ).map(({ icon: Icon, title, text }) => (
-              <Card
-                key={title}
-                className={cn(
-                  "border-border bg-card transition-all hover:border-primary hover:shadow-[var(--shadow-elevation-2)]",
-                  landingPanelCardLightInDarkShellClass,
-                )}
-              >
-                <CardContent className="pt-5 text-center md:pt-6">
-                  <div className="mb-3 flex justify-center md:mb-4">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/20 md:h-16 md:w-16">
-                      <Icon className="h-6 w-6 text-primary md:h-8 md:w-8" />
-                    </div>
-                  </div>
-                  <h3 className={landingPanelCardLightInDarkTitleClass}>{title}</h3>
-                  <p className={landingPanelCardLightInDarkTextClass}>{text}</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
+        <LandingComoFuncionaPanel />
       </LandingSlide>
 
       <LandingSlide panelId="antes" surfaceClassName="bg-muted dark:bg-background">
-        <div className="container mx-auto max-w-lg md:max-w-xl">
-          <h2 className={landingPanelHeadingClass}>Do improviso ao padrão clínico</h2>
-          <p className={landingPanelLeadClass}>
+        <div className={landingAntesPanelLayoutClass}>
+          <h2 className={landingAntesPanelHeadingClass}>Do improviso ao padrão clínico</h2>
+          <p className={landingAntesPanelLeadClass}>
             A ideia não é substituir o profissional — é automatizar o que cansa e liberar tempo para
             o cuidado.
           </p>
@@ -244,11 +211,13 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
             landingPanelCardBelowHeadingLayoutClass,
           )}
         >
-          <h2 className={landingPanelHeadingClass}>Do improviso ao padrão clínico</h2>
-          <p className={landingPanelLeadClass}>
-            A ideia não é substituir o profissional — é automatizar o que cansa e liberar tempo para
-            o cuidado.
-          </p>
+          <div className={landingDepoisPanelHeadingBlockClass}>
+            <h2 className={landingDepoisPanelHeadingClass}>Do improviso ao padrão clínico</h2>
+            <p className={landingDepoisPanelLeadClass}>
+              A ideia não é substituir o profissional — é automatizar o que cansa e liberar tempo para
+              o cuidado.
+            </p>
+          </div>
           <div className="flex flex-1 flex-col justify-center max-md:py-2 md:flex-none">
             <Card
               className={cn(
@@ -336,24 +305,25 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
         </div>
       </LandingSlide>
 
-      <LandingSlide panelId="faq" surfaceClassName="bg-card">
-        <div className="container mx-auto max-w-3xl">
-          <h2 className={cn(landingPanelHeadingClass, "mb-5 md:mb-8")}>Dúvidas frequentes</h2>
-          <div className="space-y-2">
+      <LandingSlide
+        panelId="faq"
+        surfaceClassName="bg-card"
+        innerClassName={landingPanelTallDesktopInnerClass}
+      >
+        <div className={landingFaqPanelLayoutClass}>
+          <h2 className={landingFaqPanelHeadingClass}>Dúvidas frequentes</h2>
+          <div className={landingFaqPanelListClass}>
             {LANDING_FAQ.map((item) => (
-              <details
-                key={item.q}
-                className="group rounded-xl border border-border bg-muted px-4 py-3 dark:bg-background"
-              >
-                <summary className="cursor-pointer list-none font-semibold text-foreground outline-none marker:content-none [&::-webkit-details-marker]:hidden">
+              <details key={item.q} className={landingFaqItemShellClass}>
+                <summary className={landingFaqQuestionClass}>
                   <span className="flex items-center justify-between gap-2">
                     {item.q}
-                    <span className="text-muted-foreground transition group-open:rotate-180">▼</span>
+                    <span className={landingFaqChevronClass} aria-hidden>
+                      ▼
+                    </span>
                   </span>
                 </summary>
-                <p className="mt-3 border-t border-border pt-3 text-sm text-muted-foreground">
-                  {item.a}
-                </p>
+                <p className={landingFaqAnswerClass}>{item.a}</p>
               </details>
             ))}
           </div>

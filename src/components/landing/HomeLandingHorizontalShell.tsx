@@ -147,15 +147,6 @@ export function HomeLandingHorizontalShell({
   }, [updateActiveIndex]);
 
   useEffect(() => {
-    document.documentElement.classList.add("overflow-hidden");
-    document.body.classList.add("overflow-hidden");
-    return () => {
-      document.documentElement.classList.remove("overflow-hidden");
-      document.body.classList.remove("overflow-hidden");
-    };
-  }, []);
-
-  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "ArrowRight") {
         event.preventDefault();
@@ -190,7 +181,7 @@ export function HomeLandingHorizontalShell({
 
       <div
         ref={scrollRef}
-        className="flex h-dvh w-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex h-dvh w-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&>[data-landing-panel]]:min-w-full [&>[data-landing-panel]]:flex-[0_0_100%] [&::-webkit-scrollbar]:hidden"
         role="region"
         aria-roledescription="carrossel"
         aria-label="Apresentação da AI.Evolui"
@@ -212,18 +203,13 @@ export function HomeLandingHorizontalShell({
         />
       </div>
 
-      {/* Dots + hint — painel inicial: hint acima dos dots para não sobrepor botões */}
+      {/* Dots — painel inicial sem hint textual (libera espaço para os botões) */}
       <div className="pointer-events-none absolute inset-x-0 bottom-3 z-40 flex flex-col items-center gap-1.5 safe-area-pb md:bottom-5 md:gap-2">
-        <p
-          className={cn(
-            "text-center text-xs font-medium text-muted-foreground md:hidden",
-            activeIndex === 0 && "max-w-[14rem] leading-snug",
-          )}
-        >
-          {activeIndex === 0
-            ? "Role para ver todos os botões"
-            : "Role para ver todo o conteúdo"}
-        </p>
+        {activeIndex > 0 ? (
+          <p className="text-center text-xs font-medium text-muted-foreground md:hidden">
+            Role para ver todo o conteúdo
+          </p>
+        ) : null}
         <div
           className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/80 bg-background/90 px-3 py-2 shadow-[var(--shadow-elevation-2)] backdrop-blur-md"
           role="tablist"

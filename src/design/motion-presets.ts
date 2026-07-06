@@ -106,6 +106,26 @@ export const landingSlideItemVariants: Variants = {
   visible: { opacity: 1, y: 0, transition: clinicalPanelTransition },
 };
 
+/** Reveal no scroll vertical do painel (mobile) — esmaecido + leve blur até entrar na viewport. */
+export const landingScrollRevealVariants: Variants = {
+  hidden: {
+    opacity: 0.38,
+    y: 18,
+    filter: "blur(5px)",
+  },
+  visible: {
+    opacity: 1,
+    y: 0,
+    filter: "blur(0px)",
+    transition: clinicalPanelTransition,
+  },
+};
+
+export const landingScrollRevealReducedVariants: Variants = {
+  hidden: { opacity: 0.55 },
+  visible: { opacity: 1, transition: clinicalPanelTransition },
+};
+
 // ─── Motion 3D (Clinical Calm) — ver .cursor/skills/motion-3d/SKILL.md ───
 
 /** Perspectiva padrão — profundidade sutil, não “arcade”. */

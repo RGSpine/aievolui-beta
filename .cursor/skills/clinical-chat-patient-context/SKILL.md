@@ -1,18 +1,18 @@
 ---
 name: clinical-chat-patient-context
 description: >-
-  Chat clínico PRO por paciente: montagem de contexto interno (ficha, resumo,
+  Ester — agente clínica de pesquisa PRO por paciente: montagem de contexto interno (ficha, resumo,
   tópicos, métricas, pasta de exames, evoluções, histórico), agenda/financeiro
   sob demanda por termos explícitos do profissional, busca de evidência externa
   (PubMed/Perplexity híbrido), cota mensal e resposta Gemini Pro.
   Usar ao editar src/lib/clinical-chat/*, src/app/api/clinical-chat/route.ts,
   src/app/actions/clinical-chat.ts, UI em src/app/dashboard/clinical-chat/ ou
   limites em plan-limits.ts / evidence-quota.ts.
-  Gatilhos: chat clínico, patient clinical chat, contexto do paciente no chat,
+  Gatilhos: Ester, chat clínico, patient clinical chat, contexto do paciente no chat,
   agenda no chat, pagamento paciente chat, sessões pendentes, buildPatientContextForChat.
 ---
 
-# Chat clínico — contexto do paciente e evidência
+# Ester — agente clínica de pesquisa (contexto do paciente e evidência)
 
 ## Objetivo
 
@@ -26,6 +26,7 @@ Documentar o fluxo **pergunta do profissional → contexto interno + evidência 
   -> thread: getClinicalChatSession
   -> ?patientId=<uuid> abre o chat do paciente (ex.: ficha /dashboard/patients/[id])
   -> POST /api/clinical-chat (texto ou áudio)
+  -> GET /api/clinical-chat/recommendations (Indicações proativas — ver skill clinical-chat-recommendations)
 
 [API] route.ts
   -> auth + CLINICAL_CHAT_RATE_LIMIT (8/min)

@@ -98,7 +98,7 @@ Profissional de saúde brasileiro (médico, dentista, fisioterapeuta, psicólogo
 | Densidade | OK | Cards com elevação leve |
 | Tokens | OK | Migrado em 2026-06-28 |
 
-### `/dashboard/clinical-chat`
+### `/dashboard/clinical-chat` (Ester — agente clínica de pesquisa)
 
 | Critério | Status | Ação |
 |----------|--------|------|
