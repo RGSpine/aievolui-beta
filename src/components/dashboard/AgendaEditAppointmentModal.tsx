@@ -9,11 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { updateAppointment } from "@/app/actions/appointment";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
-import type {
-  AppointmentCareSettingValue,
-  AppointmentVisitKindValue,
-} from "@/lib/appointment-fields-schema";
 import { ClinicalCalmModal } from "@/components/ui/ClinicalCalmModal";
+import { AGENDA_MODAL_Z_INDEX_CLASS } from "@/components/dashboard/agenda/AgendaToolsToolbar";
+import { AgendaAppointmentQuickActions } from "@/components/dashboard/agenda/AgendaAppointmentQuickActions";
+import type { AgendaCalendarAppointment } from "@/lib/agenda/schedule-x-mappers";
 import { cn } from "@/lib/utils";
 import {
   AgendaAppointmentMetaFields,
@@ -22,21 +21,7 @@ import {
   type AppointmentMetaFormState,
 } from "@/components/dashboard/AgendaAppointmentMetaFields";
 
-export type AgendaEditAppointmentTarget = {
-  id: string;
-  patientId: string;
-  patientName: string;
-  startAt: Date;
-  endAt: Date;
-  status: "SCHEDULED" | "COMPLETED" | "CANCELLED";
-  visitKind: AppointmentVisitKindValue;
-  careSetting: AppointmentCareSettingValue;
-  priceCents: number | null;
-  notes: string | null;
-  patientServiceSessionId: string | null;
-  professionalServiceId: string | null;
-  serviceName: string | null;
-};
+export type AgendaEditAppointmentTarget = AgendaCalendarAppointment;
 
 type PatientOption = { id: string; name: string };
 
@@ -45,11 +30,17 @@ type Props = {
   appointment: AgendaEditAppointmentTarget | null;
   patients: PatientOption[];
   outlineBtnClass?: string;
+  canUseConfirmationColors: boolean;
+  statusUpdatingId: string | null;
+  onStatusChangeStart: (id: string) => void;
+  onStatusChangeEnd: () => void;
+  onChanged: () => void | Promise<void>;
   onClose: () => void;
   onSaved: (startAt?: Date) => void;
 };
 
 const TZ = DEFAULT_SCHEDULE_TIMEZONE;
+const EDIT_FORM_ID = "agenda-edit-appointment-form";
 
 const DEFAULT_META: AppointmentMetaFormState = {
   visitKind: "UNIQUE_CONSULTATION",
@@ -73,6 +64,11 @@ export function AgendaEditAppointmentModal({
   appointment,
   patients,
   outlineBtnClass,
+  canUseConfirmationColors,
+  statusUpdatingId,
+  onStatusChangeStart,
+  onStatusChangeEnd,
+  onChanged,
   onClose,
   onSaved,
 }: Props) {
@@ -110,6 +106,7 @@ export function AgendaEditAppointmentModal({
   if (!appointment) return null;
 
   const effectivePatientId = linkMode === "existing" ? patientId : appointment.patientId;
+  const canSave = !saving && !(linkMode === "rename" && patientName.trim().length < 2);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -164,21 +161,68 @@ export function AgendaEditAppointmentModal({
       open={open}
       onClose={onClose}
       labelledBy="edit-appointment-title"
-      className="max-w-md max-h-[90vh] overflow-y-auto p-5"
+      className="flex max-h-[90vh] max-w-md flex-col overflow-hidden p-0"
+      zIndexClass={AGENDA_MODAL_Z_INDEX_CLASS}
     >
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
+      <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-card px-5 pb-3 pt-5 shadow-[var(--shadow-elevation-1)]">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="min-w-0 pr-2">
             <h2 id="edit-appointment-title" className="text-lg font-semibold">
-              Editar marcação
+              Marcação
             </h2>
-            <p className="text-sm text-muted-foreground">Corrija dados se a IA interpretou mal.</p>
+            <p className="text-sm text-muted-foreground">
+              Confirme, realize ou edite dados da marcação.
+            </p>
           </div>
           <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onClose}>
             <X className="h-4 w-4" aria-hidden />
           </Button>
         </div>
 
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className={cn("flex-1", outlineBtnClass)}
+            onClick={onClose}
+            disabled={saving}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form={EDIT_FORM_ID}
+            className="flex-1"
+            disabled={!canSave}
+          >
+            {saving ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Salvando…
+              </>
+            ) : (
+              "Salvar"
+            )}
+          </Button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
+        <AgendaAppointmentQuickActions
+          item={appointment}
+          canUseConfirmationColors={canUseConfirmationColors}
+          statusUpdatingId={statusUpdatingId}
+          onStatusChangeStart={onStatusChangeStart}
+          onStatusChangeEnd={onStatusChangeEnd}
+          onChanged={onChanged}
+          onDeleted={onClose}
+        />
+
+        <div className="my-4 border-t border-border" />
+
+        <h3 className="mb-3 text-sm font-semibold">Editar dados</h3>
+
+        <form id={EDIT_FORM_ID} onSubmit={(e) => void handleSave(e)} className="space-y-4">
           <div className="space-y-2">
             <Label>Paciente</Label>
             <div className="grid grid-cols-2 gap-2">
@@ -212,7 +256,7 @@ export function AgendaEditAppointmentModal({
               <select
                 value={patientId}
                 onChange={(e) => setPatientId(e.target.value)}
-                className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+                className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
               >
                 {patients.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -264,27 +308,8 @@ export function AgendaEditAppointmentModal({
               onChange={(e) => setDurationMinutes(e.target.value)}
             />
           </div>
-
-          <div className="flex gap-2 pt-1">
-            <Button type="button" variant="outline" className={cn("flex-1", outlineBtnClass)} onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              className="flex-1"
-              disabled={saving || (linkMode === "rename" && patientName.trim().length < 2)}
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Salvando…
-                </>
-              ) : (
-                "Guardar"
-              )}
-            </Button>
-          </div>
         </form>
+      </div>
     </ClinicalCalmModal>
   );
 }

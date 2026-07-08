@@ -22,7 +22,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
       authorization: {
         params: {
           scope:
-            "openid email profile https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar.events",
+            "openid email profile https://www.googleapis.com/auth/calendar.events",
           access_type: "offline",
           prompt: "consent",
         },
@@ -93,7 +93,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         token.sub = user.id;
       }
 
-      // Persistir access_token do Google no token JWT para uso posterior (upload no Drive)
+      // Persistir access_token do Google no token JWT (Calendar API)
       if (account?.provider === "google" && account.access_token) {
         token.accessToken = account.access_token;
       }
@@ -145,7 +145,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
     // ESTRATÉGIA OTIMIZADA: Usar dados do token (já buscados no jwt callback)
     // Evita consulta duplicada ao banco, prevenindo timeout
     async session({ session, token }) {
-      // Passar accessToken do Google para a sessão (necessário para upload no Drive)
+      // Passar accessToken do Google para a sessão (Calendar API)
       if (token.accessToken && typeof token.accessToken === 'string') {
         session.accessToken = token.accessToken;
       }

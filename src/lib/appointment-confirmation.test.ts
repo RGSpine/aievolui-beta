@@ -24,14 +24,14 @@ test("resolveConfirmationStatusFromGuess aceita confirmado explícito", () => {
   );
 });
 
-test("appointmentCardSurfaceClasses amarelo e verde só com feature ligada", () => {
+test("appointmentCardSurfaceClasses usa tokens warning/success só com feature ligada", () => {
   assert.match(
     appointmentCardSurfaceClasses(AppointmentConfirmationStatus.PENDING_CONFIRMATION, true),
-    /yellow/,
+    /warning/,
   );
   assert.match(
     appointmentCardSurfaceClasses(AppointmentConfirmationStatus.CONFIRMED, true),
-    /green/,
+    /success/,
   );
-  assert.match(appointmentCardSurfaceClasses(AppointmentConfirmationStatus.CONFIRMED, false), /slate/);
+  assert.match(appointmentCardSurfaceClasses(AppointmentConfirmationStatus.CONFIRMED, false), /muted/);
 });

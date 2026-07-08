@@ -84,7 +84,6 @@ import {
 } from "@/lib/evolution-upload-toast";
 import { formatAudioLimitPhraseFromSeconds } from "@/lib/plan-limits";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
-// import { uploadPDFToDrive } from "@/app/actions/drive"; // Removido: integração com Google Drive desabilitada
 // import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
 
 type AppState = "initial" | "recording" | "processing" | "review";

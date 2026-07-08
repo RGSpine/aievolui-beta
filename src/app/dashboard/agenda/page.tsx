@@ -1,58 +1,45 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import "temporal-polyfill/global";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateTime } from "luxon";
-import { CalendarDays, Calendar, ChevronLeft, ChevronRight, Loader2, Wallet } from "lucide-react";
+// `.../global` instala o Temporal em runtime mas não declara o namespace de tipo,
+// por isso importamos o tipo explicitamente aqui.
+import type { Temporal } from "temporal-polyfill";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import {
-  listAppointmentPatients,
-  listAppointmentsInRange,
-} from "@/app/actions/appointment";
+import { useDashboardSidebar } from "@/components/dashboard/DashboardSidebarProvider";
+import { listAppointmentPatients, listAppointmentsInRange } from "@/app/actions/appointment";
 import {
   DEFAULT_SCHEDULE_TIMEZONE,
   resolveAppointmentWindow,
 } from "@/lib/schedule-temporal-parse";
-import { getBrazilNationalHolidayName } from "@/lib/brazil-national-holidays";
-import { cn } from "@/lib/utils";
+import { getMyPlanLimits } from "@/app/actions/billing";
+import type { PlanType } from "@/lib/plan-limits";
+import { effectivePlanForFeatures, maxAudioSecondsFromLimit } from "@/lib/plan-limits";
+import { buildAgendaFinanceProjection } from "@/lib/agenda-finance-projection";
+import { AppointmentStatus, AppointmentVisitKind } from "@prisma/client";
 import { AgendaEditAppointmentModal } from "@/components/dashboard/AgendaEditAppointmentModal";
 import {
-  AgendaAppointmentMetaFields,
   parsePriceReaisToCents,
   type AppointmentMetaFormState,
 } from "@/components/dashboard/AgendaAppointmentMetaFields";
+import type {
+  AgendaCalendarAppointment,
+  ScheduleXDateRange,
+} from "@/lib/agenda/schedule-x-mappers";
+import { agendaTopOutlineBtnClass } from "@/components/dashboard/agenda-card-actions";
+import { ClinicalCalmModal } from "@/components/ui/ClinicalCalmModal";
+import { AgendaCalendarProvider } from "@/components/dashboard/agenda/AgendaCalendarContext";
+import { AgendaScheduleXView } from "@/components/dashboard/agenda/AgendaScheduleXView";
+import { AgendaManualBookingForm } from "@/components/dashboard/agenda/AgendaManualBookingForm";
 import {
-  AgendaWeekAppointmentCard,
-  type AgendaWeekAppointmentItem,
-} from "@/components/dashboard/AgendaWeekAppointmentCard";
-import { agendaCardActionBtnClass, agendaTopOutlineBtnClass } from "@/components/dashboard/agenda-card-actions";
-import { AgendaIntakePanel } from "@/components/dashboard/AgendaIntakePanel";
-import { AgendaGoogleCalendarPanel } from "@/components/dashboard/AgendaGoogleCalendarPanel";
-import { AgendaTreatmentPlanBatchPanel } from "@/components/dashboard/AgendaTreatmentPlanBatchPanel";
-import { AgendaReportsPanel } from "@/components/dashboard/AgendaReportsPanel";
-import { AgendaFinanceProjectionSummary } from "@/components/dashboard/AgendaFinanceProjectionSummary";
-import {
-  AgendaMobileToolSlide,
-  AgendaMobileToolsCarousel,
-} from "@/components/dashboard/AgendaMobileToolsCarousel";
-import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTeaserCard";
-import { getMyPlanLimits } from "@/app/actions/billing";
-import type { PlanType } from "@/lib/plan-limits";
-import { maxAudioSecondsFromLimit } from "@/lib/plan-limits";
-import { buildAgendaFinanceProjection } from "@/lib/agenda-finance-projection";
-import { AppointmentStatus, AppointmentVisitKind } from "@prisma/client";
+  AGENDA_MODAL_Z_INDEX_CLASS,
+  AgendaToolsMobileFab,
+  AgendaToolsShell,
+} from "@/components/dashboard/agenda/AgendaToolsToolbar";
 
-type PatientOption = { id: string; name: string };
-type WeekAppointment = AgendaWeekAppointmentItem & {
-  notes: string | null;
-  patientServiceSessionId: string | null;
-  professionalServiceId: string | null;
-};
+type WeekAppointment = AgendaCalendarAppointment;
 
 const DEFAULT_APPOINTMENT_META: AppointmentMetaFormState = {
   visitKind: "UNIQUE_CONSULTATION",
@@ -65,53 +52,64 @@ const DEFAULT_APPOINTMENT_META: AppointmentMetaFormState = {
 
 const TZ = DEFAULT_SCHEDULE_TIMEZONE;
 
-/** Cabeçalho da coluna do dia (pt-BR fixo até i18n global). Luxon weekday: 1=seg … 7=dom. */
-const WEEKDAY_LABELS_PT_BR = [
-  "Segunda-feira",
-  "Terça-feira",
-  "Quarta-feira",
-  "Quinta-feira",
-  "Sexta-feira",
-  "Sábado",
-  "Domingo",
-] as const;
-
-function formatDayColumnHeader(day: DateTime): string {
-  const label = WEEKDAY_LABELS_PT_BR[day.weekday - 1] ?? day.toFormat("cccc");
-  return `${label}, ${day.toFormat("dd/LL")}`;
-}
-
-/** Botões outline nesta página: em dark o fundo claro herdado do tema deixa texto ilegível — força texto/ícone pretos. */
-const agendaOutlineBtnDark = agendaTopOutlineBtnClass;
-
-/** Cards do topo (4 colunas) — altura alinhada com scroll interno */
-const agendaTopCardClass =
-  "bg-card border-border h-full flex flex-col min-h-0 max-h-[560px] xl:max-h-[580px]";
-const agendaTopCardBodyClass = "flex-1 overflow-y-auto min-h-0";
-
 function toDateInputValue(dt: DateTime): string {
   return dt.toFormat("yyyy-LL-dd");
 }
 
 function combineDateTime(dateValue: string, timeValue: string): Date {
-  return DateTime.fromFormat(`${dateValue} ${timeValue}`, "yyyy-LL-dd HH:mm", { zone: TZ }).toUTC().toJSDate();
+  return DateTime.fromFormat(`${dateValue} ${timeValue}`, "yyyy-LL-dd HH:mm", { zone: TZ })
+    .toUTC()
+    .toJSDate();
 }
 
 function startOfWeekMonday(base: DateTime): DateTime {
   return base.startOf("day").minus({ days: base.weekday - 1 });
 }
 
-function formatLocalHour(date: Date): string {
-  return DateTime.fromJSDate(date, { zone: "utc" }).setZone(TZ).toFormat("HH:mm");
+function rangeStartToDateTime(range: ScheduleXDateRange): DateTime {
+  const start = range.start;
+  if ("hour" in start) {
+    const z = start as Temporal.ZonedDateTime;
+    return DateTime.fromObject(
+      { year: z.year, month: z.month, day: z.day, hour: z.hour, minute: z.minute },
+      { zone: TZ },
+    );
+  }
+  const p = start as Temporal.PlainDate;
+  return DateTime.fromObject({ year: p.year, month: p.month, day: p.day }, { zone: TZ });
+}
+
+function rangeEndToDate(range: ScheduleXDateRange): Date {
+  const end = range.end;
+  if ("hour" in end) {
+    const z = end as Temporal.ZonedDateTime;
+    return DateTime.fromObject(
+      { year: z.year, month: z.month, day: z.day, hour: z.hour, minute: z.minute },
+      { zone: TZ },
+    )
+      .toUTC()
+      .toJSDate();
+  }
+  const p = end as Temporal.PlainDate;
+  return DateTime.fromObject({ year: p.year, month: p.month, day: p.day }, { zone: TZ })
+    .plus({ days: 1 })
+    .toUTC()
+    .toJSDate();
 }
 
 export default function AgendaPage() {
+  const { setPinned } = useDashboardSidebar();
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [weekStart, setWeekStart] = useState(() => startOfWeekMonday(DateTime.now().setZone(TZ)));
-  const [patients, setPatients] = useState<PatientOption[]>([]);
+  const [rangeEnd, setRangeEnd] = useState<Date>(() =>
+    startOfWeekMonday(DateTime.now().setZone(TZ)).plus({ days: 7 }).toUTC().toJSDate(),
+  );
+  const [patients, setPatients] = useState<{ id: string; name: string }[]>([]);
   const [appointments, setAppointments] = useState<WeekAppointment[]>([]);
 
+  const [createOpen, setCreateOpen] = useState(false);
+  const [slotHint, setSlotHint] = useState<string | null>(null);
   const [patientPickMode, setPatientPickMode] = useState<"existing" | "new">("existing");
   const [patientId, setPatientId] = useState("");
   const [newPatientName, setNewPatientName] = useState("");
@@ -121,15 +119,20 @@ export default function AgendaPage() {
   const [durationMinutes, setDurationMinutes] = useState("60");
   const [appointmentMeta, setAppointmentMeta] = useState<AppointmentMetaFormState>(DEFAULT_APPOINTMENT_META);
   const [dateExpression, setDateExpression] = useState("");
-  const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
   const [editingAppointment, setEditingAppointment] = useState<WeekAppointment | null>(null);
+  const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
+
   const [canUseAgendaIntake, setCanUseAgendaIntake] = useState<boolean | null>(null);
   const [canUseAgendaReports, setCanUseAgendaReports] = useState<boolean | null>(null);
   const [canUseAgendaConfirmationColors, setCanUseAgendaConfirmationColors] = useState<boolean | null>(null);
   const [canUseAgendaFinanceProjection, setCanUseAgendaFinanceProjection] = useState<boolean | null>(null);
   const [currentPlan, setCurrentPlan] = useState<PlanType>("BASICO");
   const [maxAudioSeconds, setMaxAudioSeconds] = useState(120);
-  const weekDateInputRef = useRef<HTMLInputElement>(null);
+
+  // Menu lateral fixo na agenda — evita modo overlay que esconde a navegação.
+  useEffect(() => {
+    setPinned(true);
+  }, [setPinned]);
 
   useEffect(() => {
     void getMyPlanLimits().then((r) => {
@@ -142,17 +145,10 @@ export default function AgendaPage() {
       setCanUseAgendaReports(r.canUseAgendaReports === true);
       setCanUseAgendaConfirmationColors(r.canUseAgendaConfirmationColors === true);
       setCanUseAgendaFinanceProjection(r.canUseAgendaFinanceProjection === true);
-      if (r.plan) setCurrentPlan(r.plan);
-      if (r.limits) {
-        setMaxAudioSeconds(maxAudioSecondsFromLimit(r.limits.maxAudioMinutes));
-      }
+      if (r.plan) setCurrentPlan(effectivePlanForFeatures(r.plan, false));
+      if (r.limits) setMaxAudioSeconds(maxAudioSecondsFromLimit(r.limits.maxAudioMinutes));
     });
   }, []);
-
-  const weekDays = useMemo(
-    () => Array.from({ length: 7 }, (_, idx) => weekStart.plus({ days: idx })),
-    [weekStart]
-  );
 
   const financeProjection = useMemo(
     () =>
@@ -170,70 +166,74 @@ export default function AgendaPage() {
     [appointments, weekStart],
   );
 
-  async function loadWeekData(targetWeekStart: DateTime) {
+  const loadRangeData = useCallback(async (start: DateTime, end: Date) => {
     setLoading(true);
     try {
       const [patientsRes, appointmentsRes] = await Promise.all([
         listAppointmentPatients(),
         listAppointmentsInRange({
-          start: targetWeekStart.toUTC().toJSDate(),
-          end: targetWeekStart.plus({ days: 7 }).toUTC().toJSDate(),
+          start: start.toUTC().toJSDate(),
+          end,
         }),
       ]);
 
-      if (!patientsRes.success) {
-        toast.error(patientsRes.error);
-      } else {
+      if (!patientsRes.success) toast.error(patientsRes.error);
+      else {
         setPatients(patientsRes.data ?? []);
-        if (
-          patientPickMode === "existing" &&
-          !patientId &&
-          patientsRes.data &&
-          patientsRes.data.length > 0
-        ) {
+        if (!patientId && patientsRes.data?.length) {
           setPatientId(patientsRes.data[0].id);
         }
       }
 
-      if (!appointmentsRes.success) {
-        toast.error(appointmentsRes.error);
-      } else {
-        setAppointments(appointmentsRes.data ?? []);
-      }
+      if (!appointmentsRes.success) toast.error(appointmentsRes.error);
+      else setAppointments((appointmentsRes.data ?? []) as WeekAppointment[]);
     } finally {
       setLoading(false);
     }
-  }
+  }, [patientId]);
 
   useEffect(() => {
-    void loadWeekData(weekStart);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weekStart]);
+    void loadRangeData(weekStart, rangeEnd);
+  }, [weekStart, rangeEnd, loadRangeData]);
+
+  const handleRangeUpdate = useCallback((range: ScheduleXDateRange) => {
+    const start = rangeStartToDateTime(range);
+    const monday = startOfWeekMonday(start);
+    setWeekStart(monday);
+    setRangeEnd(rangeEndToDate(range));
+  }, []);
+
+  function openCreateModal(slot?: { dateValue: string; timeValue: string }) {
+    if (slot) {
+      setDateValue(slot.dateValue);
+      setTimeValue(slot.timeValue);
+      const pretty = DateTime.fromFormat(
+        `${slot.dateValue} ${slot.timeValue}`,
+        "yyyy-LL-dd HH:mm",
+        { zone: TZ },
+      ).toFormat("cccc, dd/LL 'às' HH:mm");
+      setSlotHint(`Horário selecionado no calendário: ${pretty}. Você pode ajustar data e hora abaixo.`);
+    } else {
+      setSlotHint(null);
+    }
+    setCreateOpen(true);
+  }
 
   function handleResolveExpression() {
     const text = dateExpression.trim();
     if (!text) return;
-
     const resolved = resolveAppointmentWindow(text, new Date(), TZ);
     if (!resolved.ok) {
       toast.error(resolved.message);
       return;
     }
-
     const localDay = DateTime.fromJSDate(resolved.startUtc, { zone: "utc" }).setZone(TZ);
     setDateValue(toDateInputValue(localDay));
     toast.success(`Expressão resolvida para ${localDay.toFormat("dd/LL/yyyy")}.`);
   }
 
-  function handleJumpToWeekDate(isoDate: string) {
-    if (!isoDate) return;
-    const picked = DateTime.fromISO(isoDate, { zone: TZ });
-    if (!picked.isValid) return;
-    setWeekStart(startOfWeekMonday(picked));
-  }
-
   async function handleAppointmentChanged() {
-    await loadWeekData(weekStart);
+    await loadRangeData(weekStart, rangeEnd);
   }
 
   async function handleCreate(e: React.FormEvent) {
@@ -243,12 +243,9 @@ export default function AgendaPage() {
         toast.error("Selecione um paciente.");
         return;
       }
-    } else {
-      const name = newPatientName.trim();
-      if (name.length < 2) {
-        toast.error("Informe o nome do novo paciente (mín. 2 caracteres).");
-        return;
-      }
+    } else if (newPatientName.trim().length < 2) {
+      toast.error("Informe o nome do novo paciente (mín. 2 caracteres).");
+      return;
     }
 
     const minutes = Number(durationMinutes);
@@ -288,11 +285,7 @@ export default function AgendaPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as {
-        success?: boolean;
-        error?: string;
-        createdPatient?: boolean;
-      };
+      const data = (await res.json()) as { success?: boolean; error?: string; createdPatient?: boolean };
 
       if (!res.ok) {
         toast.error(data.error ?? "Falha ao criar marcação.");
@@ -307,423 +300,122 @@ export default function AgendaPage() {
       setTitle("");
       setDateExpression("");
       setAppointmentMeta(DEFAULT_APPOINTMENT_META);
-      if (patientPickMode === "new") {
-        setNewPatientName("");
-      }
-      await loadWeekData(weekStart);
+      if (patientPickMode === "new") setNewPatientName("");
+      setCreateOpen(false);
+      setSlotHint(null);
+      await loadRangeData(weekStart, rangeEnd);
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto w-full max-w-[min(100%,90rem)] px-4 py-8 lg:px-6">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold">Agenda Profissional</h1>
+    <div className="flex h-[calc(100dvh-3.5rem-env(safe-area-inset-top,0px))] min-h-0 flex-col overflow-hidden bg-background lg:h-[calc(100dvh-4rem)]">
+      <AgendaToolsShell
+        outlineBtnClass={agendaTopOutlineBtnClass}
+        onGoogleSynced={() => void loadRangeData(weekStart, rangeEnd)}
+        onBooked={() => void loadRangeData(weekStart, rangeEnd)}
+        onBatchGenerated={handleAppointmentChanged}
+        onNewManual={() => openCreateModal()}
+        patients={patients}
+        timezone={TZ}
+        currentPlan={currentPlan}
+        maxAudioSeconds={maxAudioSeconds}
+        canUseAgendaIntake={canUseAgendaIntake}
+        canUseAgendaReports={canUseAgendaReports}
+        canUseAgendaFinanceProjection={canUseAgendaFinanceProjection}
+        financeProjection={financeProjection}
+        financeLoading={loading}
+      >
+      <AgendaCalendarProvider
+        appointments={appointments}
+        canUseConfirmationColors={canUseAgendaConfirmationColors === true}
+      >
+        <div className="flex h-full min-h-0 flex-1 flex-col px-2 py-2 lg:px-4 lg:py-3">
+          <div className="relative flex min-h-0 flex-1 flex-col">
+              {loading ? (
+                <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl border border-border bg-card/80 backdrop-blur-sm">
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin text-muted-foreground" />
+                  <span className="text-sm text-muted-foreground">Carregando agenda...</span>
+                </div>
+              ) : null}
+
+              <AgendaScheduleXView
+                appointments={appointments}
+                timeZone={TZ}
+                onSlotClick={(slot) => openCreateModal(slot)}
+                onEventClick={(id) => {
+                  const item = appointments.find((a) => a.id === id);
+                  if (item) setEditingAppointment(item);
+                }}
+                onRangeUpdate={handleRangeUpdate}
+              />
+
+              <AgendaToolsMobileFab />
+          </div>
         </div>
 
-        <AgendaGoogleCalendarPanel
-          outlineBtnClass={agendaOutlineBtnDark}
-          onSynced={() => void loadWeekData(weekStart)}
-        />
-
-        <AgendaMobileToolsCarousel
-          className="mb-6"
-          slideLabels={[
-            "Nova marcação manual",
-            "Projeção financeira",
-            "Agendar por áudio ou foto",
-            "Relatórios por voz",
-            "Gerar horários de pacote",
-          ]}
+        <ClinicalCalmModal
+          open={createOpen}
+          onClose={() => {
+            setCreateOpen(false);
+            setSlotHint(null);
+          }}
+          className="max-h-[90vh] max-w-lg overflow-y-auto"
+          align="bottom"
+          ariaLabel="Nova marcação"
+          zIndexClass={AGENDA_MODAL_Z_INDEX_CLASS}
         >
-          <AgendaMobileToolSlide>
-          <Card className={agendaTopCardClass}>
-            <CardHeader className="shrink-0 pb-2">
-              <CardTitle className="text-base">Nova marcação manual</CardTitle>
-              <CardDescription>Com validação de conflito no servidor</CardDescription>
-            </CardHeader>
-            <CardContent className={agendaTopCardBodyClass}>
-              <form onSubmit={handleCreate} className="space-y-4">
-                <div className="space-y-3">
-                  <Label>Paciente</Label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant={patientPickMode === "existing" ? "default" : "outline"}
-                      className={cn(
-                        patientPickMode === "existing"
-                          ? "bg-primary hover:bg-primary/90 justify-center text-center whitespace-normal break-words"
-                          : agendaOutlineBtnDark,
-                        "!h-auto min-h-9",
-                      )}
-                      onClick={() => setPatientPickMode("existing")}
-                    >
-                      Paciente já atendido
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={patientPickMode === "new" ? "default" : "outline"}
-                      className={cn(
-                        patientPickMode === "new"
-                          ? "bg-primary hover:bg-primary/90 justify-center text-center whitespace-normal break-words"
-                          : agendaOutlineBtnDark,
-                        "!h-auto min-h-9",
-                      )}
-                      onClick={() => setPatientPickMode("new")}
-                    >
-                      Novo paciente
-                    </Button>
-                  </div>
-                  {patientPickMode === "existing" ? (
-                    <select
-                      id="patient"
-                      value={patientId}
-                      onChange={(e) => setPatientId(e.target.value)}
-                      className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-                    >
-                      <option value="">Selecione</option>
-                      {patients.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="space-y-1">
-                      <Input
-                        id="newPatientName"
-                        value={newPatientName}
-                        onChange={(e) => setNewPatientName(e.target.value)}
-                        placeholder="Nome completo para o agendamento"
-                        maxLength={200}
-                        autoComplete="name"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Será criada uma ficha mínima na sua lista (ainda sem evolução).
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="title">Título (opcional)</Label>
-                  <Input id="title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Acompanhamento específico" />
-                </div>
-
-                <AgendaAppointmentMetaFields
-                  state={appointmentMeta}
-                  onChange={(patch) => setAppointmentMeta((prev) => ({ ...prev, ...patch }))}
-                  patientId={patientPickMode === "existing" ? patientId : ""}
-                />
-
-                <div className="space-y-2">
-                  <Label htmlFor="dateExpression">Expressão temporal (opcional)</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="dateExpression"
-                      value={dateExpression}
-                      onChange={(e) => setDateExpression(e.target.value)}
-                      placeholder="ex.: próxima quinta, 30 de abril"
-                    />
-                    <Button type="button" variant="outline" className={agendaOutlineBtnDark} onClick={handleResolveExpression}>
-                      Resolver
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="date">Data</Label>
-                    <Input id="date" type="date" value={dateValue} onChange={(e) => setDateValue(e.target.value)} />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="time">Horário</Label>
-                    <Input id="time" type="time" value={timeValue} onChange={(e) => setTimeValue(e.target.value)} />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="duration">Duração (min)</Label>
-                  <Input
-                    id="duration"
-                    type="number"
-                    min={15}
-                    step={15}
-                    value={durationMinutes}
-                    onChange={(e) => setDurationMinutes(e.target.value)}
-                  />
-                </div>
-
-                <Button type="submit" className="w-full bg-primary hover:bg-primary/90" disabled={submitting}>
-                  {submitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      Salvando...
-                    </>
-                  ) : (
-                    "Criar marcação"
-                  )}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-          </AgendaMobileToolSlide>
-
-          <AgendaMobileToolSlide>
-          <Card className={agendaTopCardClass}>
-            <CardHeader className="shrink-0 pb-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <Wallet className="w-4 h-4 shrink-0" aria-hidden />
-                    Projeção financeira
-                  </CardTitle>
-                  <CardDescription>Consultas e retornos da semana</CardDescription>
-                </div>
-                <Link
-                  href="/dashboard/finances"
-                  className="shrink-0 text-xs text-primary hover:underline dark:text-primary"
-                >
-                  Financeiro
-                </Link>
-              </div>
-            </CardHeader>
-            <CardContent className={agendaTopCardBodyClass}>
-              {canUseAgendaFinanceProjection === null || loading ? (
-                <div className="flex items-center justify-center py-6 text-muted-foreground">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                </div>
-              ) : canUseAgendaFinanceProjection ? (
-                <AgendaFinanceProjectionSummary
-                  projection={financeProjection}
-                  compact
-                  embedded
-                  hideHeader
-                />
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  Disponível nos planos Profissional e Premium.{" "}
-                  <Link href="/dashboard/planos" className="text-primary underline dark:text-primary">
-                    Ver planos
-                  </Link>
-                </p>
-              )}
-            </CardContent>
-          </Card>
-          </AgendaMobileToolSlide>
-
-          <AgendaMobileToolSlide>
-          <PremiumFeatureTeaserCard
-            featureId="voice-agenda"
-            allowed={canUseAgendaIntake === true}
-            className="min-h-0"
-          >
-            <AgendaIntakePanel
-              className={agendaTopCardClass}
-              onBooked={() => void loadWeekData(weekStart)}
-              currentPlan={currentPlan}
-              maxAudioSeconds={maxAudioSeconds}
-            />
-          </PremiumFeatureTeaserCard>
-          </AgendaMobileToolSlide>
-
-          <AgendaMobileToolSlide>
-          <PremiumFeatureTeaserCard
-            featureId="agenda-reports"
-            allowed={canUseAgendaReports === true}
-            className="min-h-0"
-          >
-            <AgendaReportsPanel
-              className={agendaTopCardClass}
-              outlineBtnClass={agendaOutlineBtnDark}
-              currentPlan={currentPlan}
-              maxAudioSeconds={maxAudioSeconds}
-            />
-          </PremiumFeatureTeaserCard>
-          </AgendaMobileToolSlide>
-
-          <AgendaMobileToolSlide className="md:hidden">
-          <PremiumFeatureTeaserCard
-            featureId="voice-agenda"
-            allowed={canUseAgendaIntake === true}
-          >
-            <AgendaTreatmentPlanBatchPanel
-              patients={patients}
-              timezone={TZ}
-              outlineBtnClass={agendaOutlineBtnDark}
-              onGenerated={handleAppointmentChanged}
-            />
-          </PremiumFeatureTeaserCard>
-          </AgendaMobileToolSlide>
-        </AgendaMobileToolsCarousel>
-
-        <Card className="bg-card border-border">
-          <CardHeader>
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <CardTitle className="flex items-center gap-2 flex-wrap">
-                <CalendarDays className="w-5 h-5 shrink-0" />
-                <span>
-                  Semana de {weekStart.toFormat("dd/LL")} a {weekStart.plus({ days: 6 }).toFormat("dd/LL")}
-                </span>
-                <div className="relative h-8 w-8 shrink-0">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className={cn("h-8 w-8 pointer-events-none", agendaOutlineBtnDark)}
-                    tabIndex={-1}
-                    aria-hidden
-                  >
-                    <Calendar className="h-4 w-4" />
-                  </Button>
-                  <input
-                    ref={weekDateInputRef}
-                    type="date"
-                    title="Ir para uma data"
-                    className={cn(
-                      "absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0",
-                      "[color-scheme:light] dark:[color-scheme:dark]",
-                    )}
-                    value={toDateInputValue(weekStart)}
-                    onChange={(e) => handleJumpToWeekDate(e.target.value)}
-                    onClick={(e) => {
-                      const el = e.currentTarget as HTMLInputElement & { showPicker?: () => void };
-                      if (typeof el.showPicker === "function") {
-                        try {
-                          el.showPicker();
-                        } catch {
-                          /* fallback: clique nativo */
-                        }
-                      }
-                    }}
-                    aria-label="Escolher data para ver a semana"
-                  />
-                </div>
-              </CardTitle>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={agendaOutlineBtnDark}
-                  onClick={() => setWeekStart((w) => w.minus({ weeks: 1 }))}
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={agendaOutlineBtnDark}
-                  onClick={() => setWeekStart(startOfWeekMonday(DateTime.now().setZone(TZ)))}
-                >
-                  Hoje
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={agendaOutlineBtnDark}
-                  onClick={() => setWeekStart((w) => w.plus({ weeks: 1 }))}
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-            <CardDescription>Slots ocupados e indicadores de feriado nacional</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <div className="py-10 flex items-center justify-center text-muted-foreground">
-                <Loader2 className="w-5 h-5 animate-spin mr-2" />
-                Carregando agenda...
-              </div>
-            ) : (
-              <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-                {weekDays.map((day) => {
-                  const iso = day.toISODate()!;
-                  const holidayName = getBrazilNationalHolidayName(iso, day.year, TZ);
-                  const dayAppointments = appointments.filter((a) => {
-                    const localDate = DateTime.fromJSDate(a.startAt, { zone: "utc" }).setZone(TZ).toISODate();
-                    return localDate === iso;
-                  });
-                  const isToday = day.hasSame(DateTime.now().setZone(TZ), "day");
-                  return (
-                    <div
-                      key={iso}
-                      className={cn(
-                        "min-w-0 rounded-lg border p-2 sm:p-3",
-                        isToday
-                          ? "border-primary/60 bg-primary/10 dark:border-primary/40 dark:bg-primary/15"
-                          : "border-border",
-                      )}
-                    >
-                      <div className="mb-2">
-                        <p className="font-semibold text-sm leading-tight">{formatDayColumnHeader(day)}</p>
-                        {holidayName && (
-                          <Badge variant="outline" className="mt-1 border-success/40 text-success text-[10px]">
-                            {holidayName}
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="min-w-0 space-y-2">
-                        {dayAppointments.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">Sem marcações.</p>
-                        ) : (
-                          dayAppointments.map((item) => (
-                            <AgendaWeekAppointmentCard
-                              key={item.id}
-                              item={item}
-                              formatLocalHour={formatLocalHour}
-                              canUseConfirmationColors={canUseAgendaConfirmationColors === true}
-                              statusUpdatingId={statusUpdatingId}
-                              outlineBtnClass={agendaOutlineBtnDark}
-                              onEdit={() => setEditingAppointment(item)}
-                              onStatusChangeStart={setStatusUpdatingId}
-                              onStatusChangeEnd={() => setStatusUpdatingId(null)}
-                              onChanged={handleAppointmentChanged}
-                            />
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="mt-6 hidden md:block">
-          <PremiumFeatureTeaserCard
-            featureId="voice-agenda"
-            allowed={canUseAgendaIntake === true}
-          >
-            <AgendaTreatmentPlanBatchPanel
-              patients={patients}
-              timezone={TZ}
-              outlineBtnClass={agendaOutlineBtnDark}
-              onGenerated={handleAppointmentChanged}
-            />
-          </PremiumFeatureTeaserCard>
-        </div>
+          <h2 className="mb-4 text-lg font-semibold">Nova marcação</h2>
+          <AgendaManualBookingForm
+            patients={patients}
+            patientPickMode={patientPickMode}
+            onPatientPickModeChange={setPatientPickMode}
+            patientId={patientId}
+            onPatientIdChange={setPatientId}
+            newPatientName={newPatientName}
+            onNewPatientNameChange={setNewPatientName}
+            title={title}
+            onTitleChange={setTitle}
+            dateValue={dateValue}
+            onDateValueChange={setDateValue}
+            timeValue={timeValue}
+            onTimeValueChange={setTimeValue}
+            durationMinutes={durationMinutes}
+            onDurationMinutesChange={setDurationMinutes}
+            dateExpression={dateExpression}
+            onDateExpressionChange={setDateExpression}
+            onResolveExpression={handleResolveExpression}
+            appointmentMeta={appointmentMeta}
+            onAppointmentMetaChange={(patch) => setAppointmentMeta((prev) => ({ ...prev, ...patch }))}
+            submitting={submitting}
+            onSubmit={handleCreate}
+            slotHint={slotHint}
+          />
+        </ClinicalCalmModal>
 
         <AgendaEditAppointmentModal
           open={editingAppointment !== null}
           appointment={editingAppointment}
           patients={patients}
-          outlineBtnClass={agendaOutlineBtnDark}
+          outlineBtnClass={agendaTopOutlineBtnClass}
+          canUseConfirmationColors={canUseAgendaConfirmationColors === true}
+          statusUpdatingId={statusUpdatingId}
+          onStatusChangeStart={setStatusUpdatingId}
+          onStatusChangeEnd={() => setStatusUpdatingId(null)}
+          onChanged={handleAppointmentChanged}
           onClose={() => setEditingAppointment(null)}
           onSaved={(startAt) => {
             if (startAt) {
               const local = DateTime.fromJSDate(startAt, { zone: "utc" }).setZone(TZ);
               setWeekStart(startOfWeekMonday(local));
             } else {
-              void loadWeekData(weekStart);
+              void loadRangeData(weekStart, rangeEnd);
             }
           }}
         />
-      </div>
+      </AgendaCalendarProvider>
+      </AgendaToolsShell>
     </div>
   );
 }
-

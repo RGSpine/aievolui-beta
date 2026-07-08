@@ -3,9 +3,12 @@ import { prisma } from "@/lib/prisma";
 
 export const GOOGLE_OAUTH_LINK_COOKIE = "google_oauth_link_uid";
 
-/** Escopos pedidos no OAuth — usados quando o Google/Auth.js não devolve scope no reconnect. */
+/** Escopos do login/cadastro parcial via Supabase (nome + e-mail). */
+export const GOOGLE_SIGNIN_SCOPES = "openid email profile";
+
+/** Escopos da conexão Agenda (NextAuth) — identidade + Calendar. */
 export const GOOGLE_OAUTH_REQUESTED_SCOPES =
-  "openid email profile https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar.events";
+  `${GOOGLE_SIGNIN_SCOPES} https://www.googleapis.com/auth/calendar.events`;
 
 export function scopeIncludesGoogleCalendar(scope: string | null | undefined): boolean {
   return Boolean(scope?.includes("calendar"));

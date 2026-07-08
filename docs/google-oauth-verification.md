@@ -7,84 +7,119 @@ Documento interno para copiar textos no Google Cloud Console.
 
 ---
 
-## Justificativas dos escopos (Data access)
+## Dois fluxos OAuth (sem Google Drive)
 
-### openid, email, profile
+| Fluxo | Quando | Escopos |
+|-------|--------|---------|
+| **Login / cadastro parcial** | Entrar ou Cadastrar → Continuar com Google | `openid`, `email`, `profile` |
+| **Agenda Google Calendar** | Dashboard → Agenda → Conectar Google | `openid`, `email`, `profile`, `calendar.events` |
 
-**Finalidade:** Identificar qual conta Google foi ligada ao profissional na AI.Evolui e associar tokens OAuth à conta correta.  
-**Dados:** Nome, e-mail e identificador Google da conta autorizada.  
-**Necessidade:** Sem estes escopos não é possível completar OAuth nem guardar a ligação de forma segura.
-
-### https://www.googleapis.com/auth/calendar.events
-
-**Finalidade:** Sincronização opcional de marcações de consulta entre a agenda profissional na AI.Evolui e o Google Agenda do profissional (calendário principal).  
-**Operações:** Criar, atualizar e remover eventos quando o profissional cria/edita/cancela consultas; importar eventos com hora definida quando o profissional solicita sync.  
-**Dados no evento:** Título (ex. "Consulta — Nome"), início/fim, fuso horário, descrição "AI.Evolui". Não enviamos prontuário ou conteúdo clínico detalhado.  
-**Necessidade:** Funcionalidade explícita "Conectar Google" / "Importar do Google" / "Sincronizar tudo" na área Agenda.
-
-### https://www.googleapis.com/auth/drive.file
-
-**Finalidade:** Permitir que o profissional guarde PDFs gerados pela AI.Evolui (evoluções/documentos) na pasta "EvoluAI" do seu Google Drive.  
-**Operações:** Criar pasta se não existir; upload de PDFs criados pela app.  
-**Limitação:** Escopo restrito — apenas ficheiros criados/abertos pela aplicação, não acesso ao Drive completo.  
-**Necessidade:** Backup/exportação de documentos clínicos para o Drive do profissional, quando solicitado.
+**Não utilizamos** `drive.file` nem Google Drive API.
 
 ---
 
-## Checklist manual — Google Cloud Console
+## Texto único (~1000 caracteres) — colar na verificação
 
-1. **Google Auth Platform → Branding**
-   - Nome da app: AI Evolui
-   - E-mail de suporte: contato.ai.evolui@gmail.com (ou suporte@aievolui.com.br)
-   - Logo da app
-   - Domínios autorizados: `aievolui.com.br`
-   - Link política de privacidade: `https://www.aievolui.com.br/privacidade`
-   - Link termos: `https://www.aievolui.com.br/terms`
-   - Página inicial: `https://www.aievolui.com.br`
+Copie o bloco abaixo na caixa de justificativa do escopo sensível (`calendar.events`). Ajuste se o limite do formulário for diferente.
 
-2. **Verificação de domínio** (se solicitado): seguir wizard no Branding.
+```
+AI.Evolui é SaaS para profissionais de saúde no Brasil. Google OAuth em dois fluxos opcionais: (1) Login/cadastro: "Continuar com Google" em Entrar ou Cadastrar — apenas openid, email e profile para nome e e-mail; sem acesso ao Calendar. (2) Agenda: Dashboard → Agenda → Conectar Google — calendar.events para sincronizar consultas entre a agenda interna e o Google Agenda (primary). Criamos, atualizamos ou removemos eventos ao criar/editar/cancelar consultas; importamos eventos com horário se o profissional pedir sync. Nos eventos: título (ex. Consulta — nome), início/fim, fuso, descrição "AI.Evolui". Não enviamos prontuário, diagnósticos ou anexos. Tokens OAuth no servidor, ligados ao profissional; revogação em myaccount.google.com/permissions. Cumprimos a Google API Services User Data Policy (Limited Use).
+```
 
-3. **Data access:** colar justificativas acima por scope.
+---
 
-4. **Utilizadores de teste** (enquanto em Testing): adicionar Gmail de cada tester.
+## Justificativas por escopo (Data access)
 
-5. **Central de verificação → Submit for verification**
-   - URL app: https://www.aievolui.com.br
-   - Privacy policy: https://www.aievolui.com.br/privacidade
-   - Vídeo demo (YouTube não listado ou Drive link)
-   - Conta de teste para revisor (e-mail/senha ou instruções)
+### openid, email, profile
 
-6. **Deploy:** garantir que `/privacidade` está em produção antes de submeter.
+**Finalidade:** Login/cadastro parcial e identificação da conta Google ligada na Agenda.  
+**Dados:** Nome, e-mail e identificador Google.  
+**Necessidade:** Completar OAuth e associar tokens à conta correta do profissional.
+
+### https://www.googleapis.com/auth/calendar.events
+
+**Finalidade:** Sincronização opcional de marcações entre a agenda AI.Evolui e o Google Agenda (calendário principal).  
+**Operações:** Criar, atualizar e remover eventos; importar eventos com hora quando o profissional solicita sync.  
+**Dados no evento:** Título, início/fim, fuso, descrição "AI.Evolui". Sem prontuário ou conteúdo clínico.  
+**Necessidade:** Botões "Conectar Google", "Importar do Google" e sincronização na área Agenda.
+
+---
+
+## Checklist — atualizar escopos no Google Cloud Console
+
+1. **APIs e serviços → Biblioteca**
+   - Manter **Google Calendar API** ativada.
+   - **Google Drive API** pode ser desativada (não usamos mais).
+   - **Gmail API** não é necessária para login OAuth.
+
+2. **Google Auth Platform → Data access** (ou Tela de consentimento → Escopos)
+   - Remover `https://www.googleapis.com/auth/drive.file` da submissão.
+   - Manter apenas:
+     - `openid`
+     - `.../auth/userinfo.email`
+     - `.../auth/userinfo.profile`
+     - `https://www.googleapis.com/auth/calendar.events`
+   - Colar a justificativa do bloco de ~1000 caracteres acima para `calendar.events`.
+
+3. **Branding** (sem alteração de escopo, mas conferir antes de submeter)
+   - Política: `https://www.aievolui.com.br/privacidade`
+   - Termos: `https://www.aievolui.com.br/terms`
+   - Domínios: `aievolui.com.br`
+
+4. **Credenciais OAuth → URIs de redirecionamento** (todas necessárias):
+   ```
+   https://<PROJECT_REF>.supabase.co/auth/v1/callback
+   http://localhost:3000/auth/callback
+   https://www.aievolui.com.br/auth/callback
+   https://www.aievolui.com.br/api/auth/callback/google
+   ```
+
+5. **Utilizadores de teste** (enquanto em Testing): Gmail de cada tester.
+
+6. **Deploy** `/privacidade` em produção antes de submeter.
 
 7. **Após aprovação:** Publishing status → **In production**.
+
+8. **Utilizadores que já conectaram com escopo antigo (Drive):** pedir **reconectar** em Agenda → Conectar Google para renovar tokens só com Calendar.
 
 ---
 
 ## Roteiro do vídeo demo (2–3 minutos)
 
-Gravar em **produção** (preferível) ou local com legenda explicando ambiente de teste.
+Gravar em **produção** (https://www.aievolui.com.br) ou local com legenda "ambiente de teste".  
+**1080p**, cursor visível, áudio claro em pt-BR, **nomes fictícios** de pacientes.
+
+### Parte A — Login parcial com Google (~0:00–1:00)
 
 | Tempo | Cena | Narração / ação |
 |-------|------|-----------------|
 | 0:00 | Abrir https://www.aievolui.com.br | "AI.Evolui — plataforma para profissionais de saúde." |
-| 0:15 | Login com conta de teste | "Login com e-mail e senha." |
-| 0:30 | Dashboard → Agenda | "Área de agenda profissional." |
-| 0:45 | Clicar **Conectar Google** | "Integração opcional; o profissional autoriza a conta Google." |
-| 1:00 | Tela de consentimento Google | Mostrar scopes: Calendar events, Drive file, email, profile. Aceitar. |
-| 1:20 | Badge **Ligado** na agenda | "Ligação confirmada." |
-| 1:35 | Criar marcação manual (paciente + horário) | "Nova consulta na AI.Evolui." |
-| 1:50 | Abrir calendar.google.com (mesma conta) | Mostrar evento criado — título e horário, sem dados clínicos sensíveis. |
-| 2:05 | Editar horário na AI.Evolui | Mostrar atualização no Google Calendar. |
-| 2:20 | (Opcional) Gerar PDF / enviar Drive | "Drive.file — só ficheiros criados pela app na pasta EvoluAI." |
-| 2:35 | myaccount.google.com/permissions | "Revogação a qualquer momento." |
-| 2:45 | Encerrar | "Dados Calendar limitados a agendamento; prontuário permanece na AI.Evolui." |
+| 0:10 | Ir em **Cadastrar** ou **Entrar** | "Login opcional com Google." |
+| 0:20 | Clicar **Continuar com Google** | "Só pedimos nome e e-mail para identificar a conta." |
+| 0:35 | Tela de consentimento Google | Mostrar escopos básicos (perfil, e-mail). **Não** deve aparecer Drive. Aceitar. |
+| 0:50 | `/register/complete` (se cadastro) ou dashboard | "Completamos profissão e dados no app; não acessamos Agenda ainda." |
 
-**Dicas:** resolução 1080p, cursor visível, sem dados reais de pacientes (usar nomes fictícios). Áudio claro em pt-BR.
+### Parte B — Conectar Google Agenda (~1:00–2:45)
+
+| Tempo | Cena | Narração / ação |
+|-------|------|-----------------|
+| 1:00 | Dashboard → **Agenda** | "Agenda profissional." |
+| 1:10 | Clicar **Conectar Google** / Integrar com Google Agenda | "Integração separada e opcional." |
+| 1:25 | Consentimento Google | Mostrar **Google Calendar** (calendar.events) + perfil/e-mail. Aceitar. |
+| 1:40 | Badge **Ligado** na agenda | "Conta Google ligada à agenda." |
+| 1:55 | Criar marcação (paciente fictício + horário) | "Nova consulta na AI.Evolui." |
+| 2:10 | Abrir calendar.google.com (mesma conta) | Evento com título e horário — **sem** dados clínicos sensíveis. |
+| 2:25 | Editar horário na AI.Evolui | Mostrar atualização no Google Calendar. |
+| 2:35 | https://myaccount.google.com/permissions | "Revogação a qualquer momento." |
+| 2:45 | Encerrar | "Prontuário permanece na AI.Evolui; Calendar só para agendamento." |
+
+**Upload:** YouTube **não listado** ou link no formulário de verificação.  
+**Conta de teste:** fornecer e-mail/senha (ou só Google tester) para o revisor repetir o fluxo.
 
 ---
 
 ## Enquanto aguarda verificação
 
-- Manter app em **Testing** + **utilizadores de teste** para continuar desenvolvimento.
-- Não partilhar Client Secret publicamente.
-- Vercel: mesmas variáveis `AUTH_GOOGLE_*` e `AUTH_URL=https://www.aievolui.com.br` em Production.
+- App em **Testing** + **utilizadores de teste**.
+- Não partilhar Client Secret.
+- Vercel: `AUTH_GOOGLE_*`, `AUTH_URL=https://www.aievolui.com.br`, variáveis Supabase.

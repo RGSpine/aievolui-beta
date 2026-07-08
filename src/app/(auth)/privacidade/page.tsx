@@ -76,7 +76,7 @@ export default function PrivacyPolicyPage() {
               <li>Prestação do contrato e funcionalidades solicitadas pelo profissional (Art. 7º, V).</li>
               <li>Autenticação, segurança e prevenção a fraudes (Art. 7º, IX).</li>
               <li>Comunicações sobre o serviço e, com consentimento, marketing (Art. 7º, I).</li>
-              <li>Integrações opcionais autorizadas pelo profissional, como Google Agenda/Drive (Art. 7º, I).</li>
+              <li>Integrações opcionais autorizadas pelo profissional, como Google Agenda (Art. 7º, I).</li>
               <li>Cumprimento de obrigações legais (Art. 7º, II).</li>
             </ul>
           </section>
@@ -109,7 +109,7 @@ export default function PrivacyPolicyPage() {
               <li>PostgreSQL hospedado (dados da aplicação)</li>
               <li>Stripe (pagamentos)</li>
               <li>Google (Gemini — processamento de IA, conforme funcionalidades usadas)</li>
-              <li>Google (OAuth — Agenda e Drive, somente se o profissional conectar)</li>
+              <li>Google (OAuth — login parcial e Agenda, somente se o profissional autorizar)</li>
               <li>Vercel (hospedagem)</li>
             </ul>
             <p className="mt-3 text-sm">
@@ -142,12 +142,23 @@ export default function PrivacyPolicyPage() {
 
           <section id="integracao-google">
             <h2 className="text-xl font-semibold text-foreground mb-3">
-              8. Integração Google (opcional) — Agenda e Drive
+              8. Integração Google (opcional) — Login e Agenda
             </h2>
             <p className="mb-3">
-              A ligação à conta Google é <strong>voluntária</strong>, iniciada pelo profissional em{" "}
-              <strong>Agenda → Conectar Google</strong>. Sem essa ação, não acessamos Google Calendar nem Google Drive.
+              A AI.Evolui usa a conta Google em <strong>dois fluxos distintos</strong>, ambos voluntários:
             </p>
+            <ul className="list-disc list-inside space-y-2 ml-2 mb-4">
+              <li>
+                <strong>Login ou cadastro parcial:</strong> em <strong>Entrar</strong> ou <strong>Cadastrar</strong>,
+                o profissional pode usar &quot;Continuar com Google&quot; para obter nome e e-mail e completar o perfil
+                na plataforma. Não acessamos Google Agenda nem outros dados Google neste fluxo.
+              </li>
+              <li>
+                <strong>Agenda profissional:</strong> em <strong>Agenda → Conectar Google</strong>, o profissional
+                autoriza a sincronização com o Google Agenda. Sem essa ação separada, não lemos nem escrevemos eventos
+                no calendário Google.
+              </li>
+            </ul>
 
             <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
               8.1 Escopos OAuth solicitados
@@ -156,23 +167,15 @@ export default function PrivacyPolicyPage() {
               <li>
                 <code className="text-sm bg-muted px-1 rounded">openid</code>,{" "}
                 <code className="text-sm bg-muted px-1 rounded">email</code>,{" "}
-                <code className="text-sm bg-muted px-1 rounded">profile</code> — identificar a
-                conta Google ligada ao profissional.
+                <code className="text-sm bg-muted px-1 rounded">profile</code> — no login/cadastro com Google
+                (identificar nome e e-mail) e na ligação da Agenda (associar a conta Google correta).
               </li>
               <li>
                 <code className="text-sm bg-muted px-1 rounded">
                   https://www.googleapis.com/auth/calendar.events
                 </code>{" "}
-                — sincronizar <strong>marcações de consulta</strong> entre a agenda da AI.Evolui e o calendário
-                principal (<em>primary</em>) do Google Agenda do profissional.
-              </li>
-              <li>
-                <code className="text-sm bg-muted px-1 rounded">
-                  https://www.googleapis.com/auth/drive.file
-                </code>{" "}
-                — criar e gerenciar <strong>apenas arquivos</strong> que a aplicação gera ou envia para o Google Drive
-                do profissional (PDFs clínicos na pasta &quot;EvoluAI&quot;). Não acessamos arquivos preexistentes
-                fora desse fluxo.
+                — apenas na ligação da Agenda: sincronizar <strong>marcações de consulta</strong> entre a agenda da
+                AI.Evolui e o calendário principal (<em>primary</em>) do Google Agenda do profissional.
               </li>
             </ul>
 
@@ -207,21 +210,7 @@ export default function PrivacyPolicyPage() {
             </ul>
 
             <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
-              8.3 Google Drive — o que fazemos
-            </h3>
-            <ul className="list-disc list-inside space-y-2 ml-2 mb-4">
-              <li>
-                Quando o profissional opta por guardar PDF no Drive, criamos ou usamos a pasta &quot;EvoluAI&quot; e
-                enviamos o PDF gerado pela aplicação.
-              </li>
-              <li>
-                O escopo <code className="text-sm">drive.file</code> limita o acesso a arquivos criados ou abertos
-                pela AI.Evolui; não listamos nem lemos o Drive completo do usuário.
-              </li>
-            </ul>
-
-            <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
-              8.4 Tokens e armazenamento
+              8.3 Tokens e armazenamento
             </h3>
             <p className="mb-3">
               Tokens de acesso e atualização OAuth são guardados de forma segura na base de dados do servidor (tabela
@@ -230,7 +219,7 @@ export default function PrivacyPolicyPage() {
             </p>
 
             <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
-              8.5 Revogação
+              8.4 Revogação
             </h3>
             <p className="mb-3">
               O profissional pode revogar o acesso a qualquer momento em{" "}
@@ -246,7 +235,7 @@ export default function PrivacyPolicyPage() {
             </p>
 
             <h3 className="text-lg font-medium text-foreground mt-4 mb-2">
-              8.6 Google API Services User Data Policy
+              8.5 Google API Services User Data Policy
             </h3>
             <p>
               O uso de dados obtidos via Google APIs cumpre a{" "}

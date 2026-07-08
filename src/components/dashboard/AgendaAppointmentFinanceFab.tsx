@@ -127,7 +127,7 @@ export function AgendaAppointmentFinanceFab({
       <Button
         type="button"
         size="sm"
-        variant="outline"
+        variant="default"
         className={cn(agendaCardActionBtnClass, buttonClassName)}
         disabled={disabled || acting}
         onClick={() => {
@@ -153,11 +153,11 @@ export function AgendaAppointmentFinanceFab({
       </Button>
 
       {showMenu && !pendingAction && (
-        <div className="flex min-w-0 w-full max-w-full flex-col gap-1 rounded-md border border-border bg-white p-1 shadow-lg dark:border-border dark:bg-white">
+        <div className="flex min-w-0 w-full max-w-full flex-col gap-1 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-[var(--shadow-elevation-2)]">
           {canRegisterIncome && (
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted dark:text-foreground dark:hover:bg-muted"
+              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-popover-foreground hover:bg-muted"
               disabled={acting}
               onClick={() => startAction("register_income")}
             >
@@ -169,7 +169,7 @@ export function AgendaAppointmentFinanceFab({
             <>
               <button
                 type="button"
-                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted dark:text-foreground dark:hover:bg-muted"
+                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-popover-foreground hover:bg-muted"
                 disabled={acting}
                 onClick={() => startAction("single_sale")}
               >
@@ -178,7 +178,7 @@ export function AgendaAppointmentFinanceFab({
               </button>
               <button
                 type="button"
-                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-foreground hover:bg-muted dark:text-foreground dark:hover:bg-muted"
+                className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left text-[11px] text-popover-foreground hover:bg-muted"
                 disabled={acting}
                 onClick={() => startAction("package_sale")}
               >
@@ -188,7 +188,7 @@ export function AgendaAppointmentFinanceFab({
             </>
           )}
           {!canRegisterIncome && !canSell && (
-            <p className="max-w-full px-2 py-1 text-[10px] text-muted-foreground dark:text-foreground/90">
+            <p className="max-w-full px-2 py-1 text-[10px] text-muted-foreground">
               {hasFinanceIncome
                 ? "Receita já registrada."
                 : "Edite a marcação e selecione o serviço do catálogo."}
@@ -199,10 +199,10 @@ export function AgendaAppointmentFinanceFab({
 
       {showMenu && pendingAction && (
         <div
-          className="min-w-0 w-full max-w-full space-y-2 rounded-md border border-border bg-white p-2 shadow-lg dark:border-border dark:bg-white"
+          className="min-w-0 w-full max-w-full space-y-2 rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-[var(--shadow-elevation-2)]"
           onClick={(e) => e.stopPropagation()}
         >
-          <p className="text-[11px] font-medium text-foreground dark:text-foreground">
+          <p className="text-[11px] font-medium text-popover-foreground">
             {pendingAction === "register_income" && "Entrada no caixa"}
             {pendingAction === "single_sale" && "Venda avulsa"}
             {pendingAction === "package_sale" && "Vender pacote"}
@@ -234,7 +234,7 @@ export function AgendaAppointmentFinanceFab({
               id={`pay-method-${appointmentId}`}
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value as FinancialTransactionMethod)}
-              className="w-full h-8 rounded-md border border-input bg-transparent px-2 text-xs"
+              className="w-full h-8 rounded-md border border-input bg-transparent px-2 text-xs text-popover-foreground"
             >
               {PAYMENT_OPTIONS.map(([value, label]) => (
                 <option key={value} value={value}>

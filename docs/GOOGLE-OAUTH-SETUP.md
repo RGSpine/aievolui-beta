@@ -27,9 +27,8 @@ Pode usar **o mesmo Client ID OAuth** no Google Cloud com **as duas URIs** autor
 Menu **APIs e serviços** → **Biblioteca** → ative:
 
 - **Google Calendar API** (agenda)
-- **Google Drive API** (backup de PDFs — opcional, já usado)
 
-OAuth de login (nome/e-mail) não exige API extra — usa OpenID.
+OAuth de login (nome/e-mail) não exige API extra — usa OpenID. **Não** ative Google Drive API.
 
 ### 1.3 Tela de consentimento OAuth
 
@@ -150,7 +149,7 @@ A rota da Agenda continua: **Dashboard → Agenda → Conectar Google** → `/ap
 ### Agenda Google
 
 1. Usuário **já logado** (e-mail/senha ou Google)
-2. Agenda → **Conectar Google** (escopos Calendar + Drive)
+2. Agenda → **Conectar Google** (escopos Calendar + identidade)
 3. Tokens salvos no Prisma (`Account`) — separado da sessão Supabase
 
 Dados profissionais (conselho, endereço, logo) ficam em **Meu Perfil** e são usados nas evoluções.
@@ -191,4 +190,4 @@ Quando for liberar para qualquer usuário Google:
 2. **Central de verificação** → **Enviar para verificação**
 3. Após aprovação: status **Em produção**
 
-Escopos sensíveis (Calendar, Drive) exigem verificação; login básico (email/profile) costuma ser mais simples.
+Escopo sensível `calendar.events` exige verificação Google; login básico (email/profile) costuma ser mais simples.

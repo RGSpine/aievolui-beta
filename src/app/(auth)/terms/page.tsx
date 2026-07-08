@@ -23,7 +23,7 @@ export default function TermsPage() {
             <Link href="/privacidade" className="text-primary hover:underline">
               Política de Privacidade
             </Link>
-            , incluindo a integração opcional com Google Agenda e Google Drive.
+            , incluindo a integração opcional com Google (login parcial e Google Agenda).
           </p>
         </div>
 
@@ -70,7 +70,7 @@ export default function TermsPage() {
               3. Integrações opcionais (Google)
             </h2>
             <p className="mb-3">
-              Funcionalidades de sincronização com Google Agenda e armazenamento de PDFs no Google Drive são{" "}
+              Funcionalidades de login/cadastro com Google (nome e e-mail) e de sincronização com Google Agenda são{" "}
               <strong>opcionais</strong> e só são ativadas quando o profissional clica em &quot;Conectar Google&quot;.
               O detalhe dos dados tratados, escopos OAuth, revogação e conformidade com a política Google está na{" "}
               <Link href="/privacidade#integracao-google" className="text-primary hover:underline">

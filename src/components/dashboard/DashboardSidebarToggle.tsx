@@ -60,7 +60,8 @@ export function DashboardSidebarToggle({ className, compact = false }: Props) {
         size={compact ? "icon" : "sm"}
         onClick={openOverlay}
         className={cn(
-          "border-border shadow-[var(--shadow-elevation-1)] hover:bg-muted",
+          "border-border text-foreground shadow-[var(--shadow-elevation-1)]",
+          "hover:bg-muted hover:text-foreground",
           !compact && "min-w-[8.5rem]",
           className,
         )}
@@ -81,7 +82,8 @@ export function DashboardSidebarToggle({ className, compact = false }: Props) {
       size={compact ? "icon" : "sm"}
       onClick={() => setPinned(true)}
       className={cn(
-        "border-border shadow-[var(--shadow-elevation-1)] hover:bg-muted",
+        "border-border text-foreground shadow-[var(--shadow-elevation-1)]",
+        "hover:bg-muted hover:text-foreground",
         !compact && "min-w-[8.5rem]",
         className,
       )}
