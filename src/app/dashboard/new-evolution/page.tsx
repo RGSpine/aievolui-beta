@@ -84,7 +84,6 @@ import {
 } from "@/lib/evolution-upload-toast";
 import { formatAudioLimitPhraseFromSeconds } from "@/lib/plan-limits";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
-// import jsPDF from "jspdf"; // Removido: PDF agora é gerado no servidor
 
 type AppState = "initial" | "recording" | "processing" | "review";
 type EvolutionApiSuccess = {
