@@ -36,6 +36,7 @@ import {
 import { DASHBOARD_HOME_LINK_LABELS } from "@/lib/dashboard-nav-pages";
 import { getClinicalCalmChartColors } from "@/lib/chart-colors";
 import { ShareButton } from "@/components/ui/ShareButton";
+import { ClinicalInsights } from "@/components/dashboard/ClinicalInsights";
 import {
   getGoals,
   setGoal,
@@ -70,6 +71,7 @@ export default function StatsPage() {
     topTags: TagCount[];
     totalTags: number;
     mostFrequentTag: string | null;
+    monthTagCount?: number;
   } | null>(null);
   
   // Estados para metas de volume (suporta múltiplas metas)
@@ -784,6 +786,7 @@ export default function StatsPage() {
               topTags={clinicalStats?.topTags || []}
               totalTags={clinicalStats?.totalTags || 0}
               mostFrequentTag={clinicalStats?.mostFrequentTag || null}
+              monthTagCount={clinicalStats?.monthTagCount || 0}
             />
           </div>
         </PremiumFeatureTeaserCard>

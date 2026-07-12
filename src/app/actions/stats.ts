@@ -2,8 +2,8 @@
 
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { normalizeToUmbrella } from "@/lib/clinical-taxonomy";
 import { hasAdminRole } from "@/lib/plan-limits";
+import { getClinicalProfileSnapshot } from "@/lib/clinical-chat/clinical-profile-snapshot";
 
 // ============ TIPOS PARA CLINICAL STATS ============
 
@@ -18,6 +18,7 @@ export interface ClinicalStatsResult {
     topTags: TagCount[];
     totalTags: number;
     mostFrequentTag: string | null;
+    monthTagCount?: number;
   };
   error?: string;
 }
@@ -601,20 +602,17 @@ export async function fixPatientOwnershipSmart(): Promise<FixResult> {
 // Usa o sistema unificado de taxonomia clínica com termos guarda-chuva
 
 /**
- * Busca estatísticas clínicas baseadas nas tags das evoluções
- * Retorna o Top 5 tags mais frequentes para o usuário logado
- * 
- * LÓGICA:
- * 1. Busca todas as tags armazenadas nas evoluções do usuário
- * 2. Normaliza cada tag para o TERMO GUARDA-CHUVA usando clinical-taxonomy.ts
- * 3. Agrupa e conta frequências
- * 4. Retorna Top 5 diagnósticos mais atendidos
+ * Busca estatísticas clínicas do Perfil Clínico (ramos guarda-chuva).
+ * Delega à mesma agregação usada pelas Indicações da Ester.
  */
 export async function getClinicalStats(): Promise<ClinicalStatsResult> {
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
-    
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
     if (authError || !authUser?.email) {
       return { success: false, error: "Usuário não autenticado" };
     }
@@ -628,69 +626,15 @@ export async function getClinicalStats(): Promise<ClinicalStatsResult> {
       return { success: false, error: "Usuário não encontrado" };
     }
 
-    // Buscar todas as evoluções do usuário com suas tags
-    const evolutions = await prisma.evolution.findMany({
-      where: { 
-        patient: {
-          userId: user.id
-        }
-      },
-      select: { tags: true },
-    });
-
-    // Agregar todas as tags normalizadas para termos guarda-chuva
-    const allTags: string[] = [];
-    evolutions.forEach(e => {
-      if (e.tags && Array.isArray(e.tags)) {
-        e.tags.forEach(tag => {
-          // Usar o sistema unificado de taxonomia
-          const normalized = normalizeToUmbrella(tag);
-          if (normalized && normalized.length >= 3) {
-            allTags.push(normalized);
-          }
-        });
-      }
-    });
-
-    // Se não houver tags, retornar vazio
-    if (allTags.length === 0) {
-      return {
-        success: true,
-        data: {
-          topTags: [],
-          totalTags: 0,
-          mostFrequentTag: null,
-        },
-      };
-    }
-
-    // Contar frequência de cada tag (case-insensitive para agrupar)
-    const tagFrequency: Record<string, number> = {};
-    const tagDisplay: Record<string, string> = {};
-    
-    allTags.forEach(tag => {
-      const lowerTag = tag.toLowerCase();
-      tagFrequency[lowerTag] = (tagFrequency[lowerTag] || 0) + 1;
-      tagDisplay[lowerTag] = tag;
-    });
-
-    // Converter para array e ordenar por frequência (decrescente)
-    const sortedTags: TagCount[] = Object.entries(tagFrequency)
-      .map(([lowerTag, count]) => ({ tag: tagDisplay[lowerTag], count }))
-      .sort((a, b) => b.count - a.count);
-
-    // Pegar Top 5
-    const topTags = sortedTags.slice(0, 5);
-
-    // Tag mais frequente
-    const mostFrequentTag = topTags.length > 0 ? topTags[0].tag : null;
+    const snapshot = await getClinicalProfileSnapshot(user.id);
 
     return {
       success: true,
       data: {
-        topTags,
-        totalTags: allTags.length,
-        mostFrequentTag,
+        topTags: snapshot.topTags,
+        totalTags: snapshot.totalTags,
+        mostFrequentTag: snapshot.mostFrequentTag,
+        monthTagCount: snapshot.monthTagCount,
       },
     };
   } catch (error) {

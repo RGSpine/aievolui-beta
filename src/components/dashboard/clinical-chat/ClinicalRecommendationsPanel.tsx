@@ -192,9 +192,11 @@ export function ClinicalRecommendationsPanel({
 
               <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
                 <BookOpen className="h-3.5 w-3.5" aria-hidden />
-                {data.sessionsAnalyzed > 0
+                {data.sessionsAnalyzed > 0 && data.profileTags.length === 0
                   ? `Baseado em ${data.sessionsAnalyzed} conversa(s) recente(s)`
-                  : "Baseado no seu perfil clínico"}
+                  : data.profileTags.length > 0
+                    ? "Baseado no seu perfil clínico"
+                    : "Sem sinais suficientes"}
                 {data.generatedAt ? ` · ${formatGeneratedAt(data.generatedAt)}` : null}
                 {data.fromCache ? " · em cache" : null}
               </p>

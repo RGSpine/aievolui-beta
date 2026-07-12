@@ -209,6 +209,10 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   'dor cronica generalizada': 'Fibromialgia',
   'dor difusa': 'Fibromialgia',
 
+  // --- SÍNDROME DOLOROSA (inespecífica) ---
+  'sindrome dolorosa': 'Sindrome Dolorosa',
+  'dor inespecifica': 'Sindrome Dolorosa',
+
   // --- LESÃO MUSCULAR ---
   'lesao muscular': 'Lesao Muscular',
   'distensao muscular': 'Lesao Muscular',
@@ -221,7 +225,6 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   'avc': 'AVC',
   'acidente vascular cerebral': 'AVC',
   'acidente vascular encefalico': 'AVC',
-  'ave': 'AVC',
   'hemiplegia': 'AVC',
   'hemiparesia': 'AVC',
 
@@ -231,11 +234,10 @@ export const UMBRELLA_TERMS: Record<string, string> = {
 
   // --- PARALISIA CEREBRAL ---
   'paralisia cerebral': 'Paralisia Cerebral',
-  'pc': 'Paralisia Cerebral',
 
   // --- ESCLEROSE MÚLTIPLA ---
   'esclerose multipla': 'Esclerose Multipla',
-  'em': 'Esclerose Multipla',
+  'esclerose múltipla': 'Esclerose Multipla',
 
   // ====== PSICOLOGIA / PSIQUIATRIA ======
 
@@ -250,7 +252,7 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   'ansiedade': 'Ansiedade',
   'transtorno ansiedade': 'Ansiedade',
   'ansiedade generalizada': 'Ansiedade',
-  'tag': 'Ansiedade',
+  'transtorno de ansiedade generalizada': 'Ansiedade',
   'fobia social': 'Ansiedade',
   'fobia': 'Ansiedade',
   'agorafobia': 'Ansiedade',
@@ -279,8 +281,8 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   // --- TEPT ---
   'tept': 'TEPT',
   'estresse pos traumatico': 'TEPT',
-  'trauma': 'TEPT',
   'estresse pos-traumatico': 'TEPT',
+  'transtorno de estresse pos traumatico': 'TEPT',
 
   // --- LUTO ---
   'luto': 'Luto',
@@ -304,6 +306,12 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   'tabagismo': 'Dependencia Quimica',
   'drogadicao': 'Dependencia Quimica',
 
+  // --- TRANSTORNO BIPOLAR / PSICOSE ---
+  'transtorno bipolar': 'Transtorno Bipolar',
+  'bipolar': 'Transtorno Bipolar',
+  'esquizofrenia': 'Esquizofrenia',
+  'surto psicotico': 'Esquizofrenia',
+
   // ====== NUTRIÇÃO / MEDICINA ======
 
   // --- OBESIDADE ---
@@ -318,6 +326,8 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   'diabetes tipo 2': 'Diabetes',
   'pre-diabetes': 'Diabetes',
   'resistencia insulina': 'Diabetes',
+  'dm2': 'Diabetes',
+  'dm1': 'Diabetes',
 
   // --- HIPERTENSÃO ---
   'hipertensao': 'Hipertensao',
@@ -353,6 +363,42 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   'anemia ferropriva': 'Anemia',
   'deficiencia ferro': 'Anemia',
 
+  // --- CARDIOLOGIA / PULMONAR (medicina humana) ---
+  'insuficiencia cardiaca': 'Cardiopatia',
+  'icc': 'Cardiopatia',
+  'angina': 'Cardiopatia',
+  'infarto': 'Cardiopatia',
+  'iam': 'Cardiopatia',
+  'arritmia': 'Cardiopatia',
+  'asma': 'Asma',
+  'crise asmatica': 'Asma',
+  'dpoc': 'DPOC',
+  'bronquite cronica': 'DPOC',
+  'enfisema': 'DPOC',
+  'pneumonia': 'Infeccao',
+  'infeccao urinaria': 'Infeccao',
+  'itu': 'Infeccao',
+  'infeccao respiratoria': 'Infeccao',
+  'cefaleia': 'Cefaleia',
+  'enxaqueca': 'Cefaleia',
+  'migranea': 'Cefaleia',
+  'gestacao': 'Gestacao',
+  'gravidez': 'Gestacao',
+  'pre-natal': 'Gestacao',
+
+  // ====== ENFERMAGEM ======
+  'lesao por pressao': 'Lesao por Pressao',
+  'ulcera por pressao': 'Lesao por Pressao',
+  'escara': 'Lesao por Pressao',
+  'ferida operatoria': 'Ferida Operatoria',
+  'deiscencia': 'Ferida Operatoria',
+  'sepse': 'Sepse',
+  'choque septico': 'Sepse',
+  'desidratacao': 'Desidratacao',
+  'dor cronica': 'Dor Cronica',
+  'cuidados paliativos': 'Cuidados Paliativos',
+  'cuidado paliativo': 'Cuidados Paliativos',
+
   // ====== ODONTOLOGIA ======
 
   // --- CÁRIE ---
@@ -364,7 +410,7 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   'periodontite': 'Doenca Periodontal',
   'gengivite': 'Doenca Periodontal',
   'doenca periodontal': 'Doenca Periodontal',
-  'retracão gengival': 'Doenca Periodontal',
+  'retracao gengival': 'Doenca Periodontal',
 
   // --- DTM ---
   'dtm': 'DTM',
@@ -383,6 +429,11 @@ export const UMBRELLA_TERMS: Record<string, string> = {
   'maloclusao': 'Maloclusao',
   'mordida cruzada': 'Maloclusao',
   'mordida aberta': 'Maloclusao',
+
+  // --- TRAUMA DENTÁRIO ---
+  'traumatismo dentario': 'Traumatismo Dentario',
+  'avulsao dentaria': 'Traumatismo Dentario',
+  'fratura dentaria': 'Traumatismo Dentario',
 
   // ====== FONOAUDIOLOGIA ======
 
@@ -579,21 +630,29 @@ export function isPureAnatomicalRegion(tag: string): boolean {
 
 /**
  * Busca o termo guarda-chuva para um diagnóstico.
- * Retorna o umbrella term ou null se não encontrou.
+ * - Match exato da string completa
+ * - Match exato de token/palavra (siglas: DM2, HAS, AVC, TDAH…)
+ * - Match parcial (substring) só para chaves com >= 5 caracteres
  */
 export function findUmbrellaTerm(tag: string): string | null {
   const lower = removeAccents(tag.toLowerCase().trim());
 
-  // 1. Match exato
   if (UMBRELLA_TERMS[lower]) {
     return UMBRELLA_TERMS[lower];
   }
 
-  // 2. Match parcial: a tag contém alguma chave do mapa
-  // Ordenar por tamanho da chave (maior primeiro) para match mais específico
-  const sortedKeys = Object.keys(UMBRELLA_TERMS).sort((a, b) => b.length - a.length);
+  const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
+  for (const token of tokens) {
+    if (UMBRELLA_TERMS[token]) {
+      return UMBRELLA_TERMS[token];
+    }
+  }
+
+  const sortedKeys = Object.keys(UMBRELLA_TERMS)
+    .filter((k) => k.length >= 5)
+    .sort((a, b) => b.length - a.length);
   for (const key of sortedKeys) {
-    if (lower.includes(key) || key.includes(lower)) {
+    if (lower.includes(key)) {
       return UMBRELLA_TERMS[key];
     }
   }

@@ -12,6 +12,7 @@ import {
 } from "@/lib/gemini";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
+import { getClinicalTaggingInstruction } from "@/lib/clinical-tagger-by-profession";
 import {
   shouldTryEvolutionTwoPhaseFallback,
   generateEvolutionResponseViaTwoPhase,
@@ -109,139 +110,6 @@ export interface VisualMetric {
   value: number; // escala definida pelo nome/contexto (não limitada a 0–10)
   date: string; // ISO date (YYYY-MM-DD)
   sourceEvolutionId?: string;
-}
-
-// Funcao para gerar instrucoes de extracao de metadados baseadas na profissao
-function getClinicalTaggingInstruction(profession: string | null): string {
-  const professionLower = (profession || '').toLowerCase();
-  
-  // Regras gerais para todas as profissoes - REFATORADO para termos guarda-chuva
-  const regrasGerais = `
-REGRAS CRITICAS PARA CLINICAL TAGGER:
-1. EXTRAIA APENAS O DIAGNOSTICO PRINCIPAL - NAO extraia tratamentos/condutas/procedimentos
-2. O campo "diagnostico" e OBRIGATORIO - preencha com o QUADRO CLINICO, nunca com regiao anatomica
-3. Use o NOME DA CONDICAO CLINICA, nao o local anatomico (ex: "Tendinopatia" e nao "Ombro")
-4. Simplifique para o TERMO GUARDA-CHUVA mais abrangente:
-   - "Tendinopatia reativa do supraespinhal direito" -> "Tendinopatia"
-   - "Lombalgia mecanica cronica" -> "Lombalgia"
-   - "Gonartrose bilateral grau III" -> "Artrose"
-   - "Transtorno depressivo maior" -> "Depressao"
-   - "Fascite plantar cronica" -> "Fasciopatia Plantar"
-5. Remova codigos CID-10 APENAS nos campos curtos do clinicalMeta (patologia, diagnostico_meta) — use termo guarda-chuva sem codigo
-6. Use 1-2 palavras (maximo 20 caracteres)
-7. NAO COLOQUE no diagnostico: nomes de musculos, regioes anatomicas puras, tratamentos
-8. Se nao houver diagnostico claro, deixe o campo VAZIO
-
-EXEMPLOS DE TERMOS GUARDA-CHUVA CORRETOS:
-- Tendinopatia (engloba: tendinite, tendinose, tendinopatia reativa, epicondilite)
-- Lombalgia (engloba: dor lombar, lombalgia mecanica, lombociatalgia)
-- Artropatia (engloba: artrose, artrite, condromalacia, osteoartrite)
-- Discopatia (engloba: hernia discal, protrusao, abaulamento discal)
-- Bursite (engloba: bursite subacromial, trocanterica, etc.)
-- Lesao Ligamentar (engloba: entorse, ruptura LCA, instabilidade)
-- Neuropatia (engloba: tunel carpo, radiculopatia, neuralgia)
-- Depressao, Ansiedade, TDAH, Burnout (para psicologia)
-- Obesidade, Diabetes, Hipertensao (para nutricao/medicina)
-- Doenca Periodontal, DTM, Carie (para odontologia)
-- Disfonia, Disfagia (para fonoaudiologia)
-- Dermatopatia, Otite, Cardiopatia (para veterinaria)`;
-  
-  // Fisioterapia, Educacao Fisica, Terapia Ocupacional
-  if (professionLower.includes('fisioterapeuta') || 
-      professionLower.includes('fisioterapia') ||
-      professionLower.includes('educador') || 
-      professionLower.includes('educacao fisica') ||
-      professionLower.includes('terapeuta ocupacional') ||
-      professionLower.includes('terapia ocupacional')) {
-    return `
-EXTRACAO DE METADADOS CLINICOS (CLINICAL TAGGER):
-${regrasGerais}
-
-Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
-"clinicalMeta": {
-  "diagnostico": "OBRIGATORIO - O QUADRO CLINICO simplificado (ex: Tendinopatia, Lombalgia, Artropatia, Bursite, Lesao Ligamentar, Fasciopatia Plantar, Sindrome Miofascial, Neuropatia, Fratura, Lesao Muscular, Fibromialgia, Capsulite Adesiva, Lesao Manguito Rotador, Sindrome Patelofemoral, Pos-Operatorio)",
-  "regiao": "regiao anatomica APENAS se complementar (ex: Ombro, Joelho, Tornozelo)"
-}
-
-REGRA CRITICA: O campo "diagnostico" SEMPRE deve conter a CONDICAO CLINICA.
-- CORRETO: "diagnostico": "Tendinopatia", "regiao": "Ombro"
-- ERRADO: "diagnostico": "", "regiao": "Coluna Lombar" (regiao sem diagnostico)
-- ERRADO: "diagnostico": "Coluna Lombar" (isso e regiao, nao diagnostico)
-
-Se o texto menciona "dor no ombro" sem diagnostico especifico, use "diagnostico": "Sindrome Dolorosa"`;
-  }
-  
-  // Psicologia, Psiquiatria
-  if (professionLower.includes('psicologo') || 
-      professionLower.includes('psicologia') ||
-      professionLower.includes('psiquiatra') || 
-      professionLower.includes('psiquiatria')) {
-    return `
-EXTRACAO DE METADADOS CLINICOS (CLINICAL TAGGER):
-${regrasGerais}
-
-Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
-"clinicalMeta": {
-  "diagnostico": "OBRIGATORIO - O QUADRO simplificado (ex: Depressao, Ansiedade, TDAH, Burnout, Luto, Transtorno do Panico, TOC, TEPT, Transtorno Alimentar, TEA, Dependencia Quimica)"
-}
-
-REGRA: Use o termo guarda-chuva. "Transtorno depressivo maior" -> "Depressao"`;
-  }
-  
-  // Nutricao, Medicina Geral
-  if (professionLower.includes('nutricionista') || 
-      professionLower.includes('nutricao') ||
-      professionLower.includes('medico') || 
-      professionLower.includes('medicina') ||
-      professionLower.includes('clinico geral')) {
-    return `
-EXTRACAO DE METADADOS CLINICOS (CLINICAL TAGGER):
-${regrasGerais}
-
-Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
-"clinicalMeta": {
-  "diagnostico": "OBRIGATORIO - Condicao principal simplificada (ex: Obesidade, Diabetes, Hipertensao, Dislipidemia, Doenca Renal, Tireopatia, Anemia, Doenca Hepatica)"
-}`;
-  }
-  
-  // Odontologia, Fonoaudiologia
-  if (professionLower.includes('dentista') || 
-      professionLower.includes('odontologia') ||
-      professionLower.includes('fonoaudiologo') || 
-      professionLower.includes('fonoaudiologia')) {
-    return `
-EXTRACAO DE METADADOS CLINICOS (CLINICAL TAGGER):
-${regrasGerais}
-
-Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
-"clinicalMeta": {
-  "diagnostico": "OBRIGATORIO - Condicao simplificada (ex: Carie, Doenca Periodontal, DTM, Maloclusao, Endodontia, Disfonia, Disfagia, Disturbio de Linguagem, Disturbio de Fala, Disturbio Auditivo)"
-}`;
-  }
-  
-  // Veterinaria
-  if (professionLower.includes('veterinario') || 
-      professionLower.includes('veterinaria')) {
-    return `
-EXTRACAO DE METADADOS CLINICOS (CLINICAL TAGGER):
-${regrasGerais}
-
-Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
-"clinicalMeta": {
-  "diagnostico": "OBRIGATORIO - Condicao simplificada (ex: Dermatopatia, Otite, Gastroenteropatia, Doenca Renal Cronica, Cardiopatia, Endocrinopatia, Displasia, Fratura)",
-  "especie": "especie do animal (ex: Canino, Felino, Equino)"
-}`;
-  }
-  
-  // Profissao nao mapeada - usar formato generico
-  return `
-EXTRACAO DE METADADOS CLINICOS (CLINICAL TAGGER):
-${regrasGerais}
-
-Extraia do DIAGNOSTICO/CONCLUSAO e preencha:
-"clinicalMeta": {
-  "diagnostico": "OBRIGATORIO - condicao clinica identificada em 1-2 palavras (o QUADRO, nao a regiao)"
-}`;
 }
 
 // Funcao para revisar e organizar texto de evolucao com IA

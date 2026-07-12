@@ -28,6 +28,8 @@ interface ClinicalInsightsProps {
   topTags: TagCount[];
   totalTags: number;
   mostFrequentTag: string | null;
+  /** Quantidade de tags no mês civil atual (para o rótulo de foco). */
+  monthTagCount?: number;
   shareUrl?: string;
 }
 
@@ -35,6 +37,7 @@ export function ClinicalInsights({
   topTags,
   totalTags,
   mostFrequentTag,
+  monthTagCount = 0,
   shareUrl,
 }: ClinicalInsightsProps) {
   const { resolvedTheme } = useTheme();
@@ -125,7 +128,9 @@ export function ClinicalInsights({
               </div>
               <div>
                 <p className="text-sm text-clinical">
-                  Seu foco principal este mês
+                  {monthTagCount > 0
+                    ? "Seu foco principal este mês"
+                    : "Seu foco principal de atuação"}
                 </p>
                 <p className="text-xl font-bold text-foreground">
                   {mostFrequentTag}

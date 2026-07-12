@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/prisma";
-import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 import { normalizePlanTier } from "@/lib/plan-tier";
 
 export const ACCESS_SESSION_COOKIE = "aievolui_device_id";
@@ -20,10 +19,9 @@ function sessionCutoff(): Date {
 
 export function getMaxConcurrentSessionsForPlan(
   plan: string | null | undefined,
-  email?: string | null,
+  _email?: string | null,
   isInfluencer?: boolean,
 ): number {
-  if (isPlatformOwnerEmail(email)) return Number.POSITIVE_INFINITY;
   if (isInfluencer) return Number.POSITIVE_INFINITY;
   const tier = normalizePlanTier(plan);
   if (tier === "CONSULTORIO") return 3;
@@ -64,6 +62,41 @@ async function pruneStaleSessions(userId: string): Promise<void> {
   });
 }
 
+/**
+ * Garante no máximo `maxSessions` ativas, sempre preservando `keepSessionId`.
+ * Remove sessões excedentes (ex.: leftover de quando o limite era ilimitado).
+ */
+async function enforceSessionCap(
+  userId: string,
+  keepSessionId: string,
+  maxSessions: number,
+): Promise<number> {
+  if (!Number.isFinite(maxSessions)) {
+    return countActiveSessions(userId);
+  }
+
+  const cutoff = sessionCutoff();
+  const sessions = await prisma.userAccessSession.findMany({
+    where: { userId, lastSeenAt: { gte: cutoff } },
+    orderBy: { lastSeenAt: "desc" },
+    select: { id: true },
+  });
+
+  if (sessions.length <= maxSessions) return sessions.length;
+
+  const keep = new Set<string>([keepSessionId]);
+  for (const session of sessions) {
+    if (keep.size >= maxSessions) break;
+    keep.add(session.id);
+  }
+
+  const dropIds = sessions.filter((s) => !keep.has(s.id)).map((s) => s.id);
+  if (dropIds.length > 0) {
+    await prisma.userAccessSession.deleteMany({ where: { id: { in: dropIds } } });
+  }
+  return keep.size;
+}
+
 export async function registerAccessSession(input: {
   userId: string;
   deviceId: string;
@@ -98,6 +131,17 @@ export async function registerAccessSession(input: {
       where: { id: existing.id },
       data: { lastSeenAt: new Date(), platform, deviceLabel },
     });
+
+    if (input.claimSlot && maxSessions === 1) {
+      // Plano individual: login assume o único slot e desconecta os demais.
+      await prisma.userAccessSession.deleteMany({
+        where: { userId: user.id, id: { not: updated.id } },
+      });
+    } else {
+      // Remove leftover acima do limite (ex.: período em que o dono era ilimitado).
+      await enforceSessionCap(user.id, updated.id, maxSessions);
+    }
+
     const activeSessions = await countActiveSessions(user.id);
     return { ok: true, sessionId: updated.id, maxSessions, activeSessions };
   }
@@ -121,11 +165,13 @@ export async function registerAccessSession(input: {
     },
   });
 
+  const capped = await enforceSessionCap(user.id, created.id, maxSessions);
+
   return {
     ok: true,
     sessionId: created.id,
     maxSessions,
-    activeSessions: activeSessions + 1,
+    activeSessions: capped,
   };
 }
 
@@ -143,10 +189,23 @@ export async function touchAccessSession(input: {
   });
   if (!existing) return false;
 
+  const user = await prisma.user.findUnique({
+    where: { id: input.userId },
+    select: { plan: true, email: true, isInfluencer: true },
+  });
+  if (!user) return false;
+
+  const maxSessions = getMaxConcurrentSessionsForPlan(
+    user.plan,
+    user.email,
+    user.isInfluencer,
+  );
+
   await prisma.userAccessSession.update({
     where: { id: existing.id },
     data: { lastSeenAt: new Date() },
   });
+  await enforceSessionCap(input.userId, existing.id, maxSessions);
   return true;
 }
 

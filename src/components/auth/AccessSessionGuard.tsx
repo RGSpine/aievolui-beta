@@ -76,7 +76,9 @@ export function AccessSessionGuard({ children }: Props) {
       }
 
       console.warn("[AccessSessionGuard] Falha ao registrar sessão:", message);
-      return true;
+      toast.error(message, { duration: 8000 });
+      router.replace("/login?reason=access_limit");
+      return false;
     }
 
     async function heartbeat(): Promise<void> {

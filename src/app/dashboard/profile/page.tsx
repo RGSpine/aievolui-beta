@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { ProfileFiscalSection } from "@/components/dashboard/ProfileFiscalSection";
+import { professionOptions } from "@/lib/profession-options";
 import {
   getMyProfile,
   updateMyProfile,
@@ -21,20 +22,6 @@ import {
   removeMyClinicLogo,
   type ProfileData,
 } from "@/app/actions/profile";
-
-const professionOptions = [
-  { label: "Cirurgião-Dentista", value: "Cirurgiao-Dentista", council: "CRO" },
-  { label: "Enfermeiro", value: "Enfermeiro", council: "COREN" },
-  { label: "Estudante", value: "Estudante", council: "Acadêmico" },
-  { label: "Fisioterapeuta", value: "Fisioterapeuta", council: "CREFITO" },
-  { label: "Fonoaudiólogo", value: "Fonoaudiologo", council: "CREFON" },
-  { label: "Médico", value: "Medico", council: "CRM" },
-  { label: "Nutricionista", value: "Nutricionista", council: "CRN" },
-  { label: "Profissional de Educação Física", value: "Educacao-Fisica", council: "CREF" },
-  { label: "Psicólogo", value: "Psicologo", council: "CRP" },
-  { label: "Terapeuta Ocupacional", value: "Terapeuta-Ocupacional", council: "CREFITO" },
-  { label: "Veterinário", value: "Veterinario", council: "CRMV" },
-];
 
 const profileSchema = z.object({
   name: z.string().min(2, "Informe seu nome completo."),

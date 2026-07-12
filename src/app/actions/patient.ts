@@ -46,10 +46,6 @@ async function lazyGemini() {
   const { getGeminiModel } = await import("@/lib/gemini");
   return getGeminiModel;
 }
-async function lazyTaxonomy() {
-  const mod = await import("@/lib/clinical-taxonomy");
-  return { extractTagFromMeta: mod.extractTagFromMeta, normalizeToUmbrella: mod.normalizeToUmbrella };
-}
 
 // Interface para evolução
 export interface EvolutionSummary {
@@ -589,22 +585,34 @@ export async function saveEvolution(
       fullContent += "\n\n---\n\nEXAMES COMPLEMENTARES:\n" + sanitizeText(data.examsAnalysis);
     }
 
-    // Gerar tags para o Perfil Clínico
-    let tags: string[] = [];
-    
-    // Tentar extrair tags do clinicalMeta (se enviado pelo frontend)
-    const taxonomy = await lazyTaxonomy();
-    if (data.clinicalMeta) {
-      tags = taxonomy.extractTagFromMeta(data.clinicalMeta);
-      console.log(`[saveEvolution] Tags do clinicalMeta: ${tags.join(', ') || 'nenhuma'}`);
+    // Perfil Clínico: identificar ramo guarda-chuva SEM alterar o texto da evolução
+    const { resolveEvolutionClinicalTags, resolveCaseDefinitionLabel } =
+      await import("@/lib/clinical-profile-tags");
+    const tags = resolveEvolutionClinicalTags({
+      clinicalMeta: data.clinicalMeta,
+      patientDiagnosis: data.patientDiagnosis,
+      storedPatientDiagnosis: patient.diagnosis,
+      evolutionContent: fullContent,
+    });
+    if (tags.length > 0) {
+      console.log(`[saveEvolution] Tags Perfil Clínico: ${tags.join(", ")}`);
     }
-    
-    // Se não conseguiu tags do clinicalMeta, tentar extrair do diagnóstico
-    if (tags.length === 0 && data.patientDiagnosis) {
-      const diagTag = taxonomy.normalizeToUmbrella(data.patientDiagnosis);
-      if (diagTag) {
-        tags = [diagTag];
-        console.log(`[saveEvolution] Tag do diagnóstico: ${diagTag}`);
+
+    // Atualização significativa da definição do caso → Patient.diagnosis (não mexe no content)
+    const caseLabel = resolveCaseDefinitionLabel(
+      data.clinicalMeta,
+      data.patientDiagnosis,
+    );
+    if (caseLabel) {
+      const prevLabel = resolveCaseDefinitionLabel(null, patient.diagnosis);
+      if (prevLabel !== caseLabel) {
+        patient = await prisma.patient.update({
+          where: { id: patient.id },
+          data: { diagnosis: caseLabel },
+        });
+        console.log(
+          `[saveEvolution] Definição do caso atualizada: ${prevLabel ?? "(vazio)"} → ${caseLabel}`,
+        );
       }
     }
 

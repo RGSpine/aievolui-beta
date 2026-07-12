@@ -28,5 +28,20 @@ export const RECOMMENDATIONS_MAX_QUERIES = 3;
 /** Artigos exibidos no painel de indicações. */
 export const RECOMMENDATIONS_MAX_ARTICLES = 8;
 
-/** Cache em memória por profissional (ms). */
+/** Cache on-demand (ms) — leitura após refresh manual / primeira abertura. */
 export const RECOMMENDATIONS_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+/** Cache gerado pelo cron diário (ms) — cobre ~1 dia + margem. */
+export const RECOMMENDATIONS_DAILY_CACHE_TTL_MS = 30 * 60 * 60 * 1000;
+
+/** Não regenera no cron se o fingerprint do perfil for o mesmo e o cache for mais novo que isto. */
+export const RECOMMENDATIONS_DAILY_MIN_REFRESH_MS = 20 * 60 * 60 * 1000;
+
+/** Máximo de profissionais processados por execução do cron. */
+export const RECOMMENDATIONS_DAILY_BATCH_SIZE = 40;
+
+/** Concorrência de buscas PubMed/Perplexity no cron. */
+export const RECOMMENDATIONS_DAILY_CONCURRENCY = 2;
+
+/** Mínimo de tags no Perfil Clínico para entrar no cron diário. */
+export const RECOMMENDATIONS_DAILY_MIN_PROFILE_TAGS = 1;

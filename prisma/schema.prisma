@@ -319,6 +319,7 @@ model User {
   accessSessions              UserAccessSession[]
   pushSubscriptions           PushSubscription[]
   pushNotificationDeliveries  PushNotificationDelivery[]
+  clinicalRecommendationsCache ClinicalRecommendationsCache?
   fiscalDocuments             FiscalDocument[]
   fiscalIssuerProfile         FiscalIssuerProfile?
 
@@ -346,6 +347,25 @@ model UserAccessSession {
   @@unique([userId, deviceId])
   @@index([userId, lastSeenAt])
   @@map("user_access_session")
+}
+
+/// Cache diário de Indicações (Ester) gerado a partir do Perfil Clínico.
+model ClinicalRecommendationsCache {
+  id                 String   @id @default(cuid())
+  userId             String   @unique @map("user_id")
+  /** Snapshot serializado: items, rationale, profileTags, sessionsAnalyzed, generatedAt */
+  payload            Json
+  /** Fingerprint do Perfil Clínico no momento da geração (top tags + foco). */
+  profileFingerprint String   @map("profile_fingerprint")
+  generatedAt        DateTime @map("generated_at")
+  expiresAt          DateTime @map("expires_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("clinical_recommendations_cache")
 }
 
 /// Inscrição Web Push (PWA Android/iOS 16.4+) por dispositivo/navegador.
