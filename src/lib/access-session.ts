@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 import { normalizePlanTier } from "@/lib/plan-tier";
 
 export const ACCESS_SESSION_COOKIE = "aievolui_device_id";
@@ -19,9 +20,10 @@ function sessionCutoff(): Date {
 
 export function getMaxConcurrentSessionsForPlan(
   plan: string | null | undefined,
-  _email?: string | null,
+  email?: string | null,
   isInfluencer?: boolean,
 ): number {
+  if (isPlatformOwnerEmail(email)) return Number.POSITIVE_INFINITY;
   if (isInfluencer) return Number.POSITIVE_INFINITY;
   const tier = normalizePlanTier(plan);
   if (tier === "CONSULTORIO") return 3;

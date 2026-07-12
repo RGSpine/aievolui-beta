@@ -11,6 +11,7 @@ import {
   registerAccessSession,
   touchAccessSession,
 } from "@/lib/access-session";
+import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 
 export type AuthFailureReason =
   | "missing_credentials"
@@ -71,6 +72,9 @@ async function enforceAccessSession(
   request: NextRequest,
   ctx: AuthenticatedContext,
 ): Promise<AuthResult | null> {
+  // Dono da plataforma: sem teto de dispositivos concorrentes.
+  if (isPlatformOwnerEmail(ctx.email)) return null;
+
   const deviceId = deviceIdFromRequest(request);
   if (!deviceId) {
     return { ok: false, reason: "access_session_invalid" };

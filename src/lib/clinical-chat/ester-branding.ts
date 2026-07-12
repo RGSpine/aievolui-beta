@@ -2,10 +2,10 @@
 export const ESTER_AGENT_NAME = "Ester";
 
 /** Título completo da feature na navegação e cabeçalhos. */
-export const ESTER_FEATURE_TITLE = "Ester — assistente de chat clínico";
+export const ESTER_FEATURE_TITLE = "Ester — Assistente de Chat Clínico";
 
 /** Subtítulo após o nome (card do dashboard e título completo). */
-export const ESTER_FEATURE_SUBTITLE = "assistente de chat clínico";
+export const ESTER_FEATURE_SUBTITLE = "Assistente de Chat Clínico";
 
 /** Subtítulo no cabeçalho com o chat aberto. */
 export const ESTER_CHAT_HEADER_SUBTITLE = "Assistente clínica";

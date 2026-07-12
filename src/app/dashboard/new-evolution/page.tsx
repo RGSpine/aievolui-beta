@@ -2021,9 +2021,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       if (data.examsAnalysis) {
         setExamsText(data.examsAnalysis);
       }
+
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
+      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
+      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
       
       toast.success("Texto revisado!", {
-        description: "A IA organizou e otimizou as informações.",
+        description: "A IA organizou as informações e extraiu pontos de ação e orientações ao paciente quando havia base no texto.",
       });
     } catch (error) {
       console.error(error);

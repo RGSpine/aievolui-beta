@@ -57,11 +57,24 @@ A resposta JSON da LLM deve incluir as chaves documentadas em [`src/app/actions/
 
 Ao alterar esta definição, **atualizar em conjunto**:
 
-1. A constante **`evolutionArtefactosPromptBlock`** (função `generateEvolution`) em `src/app/actions/ai.ts`, reutilizada nos dois modos de prompt — manter o texto alinhado a esta skill.
+1. A constante **`EVOLUTION_ARTEFACTOS_PROMPT_BLOCK`** em `src/app/actions/ai.ts` — reutilizada em:
+   - `generateEvolution` (áudio, só exames, merge de anexos)
+   - `reviseEvolutionContent` (**Revisar com a IA** sobre texto digitado — mesmo garimpo de Pontos de Ação / Orientações)
 2. Este `SKILL.md`.
-3. O mapa do pipeline em [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md) (se mudar ficheiros ou ramos de `generateEvolution`).
+3. O mapa do pipeline em [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md) (se mudar ficheiros ou ramos de `generateEvolution` / revisão).
 
 Assim a Skill guia desenvolvedores e agentes no Cursor; o texto em `ai.ts` é o que o **Gemini** executa em produção.
+
+### Fluxos que DEVEM extrair artefactos
+
+| Entrada | Função | Notas |
+|---------|--------|-------|
+| Áudio (+/− anexos) | `generateEvolution` | Prompt com áudio |
+| Só arquivo / laudo | `generateEvolution` (`promptExamsOnly`) | Já na UI `processExamsOnly` |
+| Anexos + texto existente (merge) | `generateEvolution` (`promptDocumentFileMergeOnly`) | Inclui o bloco ARTEFACTOS |
+| Texto digitado → «Revisar com a IA» | `reviseEvolutionContent` | Não inventar; garimpar conduta/evolução/exames mencionados |
+
+Se a UI chamar revisão e **não** aplicar `applyEvolutionArtifactsFromApi` / equivalente no cliente, os artefactos voltam da API mas não aparecem na revisão.
 
 ## Checklist ao alterar esta feature
 

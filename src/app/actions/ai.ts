@@ -33,6 +33,19 @@ import {
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
 
+/** Alinhado a .cursor/skills/evolution-professional-action-items/SKILL.md — manter sincronizado. */
+const EVOLUTION_ARTEFACTOS_PROMPT_BLOCK = `
+ARTEFACTOS (obrigatorio incluir as chaves; use false e arrays vazios se nao houver base no material fornecido — nao invente):
+DEFINICAO DE professionalActions: pontos de acao do PROFISSIONAL obtidos por garimpo do audio interpretado, dos arquivos anexados e do texto da evolucao (conduta, technicalTranscription, transcricao_corrigida). Cada item e uma acao prescrita recomendada ou acordada no PRESENTE ou FUTURO proximo que o profissional deve lembrar agendar solicitar documentar ou acompanhar (ex marcar retorno encaminhar pedir exame registrar em prontuario ou planilha solicitar relato de acontecimentos quando houver seguimento pela equipe exercicio ou plano com frequencia quando a evolucao indicar monitorizacao pelo profissional).
+NAO INCLUIR em professionalActions: texto para o paciente ler (use patientHandout); relato apenas passado sem proximo passo; diagnostico isolado sem acao associada; itens sem evidencia no material.
+ORDEM DE GARIMPO: (1) falas e conduta no audio; (2) laudos ou anexos que impliquem proximo passo do profissional; (3) conduta e narrativa escrita da evolucao. Deduplicar mesma acao entre fontes.
+- hasProfessionalActions: true quando existir pelo menos UM item concreto com base no material; nao deixar tudo vazio por economia de resposta.
+- hasPatientEducation: true somente se houver orientacoes claras para o PACIENTE em linguagem simples.
+- professionalActions: array de ate 20 objetos { "label": "texto curto", "type": "schedule_exam|message|spreadsheet|referral|nutrition_plan|custom", "rationale": "opcional", "priority": "low|medium|high", "dueHint": "opcional" }. NUNCA duplicar o conteudo de patientHandoutBullets.
+- patientHandoutBullets: frases curtas para o PACIENTE (cuidados sinais de alerta adesao). Conteudo DIFERENTE de professionalActions.
+- patientHandoutSummary: paragrafo opcional em linguagem acessivel para o paciente.
+`;
+
 export interface ClinicalMeta {
   // Fisioterapia/Ed. Fisica/TO
   anatomia?: string;
@@ -143,6 +156,7 @@ Sua tarefa e revisar o texto de evolucao fornecido e:
 4. Manter TODAS as informacoes originais (nao remover nada)
 5. Estruturar em secoes claras (Queixa, Diagnostico, Conduta, etc.)
 6. Usar linguagem tecnica apropriada para prontuario
+7. Extrair Pontos de Acao (profissional) e Orientacoes para o Paciente com a mesma rigorosidade do fluxo por audio — ver bloco ARTEFACTOS
 ${userProfession ? `Contexto: Profissional da area de ${userProfession}` : ''}
 
 ${clinicalTaggingInstruction}`;
@@ -160,6 +174,7 @@ TAREFAS:
 3. Adicione codigos CID-10 quando aplicavel
 4. Mantenha TODAS as informacoes originais
 5. Extraia metadados clinicos para o Clinical Tagger
+6. Garimpe professionalActions e patientHandout a partir do TEXTO (conduta, evolucao, exames mencionados) — mesma definicao do fluxo por audio
 
 FORMATO DE RESPOSTA (CRITICO):
 Responda APENAS com um objeto JSON valido:
@@ -172,8 +187,14 @@ Responda APENAS com um objeto JSON valido:
   "transcricao_corrigida": "texto revisado e organizado",
   "technicalTranscription": "texto revisado completo, profissional, sem markdown",
   "examsAnalysis": "analise de exames se mencionados, ou vazio",
-  "clinicalMeta": { ... metadados clinicos ... }
-}`;
+  "clinicalMeta": { ... metadados clinicos ... },
+  "hasProfessionalActions": false,
+  "hasPatientEducation": false,
+  "professionalActions": [],
+  "patientHandoutBullets": [],
+  "patientHandoutSummary": ""
+}
+${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}`;
 
     let responseText: string;
     try {
@@ -205,15 +226,20 @@ Responda APENAS com um objeto JSON valido:
       cleanedText = jsonMatch[0];
     }
 
-    const data = postProcessEvolutionTranscriptionFields(
-      JSON.parse(cleanedText) as ExtractedPatientData,
-    );
+    const raw = JSON.parse(cleanedText) as ExtractedPatientData & Record<string, unknown>;
+    const data = postProcessEvolutionTranscriptionFields(raw);
     
     if (!data.examsAnalysis) {
       data.examsAnalysis = '';
     }
 
-    return data;
+    const { professionalActions, patientHandout } = parseAndSanitizeEvolutionArtifacts(raw);
+
+    return {
+      ...data,
+      professionalActions,
+      patientHandout,
+    };
   } catch (error) {
     console.error("Erro na revisao com IA:", error);
     return {
@@ -552,19 +578,6 @@ REGRAS CRÍTICAS DE MERGE:
 ${documentMergeFilesHint}
 ` : '';
 
-    /** Alinhado a .cursor/skills/evolution-professional-action-items/SKILL.md — manter sincronizado. */
-    const evolutionArtefactosPromptBlock = `
-ARTEFACTOS (obrigatorio incluir as chaves; use false e arrays vazios se nao houver base no material fornecido — nao invente):
-DEFINICAO DE professionalActions: pontos de acao do PROFISSIONAL obtidos por garimpo do audio interpretado, dos arquivos anexados e do texto da evolucao (conduta, technicalTranscription, transcricao_corrigida). Cada item e uma acao prescrita recomendada ou acordada no PRESENTE ou FUTURO proximo que o profissional deve lembrar agendar solicitar documentar ou acompanhar (ex marcar retorno encaminhar pedir exame registrar em prontuario ou planilha solicitar relato de acontecimentos quando houver seguimento pela equipe exercicio ou plano com frequencia quando a evolucao indicar monitorizacao pelo profissional).
-NAO INCLUIR em professionalActions: texto para o paciente ler (use patientHandout); relato apenas passado sem proximo passo; diagnostico isolado sem acao associada; itens sem evidencia no material.
-ORDEM DE GARIMPO: (1) falas e conduta no audio; (2) laudos ou anexos que impliquem proximo passo do profissional; (3) conduta e narrativa escrita da evolucao. Deduplicar mesma acao entre fontes.
-- hasProfessionalActions: true quando existir pelo menos UM item concreto com base no material; nao deixar tudo vazio por economia de resposta.
-- hasPatientEducation: true somente se houver orientacoes claras para o PACIENTE em linguagem simples.
-- professionalActions: array de ate 20 objetos { "label": "texto curto", "type": "schedule_exam|message|spreadsheet|referral|nutrition_plan|custom", "rationale": "opcional", "priority": "low|medium|high", "dueHint": "opcional" }. NUNCA duplicar o conteudo de patientHandoutBullets.
-- patientHandoutBullets: frases curtas para o PACIENTE (cuidados sinais de alerta adesao). Conteudo DIFERENTE de professionalActions.
-- patientHandoutSummary: paragrafo opcional em linguagem acessivel para o paciente.
-`;
-    
     // Prompt diferente para quando temos apenas exames (sem áudio)
     const promptExamsOnly = `${mergeInstruction}Analise os arquivos de exame/laudo médico anexados e gere uma evolução clínica estruturada baseada nos dados encontrados.
 
@@ -612,7 +625,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "patientHandoutBullets": [],
   "patientHandoutSummary": ""
 }
-${evolutionArtefactosPromptBlock}
+${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 REGRA DE TEXTO LIMPO:
 - NAO use Markdown (negrito **, titulos ##, listas com -, etc.)
 - Use texto limpo e profissional
@@ -644,7 +657,9 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" qu
   "professionalActions": [],
   "patientHandoutBullets": [],
   "patientHandoutSummary": ""
-}`;
+}
+${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
+Garimpe professionalActions e patientHandout a partir do CONTEUDO EXISTENTE e do que extraiu dos anexos (nao invente).`;
 
     const promptWithAudio = `${mergeInstruction}Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
 
@@ -706,7 +721,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "patientHandoutBullets": [],
   "patientHandoutSummary": ""
 }
-${evolutionArtefactosPromptBlock}
+${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 REGRA DE TEXTO LIMPO:
 - NAO use Markdown (negrito **, titulos ##, listas com -, etc.)
 - Use texto limpo e profissional

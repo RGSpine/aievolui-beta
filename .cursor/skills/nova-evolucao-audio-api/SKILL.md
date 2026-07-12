@@ -68,7 +68,7 @@ Persistência de evolução em PDF/paciente (`saveEvolution`, e-mail) é **fora*
 - **Só exames** (sem áudio, com anexos): **`promptExamsOnly`**.
 - **Merge documento só anexos** (`isExamsOnly && isMergeMode && files`): **`promptDocumentFileMergeOnly`** — JSON mínimo; comentário no código sobre timeout/fiabilidade.
 - **`mergeInstruction`**: quando `existingContent` vem preenchido (áudio ou exames adicionais ao texto já existente); regras de preservar / integrar / evitar redundância.
-- **`revisionMode`** na rota: atalho para `reviseEvolutionContent` (texto), não multimodal de áudio.
+- **`revisionMode`** na rota: chama `reviseEvolutionContent` (texto digitado). **Também** deve devolver `professionalActions` / `patientHandout` (mesmo bloco `EVOLUTION_ARTEFACTOS_PROMPT_BLOCK` que o áudio). O cliente aplica via `applyEvolutionArtifactsFromApi` em `reviseWithAI`.
 
 Nunca fazer **`JSON.stringify` de objetos com base64** no fluxo de evolução (comentário explícito em `ai.ts` — risco OOM / 413).
 

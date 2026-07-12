@@ -212,7 +212,7 @@ function DashboardContent() {
               <Card className="flex shrink-0 flex-col hover:shadow-lg transition-shadow bg-card border-border xl:border-primary/30 xl:shadow-lg xl:shadow-primary/10 dark:xl:border-primary/40 xl:min-h-[300px]">
                 <CardHeader className="text-center">
                   <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                    <FileText className="w-5 h-5" />
+                    <FileText className="w-5 h-5 shrink-0 text-primary" />
                     Nova Evolução
                   </CardTitle>
                   <CardDescription className="text-muted-foreground">
@@ -234,7 +234,7 @@ function DashboardContent() {
               <Card className="hidden min-h-0 flex-col gap-3 py-5 hover:shadow-lg transition-shadow bg-card border-border xl:flex xl:flex-col">
                 <CardHeader className="text-center gap-1.5 px-6 pb-0 pt-0">
                   <CardTitle className="flex items-center justify-center gap-2 text-base font-semibold text-foreground sm:text-lg">
-                    <Lightbulb className="h-5 w-5 shrink-0 text-success dark:text-success" />
+                    <Lightbulb className="h-5 w-5 shrink-0 text-primary" />
                     Dicas para a gravação
                   </CardTitle>
                   <CardDescription className="text-base leading-snug text-muted-foreground">
@@ -368,7 +368,7 @@ function DashboardContent() {
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                <Users className="w-5 h-5" />
+                <Users className="w-5 h-5 shrink-0 text-primary" />
                 Pacientes
               </CardTitle>
               <CardDescription className="text-muted-foreground">
@@ -399,7 +399,7 @@ function DashboardContent() {
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
               <CardTitle className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-foreground">
-                <Bot className="w-5 h-5 shrink-0 text-primary" />
+                <Bot className="h-5 w-5 shrink-0 text-primary" />
                 <EsterFeatureTitle variant="feature" />
               </CardTitle>
               <CardDescription className="text-muted-foreground">
@@ -419,7 +419,7 @@ function DashboardContent() {
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                <CalendarDays className="w-5 h-5 text-primary" />
+                <CalendarDays className="h-5 w-5 shrink-0 text-primary" />
                 Agenda semanal
               </CardTitle>
               <CardDescription className="text-muted-foreground">
@@ -438,7 +438,7 @@ function DashboardContent() {
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                <Wallet className="w-5 h-5 text-success dark:text-success" />
+                <Wallet className="w-5 h-5 shrink-0 text-primary" />
                 Consultório financeiro
               </CardTitle>
               <CardDescription className="text-muted-foreground">
@@ -458,7 +458,7 @@ function DashboardContent() {
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                <FileStack className="w-5 h-5 text-primary" />
+                <FileStack className="h-5 w-5 shrink-0 text-primary" />
                 Gerar documento
               </CardTitle>
               <CardDescription className="text-muted-foreground">
@@ -478,7 +478,7 @@ function DashboardContent() {
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                <Activity className="w-5 h-5" />
+                <Activity className="w-5 h-5 shrink-0 text-primary" />
                 Estatísticas
               </CardTitle>
               <CardDescription className="text-muted-foreground">
@@ -522,7 +522,7 @@ function DashboardContent() {
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                <User className="w-5 h-5" />
+                <User className="w-5 h-5 shrink-0 text-primary" />
                 Meu Perfil
               </CardTitle>
               <CardDescription className="text-muted-foreground">
@@ -542,7 +542,7 @@ function DashboardContent() {
           <Card className="hover:shadow-lg transition-shadow bg-card border-border">
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
-                <MessageSquareText className="w-5 h-5" />
+                <MessageSquareText className="w-5 h-5 shrink-0 text-primary" />
                 Suporte & Feedback
               </CardTitle>
               <CardDescription className="text-muted-foreground">
