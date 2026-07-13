@@ -64,9 +64,7 @@ export async function createAppointment(
     };
   }
 
-  if (result.createdPatient) {
-    revalidatePath("/dashboard/patients");
-  }
+  // Placeholder agendaOnly não entra na lista clínica — não revalidar /patients.
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/agenda");
 

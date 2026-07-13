@@ -39,15 +39,18 @@ export function legacyFreeGraceDaysRemaining(endsAt: Date | null | undefined): n
 
 export function isLegacyFreeGraceExpired(user: LegacyFreeMigrationUser): boolean {
   if (!isLegacyFreeUser(user)) return false;
-  if (!user.legacyFreeSunsetNoticeSentAt) return false;
   if (!user.legacyFreeSunsetEndsAt) return false;
   return user.legacyFreeSunsetEndsAt.getTime() <= Date.now();
 }
 
+/**
+ * Banner in-app para free legado — não depende do e-mail ter sido enviado.
+ * Some enquanto o usuário é legado e a janela de graça ainda não expirou
+ * (ou ainda não foi iniciada; nesse caso o gate inicia a contagem no 1º acesso).
+ */
 export function shouldShowLegacyFreeSunsetBanner(user: LegacyFreeMigrationUser): boolean {
   if (!isLegacyFreeUser(user)) return false;
-  if (!user.legacyFreeSunsetNoticeSentAt) return false;
-  if (!user.legacyFreeSunsetEndsAt) return false;
+  if (!user.legacyFreeSunsetEndsAt) return true;
   return user.legacyFreeSunsetEndsAt.getTime() > Date.now();
 }
 

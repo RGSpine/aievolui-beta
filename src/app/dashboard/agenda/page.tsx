@@ -294,7 +294,7 @@ export default function AgendaPage() {
 
       toast.success(
         data.createdPatient
-          ? "Marcação criada. O paciente foi registado na sua lista."
+          ? "Marcação criada. Compromisso na agenda (sem ficha clínica)."
           : "Marcação criada com sucesso.",
       );
       setTitle("");

@@ -1179,7 +1179,8 @@ export async function getPatientDetails(
     const patient = await prisma.patient.findFirst({
       where: {
         id: patientId,
-        userId: dbUser.id, // Segurança: só pode ver seus próprios pacientes
+        userId: dbUser.id,
+        ...clinicalPatientWhere,
       },
       select: {
         id: true,

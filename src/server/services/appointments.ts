@@ -297,25 +297,53 @@ export async function createAppointmentForUser(
     if (name.length < 2) {
       return { success: false, error: "Nome do paciente deve ter pelo menos 2 caracteres." };
     }
-    const existing = await prisma.patient.findFirst({
-      where: { userId, name: { equals: name, mode: "insensitive" } },
+    // Preferir ficha clínica existente com o mesmo nome.
+    const clinical = await prisma.patient.findFirst({
+      where: {
+        userId,
+        agendaOnly: false,
+        name: { equals: name, mode: "insensitive" },
+      },
       select: { id: true },
     });
-    if (existing) {
-      resolvedPatientId = existing.id;
+    if (clinical) {
+      resolvedPatientId = clinical.id;
     } else {
-      const created = await prisma.patient.create({
-        data: { name, userId },
+      // Compromisso / nome livre: placeholder agendaOnly — NÃO entra na lista de pacientes.
+      const existingAgenda = await prisma.patient.findFirst({
+        where: {
+          userId,
+          agendaOnly: true,
+          name: { equals: name, mode: "insensitive" },
+        },
         select: { id: true },
       });
-      resolvedPatientId = created.id;
-      createdPatient = true;
+      if (existingAgenda) {
+        resolvedPatientId = existingAgenda.id;
+      } else {
+        const created = await prisma.patient.create({
+          data: { name, userId, agendaOnly: true },
+          select: { id: true },
+        });
+        resolvedPatientId = created.id;
+        createdPatient = true;
+      }
     }
   } else {
     resolvedPatientId = patientId!;
     const own = await assertPatientOwnedByProfessional(resolvedPatientId, userId);
     if (!own.ok) {
       return { success: false, error: own.error };
+    }
+    const clinical = await prisma.patient.findFirst({
+      where: { id: resolvedPatientId, userId, ...clinicalPatientWhere },
+      select: { id: true },
+    });
+    if (!clinical) {
+      return {
+        success: false,
+        error: "Selecione um paciente clínico da lista, ou use um nome livre (compromisso).",
+      };
     }
   }
 
@@ -438,9 +466,20 @@ export async function updateAppointmentForUser(
     if (!own.ok) {
       return { success: false, error: own.error };
     }
+    const current = await prisma.patient.findFirst({
+      where: { id: nextPatientId, userId },
+      select: { id: true, agendaOnly: true },
+    });
+    if (!current) {
+      return { success: false, error: "Paciente não encontrado ou sem permissão." };
+    }
+    // Renomear placeholder da agenda; ficha clínica não é criada/promovida pela marcação.
     await prisma.patient.update({
       where: { id: nextPatientId },
-      data: { name },
+      data: {
+        name,
+        ...(current.agendaOnly ? { agendaOnly: true } : {}),
+      },
     });
   }
 

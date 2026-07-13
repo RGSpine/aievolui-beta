@@ -5,6 +5,8 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { isPlatformOwnerEmail, resolveSessionEmail } from "@/lib/plan-limits";
 import {
   isLegacyFreeGraceExpired,
+  isLegacyFreeUser,
+  LEGACY_FREE_GRACE_DAYS,
   legacyFreeGraceDaysRemaining,
   needsBasicoCheckout,
   shouldShowLegacyFreeSunsetBanner,
@@ -30,6 +32,7 @@ export async function getPlanAccessGate(): Promise<PlanAccessGate | null> {
       OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
     },
     select: {
+      id: true,
       plan: true,
       email: true,
       isInfluencer: true,
@@ -52,7 +55,7 @@ export async function getPlanAccessGate(): Promise<PlanAccessGate | null> {
     };
   }
 
-  const migrationUser = {
+  let migrationUser = {
     plan: dbUser.plan,
     stripeSubscriptionId: dbUser.stripeSubscriptionId,
     isInfluencer: dbUser.isInfluencer,
@@ -61,10 +64,32 @@ export async function getPlanAccessGate(): Promise<PlanAccessGate | null> {
     legacyFreeSunsetEndsAt: dbUser.legacyFreeSunsetEndsAt,
   };
 
+  // Inicia a janela de 7 dias no primeiro acesso ao dashboard (mesmo sem e-mail).
+  if (isLegacyFreeUser(migrationUser) && !migrationUser.legacyFreeSunsetEndsAt) {
+    const now = new Date();
+    const endsAt = new Date(now.getTime() + LEGACY_FREE_GRACE_DAYS * 24 * 60 * 60 * 1000);
+    await prisma.user.update({
+      where: { id: dbUser.id },
+      data: {
+        legacyFreeSunsetNoticeSentAt: migrationUser.legacyFreeSunsetNoticeSentAt ?? now,
+        legacyFreeSunsetEndsAt: endsAt,
+      },
+    });
+    migrationUser = {
+      ...migrationUser,
+      legacyFreeSunsetNoticeSentAt: migrationUser.legacyFreeSunsetNoticeSentAt ?? now,
+      legacyFreeSunsetEndsAt: endsAt,
+    };
+  }
+
   return {
     needsBasicoCheckout: needsBasicoCheckout(migrationUser),
     showLegacySunsetBanner: shouldShowLegacyFreeSunsetBanner(migrationUser),
-    legacyGraceDaysRemaining: legacyFreeGraceDaysRemaining(dbUser.legacyFreeSunsetEndsAt),
+    // Só usuários free legado entram na janela de graça; demais planos → null.
+    legacyGraceDaysRemaining: isLegacyFreeUser(migrationUser)
+      ? (legacyFreeGraceDaysRemaining(migrationUser.legacyFreeSunsetEndsAt) ??
+        LEGACY_FREE_GRACE_DAYS)
+      : null,
     legacyGraceExpired: isLegacyFreeGraceExpired(migrationUser),
   };
 }

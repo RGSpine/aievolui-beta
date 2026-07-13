@@ -76,8 +76,8 @@ export function AgendaIntakePanel({
         if (newNames.length > 0) {
           toast.message(
             newNames.length === 1
-              ? `Paciente novo registado: ${newNames[0]}.`
-              : `Pacientes novos registados: ${newNames.join(", ")}.`,
+              ? `Nome novo na agenda (sem ficha clínica): ${newNames[0]}.`
+              : `Nomes novos na agenda (sem ficha clínica): ${newNames.join(", ")}.`,
           );
         }
         onBooked();

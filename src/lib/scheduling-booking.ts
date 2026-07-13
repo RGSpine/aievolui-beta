@@ -35,8 +35,9 @@ export function normalizePatientName(s: string): string {
 }
 
 /**
- * Resolve paciente pela lista ou cria ficha mínima (agendamento por voz/OCR).
- * Atualiza `patients` em memória para reutilizar no mesmo lote.
+ * Resolve paciente pela lista clínica ou cria placeholder `agendaOnly`.
+ * Marcações NÃO criam ficha clínica — isso só ocorre em rotas de evolução.
+ * Atualiza `patients` em memória quando reutiliza/cria placeholder no mesmo lote.
  */
 export async function resolveOrCreatePatientForBooking(params: {
   professionalUserId: string;
@@ -60,29 +61,53 @@ export async function resolveOrCreatePatientForBooking(params: {
     return { ok: false, error: "Nome do paciente inválido." };
   }
 
-  const existing = await prisma.patient.findFirst({
+  const clinical = await prisma.patient.findFirst({
     where: {
       userId: params.professionalUserId,
+      agendaOnly: false,
       name: { equals: name, mode: "insensitive" },
     },
     select: { id: true, name: true },
   });
 
-  if (existing) {
-    const ref = { id: existing.id, name: existing.name };
+  if (clinical) {
+    const ref = { id: clinical.id, name: clinical.name };
     if (!params.patients.some((p) => p.id === ref.id)) {
       params.patients.push(ref);
     }
     return { ok: true, patient: ref, createdNew: false };
   }
 
-  const created = await prisma.patient.create({
-    data: { name, userId: params.professionalUserId },
+  const existingAgenda = await prisma.patient.findFirst({
+    where: {
+      userId: params.professionalUserId,
+      agendaOnly: true,
+      name: { equals: name, mode: "insensitive" },
+    },
     select: { id: true, name: true },
   });
-  const ref = { id: created.id, name: created.name };
-  params.patients.push(ref);
-  return { ok: true, patient: ref, createdNew: true };
+
+  if (existingAgenda) {
+    return {
+      ok: true,
+      patient: { id: existingAgenda.id, name: existingAgenda.name },
+      createdNew: false,
+    };
+  }
+
+  const created = await prisma.patient.create({
+    data: {
+      name,
+      userId: params.professionalUserId,
+      agendaOnly: true,
+    },
+    select: { id: true, name: true },
+  });
+  return {
+    ok: true,
+    patient: { id: created.id, name: created.name },
+    createdNew: true,
+  };
 }
 
 export function resolvePatientFromGuess(

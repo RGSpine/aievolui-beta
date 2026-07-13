@@ -18,7 +18,9 @@ export type LegacyFreeSunsetDispatchResult = {
 };
 
 export async function dispatchLegacyFreeSunsetEmails(): Promise<LegacyFreeSunsetDispatchResult> {
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "https://aievolui.com").replace(/\/$/, "");
+  const appUrl = (
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://www.aievolui.com.br"
+  ).replace(/\/$/, "");
   const upgradeUrl = `${appUrl}/dashboard/planos`;
 
   const candidates = await prisma.user.findMany({

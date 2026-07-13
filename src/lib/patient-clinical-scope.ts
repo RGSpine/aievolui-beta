@@ -3,7 +3,7 @@ import { AppointmentSource, Prisma } from "@prisma/client";
 /** Nome do paciente placeholder usado só para marcações GOOGLE_SYNC sem vínculo clínico. */
 export const GOOGLE_AGENDA_PLACEHOLDER_PATIENT_NAME = "Compromisso (Google Agenda)";
 
-/** Filtro Prisma: pacientes clínicos (exclui placeholder da agenda Google). */
+/** Filtro Prisma: pacientes clínicos (exclui placeholders da agenda / compromissos). */
 export const clinicalPatientWhere: Prisma.PatientWhereInput = {
   agendaOnly: false,
 };

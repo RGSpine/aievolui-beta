@@ -75,7 +75,7 @@ export function AgendaManualBookingForm({
       ) : null}
 
       <div className="space-y-3">
-        <Label>Paciente</Label>
+        <Label>Paciente ou compromisso</Label>
         <div className="grid grid-cols-2 gap-2">
           <Button
             type="button"
@@ -99,7 +99,7 @@ export function AgendaManualBookingForm({
             )}
             onClick={() => onPatientPickModeChange("new")}
           >
-            Novo paciente
+            Compromisso / nome livre
           </Button>
         </div>
         {patientPickMode === "existing" ? (
@@ -120,12 +120,12 @@ export function AgendaManualBookingForm({
             <Input
               value={newPatientName}
               onChange={(e) => onNewPatientNameChange(e.target.value)}
-              placeholder="Nome completo para o agendamento"
+              placeholder="Ex.: Reunião, Almoço, João (ainda sem ficha)"
               maxLength={200}
-              autoComplete="name"
+              autoComplete="off"
             />
             <p className="text-xs text-muted-foreground">
-              Será criada uma ficha mínima na sua lista (ainda sem evolução).
+              Só aparece na agenda. Ficha de paciente clínico é criada apenas ao salvar uma evolução.
             </p>
           </div>
         )}
