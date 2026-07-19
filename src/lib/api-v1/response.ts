@@ -48,6 +48,16 @@ const AUTH_MESSAGES: Record<AuthFailureReason, { code: string; message: string; 
       message: "Conta bloqueada. Entre em contato com o suporte.",
       status: 403,
     },
+    access_limit_exceeded: {
+      code: "ACCESS_LIMIT_EXCEEDED",
+      message: "Limite de sessões simultâneas atingido. Encerre outro dispositivo para continuar.",
+      status: 403,
+    },
+    access_session_invalid: {
+      code: "ACCESS_SESSION_INVALID",
+      message: "Sessão de acesso inválida ou expirada. Faça login novamente.",
+      status: 401,
+    },
   };
 
 export function apiV1Ok<T>(data: T, init?: ResponseInit): NextResponse<ApiSuccessBody<T>> {

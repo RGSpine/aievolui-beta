@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { saveEvolution, type SaveEvolutionInput } from "@/app/actions/patient";
 import {
+  medicationsAndSupplementsStoredSchema,
   patientHandoutStoredSchema,
   professionalActionsStoredSchema,
 } from "@/lib/evolution-artifacts";
+import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
 
 export const SaveEvolutionApiSchema = z.object({
   patientName: z.string().trim().min(1).max(200),
@@ -17,6 +19,7 @@ export const SaveEvolutionApiSchema = z.object({
   clinicalMeta: z.record(z.string(), z.string().max(500).optional()).optional(),
   professionalActions: professionalActionsStoredSchema.optional(),
   patientHandout: patientHandoutStoredSchema.optional(),
+  medicationsAndSupplements: medicationsAndSupplementsStoredSchema.optional(),
 });
 
 export type SaveEvolutionApiInput = z.infer<typeof SaveEvolutionApiSchema>;
@@ -37,6 +40,7 @@ export type SaveEvolutionApiResult =
 export async function saveEvolutionForUser(
   dbUserId: string,
   input: SaveEvolutionApiInput,
+  activeIntraUser?: ActiveIntraUser | null,
 ): Promise<SaveEvolutionApiResult> {
   const payload: SaveEvolutionInput = {
     patientName: input.patientName,
@@ -50,9 +54,13 @@ export async function saveEvolutionForUser(
     clinicalMeta: input.clinicalMeta,
     professionalActions: input.professionalActions,
     patientHandout: input.patientHandout,
+    medicationsAndSupplements: input.medicationsAndSupplements,
   };
 
-  const result = await saveEvolution(payload, { dbUserId });
+  const result = await saveEvolution(payload, {
+    dbUserId,
+    activeIntraUser: activeIntraUser ?? null,
+  });
 
   if (!result.success) {
     const planLimit =

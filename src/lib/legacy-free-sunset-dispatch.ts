@@ -73,6 +73,11 @@ export async function dispatchLegacyFreeSunsetEmails(): Promise<LegacyFreeSunset
       continue;
     }
 
+    if (!user.email) {
+      result.skipped += 1;
+      continue;
+    }
+
     const send = await sendLegacyFreeSunsetEmail(user.email, upgradeUrl, {
       userName: user.name,
       monthlyPrice: BASICO_PRICING.monthly,

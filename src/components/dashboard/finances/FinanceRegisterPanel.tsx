@@ -185,7 +185,7 @@ export function FinanceRegisterPanel({
                   onChange={(e) => onPurchaseServiceId(e.target.value)}
                 >
                   {activeServices.length === 0 ? (
-                    <option value="">Cadastre um serviço ativo em Configurar</option>
+                    <option value="">Cadastre um serviço ativo no Catálogo</option>
                   ) : (
                     activeServices.map((s) => (
                       <option key={s.id} value={s.id}>

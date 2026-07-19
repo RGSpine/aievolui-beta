@@ -13,10 +13,12 @@ import { generatePDF } from "@/app/actions/generate";
 import { getMyProfile } from "@/app/actions/profile";
 import { findSimilarPatients, getPatientNewEvolutionPrefill, type SimilarPatient } from "@/app/actions/patient";
 import { getMyPlanLimits } from "@/app/actions/billing";
+import { createPatientPurchase } from "@/app/actions/clinic-finances";
 import { getAppointmentEvolutionBootstrap } from "@/app/actions/appointment";
 import type { AppointmentEvolutionBootstrap } from "@/server/services/appointment-evolution-link";
 import { AppointmentEvolutionContextBanner } from "@/components/dashboard/AppointmentEvolutionContextBanner";
 import { CopyLastEvolutionPanel } from "@/components/dashboard/CopyLastEvolutionPanel";
+import { ensureEvolutionCopyDraftArtifacts } from "@/lib/evolution-copy-draft";
 import { toast } from "sonner";
 import { RecordMicButton } from "@/components/evolution/RecordMicButton";
 import { EvolutionStateTransition } from "@/components/evolution/EvolutionStateTransition";
@@ -25,6 +27,7 @@ import { useReducedMotion } from "@/lib/use-reduced-motion";
 import Link from "next/link";
 import Image from "next/image";
 import { PlanLimitUpgradeModal } from "@/components/PlanLimitUpgradeModal";
+import type { PlanTier } from "@/lib/plan-tier";
 import {
   detectPlanLimitKindFromError,
   type PlanLimitKind,
@@ -36,9 +39,12 @@ import {
 import { EvolutionEnrichmentTools } from "@/components/dashboard/EvolutionEnrichmentTools";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
 import {
-  EVOLUTION_ARTIFACTS_VERSION,
+  coerceMedicationsAndSupplementsForReview,
   coercePatientHandoutForReview,
   coerceProfessionalActionsForReview,
+  mergeEvolutionArtifactsPreferringApi,
+  type EvolutionArtifactsBundle,
+  type MedicationsAndSupplementsStored,
   type PatientHandoutStored,
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
@@ -84,6 +90,8 @@ import {
 } from "@/lib/evolution-upload-toast";
 import { formatAudioLimitPhraseFromSeconds } from "@/lib/plan-limits";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
+import type { EvolutionServiceSuggestion } from "@/lib/evolution-service-suggestion";
+import { rawMoneyToCents } from "@/components/dashboard/finances/finance-format";
 
 type AppState = "initial" | "recording" | "processing" | "review";
 type EvolutionApiSuccess = {
@@ -99,23 +107,31 @@ type EvolutionApiSuccess = {
   clinicalMeta?: Record<string, string | undefined>;
   professionalActions?: ProfessionalActionsStored;
   patientHandout?: PatientHandoutStored;
+  medicationsAndSupplements?: MedicationsAndSupplementsStored;
+  financialServiceSuggestion?: EvolutionServiceSuggestion | null;
 };
 
 /** Pré-carregamento do cronómetro antes de `getMyPlanLimits()` — alinhado ao FREE em `plan-limits`. */
 const BASICO_AUDIO_DEFAULT_SECONDS = 120;
 
-function applyEvolutionArtifactsFromApi(data: {
-  clinicalMeta?: Record<string, string | undefined>;
-  professionalActions?: unknown;
-  patientHandout?: unknown;
-}) {
-  const professionalActions = coerceProfessionalActionsForReview(data.professionalActions);
-  const patientHandout = coercePatientHandoutForReview(data.patientHandout);
-  return {
+function applyEvolutionArtifactsFromApi(
+  data: {
+    clinicalMeta?: Record<string, string | undefined>;
+    professionalActions?: unknown;
+    patientHandout?: unknown;
+    medicationsAndSupplements?: unknown;
+  },
+  previous?: Partial<EvolutionArtifactsBundle>,
+) {
+  const fromApi = {
     clinicalMeta: data.clinicalMeta,
-    professionalActions,
-    patientHandout,
+    professionalActions: coerceProfessionalActionsForReview(data.professionalActions),
+    patientHandout: coercePatientHandoutForReview(data.patientHandout),
+    medicationsAndSupplements: coerceMedicationsAndSupplementsForReview(
+      data.medicationsAndSupplements,
+    ),
   };
+  return mergeEvolutionArtifactsPreferringApi(fromApi, previous);
 }
 
 function evolutionTranscriptionFromApi(data: EvolutionApiSuccess): string {
@@ -269,6 +285,13 @@ function NewEvolutionPage() {
     useState<AppointmentEvolutionBootstrap | null>(null);
   const appointmentBootstrapAttemptedRef = useRef(false);
   const [activePatientId, setActivePatientId] = useState<string | null>(null);
+  const [financialServiceSuggestion, setFinancialServiceSuggestion] =
+    useState<EvolutionServiceSuggestion | null>(null);
+  const [acceptFinancialSuggestion, setAcceptFinancialSuggestion] = useState(false);
+  const [suggestedPurchaseType, setSuggestedPurchaseType] =
+    useState<"SINGLE" | "PACKAGE">("SINGLE");
+  const [suggestedSessionCount, setSuggestedSessionCount] = useState("10");
+  const [suggestedPriceRaw, setSuggestedPriceRaw] = useState("");
   const copyLastFromUrlRef = useRef(false);
 
   /** Extras da IA (clinicalMeta, artefactos) — repassados ao salvar evolução com o PDF. */
@@ -276,24 +299,51 @@ function NewEvolutionPage() {
     clinicalMeta?: Record<string, string | undefined>;
     professionalActions?: ProfessionalActionsStored;
     patientHandout?: PatientHandoutStored;
+    medicationsAndSupplements?: MedicationsAndSupplementsStored;
   }>({});
 
-  /** Rascunho editável na tela de revisão — persiste só em JSON (professionalActions / patientHandout), não na transcrição. */
+  /** Rascunho editável na tela de revisão — persiste só em JSON (artefactos), não na transcrição. */
   const [reviewProfessionalActions, setReviewProfessionalActions] =
-    useState<ProfessionalActionsStored>({
-      v: EVOLUTION_ARTIFACTS_VERSION,
-      items: [],
-    });
-  const [reviewPatientHandout, setReviewPatientHandout] = useState<PatientHandoutStored>({
-    v: EVOLUTION_ARTIFACTS_VERSION,
-    bullets: [],
-  });
+    useState<ProfessionalActionsStored>(() =>
+      coerceProfessionalActionsForReview(undefined),
+    );
+  const [reviewPatientHandout, setReviewPatientHandout] = useState<PatientHandoutStored>(() =>
+    coercePatientHandoutForReview(undefined),
+  );
+  const [reviewMedicationsAndSupplements, setReviewMedicationsAndSupplements] =
+    useState<MedicationsAndSupplementsStored>(() =>
+      coerceMedicationsAndSupplementsForReview(undefined),
+    );
+
+  const syncReviewArtifactsFromExtras = useCallback(() => {
+    const extras = evolutionExtrasRef.current;
+    // Sempre via coerce*: mesmo shape que o estado inicial (summary opcional omitido).
+    setReviewProfessionalActions(
+      coerceProfessionalActionsForReview(extras.professionalActions),
+    );
+    setReviewPatientHandout(coercePatientHandoutForReview(extras.patientHandout));
+    setReviewMedicationsAndSupplements(
+      coerceMedicationsAndSupplementsForReview(extras.medicationsAndSupplements),
+    );
+  }, []);
+
+  const syncFinancialSuggestionFromApi = useCallback((data: EvolutionApiSuccess) => {
+    const suggestion = data.financialServiceSuggestion;
+    if (!suggestion) return;
+    setFinancialServiceSuggestion(suggestion);
+    setAcceptFinancialSuggestion(false);
+    setSuggestedPurchaseType("SINGLE");
+    setSuggestedSessionCount("10");
+    setSuggestedPriceRaw(
+      (suggestion.defaultPriceCents / 100).toFixed(2).replace(".", ","),
+    );
+  }, []);
 
   // Modal de sucesso após gerar evolução ("Evolução feita! Agora você deseja:")
   const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
   const [upgradeLimitKind, setUpgradeLimitKind] = useState<PlanLimitKind | null>(null);
   const [upgradeLimitPdfGenerated, setUpgradeLimitPdfGenerated] = useState(false);
-  const [currentPlan, setCurrentPlan] = useState<"BASICO" | "PROFISSIONAL" | "PREMIUM">("BASICO");
+  const [currentPlan, setCurrentPlan] = useState<PlanTier>("BASICO");
   const attendanceDateInputRef = useRef<HTMLInputElement | null>(null);
   const todayIso = new Date().toISOString().split("T")[0]!;
 
@@ -480,7 +530,7 @@ function NewEvolutionPage() {
         const secs = res.limits.maxAudioMinutes * 60;
         setMaxAudioSeconds(secs);
         maxAudioSecondsRef.current = secs;
-        if (res.plan === "BASICO" || res.plan === "PROFISSIONAL" || res.plan === "PREMIUM") {
+        if (res.plan) {
           setCurrentPlan(res.plan);
         }
       }
@@ -1019,16 +1069,19 @@ function NewEvolutionPage() {
     }));
     setTranscription(evolutionTranscriptionFromApi(data));
     setExamsText(data.examsAnalysis || "");
-    evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
-    setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-    setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+    evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
+      data,
+      evolutionExtrasRef.current,
+    );
+    syncReviewArtifactsFromExtras();
+    syncFinancialSuggestionFromApi(data);
     setIsProcessing(false);
     setState("review");
     setStep("form");
     const nomeFinal =
       cameFromPatientPage.current && patientData.nome ? patientData.nome : data.nome || patientData.nome;
     checkSimilarPatients(nomeFinal);
-  }, [patientData.nome]);
+  }, [patientData.nome, syncFinancialSuggestionFromApi, syncReviewArtifactsFromExtras]);
 
   const applyAdditionalEvolutionFromApi = useCallback((data: EvolutionApiSuccess) => {
     requireEvolutionTranscription(data);
@@ -1052,15 +1105,14 @@ function NewEvolutionPage() {
         return `${prev}\n\n--- Informações adicionais (áudio) ---\n\n${newTranscription}`;
       });
     }
-    evolutionExtrasRef.current = applyEvolutionArtifactsFromApi({
-      clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
-      professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
-      patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
-    });
-    setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-    setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+    evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
+      data,
+      evolutionExtrasRef.current,
+    );
+    syncReviewArtifactsFromExtras();
+    syncFinancialSuggestionFromApi(data);
     setAdditionalRawTranscription("");
-  }, []);
+  }, [syncFinancialSuggestionFromApi, syncReviewArtifactsFromExtras]);
 
   const resumeEvolutionJob = useCallback(
     async (
@@ -1320,9 +1372,12 @@ function NewEvolutionPage() {
       // Preencher análise de exames (separado)
       setExamsText(data.examsAnalysis || "");
 
-      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
-      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
+      data,
+      evolutionExtrasRef.current,
+    );
+      syncReviewArtifactsFromExtras();
+      syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       
       setIsProcessing(false);
       setState("review");
@@ -1431,9 +1486,12 @@ function NewEvolutionPage() {
       // Preencher análise de exames (separado)
       setExamsText(data.examsAnalysis || "");
 
-      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
-      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
+      data,
+      evolutionExtrasRef.current,
+    );
+      syncReviewArtifactsFromExtras();
+      syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       
       setIsProcessing(false);
       setState("review");
@@ -1824,13 +1882,12 @@ function NewEvolutionPage() {
         });
       }
 
-      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi({
-        clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
-        professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
-        patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
-      });
-      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
+        data,
+        evolutionExtrasRef.current,
+      );
+      syncReviewArtifactsFromExtras();
+      syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       
       setAdditionalRawTranscription("");
       toast.success("Áudio processado!", {
@@ -1943,13 +2000,12 @@ function NewEvolutionPage() {
         });
       }
 
-      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi({
-        clinicalMeta: data.clinicalMeta ?? evolutionExtrasRef.current.clinicalMeta,
-        professionalActions: data.professionalActions ?? evolutionExtrasRef.current.professionalActions,
-        patientHandout: data.patientHandout ?? evolutionExtrasRef.current.patientHandout,
-      });
-      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
+        data,
+        evolutionExtrasRef.current,
+      );
+      syncReviewArtifactsFromExtras();
+      syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       
       setAdditionalExamFiles([]);
       toast.success("Exames processados!", {
@@ -2022,9 +2078,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         setExamsText(data.examsAnalysis);
       }
 
-      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(data);
-      setReviewProfessionalActions(evolutionExtrasRef.current.professionalActions!);
-      setReviewPatientHandout(evolutionExtrasRef.current.patientHandout!);
+      evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
+      data,
+      evolutionExtrasRef.current,
+    );
+      syncReviewArtifactsFromExtras();
+      syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       
       toast.success("Texto revisado!", {
         description: "A IA organizou as informações e extraiu pontos de ação e orientações ao paciente quando havia base no texto.",
@@ -2068,12 +2127,20 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         );
       }
 
-      const { professionalActions: profToSave, patientHandout: handoutToSave } =
-        evolutionArtifactsForPersistence(reviewProfessionalActions, reviewPatientHandout);
+      const {
+        professionalActions: profToSave,
+        patientHandout: handoutToSave,
+        medicationsAndSupplements: medsToSave,
+      } = evolutionArtifactsForPersistence(
+        reviewProfessionalActions,
+        reviewPatientHandout,
+        reviewMedicationsAndSupplements,
+      );
       evolutionExtrasRef.current = {
         ...evolutionExtrasRef.current,
         professionalActions: profToSave,
         patientHandout: handoutToSave,
+        medicationsAndSupplements: medsToSave,
       };
 
       // Chamar Server Action para gerar PDF
@@ -2100,12 +2167,51 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         clinicalMeta: evolutionExtrasRef.current.clinicalMeta,
         professionalActions: profToSave,
         patientHandout: handoutToSave,
+        medicationsAndSupplements: medsToSave,
       });
 
       if (!result.success || !result.pdfBase64 || !result.fileName) {
         toast.error(`Erro ao gerar PDF: ${result.error || 'Erro desconhecido'}`);
         setIsUploading(false);
         return;
+      }
+
+      if (
+        acceptFinancialSuggestion &&
+        financialServiceSuggestion &&
+        !appointmentBootstrap &&
+        result.evolutionSaved &&
+        result.evolutionId &&
+        result.patientId
+      ) {
+        const priceCents = rawMoneyToCents(suggestedPriceRaw);
+        if (priceCents == null || priceCents <= 0) {
+          toast.warning(
+            "Evolução salva, mas o serviço não foi vinculado porque o valor é inválido.",
+          );
+        } else {
+          const purchaseResult = await createPatientPurchase({
+            patientId: result.patientId,
+            professionalServiceId: financialServiceSuggestion.serviceId,
+            type: suggestedPurchaseType,
+            sessionCountTotal:
+              suggestedPurchaseType === "PACKAGE"
+                ? Number(suggestedSessionCount) || 0
+                : 1,
+            agreedPriceCents: priceCents,
+            registerIncomePayment: false,
+            notes: "Serviço identificado e confirmado durante a Nova Evolução.",
+            idempotencyKey: `evolution-sale:${result.evolutionId}`,
+          });
+          if (purchaseResult.success) {
+            toast.success("Serviço vinculado ao paciente e ao Consultório Financeiro.");
+            setAcceptFinancialSuggestion(false);
+          } else {
+            toast.warning("Evolução salva, mas o serviço não pôde ser vinculado.", {
+              description: purchaseResult.error,
+            });
+          }
+        }
       }
 
       // Download compatível com iOS (Blob/URL em vez de data: URI)
@@ -2218,8 +2324,19 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               patientId={activePatientId}
               autoApply={copyLastFromUrlRef.current}
               hasExistingText={Boolean(transcription.trim())}
-              onApply={(content) => {
-                setTranscription(content);
+              onApply={(draft) => {
+                const { professionalActions, patientHandout, medicationsAndSupplements } =
+                  ensureEvolutionCopyDraftArtifacts(draft);
+                setTranscription(draft.content ?? "");
+                evolutionExtrasRef.current = {
+                  clinicalMeta: draft.clinicalMeta,
+                  professionalActions,
+                  patientHandout,
+                  medicationsAndSupplements,
+                };
+                setReviewProfessionalActions(professionalActions);
+                setReviewPatientHandout(patientHandout);
+                setReviewMedicationsAndSupplements(medicationsAndSupplements);
                 setStep("form");
                 setState("review");
               }}
@@ -2932,12 +3049,109 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             </Card>
           )}
 
+          {(state === "review" || step === "form") && financialServiceSuggestion && (
+            <Card className="mb-6 border-clinical/30 bg-clinical/5">
+              <CardHeader>
+                <CardTitle className="text-base">Possível serviço identificado</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  A transcrição menciona{" "}
+                  <strong className="text-foreground">
+                    {financialServiceSuggestion.serviceName}
+                  </strong>
+                  . Isto é apenas uma sugestão do catálogo; menção clínica não comprova
+                  venda, pagamento ou realização.
+                </p>
+                {!appointmentBootstrap && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={acceptFinancialSuggestion}
+                      onChange={(event) => setAcceptFinancialSuggestion(event.target.checked)}
+                    />
+                    Ao salvar a evolução, vincular este serviço ao paciente
+                  </label>
+                )}
+                {acceptFinancialSuggestion && !appointmentBootstrap && (
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <Label htmlFor="evolution-finance-type">Modalidade</Label>
+                      <select
+                        id="evolution-finance-type"
+                        className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:bg-card"
+                        value={suggestedPurchaseType}
+                        onChange={(event) =>
+                          setSuggestedPurchaseType(
+                            event.target.value as "SINGLE" | "PACKAGE",
+                          )
+                        }
+                      >
+                        <option value="SINGLE">Serviço avulso</option>
+                        <option value="PACKAGE">Plano/pacote</option>
+                      </select>
+                    </div>
+                    {suggestedPurchaseType === "PACKAGE" && (
+                      <div>
+                        <Label htmlFor="evolution-finance-sessions">Sessões</Label>
+                        <Input
+                          id="evolution-finance-sessions"
+                          type="number"
+                          min={2}
+                          max={200}
+                          value={suggestedSessionCount}
+                          onChange={(event) => setSuggestedSessionCount(event.target.value)}
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <Label htmlFor="evolution-finance-price">Valor (R$)</Label>
+                      <Input
+                        id="evolution-finance-price"
+                        inputMode="decimal"
+                        value={suggestedPriceRaw}
+                        onChange={(event) => setSuggestedPriceRaw(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+                {appointmentBootstrap && (
+                  <p className="text-xs text-muted-foreground">
+                    Esta evolução veio da Agenda. O serviço, a receita e a baixa de sessão
+                    serão tratados pela marcação vinculada para evitar duplicidade.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {(state === "review" || step === "form") && (
             <EvolutionArtifactsReviewEditor
               professionalActions={reviewProfessionalActions}
               patientHandout={reviewPatientHandout}
-              onProfessionalActionsChange={setReviewProfessionalActions}
-              onPatientHandoutChange={setReviewPatientHandout}
+              medicationsAndSupplements={reviewMedicationsAndSupplements}
+              onProfessionalActionsChange={(next) => {
+                setReviewProfessionalActions(next);
+                evolutionExtrasRef.current = {
+                  ...evolutionExtrasRef.current,
+                  professionalActions: next,
+                };
+              }}
+              onPatientHandoutChange={(next) => {
+                setReviewPatientHandout(next);
+                evolutionExtrasRef.current = {
+                  ...evolutionExtrasRef.current,
+                  patientHandout: next,
+                };
+              }}
+              onMedicationsAndSupplementsChange={(next) => {
+                setReviewMedicationsAndSupplements(next);
+                evolutionExtrasRef.current = {
+                  ...evolutionExtrasRef.current,
+                  medicationsAndSupplements: next,
+                };
+              }}
             />
           )}
 

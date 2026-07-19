@@ -28,6 +28,11 @@ import {
   suggestAlternativeSlots,
   type SuggestedSlot,
 } from "@/lib/appointment-suggested-slots";
+import {
+  buildPatientScopeWhere,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
+import { assertPatientAccessibleWithScope } from "@/lib/intra-user/patient-access";
 
 const appointmentSourceSchema = z.enum(["MANUAL", "VOICE", "OCR", "GOOGLE_SYNC"]);
 const appointmentStatusSchema = z.enum(["SCHEDULED", "COMPLETED", "CANCELLED"]);
@@ -117,6 +122,12 @@ export type AppointmentListItem = {
   patientName: string;
   /** Cor efetiva na barra lateral do card (hex). */
   patientAgendaColor: string;
+  /** Intra User (profissional) que realizará o atendimento (agenda de equipe). */
+  intraUserId: string | null;
+  /** Nome do profissional que atende (clínica). */
+  professionalName: string | null;
+  /** Cor HEX do profissional que atende — prioridade na agenda de equipe. */
+  professionalColor: string | null;
   startAt: Date;
   endAt: Date;
   status: AppointmentStatus;
@@ -251,25 +262,59 @@ async function resolveAppointmentMetaForWrite(params: {
 async function assertPatientOwnedByProfessional(
   patientId: string,
   professionalUserId: string,
+  activeIntraUser: ActiveIntraUser | null,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const patient = await prisma.patient.findFirst({
-    where: { id: patientId, userId: professionalUserId },
-    select: { id: true },
-  });
-  if (!patient) {
-    return { ok: false, error: "Paciente não encontrado ou sem permissão." };
-  }
-  return { ok: true };
+  return assertPatientAccessibleWithScope(patientId, professionalUserId, activeIntraUser);
 }
+
+export type AppointmentIntraOptions = {
+  attendingIntraUserId?: string | null;
+  /** Perfil ativo para segregação (obrigatório em planos de equipe com 2+ perfis). */
+  activeIntraUser?: ActiveIntraUser | null;
+};
 
 export async function createAppointmentForUser(
   userId: string,
   input: unknown,
+  options?: AppointmentIntraOptions,
 ): Promise<AppointmentServiceResult<{ id: string }>> {
   const parsed = createAppointmentInputSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((i) => i.message).join(" ") };
   }
+
+  const activeIntraUser = options?.activeIntraUser ?? null;
+  const patientScopeWhere = buildPatientScopeWhere({
+    tenantId: userId,
+    activeIntraUser,
+  });
+
+  // Profissional que atende (agenda de equipe). Valida que pertence ao Tenant;
+  // o acesso ao paciente é validado depois de resolver o patientId.
+  let attendingIntraUser: ActiveIntraUser | null = null;
+  if (options?.attendingIntraUserId) {
+    const intra = await prisma.intraUser.findFirst({
+      where: { id: options.attendingIntraUserId, userId },
+      select: { id: true, name: true, color: true, role: true, isOwner: true, pinHash: true },
+    });
+    if (!intra) {
+      return {
+        success: false,
+        error: "Profissional da equipe inválido ou não pertence a esta conta.",
+      };
+    }
+    attendingIntraUser = {
+      id: intra.id,
+      name: intra.name,
+      color: intra.color,
+      role: intra.role,
+      isOwner: intra.isOwner,
+      hasPin: intra.role === "ADMIN" && Boolean(intra.pinHash),
+    };
+  } else if (activeIntraUser) {
+    attendingIntraUser = activeIntraUser;
+  }
+  const attendingIntraUserId = attendingIntraUser?.id ?? null;
 
   const {
     patientId,
@@ -297,10 +342,10 @@ export async function createAppointmentForUser(
     if (name.length < 2) {
       return { success: false, error: "Nome do paciente deve ter pelo menos 2 caracteres." };
     }
-    // Preferir ficha clínica existente com o mesmo nome.
+    // Preferir ficha clínica existente com o mesmo nome (escopo Intra User).
     const clinical = await prisma.patient.findFirst({
       where: {
-        userId,
+        ...patientScopeWhere,
         agendaOnly: false,
         name: { equals: name, mode: "insensitive" },
       },
@@ -310,19 +355,46 @@ export async function createAppointmentForUser(
       resolvedPatientId = clinical.id;
     } else {
       // Compromisso / nome livre: placeholder agendaOnly — NÃO entra na lista de pacientes.
+      // Escopo Intra User: MEMBER só reutiliza placeholder próprio ou compartilhado.
       const existingAgenda = await prisma.patient.findFirst({
         where: {
-          userId,
+          ...patientScopeWhere,
           agendaOnly: true,
           name: { equals: name, mode: "insensitive" },
         },
-        select: { id: true },
+        select: { id: true, ownerId: true, isShared: true },
       });
       if (existingAgenda) {
+        // Defesa em profundidade: escopo Prisma já filtra, mas revalida acesso
+        // do perfil ativo (e depois do attending) antes de reutilizar.
+        const reuseAccess = await assertPatientAccessibleWithScope(
+          existingAgenda.id,
+          userId,
+          activeIntraUser,
+        );
+        if (!reuseAccess.ok) {
+          return {
+            success: false,
+            error: "Paciente de agenda não encontrado ou sem permissão.",
+          };
+        }
         resolvedPatientId = existingAgenda.id;
       } else {
+        // Todo paciente novo (incl. placeholder) precisa de dono Intra User explícito.
+        if (!activeIntraUser) {
+          return {
+            success: false,
+            error: "Selecione o perfil profissional para continuar.",
+          };
+        }
         const created = await prisma.patient.create({
-          data: { name, userId, agendaOnly: true },
+          data: {
+            name,
+            userId,
+            agendaOnly: true,
+            ownerId: activeIntraUser.id,
+            isShared: false,
+          },
           select: { id: true },
         });
         resolvedPatientId = created.id;
@@ -331,18 +403,38 @@ export async function createAppointmentForUser(
     }
   } else {
     resolvedPatientId = patientId!;
-    const own = await assertPatientOwnedByProfessional(resolvedPatientId, userId);
+    const own = await assertPatientOwnedByProfessional(
+      resolvedPatientId,
+      userId,
+      activeIntraUser,
+    );
     if (!own.ok) {
       return { success: false, error: own.error };
     }
     const clinical = await prisma.patient.findFirst({
-      where: { id: resolvedPatientId, userId, ...clinicalPatientWhere },
+      where: { ...patientScopeWhere, id: resolvedPatientId, ...clinicalPatientWhere },
       select: { id: true },
     });
     if (!clinical) {
       return {
         success: false,
         error: "Selecione um paciente clínico da lista, ou use um nome livre (compromisso).",
+      };
+    }
+  }
+
+  // Segregação: quem atende precisa poder acessar o paciente (owner/shared/ADMIN).
+  if (attendingIntraUser) {
+    const attendingAccess = await assertPatientAccessibleWithScope(
+      resolvedPatientId,
+      userId,
+      attendingIntraUser,
+    );
+    if (!attendingAccess.ok) {
+      return {
+        success: false,
+        error:
+          "O profissional selecionado para atender não tem permissão sobre este paciente.",
       };
     }
   }
@@ -382,6 +474,7 @@ export async function createAppointmentForUser(
   const row = await prisma.appointment.create({
     data: {
       professionalUserId: userId,
+      intraUserId: attendingIntraUserId,
       patientId: resolvedPatientId,
       startAt,
       endAt,
@@ -407,6 +500,7 @@ export async function createAppointmentForUser(
 export async function updateAppointmentForUser(
   userId: string,
   input: unknown,
+  options?: AppointmentIntraOptions,
 ): Promise<
   AppointmentServiceResult<{
     id: string;
@@ -419,6 +513,12 @@ export async function updateAppointmentForUser(
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((i) => i.message).join(" ") };
   }
+
+  const activeIntraUser = options?.activeIntraUser ?? null;
+  const patientScopeWhere = buildPatientScopeWhere({
+    tenantId: userId,
+    activeIntraUser,
+  });
 
   const {
     appointmentId,
@@ -449,12 +549,16 @@ export async function updateAppointmentForUser(
     return { success: false, error: "Marcação cancelada não pode ser alterada." };
   }
 
+  // Sempre valida o paciente atual (ou o novo) no escopo Intra User —
+  // MEMBER não pode alterar status/título de marcação de paciente fora do escopo.
   const nextPatientId = patientId ?? existing.patientId;
-  if (patientId) {
-    const own = await assertPatientOwnedByProfessional(patientId, userId);
-    if (!own.ok) {
-      return { success: false, error: own.error };
-    }
+  const ownCurrent = await assertPatientOwnedByProfessional(
+    nextPatientId,
+    userId,
+    activeIntraUser,
+  );
+  if (!ownCurrent.ok) {
+    return { success: false, error: ownCurrent.error };
   }
 
   if (newPatientName?.trim()) {
@@ -462,12 +566,8 @@ export async function updateAppointmentForUser(
     if (name.length < 2) {
       return { success: false, error: "Nome do paciente deve ter pelo menos 2 caracteres." };
     }
-    const own = await assertPatientOwnedByProfessional(nextPatientId, userId);
-    if (!own.ok) {
-      return { success: false, error: own.error };
-    }
     const current = await prisma.patient.findFirst({
-      where: { id: nextPatientId, userId },
+      where: { ...patientScopeWhere, id: nextPatientId },
       select: { id: true, agendaOnly: true },
     });
     if (!current) {
@@ -595,6 +695,8 @@ export async function updateAppointmentForUser(
         professionalUserId: userId,
         startAt: nextStart,
         timezoneAtBooking: tz,
+        patientServiceSessionId:
+          resolvedMeta?.patientServiceSessionId ?? existing.patientServiceSessionId,
       });
     } catch (err) {
       console.error("[appointment] efeitos financeiros ao concluir:", err);
@@ -612,6 +714,7 @@ export async function updateAppointmentForUser(
 export async function cancelAppointmentForUser(
   userId: string,
   input: unknown,
+  activeIntraUser: ActiveIntraUser | null = null,
 ): Promise<AppointmentServiceResult<{ id: string }>> {
   const parsed = cancelAppointmentInputSchema.safeParse(input);
   if (!parsed.success) {
@@ -620,8 +723,31 @@ export async function cancelAppointmentForUser(
 
   const { appointmentId } = parsed.data;
 
+  /**
+   * Segregação Intra User (alinhada a listAppointmentsInRangeForUser):
+   * - ADMIN / sem perfil MEMBER: qualquer marcação do tenant.
+   * - MEMBER: só marcações em que atende OU pacientes acessíveis (próprios/shared).
+   */
+  const memberScope =
+    activeIntraUser && activeIntraUser.role === "MEMBER"
+      ? {
+          OR: [
+            { intraUserId: activeIntraUser.id },
+            {
+              patient: {
+                OR: [{ ownerId: activeIntraUser.id }, { isShared: true }],
+              },
+            },
+          ],
+        }
+      : {};
+
   const existing = await prisma.appointment.findFirst({
-    where: { id: appointmentId, professionalUserId: userId },
+    where: {
+      id: appointmentId,
+      professionalUserId: userId,
+      ...memberScope,
+    },
     select: { id: true },
   });
   if (!existing) {
@@ -641,6 +767,7 @@ export async function cancelAppointmentForUser(
 export async function listAppointmentsInRangeForUser(
   userId: string,
   input: unknown,
+  activeIntraUser: ActiveIntraUser | null = null,
 ): Promise<AppointmentServiceResult<AppointmentListItem[]>> {
   const parsed = listAppointmentsRangeSchema.safeParse(input);
   if (!parsed.success) {
@@ -648,18 +775,40 @@ export async function listAppointmentsInRangeForUser(
   }
   const { start, end } = parsed.data;
 
+  /**
+   * Segregação Intra User:
+   * - ADMIN (ou sem perfil / plano individual): todas as marcações do tenant.
+   * - MEMBER: só marcações em que atende OU pacientes que pode aceder (próprios/shared).
+   */
+  const memberScope =
+    activeIntraUser && activeIntraUser.role === "MEMBER"
+      ? {
+          OR: [
+            { intraUserId: activeIntraUser.id },
+            {
+              patient: {
+                OR: [{ ownerId: activeIntraUser.id }, { isShared: true }],
+              },
+            },
+          ],
+        }
+      : {};
+
   const rows = await prisma.appointment.findMany({
     where: {
       professionalUserId: userId,
       status: { not: AppointmentStatus.CANCELLED },
       startAt: { lt: end },
       endAt: { gt: start },
+      ...memberScope,
     },
     orderBy: { startAt: "asc" },
     select: {
       id: true,
       patientId: true,
       patient: { select: { name: true, agendaColor: true } },
+      intraUserId: true,
+      intraUser: { select: { name: true, color: true } },
       startAt: true,
       endAt: true,
       status: true,
@@ -695,6 +844,9 @@ export async function listAppointmentsInRangeForUser(
         patientName: r.patient.name,
       }),
       patientAgendaColor: resolvePatientAgendaColor(r.patientId, r.patient.agendaColor),
+      intraUserId: r.intraUserId,
+      professionalName: r.intraUser?.name ?? null,
+      professionalColor: r.intraUser?.color ?? null,
       startAt: r.startAt,
       endAt: r.endAt,
       status: r.status,
@@ -721,9 +873,13 @@ export async function listAppointmentsInRangeForUser(
 
 export async function listAppointmentPatientsForUser(
   userId: string,
+  activeIntraUser: ActiveIntraUser | null = null,
 ): Promise<AppointmentServiceResult<Array<{ id: string; name: string }>>> {
   const patients = await prisma.patient.findMany({
-    where: { userId, ...clinicalPatientWhere },
+    where: {
+      ...buildPatientScopeWhere({ tenantId: userId, activeIntraUser }),
+      ...clinicalPatientWhere,
+    },
     orderBy: { name: "asc" },
     select: { id: true, name: true },
   });

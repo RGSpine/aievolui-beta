@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   ListChecks,
   UserCircle,
+  Pill,
   Copy,
   Mail,
   MessageCircle,
@@ -18,6 +19,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { toggleProfessionalActionItemCompleted } from "@/app/actions/patient";
 import type {
+  MedicationsAndSupplementsStored,
   PatientHandoutStored,
   ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
@@ -43,6 +45,7 @@ interface PatientEvolutionArtifactsProps {
   patientName: string;
   professionalActions: ProfessionalActionsStored | null | undefined;
   patientHandout: PatientHandoutStored | null | undefined;
+  medicationsAndSupplements?: MedicationsAndSupplementsStored | null;
   /** Quando definidos, cada item mostra check para marcar conclusão (persiste na última evolução). */
   patientId?: string;
   latestEvolutionId?: string | null;
@@ -53,6 +56,7 @@ export function PatientEvolutionArtifacts({
   patientName,
   professionalActions,
   patientHandout,
+  medicationsAndSupplements,
   patientId,
   latestEvolutionId,
   onPersistedChange,
@@ -81,6 +85,10 @@ export function PatientEvolutionArtifacts({
     patientHandout &&
     (patientHandout.bullets.length > 0 ||
       (patientHandout.summary && patientHandout.summary.trim().length > 0));
+  const hasMeds =
+    medicationsAndSupplements &&
+    (medicationsAndSupplements.items.length > 0 ||
+      Boolean(medicationsAndSupplements.summary?.trim()));
 
   const handoutPlain = useMemo(() => {
     if (!patientHandout || !hasPatient) return "";
@@ -123,7 +131,7 @@ export function PatientEvolutionArtifacts({
     return `https://wa.me/?text=${encodeURIComponent(handoutPlain)}`;
   }, [handoutPlain]);
 
-  if (!hasProf && !hasPatient) {
+  if (!hasProf && !hasPatient && !hasMeds) {
     return (
       <Card
         id="evolucao-artifacts"
@@ -132,13 +140,13 @@ export function PatientEvolutionArtifacts({
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2 text-foreground/90 dark:text-foreground">
             <ListChecks className="h-5 w-5 text-muted-foreground" />
-            Ações (profissional) e orientações (paciente)
+            Ações, orientações e medicamentos
           </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            Nenhuma ação ou orientação foi extraída na última evolução. Elas
-            aparecem automaticamente quando a IA identificar conteúdo adequado
+            Nenhuma ação, orientação ou medicamento foi extraído na última evolução.
+            Eles aparecem automaticamente quando a IA identificar conteúdo adequado
             ao gerar a evolução.
           </p>
         </CardContent>
@@ -149,8 +157,10 @@ export function PatientEvolutionArtifacts({
   return (
     <div
       id="evolucao-artifacts"
-      className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8 scroll-mt-24"
+      className="space-y-6 mb-8 scroll-mt-24"
     >
+      {(hasProf || hasPatient) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {hasProf && (
         <Card className="bg-card border-border border-l-4 border-l-clinical">
           <CardHeader className="pb-2">
@@ -312,6 +322,64 @@ export function PatientEvolutionArtifacts({
                 .txt
               </Button>
             </div>
+          </CardContent>
+        </Card>
+      )}
+        </div>
+      )}
+
+      {hasMeds && medicationsAndSupplements && (
+        <Card className="bg-card border-border border-l-4 border-l-emerald-600/80">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2 text-foreground">
+              <Pill className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+              Medicamentos &amp; suplementos
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Extraídos da última evolução — também constam como secção destacada no PDF.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {medicationsAndSupplements.summary && (
+              <p className="text-sm text-foreground/90 dark:text-foreground leading-relaxed">
+                {medicationsAndSupplements.summary}
+              </p>
+            )}
+            <ul className="space-y-2 text-sm">
+              {medicationsAndSupplements.items.map((item, idx) => {
+                const kindLabel =
+                  item.kind === "supplement"
+                    ? "Suplemento"
+                    : item.kind === "other"
+                      ? "Outro"
+                      : item.kind === "medication"
+                        ? "Medicamento"
+                        : null;
+                return (
+                  <li
+                    key={`${item.name}-${idx}`}
+                    className="rounded-lg bg-muted dark:bg-muted/80 p-3 border border-border/80 dark:border-border"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className="font-medium text-foreground">{item.name}</span>
+                      {kindLabel && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {kindLabel}
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="space-y-0.5 text-xs text-muted-foreground">
+                      {item.dose && <p>Dose: {item.dose}</p>}
+                      {item.frequency && <p>Frequência: {item.frequency}</p>}
+                      {item.route && <p>Via: {item.route}</p>}
+                      {item.effects && <p>Efeitos: {item.effects}</p>}
+                      {item.interactions && <p>Interações: {item.interactions}</p>}
+                      {item.notes && <p>Obs.: {item.notes}</p>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           </CardContent>
         </Card>
       )}

@@ -19,6 +19,7 @@ import { DASHBOARD_HOME_TITLE } from "@/lib/dashboard-nav-pages";
 import { EsterFeatureTitle } from "@/components/dashboard/clinical-chat/EsterFeatureTitle";
 import { ESTER_NAV_DESCRIPTION } from "@/lib/clinical-chat/ester-branding";
 import { getPlanUsageWarnings, type PlanUsageMetrics } from "@/lib/plan-usage-banner";
+import { planDisplayName, type PlanTier } from "@/lib/plan-tier";
 
 function DashboardContent() {
   const router = useRouter();
@@ -30,7 +31,7 @@ function DashboardContent() {
   const [totalPatients, setTotalPatients] = useState(0);
   const [totalEvolutions, setTotalEvolutions] = useState(0);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
-  const [plan, setPlan] = useState<"BASICO" | "PROFISSIONAL" | "PREMIUM" | null>(null);
+  const [plan, setPlan] = useState<PlanTier | null>(null);
   /** Minutos por gravação (servidor); default FREE até carregar. */
   const [maxAudioMinutes, setMaxAudioMinutes] = useState(0.5);
   const [planUsage, setPlanUsage] = useState<PlanUsageMetrics | null>(null);
@@ -174,7 +175,7 @@ function DashboardContent() {
                   <div
                     className={cn(
                       "flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium",
-                      plan === "PREMIUM" || plan === "PROFISSIONAL"
+                      plan !== null && plan !== "BASICO"
                         ? "border border-success/40 bg-success/10 text-success dark:border-success/35 dark:bg-success/20"
                         : "bg-muted dark:bg-muted text-muted-foreground"
                     )}
@@ -188,12 +189,12 @@ function DashboardContent() {
                     ) : (
                       <Crown className="h-4 w-4 shrink-0" aria-hidden />
                     )}
-                    {plan === null ? null : plan}
+                    {plan === null ? null : planDisplayName(plan)}
                   </div>
                   <span className="text-sm text-muted-foreground">
                     {isOwnerLifetimePro
                       ? "Plano PREMIUM vitalício (dono)"
-                      : plan === "PREMIUM" || plan === "PROFISSIONAL"
+                      : plan !== null && plan !== "BASICO"
                         ? "Plano ativo"
                         : "Ver planos e assinar"}
                   </span>

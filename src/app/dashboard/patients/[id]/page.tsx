@@ -21,6 +21,8 @@ import {
 import { PatientClinicalCaseHighlights } from "@/components/dashboard/PatientClinicalCaseHighlights";
 import { PatientAgendaColorPicker } from "@/components/dashboard/PatientAgendaColorPicker";
 import { PatientFiscalPanel } from "@/components/dashboard/PatientFiscalPanel";
+import { PatientServicesPanel } from "@/components/dashboard/finances/PatientServicesPanel";
+import { PatientShareToggle } from "@/components/dashboard/team/PatientShareToggle";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -65,7 +67,7 @@ export default function PatientDetailsPage() {
   const [examTabAllowed, setExamTabAllowed] = useState(false);
   const [examUploadAllowed, setExamUploadAllowed] = useState(false);
   const isStarterPlus = userPlan === "PROFISSIONAL" || userPlan === "PREMIUM";
-  const [activeTab, setActiveTab] = useState<"history" | "visual" | "exams">(
+  const [activeTab, setActiveTab] = useState<"history" | "visual" | "exams" | "services">(
     "history"
   );
   const { resolvedTheme } = useTheme();
@@ -388,13 +390,14 @@ export default function PatientDetailsPage() {
         </div>
 
         <div className="mb-8">
-          <PatientFiscalPanel patientId={patient.id} />
+          <PatientShareToggle patientId={patient.id} />
         </div>
 
         <PatientEvolutionArtifacts
           patientName={patient.name}
           professionalActions={patient.latestProfessionalActions}
           patientHandout={patient.latestPatientHandout}
+          medicationsAndSupplements={patient.latestMedicationsAndSupplements}
           patientId={patient.id}
           latestEvolutionId={patient.latestEvolutionIdForArtifacts}
           onPersistedChange={reloadPatientDetails}
@@ -470,10 +473,26 @@ export default function PatientDetailsPage() {
           >
             Exames / Documentos
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("services")}
+            className={`min-h-[2.75rem] rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
+              activeTab === "services"
+                ? "border-clinical bg-clinical text-clinical-foreground"
+                : "border-transparent bg-transparent text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            Serviços / Fiscal
+          </button>
         </div>
 
         <div className="clinical-grouped mb-8 overflow-hidden p-4 sm:p-6">
-        {activeTab === "exams" ? (
+        {activeTab === "services" ? (
+          <div className="space-y-6">
+            <PatientFiscalPanel patientId={patient.id} />
+            <PatientServicesPanel patientId={patient.id} patientName={patient.name} />
+          </div>
+        ) : activeTab === "exams" ? (
           <PatientExamFolder
             patientId={patient.id}
             tabAllowed={examTabAllowed}

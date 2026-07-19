@@ -29,6 +29,7 @@ import {
 } from "@/lib/evolution-transcription-sanitize";
 import {
   parseAndSanitizeEvolutionArtifacts,
+  type MedicationsAndSupplementsStored,
   type PatientHandoutStored,
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
@@ -44,6 +45,11 @@ ORDEM DE GARIMPO: (1) falas e conduta no audio; (2) laudos ou anexos que impliqu
 - professionalActions: array de ate 20 objetos { "label": "texto curto", "type": "schedule_exam|message|spreadsheet|referral|nutrition_plan|custom", "rationale": "opcional", "priority": "low|medium|high", "dueHint": "opcional" }. NUNCA duplicar o conteudo de patientHandoutBullets.
 - patientHandoutBullets: frases curtas para o PACIENTE (cuidados sinais de alerta adesao). Conteudo DIFERENTE de professionalActions.
 - patientHandoutSummary: paragrafo opcional em linguagem acessivel para o paciente.
+DEFINICAO DE medicationsAndSupplements: garimpar nomes de MEDICAMENTOS e SUPLEMENTOS (prescritos em uso ou mencionados) a partir do audio, anexos (receitas laudos rotulos) e texto da evolucao. Incluir dose frequencia via efeitos relatados interacoes e observacoes quando houver base no material. Nao inventar farmacos.
+NAO INCLUIR em medicationsAndSupplements: orientacoes genericas de adesao sem nome do produto (use patientHandout); tarefas do profissional de "prescrever X" sem o farmaco ja citado (use professionalActions).
+- hasMedicationsAndSupplements: true quando existir pelo menos UM nome concreto de medicamento ou suplemento no material.
+- medicationsAndSupplements: array de ate 30 objetos { "name": "nome do farmaco ou suplemento", "kind": "medication|supplement|other", "dose": "opcional", "frequency": "opcional", "route": "opcional", "effects": "opcional", "interactions": "opcional", "notes": "opcional" }.
+- medicationsAndSupplementsSummary: paragrafo opcional resumindo o contexto terapeutico (ex polifarmacia adesao).
 `;
 
 export interface ClinicalMeta {
@@ -84,6 +90,8 @@ export interface ExtractedPatientData {
   professionalActions?: ProfessionalActionsStored;
   /** Pontos-chave em linguagem acessível para o paciente. */
   patientHandout?: PatientHandoutStored;
+  /** Medicamentos e suplementos mencionados (nome, dose, efeitos, interações). */
+  medicationsAndSupplements?: MedicationsAndSupplementsStored;
 }
 
 /** Extrai o primeiro objeto JSON balanceado (evita regex gananciosa com chaves dentro de strings). */
@@ -190,9 +198,12 @@ Responda APENAS com um objeto JSON valido:
   "clinicalMeta": { ... metadados clinicos ... },
   "hasProfessionalActions": false,
   "hasPatientEducation": false,
+  "hasMedicationsAndSupplements": false,
   "professionalActions": [],
   "patientHandoutBullets": [],
-  "patientHandoutSummary": ""
+  "patientHandoutSummary": "",
+  "medicationsAndSupplements": [],
+  "medicationsAndSupplementsSummary": ""
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}`;
 
@@ -233,12 +244,14 @@ ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}`;
       data.examsAnalysis = '';
     }
 
-    const { professionalActions, patientHandout } = parseAndSanitizeEvolutionArtifacts(raw);
+    const { professionalActions, patientHandout, medicationsAndSupplements } =
+      parseAndSanitizeEvolutionArtifacts(raw);
 
     return {
       ...data,
       professionalActions,
       patientHandout,
+      medicationsAndSupplements,
     };
   } catch (error) {
     console.error("Erro na revisao com IA:", error);
@@ -621,9 +634,12 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER acima ... },
   "hasProfessionalActions": false,
   "hasPatientEducation": false,
+  "hasMedicationsAndSupplements": false,
   "professionalActions": [],
   "patientHandoutBullets": [],
-  "patientHandoutSummary": ""
+  "patientHandoutSummary": "",
+  "medicationsAndSupplements": [],
+  "medicationsAndSupplementsSummary": ""
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 REGRA DE TEXTO LIMPO:
@@ -654,12 +670,15 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" qu
   "clinicalMeta": {},
   "hasProfessionalActions": false,
   "hasPatientEducation": false,
+  "hasMedicationsAndSupplements": false,
   "professionalActions": [],
   "patientHandoutBullets": [],
-  "patientHandoutSummary": ""
+  "patientHandoutSummary": "",
+  "medicationsAndSupplements": [],
+  "medicationsAndSupplementsSummary": ""
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
-Garimpe professionalActions e patientHandout a partir do CONTEUDO EXISTENTE e do que extraiu dos anexos (nao invente).`;
+Garimpe professionalActions, patientHandout e medicationsAndSupplements a partir do CONTEUDO EXISTENTE e do que extraiu dos anexos (nao invente).`;
 
     const promptWithAudio = `${mergeInstruction}Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
 
@@ -717,9 +736,12 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER ... },
   "hasProfessionalActions": false,
   "hasPatientEducation": false,
+  "hasMedicationsAndSupplements": false,
   "professionalActions": [],
   "patientHandoutBullets": [],
-  "patientHandoutSummary": ""
+  "patientHandoutSummary": "",
+  "medicationsAndSupplements": [],
+  "medicationsAndSupplementsSummary": ""
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 REGRA DE TEXTO LIMPO:
@@ -959,7 +981,8 @@ Audio fornecido`;
       data.examsAnalysis = '';
     }
 
-    const { professionalActions, patientHandout } = parseAndSanitizeEvolutionArtifacts(data);
+    const { professionalActions, patientHandout, medicationsAndSupplements } =
+      parseAndSanitizeEvolutionArtifacts(data);
 
     // NOTA: Pacientes NÃO são mais criados aqui. A criação/vinculação acontece apenas
     // no saveEvolution (patient.ts), quando o PDF é gerado. Isso evita "pacientes fantasma":
@@ -976,6 +999,7 @@ Audio fornecido`;
       ...data,
       professionalActions,
       patientHandout,
+      medicationsAndSupplements,
       patientMessage,
     };
   } catch (error) {

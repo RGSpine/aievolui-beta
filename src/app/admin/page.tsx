@@ -50,12 +50,10 @@ import {
 } from "@/lib/card-entity-name";
 import { cn } from "@/lib/utils";
 import { formatAdminDateTime } from "@/lib/admin-user-activity";
+import { normalizePlanTier, planDisplayName, type PlanTier } from "@/lib/plan-tier";
 
-type BillingPlanLabel = "BASICO" | "PROFISSIONAL" | "PREMIUM";
-
-function normalizeUserPlan(plan: string | null | undefined): BillingPlanLabel {
-  if (plan === "PROFISSIONAL" || plan === "PREMIUM") return plan;
-  return "BASICO";
+function normalizeUserPlan(plan: string | null | undefined): PlanTier {
+  return normalizePlanTier(plan);
 }
 
 export default function AdminDashboard() {
@@ -769,21 +767,19 @@ export default function AdminDashboard() {
                     <Badge
                       variant="secondary"
                       className={
-                        billingPlan === "PREMIUM"
+                        billingPlan !== "BASICO"
                           ? "border border-success/40 bg-success/20 text-success"
-                          : billingPlan === "PROFISSIONAL"
-                            ? "border border-success/40 bg-success/20 text-success"
-                            : "border-border bg-muted text-foreground/90"
+                          : "border-border bg-muted text-foreground/90"
                       }
                     >
-                      {billingPlan === "PREMIUM" ? (
-                        <Crown className="h-3 w-3 mr-1" />
+                      {billingPlan === "BASICO" ? (
+                        <UserIcon className="h-3 w-3 mr-1" />
                       ) : billingPlan === "PROFISSIONAL" ? (
                         <Zap className="h-3 w-3 mr-1" />
                       ) : (
-                        <UserIcon className="h-3 w-3 mr-1" />
+                        <Crown className="h-3 w-3 mr-1" />
                       )}
-                      Plano {billingPlan}
+                      Plano {planDisplayName(billingPlan)}
                     </Badge>
 
                     {user.isInfluencer && (

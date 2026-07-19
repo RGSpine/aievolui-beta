@@ -20,6 +20,7 @@ import {
 } from "@/server/services/appointment-batch";
 import type { TreatmentPlanBatchCandidate } from "@/lib/appointment-treatment-plan-batch";
 import type { SuggestedSlot } from "@/lib/appointment-suggested-slots";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
 
 async function getAuthenticatedUserId(): Promise<string | null> {
   const supabase = await createSupabaseServerClient();
@@ -55,7 +56,14 @@ export async function createAppointment(
     return { success: false, error: "Não autenticado." };
   }
 
-  const result = await createAppointmentForUser(userId, input);
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+  const result = await createAppointmentForUser(userId, input, {
+    attendingIntraUserId: scope.activeIntraUser?.id ?? null,
+    activeIntraUser: scope.activeIntraUser ?? null,
+  });
   if (!result.success) {
     return {
       success: false,
@@ -84,7 +92,13 @@ export async function updateAppointment(
     return { success: false, error: "Não autenticado." };
   }
 
-  const result = await updateAppointmentForUser(userId, input);
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+  const result = await updateAppointmentForUser(userId, input, {
+    activeIntraUser: scope.activeIntraUser ?? null,
+  });
   if (!result.success) {
     return {
       success: false,
@@ -116,7 +130,16 @@ export async function cancelAppointment(
     return { success: false, error: "Não autenticado." };
   }
 
-  const result = await cancelAppointmentForUser(userId, input);
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
+  const result = await cancelAppointmentForUser(
+    userId,
+    input,
+    scope.activeIntraUser,
+  );
   if (!result.success) {
     return { success: false, error: result.error };
   }
@@ -135,7 +158,16 @@ export async function listAppointmentsInRange(
     return { success: false, error: "Não autenticado." };
   }
 
-  const result = await listAppointmentsInRangeForUser(userId, input);
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
+  const result = await listAppointmentsInRangeForUser(
+    userId,
+    input,
+    scope.activeIntraUser ?? null,
+  );
   if (!result.success) {
     return { success: false, error: result.error };
   }
@@ -151,7 +183,14 @@ export async function listAppointmentPatients(): Promise<
     return { success: false, error: "Não autenticado." };
   }
 
-  const result = await listAppointmentPatientsForUser(userId);
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+  const result = await listAppointmentPatientsForUser(
+    userId,
+    scope.activeIntraUser ?? null,
+  );
   if (!result.success) {
     return { success: false, error: result.error };
   }
@@ -167,7 +206,14 @@ export async function getAppointmentEvolutionBootstrap(
     return { success: false, error: "Não autenticado." };
   }
 
-  return getAppointmentEvolutionBootstrapForUser(userId, appointmentId);
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied || !scope.activeIntraUser) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
+  return getAppointmentEvolutionBootstrapForUser(userId, appointmentId, {
+    activeIntraUser: scope.activeIntraUser,
+  });
 }
 
 export async function listPendingTreatmentPlanSessions(
@@ -191,8 +237,13 @@ export async function listPendingTreatmentPlanSessions(
   }
 
   const { prisma } = await import("@/lib/prisma");
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+  const { buildPatientScopeWhere } = await import("@/lib/intra-user/patient-scope");
   const own = await prisma.patient.findFirst({
-    where: { id: patientId, userId },
+    where: { ...buildPatientScopeWhere(scope), id: patientId },
     select: { id: true },
   });
   if (!own) {

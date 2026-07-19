@@ -45,6 +45,22 @@ Documentar o fluxo **da gravação (ou exames) no cliente** até à **resposta J
 
 Persistência de evolução em PDF/paciente (`saveEvolution`, e-mail) é **fora** deste pipeline; tocar apenas se a alteração mudar o **contrato JSON** esperado pelo front.
 
+## Sugestão financeira pelo catálogo dinâmico
+
+Após `generateEvolution`, `runEvolutionFromPayload` carrega os serviços ativos do
+tenant e compara os nomes com a transcrição já produzida. Não existe treino por
+usuário e não há segunda chamada de IA. O retorno opcional
+`financialServiceSuggestion` contém apenas serviço e preço padrão.
+
+- Correspondência ambígua não gera sugestão.
+- A sugestão nunca registra venda ou pagamento automaticamente.
+- Na revisão, o profissional pode confirmar avulso/pacote; a gravação usa
+  `createPatientPurchase` com chave idempotente por evolução.
+- Se a evolução veio de uma marcação, a Agenda tem precedência e o fluxo da
+  evolução não cria outra venda.
+- Implementação: `src/lib/evolution-service-suggestion.ts`,
+  `src/lib/evolution-hybrid.ts` e `new-evolution/page.tsx`.
+
 ## Ficheiros-chave
 
 | Área | Caminho |
@@ -112,10 +128,11 @@ Gera WAV silencioso até ao `maxAudioMinutes` do STARTER em `plan-limits`, valid
 ## Checklist ao alterar esta feature
 
 1. Se mudar **JSON** ou chaves de artefactos → atualizar **`evolution-artifacts.ts`** e UI de revisão em `new-evolution`.
-2. Se mudar **regras de merge ou CID** → rever **`systemInstruction`** e prompts em **`generateEvolution`**.
-3. Se mudar **minutos de áudio por plano** → `plan-limits.ts` + UI timer (`maxAudioSeconds`).
-4. Se mudar **limites de upload** → `route.ts` + `next.config` + mensagens de erro.
-5. Atualizar **esta skill** se o diagrama ou ficheiros-chave mudarem.
+2. Se mudar **«Continuar da última» / copyLast** → transportar texto **e** `professionalActions` / `patientHandout` / `medicationsAndSupplements` / `clinicalMeta` via `evolution-copy-draft` (ver skill [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md)); Pontos de Ação e Orientações **não** vão para o PDF; Medicamentos & Suplementos **sim** (secção destacada).
+3. Se mudar **regras de merge ou CID** → rever **`systemInstruction`** e prompts em **`generateEvolution`**.
+4. Se mudar **minutos de áudio por plano** → `plan-limits.ts` + UI timer (`maxAudioSeconds`).
+5. Se mudar **limites de upload** → `route.ts` + `next.config` + mensagens de erro.
+6. Atualizar **esta skill** se o diagrama ou ficheiros-chave mudarem.
 
 ## Skills relacionadas
 

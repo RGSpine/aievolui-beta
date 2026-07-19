@@ -31,6 +31,7 @@ export async function tryConsumePendingSessionForPatient(params: {
     | typeof SessionConsumptionSource.EVOLUTION_RECORDED;
   appointmentId?: string | null;
   evolutionId?: string | null;
+  preferredSessionId?: string | null;
 }): Promise<ReconcileConsumptionResult> {
   const {
     professionalUserId,
@@ -40,6 +41,7 @@ export async function tryConsumePendingSessionForPatient(params: {
     source,
     appointmentId,
     evolutionId,
+    preferredSessionId,
   } = params;
 
   const tz = calendarTimezone.trim() || DEFAULT_SCHEDULE_TIMEZONE;
@@ -47,6 +49,13 @@ export async function tryConsumePendingSessionForPatient(params: {
 
   try {
     return await prisma.$transaction(async (tx) => {
+      // Serializa consumos automáticos do mesmo paciente/dia. Assim duas vias
+      // simultâneas (Agenda + Evolução) não debitam sessões diferentes.
+      // $executeRaw: pg_advisory_xact_lock retorna void — $queryRaw falha ao deserializar.
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`${professionalUserId}:${patientId}:${calendarDayLocal}`}))`,
+      );
+
       if (appointmentId) {
         const byAppt = await tx.sessionConsumptionEvent.findUnique({
           where: { appointmentId },
@@ -87,8 +96,33 @@ export async function tryConsumePendingSessionForPatient(params: {
         };
       }
 
+      let resolvedSessionId = preferredSessionId ?? null;
+      if (!resolvedSessionId && appointmentId) {
+        const appointment = await tx.appointment.findFirst({
+          where: { id: appointmentId, professionalUserId, patientId },
+          select: {
+            patientServiceSessionId: true,
+            originatedPurchase: {
+              select: {
+                sessions: {
+                  where: { status: PatientServiceSessionStatus.PENDING },
+                  orderBy: { sequence: "asc" },
+                  select: { id: true },
+                  take: 1,
+                },
+              },
+            },
+          },
+        });
+        resolvedSessionId =
+          appointment?.patientServiceSessionId ??
+          appointment?.originatedPurchase?.sessions[0]?.id ??
+          null;
+      }
+
       const session = await tx.patientServiceSession.findFirst({
         where: {
+          ...(resolvedSessionId ? { id: resolvedSessionId } : {}),
           status: PatientServiceSessionStatus.PENDING,
           purchase: { patientId, professionalUserId },
         },
@@ -109,13 +143,19 @@ export async function tryConsumePendingSessionForPatient(params: {
 
       const nowAnchor = anchorUtc;
 
-      await tx.patientServiceSession.update({
-        where: { id: session.id },
+      const claimed = await tx.patientServiceSession.updateMany({
+        where: {
+          id: session.id,
+          status: PatientServiceSessionStatus.PENDING,
+        },
         data: {
           status: PatientServiceSessionStatus.CONSUMED,
           consumedAt: nowAnchor,
         },
       });
+      if (claimed.count !== 1) {
+        return { consumed: false, reason: "Sessão já foi consumida por outra operação." };
+      }
 
       await tx.sessionConsumptionEvent.create({
         data: {
@@ -141,10 +181,21 @@ export async function tryConsumePendingSessionForPatient(params: {
 }
 
 /** Marca sessão realizada manualmente pelo profissional (sem vínculo de agenda/evolução). */
-export async function consumeSessionManually(sessionId: string, professionalUserId: string): Promise<
-  | { ok: true }
-  | { ok: false; error: string }
-> {
+export async function consumeSessionManually(
+  sessionId: string,
+  professionalUserId: string,
+  options?: {
+    /**
+     * Validação de acesso ao paciente da compra — executada DENTRO da mesma
+     * transação que consome a sessão (evita TOCTOU entre check e mutate).
+     */
+    assertPatientAccess?: (
+      patientId: string | null,
+    ) => Promise<{ ok: true } | { ok: false; error: string }>;
+    /** Data efetiva informada pelo profissional para uma baixa manual histórica. */
+    consumedAt?: Date;
+  },
+): Promise<{ ok: true } | { ok: false; error: string }> {
   return prisma.$transaction(async (tx) => {
     const session = await tx.patientServiceSession.findFirst({
       where: {
@@ -158,20 +209,36 @@ export async function consumeSessionManually(sessionId: string, professionalUser
     if (!session) {
       return { ok: false, error: "Sessão não encontrada." };
     }
+    if (!session.purchase) {
+      return { ok: false, error: "Sessão sem compra associada." };
+    }
     if (session.status !== PatientServiceSessionStatus.PENDING) {
       return { ok: false, error: "Sessão não está pendente." };
     }
 
-    const tz = DEFAULT_SCHEDULE_TIMEZONE;
-    const anchorUtc = new Date();
+    if (options?.assertPatientAccess) {
+      const access = await options.assertPatientAccess(session.purchase.patientId);
+      if (!access.ok) {
+        return { ok: false, error: access.error };
+      }
+    }
 
-    await tx.patientServiceSession.update({
-      where: { id: session.id },
+    const tz = DEFAULT_SCHEDULE_TIMEZONE;
+    const anchorUtc = options?.consumedAt ?? new Date();
+
+    const claimed = await tx.patientServiceSession.updateMany({
+      where: {
+        id: session.id,
+        status: PatientServiceSessionStatus.PENDING,
+      },
       data: {
         status: PatientServiceSessionStatus.CONSUMED,
         consumedAt: anchorUtc,
       },
     });
+    if (claimed.count !== 1) {
+      return { ok: false, error: "Sessão já foi consumida por outra operação." };
+    }
 
     await tx.sessionConsumptionEvent.create({
       data: {
@@ -215,6 +282,7 @@ export type AppointmentConsumptionHint = {
   professionalUserId: string;
   startAt: Date;
   timezoneAtBooking: string;
+  patientServiceSessionId?: string | null;
 };
 
 /** Chamado quando `Appointment.status` passa para COMPLETED (ver action de agenda). */
@@ -228,5 +296,6 @@ export async function onAppointmentMarkedCompleted(
     calendarTimezone: row.timezoneAtBooking,
     source: SessionConsumptionSource.APPOINTMENT_COMPLETED,
     appointmentId: row.id,
+    preferredSessionId: row.patientServiceSessionId ?? null,
   });
 }

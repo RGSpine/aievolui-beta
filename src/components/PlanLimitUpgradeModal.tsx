@@ -5,13 +5,13 @@ import {
   getPlanLimitUpgradeCopy,
   type PlanLimitKind,
 } from "@/lib/plan-limit-upgrade";
-import type { PlanType } from "@/lib/plan-limits";
+import type { PlanTier } from "@/lib/plan-tier";
 
 type Props = {
   open: boolean;
   onClose: () => void;
   kind: PlanLimitKind | null;
-  currentPlan: PlanType;
+  currentPlan: PlanTier | string;
   audioSeconds?: number;
   pdfGenerated?: boolean;
 };

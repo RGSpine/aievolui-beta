@@ -7,6 +7,12 @@ import {
   canAccessPatientDocumentsTab,
   canUsePatientExamFolder,
 } from "@/lib/plan-limits";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
+import {
+  buildPatientScopeWhere,
+  scopedPatientWhereOrEmpty,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
 
 const EXAMS_BUCKET = "patient-exams";
 
@@ -151,10 +157,15 @@ async function getDbUserWithPlan(): Promise<{
 
 async function assertPatientOwned(
   patientId: string,
-  userId: string
+  userId: string,
+  activeIntraUser?: ActiveIntraUser | null,
 ): Promise<boolean> {
+  const where =
+    activeIntraUser !== undefined
+      ? buildPatientScopeWhere({ tenantId: userId, activeIntraUser })
+      : scopedPatientWhereOrEmpty(userId, await getPatientAccessScope());
   const patient = await prisma.patient.findFirst({
-    where: { id: patientId, userId },
+    where: { ...where, id: patientId },
     select: { id: true },
   });
   return !!patient;
@@ -417,11 +428,16 @@ export async function deletePatientExam(examId: string): Promise<DeletePatientEx
     const exam = await prisma.patientExam.findFirst({
       where: { id: examId },
       include: {
-        patient: { select: { userId: true, id: true } },
+        patient: { select: { userId: true, id: true, ownerId: true, isShared: true } },
       },
     });
 
     if (!exam || exam.patient.userId !== dbUser.id) {
+      return { success: false, error: "Exame não encontrado ou acesso negado." };
+    }
+
+    // Segregação Intra User: MEMBER só remove exames de pacientes no seu escopo.
+    if (!(await assertPatientOwned(exam.patient.id, dbUser.id))) {
       return { success: false, error: "Exame não encontrado ou acesso negado." };
     }
 

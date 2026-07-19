@@ -82,7 +82,6 @@ export interface CrmAccountListItem {
   openAlerts: number;
   createdAt: Date;
   totalEvolutions: number;
-  lastActiveAt: Date | null;
 }
 
 export interface CrmAccountDetail extends CrmAccountListItem {
@@ -473,6 +472,7 @@ export async function getCrmAccountDetail(
           (a) => a.status === "OPEN" || a.status === "ACKNOWLEDGED",
         ).length,
         createdAt: profile.user.createdAt,
+        totalEvolutions: signals.totalEvolutions,
         features,
         featureLabels,
         firstEvolutionAt: profile.firstEvolutionAt,

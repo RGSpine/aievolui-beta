@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
 import { AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { processAgendaIntakeForUser } from "@/server/services/agenda-intake";
+import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 export const maxDuration = 300;
 
@@ -13,6 +14,15 @@ export async function POST(request: NextRequest) {
     "api/v1/agenda:intake",
   );
   if (!auth.ok) return auth.response;
+
+  const intra = await requireApiV1IntraUser(
+    request,
+    auth.ctx.dbUser.id,
+    auth.ctx.dbUser.plan,
+  );
+  if (!intra.ok) {
+    return apiV1Error("PROFILE_REQUIRED", intra.error, 403);
+  }
 
   let formData: FormData;
   try {
@@ -29,7 +39,9 @@ export async function POST(request: NextRequest) {
     isInfluencer: auth.ctx.dbUser.isInfluencer,
   };
 
-  const result = await processAgendaIntakeForUser(user, formData);
+  const result = await processAgendaIntakeForUser(user, formData, {
+    activeIntraUser: intra.activeIntraUser,
+  });
   if (!result.ok) {
     const code =
       result.status === 403

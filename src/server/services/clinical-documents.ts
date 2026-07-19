@@ -10,6 +10,12 @@ import {
 } from "@/lib/clinical-document-types";
 import { generateClinicalDocumentCore } from "@/server/services/clinical-documents-generate";
 import type { DocumentsUserContext } from "@/server/services/clinical-documents-generate";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
+import {
+  buildPatientScopeWhere,
+  scopedPatientWhereOrEmpty,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
 
 export type { DocumentsUserContext };
 
@@ -125,6 +131,7 @@ export type GenerateClinicalDocumentResult = Awaited<
 export async function generateClinicalDocumentForUser(
   user: DocumentsUserContext,
   raw: unknown,
+  options?: { activeIntraUser?: ActiveIntraUser | null },
 ) {
   const parsed = GenerateClinicalDocumentInputSchema.safeParse(raw);
   if (!parsed.success) {
@@ -157,8 +164,16 @@ export async function generateClinicalDocumentForUser(
     }
   }
 
+  // API v1 passa activeIntraUser; web resolve do cookie. Sem perfil → fail-closed.
+  const scopeWhere =
+    options?.activeIntraUser !== undefined
+      ? buildPatientScopeWhere({
+          tenantId: user.id,
+          activeIntraUser: options.activeIntraUser,
+        })
+      : scopedPatientWhereOrEmpty(user.id, await getPatientAccessScope());
   const owned = await prisma.patient.findFirst({
-    where: { id: parsed.data.patientId, userId: user.id },
+    where: { ...scopeWhere, id: parsed.data.patientId },
     select: { id: true },
   });
   if (!owned) {

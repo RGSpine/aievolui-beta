@@ -19,7 +19,8 @@ export type ClinicalTaggerFamily =
 function normalizeProfession(raw: string | null | undefined): string {
   return (raw ?? "")
     .normalize("NFD")
-    .replace(/\p{M}/gu, "")
+    // Combina diacríticos (U+0300–U+036F) — compatível com target ES5 (sem \p{M}).
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[-_]+/g, " ")
     .replace(/\s+/g, " ")

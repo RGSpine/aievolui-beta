@@ -37,6 +37,9 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
   const item = appointmentsById.get(String(calendarEvent.id));
   const title = calendarEvent.title ?? "";
   const patientColor = (calendarEvent._patientAgendaColor as string | undefined) ?? item?.patientAgendaColor ?? "#1d6fb8";
+  // Agenda de equipe: a cor identifica o profissional que atende; fallback = cor do paciente.
+  const barColor =
+    (calendarEvent._professionalColor as string | undefined) ?? item?.professionalColor ?? patientColor;
   const confirmationStatus =
     (calendarEvent._confirmationStatus as string | undefined) ?? item?.confirmationStatus ?? "PENDING_CONFIRMATION";
   const patientName = resolvePatientName(title, item?.patientName);
@@ -58,6 +61,7 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
     patientName,
     timeText,
     item?.serviceName,
+    item?.professionalName,
     isPending ? formatConfirmationStatusLabel(confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED") : null,
   ].filter(Boolean);
 
@@ -69,7 +73,7 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
         "lg:border-l-4 lg:text-left",
         surface,
       )}
-      style={{ borderLeftColor: patientColor }}
+      style={{ borderLeftColor: barColor }}
       title={tooltipParts.join(" · ")}
     >
       {/* Mobile — nome + horário sempre visíveis */}

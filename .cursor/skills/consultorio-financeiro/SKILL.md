@@ -159,6 +159,20 @@ Revise sempre antes de «Adicionar ao catálogo».
 - Enums: `ExpenseNature`, `FinancialEntrySource`, `RecurringExpenseFrequency`.
 - **`FinanceAgentJob`** — fila assíncrona do agente (áudio longo; mesmo enum `EvolutionProcessingJobStatus`).
 
+## Vínculo unificado paciente ↔ agenda ↔ evolução
+
+- A ficha do paciente usa `PatientServicesPanel`: texto/áudio/foto apenas
+  preenchem um rascunho de venda; a confirmação chama `createPatientPurchase`.
+- `PatientServicePurchase` é o contrato comercial; `FinancialTransaction` é o
+  caixa; `PatientServiceSession` + `SessionConsumptionEvent` controlam realização.
+- Vendas manuais usam `idempotencyKey`; vendas da Agenda usam também
+  `originAppointmentId`, impedindo uma segunda venda/receita para o mesmo slot.
+- Ao concluir a Agenda, o reconciliador prioriza `patientServiceSessionId` do
+  slot e serializa Agenda/Evolução por paciente/dia.
+- Uma sessão só pode ter um `SessionConsumptionEvent` (restrição única no banco).
+- Evolução fora da Agenda pode sugerir serviço do catálogo, mas exige confirmação
+  e nunca presume pagamento.
+
 ## Server actions (contrato a não quebrar)
 
 - `getFinancePeriodReport({ preset, anchorIso?, offset? })` → `{ totals(grossIncome/fixedExpense/variableExpense/totalExpense/net), previous(delta%), byCategory, byMethod, topPatients, timeseries }`. Materializa fixos **antes** de somar.

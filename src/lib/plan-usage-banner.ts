@@ -1,8 +1,9 @@
 import {
   BASICO_AI_DOCUMENTS_PER_MONTH,
+  effectivePlanForFeatures,
   getPlanLimits,
-  type PlanType,
 } from "@/lib/plan-limits";
+import { normalizePlanTier } from "@/lib/plan-tier";
 import type { PlanLimitKind } from "@/lib/plan-limit-upgrade";
 
 /** Percentual de uso a partir do qual mostramos aviso preventivo (ex.: 18/20 evoluções). */
@@ -75,16 +76,18 @@ function buildWarning(
 }
 
 /**
- * Avisos para FREE/STARTER quando uso ≥ 85% ou limite esgotado.
- * PRO e limites infinitos não geram banner.
+ * Avisos quando uso ≥ 85% ou limite esgotado.
+ * Premium / Consultório / Clínica (limites Premium) não geram banner.
  */
 export function getPlanUsageWarnings(
-  plan: PlanType,
+  plan: string,
   usage: PlanUsageMetrics,
   nearRatio = PLAN_USAGE_NEAR_LIMIT_RATIO,
 ): PlanUsageWarning[] {
-  if (plan === "PREMIUM") return [];
+  const featurePlan = effectivePlanForFeatures(plan, false);
+  if (featurePlan === "PREMIUM") return [];
 
+  const tier = normalizePlanTier(plan);
   const limits = getPlanLimits(plan);
   const warnings: PlanUsageWarning[] = [];
 
@@ -109,7 +112,7 @@ export function getPlanUsageWarnings(
   }
 
   if (
-    plan === "BASICO" &&
+    tier === "BASICO" &&
     usage.documentsLimit != null &&
     usage.documentsUsedThisMonth != null
   ) {

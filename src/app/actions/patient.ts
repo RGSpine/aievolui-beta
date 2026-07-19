@@ -10,10 +10,16 @@ import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
 import {
+  formatMedicationsAndSupplementsForDocument,
+  medicationsAndSupplementsStoredSchema,
   patientHandoutStoredSchema,
   professionalActionsStoredSchema,
 } from "@/lib/evolution-artifacts";
-import type { PatientHandoutStored, ProfessionalActionsStored } from "@/lib/evolution-artifacts";
+import type {
+  MedicationsAndSupplementsStored,
+  PatientHandoutStored,
+  ProfessionalActionsStored,
+} from "@/lib/evolution-artifacts";
 import {
   buildClinicalCaseHighlightsFromBullets,
   parseClinicalCaseHighlightsStored,
@@ -38,6 +44,13 @@ import {
   resolvePatientAgendaColor,
 } from "@/lib/patient-agenda-color";
 import { evolutionRowToCopyDraft, type EvolutionCopyDraft } from "@/lib/evolution-copy-draft";
+import {
+  getPatientAccessScope,
+  ownerIdForNewPatient,
+  assertPatientAccessible,
+  PROFILE_REQUIRED_ERROR,
+} from "@/lib/intra-user/patient-access";
+import { buildPatientScopeWhere, scopedPatientWhereOrEmpty, type ActiveIntraUser } from "@/lib/intra-user/patient-scope";
 
 export type { PatientWithLastEvolution };
 
@@ -123,7 +136,11 @@ export async function getMyPatients(): Promise<GetPatientsResult> {
       };
     }
 
-    const patients = await listPatientsForUser(dbUser.id);
+    const scope = await getPatientAccessScope();
+    if (!scope || scope.denied) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+    const patients = await listPatientsForUser(dbUser.id, scope.activeIntraUser);
 
     return {
       success: true,
@@ -152,11 +169,16 @@ export async function getPatientEvolutions(patientId: string): Promise<GetPatien
       };
     }
 
-    // Buscar paciente (garante que pertence ao usuário - LGPD)
+    // Garante Tenant + segregação por Intra User (owner/compartilhado ou ADMIN).
+    const evoScope = await getPatientAccessScope();
+    if (!evoScope || evoScope.denied) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+    const evoScopeWhere = buildPatientScopeWhere(evoScope);
     const patient = await prisma.patient.findFirst({
       where: {
+        ...evoScopeWhere,
         id: patientId,
-        userId: dbUser.id, // Só pode ver seus próprios pacientes
       },
       select: {
         id: true,
@@ -253,14 +275,19 @@ export async function createPatient(
       };
     }
 
-    // Criar paciente vinculado ao usuário logado
+    // Criar paciente vinculado ao Tenant e ao Intra User (profissional) que o criou.
+    const scope = await getPatientAccessScope();
+    if (!scope || scope.denied || !scope.activeIntraUser) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
     const patient = await prisma.patient.create({
       data: {
         name: data.nome.trim(),
         age: data.idade?.trim() || null,
         diagnosis: data.diagnostico?.trim() || null,
         history: data.historico?.trim() || null,
-        userId: dbUser.id, // Vincula ao usuário logado
+        userId: dbUser.id, // Vincula ao Tenant (conta pagante)
+        ownerId: ownerIdForNewPatient(scope), // Profissional dono (segregação intra-tenant)
       },
     });
 
@@ -300,6 +327,8 @@ export interface SaveEvolutionInput {
   professionalActions?: import("@/lib/evolution-artifacts").ProfessionalActionsStored;
   /** Handout para o paciente (JSON validado). */
   patientHandout?: import("@/lib/evolution-artifacts").PatientHandoutStored;
+  /** Medicamentos e suplementos mencionados (JSON validado). */
+  medicationsAndSupplements?: import("@/lib/evolution-artifacts").MedicationsAndSupplementsStored;
 }
 
 export interface SaveEvolutionResult {
@@ -313,7 +342,7 @@ export interface SaveEvolutionResult {
 // Salvar evolução (cria paciente se não existir)
 export async function saveEvolution(
   data: SaveEvolutionInput,
-  options?: { dbUserId?: string },
+  options?: { dbUserId?: string; activeIntraUser?: ActiveIntraUser | null },
 ): Promise<SaveEvolutionResult> {
   try {
     const parseAttendanceDate = (raw?: string): Date | null => {
@@ -375,6 +404,20 @@ export async function saveEvolution(
       };
     }
 
+    // Segregação Intra User: API v1 passa activeIntraUser; web resolve do cookie.
+    const saveScope = options?.dbUserId
+      ? {
+          tenantId: dbUser.id,
+          activeIntraUser: options.activeIntraUser ?? null,
+          denied: !options.activeIntraUser,
+        }
+      : await getPatientAccessScope();
+    if (!saveScope || saveScope.denied || !saveScope.activeIntraUser) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+    const activeIntraUserId = saveScope.activeIntraUser.id;
+    const patientScopeWhere = buildPatientScopeWhere(saveScope);
+
     // Feature gating: verificar limites do plano (Super Admin ignora)
     const userForLimit = await prisma.user.findUnique({
       where: { id: dbUser.id },
@@ -427,6 +470,7 @@ export async function saveEvolution(
       status: AppointmentStatus;
       startAt: Date;
       timezoneAtBooking: string;
+      patientServiceSessionId: string | null;
     } | null = null;
     let appointmentOriginalPatientId: string | null = null;
 
@@ -457,6 +501,7 @@ export async function saveEvolution(
         status: appt.status,
         startAt: appt.startAt,
         timezoneAtBooking: appt.timezoneAtBooking,
+        patientServiceSessionId: appt.patientServiceSessionId,
       };
       appointmentOriginalPatientId = appt.patientId;
 
@@ -472,7 +517,7 @@ export async function saveEvolution(
             return { success: false, error: apptAssert.error };
           }
           patient = await prisma.patient.findFirst({
-            where: { id: forcedPatientId, userId: dbUser.id, ...clinicalPatientWhere },
+            where: { ...patientScopeWhere, id: forcedPatientId, ...clinicalPatientWhere },
           });
           if (!patient) {
             return { success: false, error: "Paciente selecionado não encontrado." };
@@ -490,14 +535,14 @@ export async function saveEvolution(
             return { success: false, error: apptAssert.error };
           }
           patient = await prisma.patient.findFirst({
-            where: { id: forcedPatientId, userId: dbUser.id, ...clinicalPatientWhere },
+            where: { ...patientScopeWhere, id: forcedPatientId, ...clinicalPatientWhere },
           });
           if (!patient) {
             return { success: false, error: "Paciente selecionado não encontrado." };
           }
         } else {
           patient = await prisma.patient.findFirst({
-            where: { id: appt.patientId, userId: dbUser.id },
+            where: { ...patientScopeWhere, id: appt.patientId },
           });
           if (!patient) {
             return { success: false, error: "Paciente da marcação não encontrado." };
@@ -513,8 +558,8 @@ export async function saveEvolution(
     } else if (data.linkedPatientId) {
       patient = await prisma.patient.findFirst({
         where: {
+          ...patientScopeWhere,
           id: data.linkedPatientId,
-          userId: dbUser.id, // Garantir que pertence ao usuário
         },
       });
       if (patient) {
@@ -526,7 +571,7 @@ export async function saveEvolution(
     if (!patient) {
       patient = await prisma.patient.findFirst({
         where: {
-          userId: dbUser.id,
+          ...patientScopeWhere,
           ...clinicalPatientWhere,
           name: {
             equals: patientName,
@@ -557,6 +602,8 @@ export async function saveEvolution(
           age: data.patientAge?.trim() || null,
           diagnosis: data.patientDiagnosis?.trim() || null,
           userId: dbUser.id,
+          ownerId: activeIntraUserId,
+          isShared: false,
         },
       });
       await prisma.user.update({
@@ -579,10 +626,16 @@ export async function saveEvolution(
       console.log(`✅ [saveEvolution] Paciente existente encontrado: ${patientName}`);
     }
 
-    // Montar conteúdo completo (evolução + exames se houver) e sanitizar antes de persistir
+    // Montar conteúdo completo (evolução + exames + medicamentos se houver) e sanitizar antes de persistir
     let fullContent = sanitizeText(data.content || "");
     if (data.examsAnalysis && data.examsAnalysis.trim() !== "") {
       fullContent += "\n\n---\n\nEXAMES COMPLEMENTARES:\n" + sanitizeText(data.examsAnalysis);
+    }
+    const medsDocText = formatMedicationsAndSupplementsForDocument(
+      data.medicationsAndSupplements,
+    );
+    if (medsDocText) {
+      fullContent += "\n\n---\n\nMEDICAMENTOS E SUPLEMENTOS:\n" + sanitizeText(medsDocText);
     }
 
     // Perfil Clínico: identificar ramo guarda-chuva SEM alterar o texto da evolução
@@ -636,6 +689,9 @@ export async function saveEvolution(
             : undefined,
           patientHandout: data.patientHandout
             ? (JSON.parse(JSON.stringify(data.patientHandout)) as object)
+            : undefined,
+          medicationsAndSupplements: data.medicationsAndSupplements
+            ? (JSON.parse(JSON.stringify(data.medicationsAndSupplements)) as object)
             : undefined,
         },
       });
@@ -703,6 +759,7 @@ export async function saveEvolution(
         professionalUserId: dbUser.id,
         startAt: linkedAppointment.startAt,
         timezoneAtBooking: linkedAppointment.timezoneAtBooking,
+        patientServiceSessionId: linkedAppointment.patientServiceSessionId,
       })
         .then(() => revalidatePath("/dashboard/finances"))
         .catch((err) =>
@@ -769,13 +826,15 @@ export async function getMyStats(): Promise<GetUserStatsResult> {
       };
     }
 
+    const statsScope = await getPatientAccessScope();
+    const statsWhere = scopedPatientWhereOrEmpty(dbUser.id, statsScope);
     const [totalPatients, totalEvolutions] = await Promise.all([
       prisma.patient.count({
-        where: { userId: dbUser.id },
+        where: statsWhere,
       }),
       prisma.evolution.count({
         where: {
-          patient: { userId: dbUser.id },
+          patient: statsWhere,
         },
       }),
     ]);
@@ -823,16 +882,13 @@ export async function deletePatient(patientId: string): Promise<DeletePatientRes
       return { success: false, error: "Usuário não encontrado" };
     }
 
-    // Verificar se o paciente pertence ao usuário
-    const patient = await prisma.patient.findFirst({
-      where: {
-        id: patientId,
-        userId: dbUser.id,
-      },
-    });
-
-    if (!patient) {
-      return { success: false, error: "Paciente não encontrado ou não pertence a você" };
+    // Verificar se o paciente pertence ao usuário (escopo Intra User)
+    const access = await assertPatientAccessible(patientId);
+    if (!access.ok) {
+      return {
+        success: false,
+        error: access.error ?? "Paciente não encontrado ou não pertence a você",
+      };
     }
 
     // Deletar o paciente (as evoluções serão deletadas em cascata pelo onDelete: Cascade)
@@ -881,13 +937,16 @@ export async function deleteEvolution(evolutionId: string): Promise<DeleteEvolut
       return { success: false, error: "Usuário não encontrado" };
     }
 
-    // Verificar se a evolução pertence a um paciente do usuário
+    // Verificar se a evolução pertence a um paciente acessível ao perfil ativo
+    const delScope = await getPatientAccessScope();
+    if (!delScope || delScope.denied) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+    const delScopeWhere = buildPatientScopeWhere(delScope);
     const evolution = await prisma.evolution.findFirst({
       where: {
         id: evolutionId,
-        patient: {
-          userId: dbUser.id,
-        },
+        patient: delScopeWhere,
       },
       select: {
         id: true,
@@ -1138,6 +1197,8 @@ export interface PatientDetails {
   latestProfessionalActions?: ProfessionalActionsStored | null;
   /** Pontos-chave para o paciente (última evolução). */
   latestPatientHandout?: PatientHandoutStored | null;
+  /** Medicamentos e suplementos da última evolução. */
+  latestMedicationsAndSupplements?: MedicationsAndSupplementsStored | null;
   /** ID da evolução mais recente (para persistir estado dos action items). */
   latestEvolutionIdForArtifacts: string | null;
   /** Cor escolhida (#RRGGBB) ou null = automática na agenda. */
@@ -1162,7 +1223,7 @@ export interface GetPatientDetailsResult {
 
 export async function getPatientDetails(
   patientId: string,
-  options?: { dbUserId?: string },
+  options?: { dbUserId?: string; activeIntraUser?: ActiveIntraUser | null },
 ): Promise<GetPatientDetailsResult> {
   try {
     const dbUser = options?.dbUserId
@@ -1176,10 +1237,22 @@ export async function getPatientDetails(
       return { success: false, error: "Usuário não autenticado" };
     }
 
+    // Web: cookie; API v1: activeIntraUser explícito. Sem perfil → fail-closed.
+    const detailScope = options?.dbUserId
+      ? {
+          tenantId: dbUser.id,
+          activeIntraUser: options.activeIntraUser ?? null,
+          denied: !options.activeIntraUser,
+        }
+      : await getPatientAccessScope();
+    if (!detailScope || detailScope.denied || !detailScope.activeIntraUser) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+    const detailScopeWhere = buildPatientScopeWhere(detailScope);
     const patient = await prisma.patient.findFirst({
       where: {
+        ...detailScopeWhere,
         id: patientId,
-        userId: dbUser.id,
         ...clinicalPatientWhere,
       },
       select: {
@@ -1225,13 +1298,22 @@ export async function getPatientDetails(
     const latestEvo = await prisma.evolution.findFirst({
       where: { patientId },
       orderBy: { date: "desc" },
-      select: { id: true, professionalActions: true, patientHandout: true },
+      select: {
+        id: true,
+        professionalActions: true,
+        patientHandout: true,
+        medicationsAndSupplements: true,
+      },
     });
 
     const profParsed = professionalActionsStoredSchema.safeParse(latestEvo?.professionalActions);
     const handParsed = patientHandoutStoredSchema.safeParse(latestEvo?.patientHandout);
+    const medsParsed = medicationsAndSupplementsStoredSchema.safeParse(
+      latestEvo?.medicationsAndSupplements,
+    );
     const latestProfessionalActions = profParsed.success ? profParsed.data : null;
     const latestPatientHandout = handParsed.success ? handParsed.data : null;
+    const latestMedicationsAndSupplements = medsParsed.success ? medsParsed.data : null;
     const pendingProfessionalActionsCount = latestProfessionalActions
       ? latestProfessionalActions.items.filter((i) => i.completed !== true).length
       : 0;
@@ -1259,6 +1341,7 @@ export async function getPatientDetails(
         pendingProfessionalActionsCount,
         latestProfessionalActions,
         latestPatientHandout,
+        latestMedicationsAndSupplements,
         latestEvolutionIdForArtifacts: latestEvo?.id ?? null,
         agendaColor: patient.agendaColor,
         resolvedAgendaColor: resolvePatientAgendaColor(patient.id, patient.agendaColor),
@@ -1307,8 +1390,16 @@ export async function getPatientNewEvolutionPrefill(
     return { success: false, error: "Paciente inválido." };
   }
 
+  const access = await assertPatientAccessible(parsed.data);
+  if (!access.ok || !access.scope) {
+    return { success: false, error: access.error ?? "Paciente não encontrado." };
+  }
   const patient = await prisma.patient.findFirst({
-    where: { id: parsed.data, userId: dbUser.id, ...clinicalPatientWhere },
+    where: {
+      ...buildPatientScopeWhere(access.scope),
+      id: parsed.data,
+      ...clinicalPatientWhere,
+    },
     select: { id: true, name: true, age: true, diagnosis: true },
   });
   if (!patient) {
@@ -1339,13 +1430,25 @@ export async function getLastEvolutionCopyDraft(
     return { success: false, error: "Paciente inválido." };
   }
 
+  const copyScope = await getPatientAccessScope();
+  if (!copyScope || copyScope.denied) {
+    return { success: false, error: PROFILE_REQUIRED_ERROR };
+  }
   const row = await prisma.evolution.findFirst({
     where: {
       patientId: parsed.data,
-      patient: { userId: dbUser.id },
+      patient: buildPatientScopeWhere(copyScope),
     },
     orderBy: { date: "desc" },
-    select: { id: true, date: true, content: true },
+    select: {
+      id: true,
+      date: true,
+      content: true,
+      professionalActions: true,
+      patientHandout: true,
+      medicationsAndSupplements: true,
+      clinicalMeta: true,
+    },
   });
 
   if (!row) {
@@ -1382,8 +1485,15 @@ export async function updatePatientAgendaColor(
     }
   }
 
+  const colorScope = await getPatientAccessScope();
+  if (!colorScope || colorScope.denied) {
+    return { success: false, error: PROFILE_REQUIRED_ERROR };
+  }
   const updated = await prisma.patient.updateMany({
-    where: { id: parsed.data.patientId, userId: dbUser.id },
+    where: {
+      ...buildPatientScopeWhere(colorScope),
+      id: parsed.data.patientId,
+    },
     data: { agendaColor: normalized },
   });
   if (updated.count === 0) {
@@ -1422,10 +1532,14 @@ export async function toggleProfessionalActionItemCompleted(
       return { success: false, error: "Usuário não autenticado" };
     }
 
+    const toggleScope = await getPatientAccessScope();
+    if (!toggleScope || toggleScope.denied) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
     const evo = await prisma.evolution.findFirst({
       where: {
         patientId: parsed.data.patientId,
-        patient: { userId: dbUser.id },
+        patient: buildPatientScopeWhere(toggleScope),
       },
       orderBy: { date: "desc" },
       select: { id: true, professionalActions: true },
@@ -1579,9 +1693,13 @@ export async function findSimilarPatients(patientName: string): Promise<FindSimi
       return { success: true, similarPatients: [] };
     }
 
-    // Buscar todos os pacientes do usuário
+    // Buscar pacientes no escopo Intra User (não todo o tenant).
+    const similarScope = await getPatientAccessScope();
     const patients = await prisma.patient.findMany({
-      where: { userId: dbUser.id, ...clinicalPatientWhere },
+      where: {
+        ...scopedPatientWhereOrEmpty(dbUser.id, similarScope),
+        ...clinicalPatientWhere,
+      },
       select: {
         id: true,
         name: true,
@@ -1701,7 +1819,8 @@ export async function cleanupGhostPatients(): Promise<{
     }
 
     const ghostPatients = await prisma.patient.findMany({
-      where: { evolutions: { none: {} } },
+      // Apenas órfãos sem tenant — nunca apagar pacientes de contas ativas em lote.
+      where: { userId: null, evolutions: { none: {} } },
       select: { id: true, name: true },
     });
 

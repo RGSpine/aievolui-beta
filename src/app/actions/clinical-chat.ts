@@ -15,6 +15,8 @@ import {
   CHAT_STORED_MESSAGES_MAX,
 } from "@/lib/clinical-chat/constants";
 import { pruneClinicalChatMessages } from "@/lib/clinical-chat/retention";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
+import { scopedPatientWhereOrEmpty } from "@/lib/intra-user/patient-scope";
 
 export type { ClinicalChatCitation };
 
@@ -97,9 +99,11 @@ export async function listClinicalChatPatients(): Promise<ListClinicalChatPatien
       return { success: false, error: ESTER_PREMIUM_ERROR };
     }
 
+    const listScope = await getPatientAccessScope();
+    const listScopeWhere = scopedPatientWhereOrEmpty(dbUser.id, listScope);
     const rows = await prisma.patient.findMany({
       where: {
-        userId: dbUser.id,
+        ...listScopeWhere,
         evolutions: { some: {} },
       },
       select: {
@@ -141,8 +145,10 @@ export async function getClinicalChatSession(
       return { success: false, error: ESTER_PREMIUM_ERROR };
     }
 
+    const sessionScope = await getPatientAccessScope();
+    const sessionScopeWhere = scopedPatientWhereOrEmpty(dbUser.id, sessionScope);
     const patient = await prisma.patient.findFirst({
-      where: { id: patientId, userId: dbUser.id },
+      where: { ...sessionScopeWhere, id: patientId },
       select: {
         id: true,
         name: true,
@@ -245,8 +251,10 @@ export async function clearClinicalChatSession(
       return { success: false, error: ESTER_PREMIUM_ERROR };
     }
 
+    const clearScope = await getPatientAccessScope();
+    const clearScopeWhere = scopedPatientWhereOrEmpty(dbUser.id, clearScope);
     const owned = await prisma.patient.findFirst({
-      where: { id: patientId, userId: dbUser.id },
+      where: { ...clearScopeWhere, id: patientId },
       select: { id: true },
     });
     if (!owned) {

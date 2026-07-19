@@ -1,12 +1,11 @@
 import type { CrmChurnRisk } from "@prisma/client";
-import { getPlanLimits, type PlanType } from "@/lib/plan-limits";
+import { getPlanLimits } from "@/lib/plan-limits";
 import {
   generatesDirectRevenue,
   isPaidPlan,
   monthlyRevenueCentsForPlan,
 } from "@/lib/crm/plan-pricing-cents";
 import type { CrmAccountSignals, CrmFeaturesActivated, CrmHealthBreakdown } from "@/lib/crm/types";
-import { normalizePlanTier } from "@/lib/plan-tier";
 
 function countActivatedFeatures(features: CrmFeaturesActivated): number {
   return Object.values(features).filter(Boolean).length;
@@ -40,8 +39,8 @@ export function computeHealthBreakdown(signals: CrmAccountSignals): CrmHealthBre
   let planFit = 0;
   const paid = generatesDirectRevenue(signals.plan, signals.isInfluencer);
   const hasProAccess = isPaidPlan(signals.plan, signals.isInfluencer);
-  const planTier = normalizePlanTier(signals.plan) as PlanType;
-  const limits = getPlanLimits(planTier === "CONSULTORIO" || planTier === "CLINICA" ? "PREMIUM" : planTier);
+  // getPlanLimits já mapeia CONSULTORIO/CLINICA → limites Premium via effectivePlanForFeatures.
+  const limits = getPlanLimits(signals.plan);
 
   if (paid && signals.evolutionsLast30Days >= 2) {
     planFit = 15;

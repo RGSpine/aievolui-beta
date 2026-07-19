@@ -22,6 +22,9 @@ import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import type { EvolutionExamPayload } from "@/lib/evolution-hybrid";
 import { runOfficeFinanceExtraction } from "@/lib/office-finance-ai-extract";
 import { parseOfficeFinanceExtractTarget } from "@/lib/office-finance-extract-target";
+import { sanitizeText } from "@/lib/sanitize";
+import { getPatientAccessScope, PROFILE_REQUIRED_ERROR } from "@/lib/intra-user/patient-access";
+import { scopedPatientWhereOrEmpty } from "@/lib/intra-user/patient-scope";
 import {
   kickOfficeFinanceWorkerBestEffort,
   tryProcessQueuedOfficeFinanceJobInline,
@@ -31,6 +34,7 @@ export const maxDuration = 300;
 
 const FormSchema = z.object({
   audioDurationSec: z.coerce.number().int().min(0).max(36_000).optional().nullable(),
+  text: z.string().trim().max(4000).optional(),
 });
 
 function payloadsToExtractFiles(payloads: EvolutionExamPayload[]): Array<{
@@ -104,6 +108,7 @@ export async function POST(request: NextRequest) {
           : typeof formData.get("audioDurationSec") === "number"
             ? formData.get("audioDurationSec")
             : undefined,
+      text: typeof formData.get("text") === "string" ? formData.get("text") : undefined,
     });
     if (!parsedForm.success) {
       return NextResponse.json(
@@ -112,6 +117,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const audioDurationSec = parsedForm.data.audioDurationSec ?? null;
+    const inputText = parsedForm.data.text ? sanitizeText(parsedForm.data.text) : null;
 
     const audioFile = formData.get("audio") as File | null;
     let audio:
@@ -190,12 +196,21 @@ export async function POST(request: NextRequest) {
       imagePayloads = await normalizeExamFiles(files);
     }
 
-    if (!audio && imagePayloads.length === 0) {
+    if (!audio && imagePayloads.length === 0 && !inputText) {
       return NextResponse.json(
-        { success: false, error: "Envie pelo menos áudio gravado ou um ficheiro (imagem/PDF)." },
+        { success: false, error: "Informe texto, grave um áudio ou envie um ficheiro (imagem/PDF)." },
         { status: 400 },
       );
     }
+
+    const patientScope = await getPatientAccessScope();
+    if (!patientScope || patientScope.denied || !patientScope.activeIntraUser) {
+      return NextResponse.json(
+        { success: false, error: PROFILE_REQUIRED_ERROR },
+        { status: 403 },
+      );
+    }
+    const patientWhere = scopedPatientWhereOrEmpty(dbUser.id, patientScope);
 
     const shouldEnqueueAsync =
       !!audio?.base64 &&
@@ -216,6 +231,8 @@ export async function POST(request: NextRequest) {
             audioDurationSec: audioDurationSec ?? null,
             images: imagePayloads,
             extractTarget,
+            text: inputText,
+            activeIntraUserId: patientScope.activeIntraUser.id,
           },
         },
         select: { id: true, status: true, createdAt: true },
@@ -247,7 +264,7 @@ export async function POST(request: NextRequest) {
 
     const [patientRows, serviceRows] = await Promise.all([
       prisma.patient.findMany({
-        where: { userId: dbUser.id },
+        where: patientWhere,
         select: { id: true, name: true },
         orderBy: { name: "asc" },
         take: 500,
@@ -262,6 +279,7 @@ export async function POST(request: NextRequest) {
 
     const extractResult = await runOfficeFinanceExtraction({
       audio,
+      text: inputText,
       images: payloadsToExtractFiles(imagePayloads),
       patients: patientRows,
       services: serviceRows,

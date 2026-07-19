@@ -10,6 +10,8 @@ import {
   clinicalPatientWhere,
   isAgendaPlaceholderPatient,
 } from "@/lib/patient-clinical-scope";
+import { assertPatientAccessibleWithScope } from "@/lib/intra-user/patient-access";
+import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
 
 const WEEKDAY_LABELS_PT_BR = [
   "Segunda-feira",
@@ -195,11 +197,26 @@ export async function loadAppointmentForEvolutionLink(
 export async function getAppointmentEvolutionBootstrapForUser(
   professionalUserId: string,
   appointmentId: string,
+  options?: { activeIntraUser?: ActiveIntraUser | null },
 ): Promise<AppointmentEvolutionServiceResult<AppointmentEvolutionBootstrap>> {
   const loaded = await loadAppointmentForEvolutionLink(professionalUserId, appointmentId);
   if (!loaded.success) {
     return loaded;
   }
+
+  // Agenda é compartilhada, mas o bootstrap expõe dados clínicos do paciente —
+  // MEMBER só acessa pacientes do próprio escopo (owner ou shared).
+  if (options && "activeIntraUser" in options) {
+    const access = await assertPatientAccessibleWithScope(
+      loaded.data.patientId,
+      professionalUserId,
+      options.activeIntraUser ?? null,
+    );
+    if (!access.ok) {
+      return { success: false, error: "Marcação não encontrada ou sem permissão." };
+    }
+  }
+
   return { success: true, data: toBootstrap(loaded.data) };
 }
 

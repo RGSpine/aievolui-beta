@@ -18,7 +18,7 @@ export async function linkFirstPendingSessionFromPurchaseToAppointment(params: {
 > {
   const appt = await prisma.appointment.findFirst({
     where: { id: params.appointmentId, professionalUserId: params.professionalUserId },
-    select: { id: true, patientServiceSessionId: true, status: true },
+    select: { id: true, patientId: true, patientServiceSessionId: true, status: true },
   });
 
   if (!appt) {
@@ -34,7 +34,11 @@ export async function linkFirstPendingSessionFromPurchaseToAppointment(params: {
       purchaseId: params.purchaseId,
       status: PatientServiceSessionStatus.PENDING,
       appointment: { is: null },
-      purchase: { professionalUserId: params.professionalUserId },
+      purchase: {
+        professionalUserId: params.professionalUserId,
+        patientId: appt.patientId,
+        professionalServiceId: params.professionalServiceId,
+      },
     },
     orderBy: { sequence: "asc" },
     select: { id: true, sequence: true, allocatedPriceCents: true },

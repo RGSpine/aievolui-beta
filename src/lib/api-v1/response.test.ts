@@ -75,6 +75,8 @@ describe("apiV1AuthError — mapeamento reason → código/status", () => {
     { reason: "invalid_token", code: "INVALID_TOKEN", status: 401 },
     { reason: "user_not_found", code: "USER_NOT_FOUND", status: 401 },
     { reason: "account_blocked", code: "ACCOUNT_BLOCKED", status: 403 },
+    { reason: "access_limit_exceeded", code: "ACCESS_LIMIT_EXCEEDED", status: 403 },
+    { reason: "access_session_invalid", code: "ACCESS_SESSION_INVALID", status: 401 },
   ];
 
   for (const { reason, code, status } of cases) {

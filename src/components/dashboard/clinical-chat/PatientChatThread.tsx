@@ -117,8 +117,9 @@ export function PatientChatThread({
               Por onde começamos?
             </p>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Pergunte à <EsterBrandName className="text-sm" /> sobre o histórico, a evolução do caso ou o
-              que diz a evidência científica. Ela cruza o prontuário com referências quando relevante.
+              Pergunte à <EsterBrandName className="text-sm" /> sobre histórico, evolução do caso,
+              exames e medicamentos associados ao paciente. Ela cruza o prontuário com referências
+              quando relevante.
             </p>
           </div>
         ) : (
@@ -195,7 +196,7 @@ export function PatientChatThread({
                   </div>
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <ChatTypingIndicator />
-                    Analisando prontuário e buscando evidências…
+                    Analisando prontuário, exames e medicamentos…
                   </div>
                 </div>
               </li>

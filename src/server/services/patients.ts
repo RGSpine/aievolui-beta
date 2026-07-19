@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { countProfessionalActionItems } from "@/lib/evolution-artifacts";
 import { clinicalPatientWhere } from "@/lib/patient-clinical-scope";
+import {
+  buildPatientScopeWhere,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
 
 export interface PatientWithLastEvolution {
   id: string;
@@ -15,14 +19,20 @@ export interface PatientWithLastEvolution {
 }
 
 /**
- * Lista pacientes do profissional com isolamento por userId (LGPD).
+ * Lista pacientes do Tenant com isolamento por userId (LGPD) e segregação
+ * intra-tenant por Intra User: um MEMBER só vê seus pacientes ou os compartilhados.
  * Camada compartilhada: Server Actions (web) e API v1 (mobile/desktop).
+ *
+ * `activeIntraUser` null → escopo vazio (fail-closed via `buildPatientScopeWhere`).
+ * Callers autenticados devem passar o perfil ativo (web cookie / API v1 header).
  */
 export async function listPatientsForUser(
   userId: string,
+  activeIntraUser: ActiveIntraUser | null = null,
 ): Promise<PatientWithLastEvolution[]> {
+  const scopeWhere = buildPatientScopeWhere({ tenantId: userId, activeIntraUser });
   const patients = await prisma.patient.findMany({
-    where: { userId, ...clinicalPatientWhere },
+    where: { ...scopeWhere, ...clinicalPatientWhere },
     select: {
       id: true,
       name: true,

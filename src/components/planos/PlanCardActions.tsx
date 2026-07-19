@@ -47,7 +47,9 @@ export function PlanCardActions({
   const allowsCoupon = canUseCheckoutCoupon(currentPlan, fromSignup);
 
   if (isCurrentPlanTier(currentPlan, cardPlan)) {
-    if (cardPlan === "BASICO" && fromSignup) {
+    // Sem assinatura Stripe: oferecer checkout do Básico (cadastro, cancel Stripe, legado, etc.).
+    // Não depende de ?from=signup — cancel_url e nav direta para /planos não trazem esse param.
+    if (cardPlan === "BASICO" && !hasStripeSubscription && !isLifetimeOrPartner) {
       return (
         <div className="space-y-2">
           {allowsCoupon ? (

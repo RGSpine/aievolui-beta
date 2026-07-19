@@ -442,8 +442,8 @@ function ClinicalChatContent() {
               </p>
               <p className="mt-4 max-w-md text-base font-semibold leading-relaxed text-foreground/90 dark:text-foreground/90">
                 Selecione um paciente na lista para conversar com a{" "}
-                <EsterBrandName className="text-base" /> sobre o caso com base nas evoluções, com
-                referências quando relevante.
+                <EsterBrandName className="text-base" /> sobre o caso com base nas evoluções,
+                exames e medicamentos registrados, com referências quando relevante.
               </p>
               <Button
                 type="button"

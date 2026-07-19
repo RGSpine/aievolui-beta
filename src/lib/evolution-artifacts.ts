@@ -42,13 +42,45 @@ export const patientHandoutStoredSchema = z.object({
 
 export type PatientHandoutStored = z.infer<typeof patientHandoutStoredSchema>;
 
+const medicationKindSchema = z.enum(["medication", "supplement", "other"]).optional();
+
+/**
+ * Medicamento ou suplemento mencionado na evolução (áudio, anexos ou texto).
+ * Distinto de patientHandout (linguagem leiga) e professionalActions (tarefas).
+ */
+export const medicationSupplementItemSchema = z.object({
+  name: z.string().max(300),
+  kind: medicationKindSchema.describe("medication | supplement | other"),
+  dose: z.string().max(200).optional(),
+  frequency: z.string().max(200).optional(),
+  route: z.string().max(120).optional(),
+  effects: z.string().max(2000).optional(),
+  interactions: z.string().max(2000).optional(),
+  notes: z.string().max(2000).optional(),
+});
+
+export type MedicationSupplementItem = z.infer<typeof medicationSupplementItemSchema>;
+
+export const medicationsAndSupplementsStoredSchema = z.object({
+  v: z.literal(EVOLUTION_ARTIFACTS_VERSION),
+  summary: z.string().max(4000).optional(),
+  items: z.array(medicationSupplementItemSchema).max(30),
+});
+
+export type MedicationsAndSupplementsStored = z.infer<
+  typeof medicationsAndSupplementsStoredSchema
+>;
+
 /** Campos opcionais devolvidos pela LLM no mesmo JSON da evolução. */
 export const llmEvolutionArtifactsSchema = z.object({
   hasProfessionalActions: z.boolean().optional(),
   hasPatientEducation: z.boolean().optional(),
+  hasMedicationsAndSupplements: z.boolean().optional(),
   professionalActions: z.array(professionalActionItemSchema).optional(),
   patientHandoutBullets: z.array(z.string()).optional(),
   patientHandoutSummary: z.string().optional(),
+  medicationsAndSupplements: z.array(medicationSupplementItemSchema).optional(),
+  medicationsAndSupplementsSummary: z.string().optional(),
 });
 
 export type LlmEvolutionArtifacts = z.infer<typeof llmEvolutionArtifactsSchema>;
@@ -64,6 +96,25 @@ function sanitizeActionItem(item: ProfessionalActionItem): ProfessionalActionIte
   };
 }
 
+function sanitizeMedicationItem(item: MedicationSupplementItem): MedicationSupplementItem {
+  const kind =
+    item.kind === "medication" || item.kind === "supplement" || item.kind === "other"
+      ? item.kind
+      : undefined;
+  return {
+    name: sanitizeText(item.name).slice(0, 300),
+    kind,
+    dose: item.dose ? sanitizeText(item.dose).slice(0, 200) : undefined,
+    frequency: item.frequency ? sanitizeText(item.frequency).slice(0, 200) : undefined,
+    route: item.route ? sanitizeText(item.route).slice(0, 120) : undefined,
+    effects: item.effects ? sanitizeText(item.effects).slice(0, 2000) : undefined,
+    interactions: item.interactions
+      ? sanitizeText(item.interactions).slice(0, 2000)
+      : undefined,
+    notes: item.notes ? sanitizeText(item.notes).slice(0, 2000) : undefined,
+  };
+}
+
 /**
  * Converte saída bruta da IA em objetos persistíveis e sanitizados.
  * Retorna undefined para cada campo se não houver dados válidos.
@@ -73,15 +124,21 @@ export function parseAndSanitizeEvolutionArtifacts(
 ): {
   professionalActions: ProfessionalActionsStored | undefined;
   patientHandout: PatientHandoutStored | undefined;
+  medicationsAndSupplements: MedicationsAndSupplementsStored | undefined;
 } {
   const parsed = llmEvolutionArtifactsSchema.safeParse(raw);
   if (!parsed.success) {
-    return { professionalActions: undefined, patientHandout: undefined };
+    return {
+      professionalActions: undefined,
+      patientHandout: undefined,
+      medicationsAndSupplements: undefined,
+    };
   }
 
   const d = parsed.data;
   let professionalActions: ProfessionalActionsStored | undefined;
   let patientHandout: PatientHandoutStored | undefined;
+  let medicationsAndSupplements: MedicationsAndSupplementsStored | undefined;
 
   const hasProf =
     d.hasProfessionalActions === true ||
@@ -118,7 +175,31 @@ export function parseAndSanitizeEvolutionArtifacts(
     }
   }
 
-  return { professionalActions, patientHandout };
+  const hasMeds =
+    d.hasMedicationsAndSupplements === true ||
+    (Array.isArray(d.medicationsAndSupplements) && d.medicationsAndSupplements.length > 0) ||
+    (typeof d.medicationsAndSupplementsSummary === "string" &&
+      d.medicationsAndSupplementsSummary.trim().length > 0);
+
+  if (hasMeds) {
+    const items = (d.medicationsAndSupplements ?? [])
+      .map(sanitizeMedicationItem)
+      .filter((i) => i.name.length > 0)
+      .slice(0, 30);
+    const summary = d.medicationsAndSupplementsSummary
+      ? sanitizeText(d.medicationsAndSupplementsSummary).slice(0, 4000)
+      : undefined;
+    if (items.length > 0 || (summary && summary.length > 0)) {
+      const checked = medicationsAndSupplementsStoredSchema.safeParse({
+        v: EVOLUTION_ARTIFACTS_VERSION,
+        items,
+        summary: summary && summary.length > 0 ? summary : undefined,
+      });
+      if (checked.success) medicationsAndSupplements = checked.data;
+    }
+  }
+
+  return { professionalActions, patientHandout, medicationsAndSupplements };
 }
 
 /** Garante shape mínimo para UI de revisão (evita crash se a IA devolver JSON parcial). */
@@ -141,9 +222,127 @@ export function coercePatientHandoutForReview(raw: unknown): PatientHandoutStore
   return { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] };
 }
 
+export function coerceMedicationsAndSupplementsForReview(
+  raw: unknown,
+): MedicationsAndSupplementsStored {
+  const parsed = medicationsAndSupplementsStoredSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  if (raw && typeof raw === "object" && Array.isArray((raw as MedicationsAndSupplementsStored).items)) {
+    const checked = medicationsAndSupplementsStoredSchema.safeParse({
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      items: (raw as MedicationsAndSupplementsStored).items,
+      summary: (raw as MedicationsAndSupplementsStored).summary,
+    });
+    if (checked.success) return checked.data;
+  }
+  return { v: EVOLUTION_ARTIFACTS_VERSION, items: [] };
+}
+
+/** Texto plano para PDF / append em Evolution.content (estilo EXAMES COMPLEMENTARES). */
+export function formatMedicationsAndSupplementsForDocument(
+  stored: MedicationsAndSupplementsStored | null | undefined,
+): string {
+  if (!stored) return "";
+  const lines: string[] = [];
+  if (stored.summary?.trim()) {
+    lines.push(stored.summary.trim());
+  }
+  for (const item of stored.items ?? []) {
+    const name = item.name?.trim();
+    if (!name) continue;
+    const kindLabel =
+      item.kind === "supplement"
+        ? "Suplemento"
+        : item.kind === "other"
+          ? "Outro"
+          : item.kind === "medication"
+            ? "Medicamento"
+            : null;
+    const head = kindLabel ? `${name} (${kindLabel})` : name;
+    const parts: string[] = [head];
+    if (item.dose?.trim()) parts.push(`Dose: ${item.dose.trim()}`);
+    if (item.frequency?.trim()) parts.push(`Frequência: ${item.frequency.trim()}`);
+    if (item.route?.trim()) parts.push(`Via: ${item.route.trim()}`);
+    if (item.effects?.trim()) parts.push(`Efeitos: ${item.effects.trim()}`);
+    if (item.interactions?.trim()) parts.push(`Interações: ${item.interactions.trim()}`);
+    if (item.notes?.trim()) parts.push(`Obs.: ${item.notes.trim()}`);
+    lines.push(parts.join(" — "));
+  }
+  return lines.join("\n").trim();
+}
+
 /** Conta itens de ação ainda pendentes (completed !== true) para badge na lista de pacientes. */
 export function countProfessionalActionItems(stored: unknown): number {
   const parsed = professionalActionsStoredSchema.safeParse(stored);
   if (!parsed.success) return 0;
   return parsed.data.items.filter((i) => i.completed !== true).length;
+}
+
+export function professionalActionsHasContent(
+  stored: ProfessionalActionsStored | undefined,
+): boolean {
+  return Boolean(stored?.items.some((i) => i.label.trim().length > 0));
+}
+
+export function patientHandoutHasContent(stored: PatientHandoutStored | undefined): boolean {
+  if (!stored) return false;
+  return stored.bullets.length > 0 || Boolean(stored.summary?.trim());
+}
+
+export function medicationsAndSupplementsHasContent(
+  stored: MedicationsAndSupplementsStored | undefined,
+): boolean {
+  if (!stored) return false;
+  return (
+    stored.items.some((i) => i.name.trim().length > 0) ||
+    Boolean(stored.summary?.trim())
+  );
+}
+
+export function clinicalMetaHasContent(
+  meta: Record<string, string | undefined> | undefined,
+): boolean {
+  if (!meta) return false;
+  return Object.values(meta).some((v) => typeof v === "string" && v.trim().length > 0);
+}
+
+export type EvolutionArtifactsBundle = {
+  clinicalMeta?: Record<string, string | undefined>;
+  professionalActions: ProfessionalActionsStored;
+  patientHandout: PatientHandoutStored;
+  medicationsAndSupplements: MedicationsAndSupplementsStored;
+};
+
+/**
+ * Mescla artefactos da IA com rascunho anterior (ex.: «Continuar da última»).
+ * A IA só substitui um campo quando trouxer conteúdo significativo; senão mantém o anterior.
+ */
+export function mergeEvolutionArtifactsPreferringApi(
+  fromApi: EvolutionArtifactsBundle,
+  previous?: Partial<EvolutionArtifactsBundle>,
+): EvolutionArtifactsBundle {
+  return {
+    clinicalMeta: clinicalMetaHasContent(fromApi.clinicalMeta)
+      ? fromApi.clinicalMeta
+      : clinicalMetaHasContent(previous?.clinicalMeta)
+        ? previous!.clinicalMeta
+        : undefined,
+    professionalActions: professionalActionsHasContent(fromApi.professionalActions)
+      ? fromApi.professionalActions
+      : professionalActionsHasContent(previous?.professionalActions)
+        ? previous!.professionalActions!
+        : fromApi.professionalActions,
+    patientHandout: patientHandoutHasContent(fromApi.patientHandout)
+      ? fromApi.patientHandout
+      : patientHandoutHasContent(previous?.patientHandout)
+        ? previous!.patientHandout!
+        : fromApi.patientHandout,
+    medicationsAndSupplements: medicationsAndSupplementsHasContent(
+      fromApi.medicationsAndSupplements,
+    )
+      ? fromApi.medicationsAndSupplements
+      : medicationsAndSupplementsHasContent(previous?.medicationsAndSupplements)
+        ? previous!.medicationsAndSupplements!
+        : fromApi.medicationsAndSupplements,
+  };
 }

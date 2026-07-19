@@ -55,6 +55,12 @@ export type AgendaWeekAppointmentItem = {
   patientId: string;
   patientName: string;
   patientAgendaColor: string;
+  /** Cor do profissional que atende (agenda de equipe); prioridade sobre a do paciente. */
+  professionalColor?: string | null;
+  /** Nome do profissional que atende (agenda de equipe). */
+  professionalName?: string | null;
+  /** Intra User (profissional) responsável pelo atendimento. */
+  intraUserId?: string | null;
   startAt: Date;
   endAt: Date;
   status: "SCHEDULED" | "COMPLETED" | "CANCELLED";
@@ -242,7 +248,7 @@ export function AgendaWeekAppointmentCard({
         eligibleForPrompt && "cursor-pointer",
       )}
       style={{
-        boxShadow: `inset 4px 0 0 0 ${item.patientAgendaColor}`,
+        boxShadow: `inset 4px 0 0 0 ${item.professionalColor ?? item.patientAgendaColor}`,
       }}
       onMouseEnter={() => openPrompt("confirm")}
       onMouseLeave={closePrompt}

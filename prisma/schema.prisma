@@ -19,6 +19,16 @@ enum Role {
 }
 
 /**
+ * Nível de permissão do Intra User (sub-usuário de conta de equipe).
+ * ADMIN: acesso total (financeiro global, relatórios, gestão de equipe).
+ * MEMBER: acesso restrito (só seus pacientes/compartilhados; financeiro limitado).
+ */
+enum IntraUserRole {
+  ADMIN
+  MEMBER
+}
+
+/**
  * Origem do ficheiro na pasta Exames/Documentos do paciente
  */
 enum PatientExamSource {
@@ -330,6 +340,50 @@ model User {
 
   accounts Account[]
   sessions Session[]
+
+  /**
+   * Sub-usuários (profissionais) da conta de equipe (Consultório/Clínica).
+   * O Tenant é este User; os Intra Users compartilham a mesma credencial.
+   */
+  intraUsers IntraUser[]
+}
+
+/**
+ * Sub-usuário (Intra User) atrelado à conta pagante (Tenant = User).
+ *
+ * A autenticação continua via credencial única do Tenant. Os Intra Users são
+ * perfis internos usados para segregação de dados por profissional e RBAC
+ * (ADMIN vs MEMBER) dentro dos planos Consultório/Clínica. O perfil ativo é
+ * resolvido por cookie após o login (seletor de perfil).
+ */
+model IntraUser {
+  id        String        @id @default(cuid())
+  userId    String        @map("user_id") // Tenant/conta pagante (User Prisma)
+  name      String
+  /**
+   * Cor HEX (#RRGGBB) usada para colorir os atendimentos deste profissional na agenda.
+   */
+  color     String        @default("#2563EB") @map("color") @db.VarChar(7)
+  role      IntraUserRole @default(MEMBER)
+  /**
+   * Dono da conta (primeiro Intra User). Sempre ADMIN e não pode ser excluído.
+   */
+  isOwner   Boolean       @default(false) @map("is_owner")
+  /**
+   * Hash scrypt do PIN do perfil ADMIN (Opção B). MEMBER não usa PIN.
+   * Nunca exponha este campo ao cliente — só `hasPin` booleano.
+   */
+  pinHash     String?   @map("pin_hash")
+  pinUpdatedAt DateTime? @map("pin_updated_at")
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  tenant        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ownedPatients Patient[]     @relation("PatientOwner")
+  appointments  Appointment[] @relation("AppointmentIntraUser")
+
+  @@index([userId])
+  @@map("IntraUser")
 }
 
 /// Sessões ativas por dispositivo (controle de acessos simultâneos por plano).
@@ -438,6 +492,15 @@ model VerificationToken {
 model Patient {
   id                      String                   @id @default(uuid())
   userId                  String?
+  /**
+   * Intra User (profissional) que criou/possui este paciente. Base da segregação
+   * intra-tenant: um MEMBER só vê pacientes onde ownerId == seu id OU isShared.
+   */
+  ownerId                 String?                  @map("owner_id")
+  /**
+   * Paciente compartilhado com toda a equipe da clínica (visível a todos os Intra Users do Tenant).
+   */
+  isShared                Boolean                  @default(false) @map("is_shared")
   name                    String
   /**
    * Placeholder interno da agenda Google — não aparece em listas clínicas (documentos, pacientes).
@@ -472,6 +535,7 @@ model Patient {
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   user                    User?                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  owner                   IntraUser?               @relation("PatientOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   evolutions              Evolution[]
   visualMetrics           PatientMetric[] // Nova: métricas clínicas estruturadas para "Evolução Visual"
   exams                   PatientExam[] // Pasta de Exames (PRO): imagens/PDFs de exames e fichas
@@ -482,6 +546,8 @@ model Patient {
 
   @@index([userId])
   @@index([userId, agendaOnly])
+  @@index([ownerId])
+  @@index([userId, ownerId])
   @@index([name])
   @@index([lastVisit])
 }
@@ -617,6 +683,10 @@ model Evolution {
    * Pontos-chave e recomendações para o paciente (linguagem acessível) — distinto de professionalActions
    */
   patientHandout           Json?
+  /**
+   * Medicamentos e suplementos mencionados (nome, dose, efeitos, interações) — formato em src/lib/evolution-artifacts.ts
+   */
+  medicationsAndSupplements Json?
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
@@ -760,6 +830,11 @@ model RemarketingContact {
 model Appointment {
   id                      String            @id @default(cuid())
   professionalUserId      String            @map("professional_user_id")
+  /**
+   * Intra User (profissional) que realizará o atendimento. A agenda é global por
+   * clínica; a cor do card vem do IntraUser.color deste campo.
+   */
+  intraUserId             String?           @map("intra_user_id")
   patientId               String            @map("patient_id")
   startAt                 DateTime          @map("start_at") @db.Timestamptz(6)
   endAt                   DateTime          @map("end_at") @db.Timestamptz(6)
@@ -804,14 +879,17 @@ model Appointment {
   updatedAt               DateTime          @updatedAt @map("updated_at")
 
   professional             User                      @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  intraUser                IntraUser?                @relation("AppointmentIntraUser", fields: [intraUserId], references: [id], onDelete: SetNull)
   patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
   patientServiceSession    PatientServiceSession?    @relation(fields: [patientServiceSessionId], references: [id], onDelete: SetNull)
   professionalService      ProfessionalService?      @relation(fields: [professionalServiceId], references: [id], onDelete: SetNull)
   evolution                Evolution?
   sessionConsumptionEvents SessionConsumptionEvent[]
   financialTransaction     FinancialTransaction?
+  originatedPurchase       PatientServicePurchase?      @relation("PurchaseOriginAppointment")
 
   @@index([professionalUserId, startAt])
+  @@index([intraUserId])
   @@index([patientId])
   @@map("Appointment")
 }
@@ -849,6 +927,14 @@ model PatientServicePurchase {
   professionalUserId    String                     @map("professional_user_id")
   patientId             String                     @map("patient_id")
   professionalServiceId String                     @map("professional_service_id")
+  /**
+   * Chave fornecida pelo canal de origem para tornar retries da mesma venda idempotentes.
+   */
+  idempotencyKey        String?                    @map("idempotency_key")
+  /**
+   * Marcação que originou a venda pelo fluxo da Agenda. Uma venda por marcação.
+   */
+  originAppointmentId   String?                    @unique @map("origin_appointment_id")
   type                  PatientServicePurchaseType
   /**
    * TOTAL de sessões (1 = consulta única; ≥2 = pacote).
@@ -863,12 +949,14 @@ model PatientServicePurchase {
   professional User                @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
   patient      Patient             @relation(fields: [patientId], references: [id], onDelete: Cascade)
   service      ProfessionalService @relation(fields: [professionalServiceId], references: [id], onDelete: Restrict)
+  originAppointment Appointment?   @relation("PurchaseOriginAppointment", fields: [originAppointmentId], references: [id], onDelete: SetNull)
 
   sessions     PatientServiceSession[]
   transactions FinancialTransaction[]
 
   @@index([professionalUserId, purchasedAt])
   @@index([patientId])
+  @@unique([professionalUserId, idempotencyKey])
   @@map("PatientServicePurchase")
 }
 
@@ -908,7 +996,7 @@ model SessionConsumptionEvent {
   id                 String                   @id @default(cuid())
   professionalUserId String                   @map("professional_user_id")
   patientId          String                   @map("patient_id")
-  sessionId          String                   @map("session_id")
+  sessionId          String                   @unique @map("session_id")
   source             SessionConsumptionSource
   /**
    * Data efetiva usada pelo profissional (mesmo TZ da marcação/evolução).

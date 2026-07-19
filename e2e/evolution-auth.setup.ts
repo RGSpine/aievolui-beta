@@ -10,6 +10,7 @@ setup("autenticar profissional E2E", async ({ page }) => {
 
   if (!email || !password) {
     setup.skip(true, "E2E_TEST_EMAIL / E2E_TEST_PASSWORD ausentes");
+    return;
   }
 
   await page.goto("/login");

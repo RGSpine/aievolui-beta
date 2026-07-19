@@ -8,6 +8,7 @@ import {
 } from "@/lib/office-finance-ai-extract";
 import { parseOfficeFinanceExtractTarget } from "@/lib/office-finance-extract-target";
 import { effectivePlanForFeatures, getPlanLimits } from "@/lib/plan-limits";
+import { buildPatientScopeWhere } from "@/lib/intra-user/patient-scope";
 
 /**
  * Payload guardado na fila (sem pacientes/catálogo — redesenhamos na execução do worker).
@@ -25,6 +26,8 @@ export const OfficeFinanceJobPayloadSchema = z.object({
   audioDurationSec: z.number().nullable().optional(),
   images: z.array(StoredExamPayloadSchema),
   extractTarget: z.string().optional(),
+  text: z.string().max(4000).nullable().optional(),
+  activeIntraUserId: z.string().min(1),
 });
 
 type StoredExamPayload = z.infer<typeof StoredExamPayloadSchema>;
@@ -114,9 +117,36 @@ export async function processOfficeFinanceJobById(jobId: string): Promise<void> 
   const userId = job.user.id;
 
   try {
+    const activeIntraUser = await prisma.intraUser.findFirst({
+      where: { id: payload.activeIntraUserId, userId },
+      select: {
+        id: true,
+        name: true,
+        color: true,
+        role: true,
+        isOwner: true,
+        pinHash: true,
+      },
+    });
+    if (!activeIntraUser) {
+      await finalizeFailed(jobId, "Perfil profissional inválido para este processamento.");
+      return;
+    }
+    const patientWhere = buildPatientScopeWhere({
+      tenantId: userId,
+      activeIntraUser: {
+        id: activeIntraUser.id,
+        name: activeIntraUser.name,
+        color: activeIntraUser.color,
+        role: activeIntraUser.role,
+        isOwner: activeIntraUser.isOwner,
+        hasPin: activeIntraUser.role === "ADMIN" && Boolean(activeIntraUser.pinHash),
+      },
+    });
+
     const [patientRows, serviceRows] = await Promise.all([
       prisma.patient.findMany({
-        where: { userId },
+        where: patientWhere,
         select: { id: true, name: true },
         orderBy: { name: "asc" },
         take: 500,
@@ -144,6 +174,7 @@ export async function processOfficeFinanceJobById(jobId: string): Promise<void> 
 
     const extractResult = await runOfficeFinanceExtraction({
       audio,
+      text: payload.text ?? null,
       images: examPayloadToExtractFiles(payload.images),
       patients: patientRows,
       services: serviceRows,

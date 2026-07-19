@@ -1,0 +1,101 @@
+import type { Prisma } from "@prisma/client";
+
+/**
+ * Identidade mínima do Intra User ativo usada para segregação de dados.
+ */
+export interface ActiveIntraUser {
+  id: string;
+  name: string;
+  color: string;
+  role: "ADMIN" | "MEMBER";
+  isOwner: boolean;
+  /**
+   * ADMIN com PIN já configurado. MEMBER sempre false.
+   * Usado só na UI do seletor — nunca inclui o hash.
+   */
+  hasPin: boolean;
+}
+
+/** Filtro Prisma que não casa nenhum paciente (fail-closed). */
+export const EMPTY_PATIENT_SCOPE: Prisma.PatientWhereInput = {
+  id: { in: [] },
+};
+
+/**
+ * Comportamento quando `activeIntraUser` é null:
+ * - `deny` (default): nenhum paciente — seleção de perfil pendente / fail-closed.
+ * - `tenant`: todos os pacientes do tenant — **só** se o caller já garantiu que
+ *   o plano não exige perfil (ex.: fallback legado após validar ausência de equipe).
+ *
+ * Nunca trate `null` como “acesso de ADMIN” sem optar explicitamente por `tenant`.
+ */
+export type PatientScopeWhenNoProfile = "deny" | "tenant";
+
+/**
+ * Constrói o filtro Prisma de pacientes para o Tenant + Intra User ativo.
+ *
+ * Regra de segregação (LGPD / multi-tenant intra-conta):
+ * - Sempre restringe ao Tenant (`userId`).
+ * - ADMIN: vê todos os pacientes do Tenant.
+ * - MEMBER: vê apenas onde `ownerId == seu id` OU `isShared == true`.
+ * - Sem perfil ativo: ver `whenNoProfile` (default **deny** — nunca promover a ADMIN).
+ */
+export function buildPatientScopeWhere(params: {
+  tenantId: string;
+  activeIntraUser: ActiveIntraUser | null;
+  whenNoProfile?: PatientScopeWhenNoProfile;
+}): Prisma.PatientWhereInput {
+  const { tenantId, activeIntraUser, whenNoProfile = "deny" } = params;
+
+  if (!activeIntraUser) {
+    if (whenNoProfile === "tenant") {
+      return { userId: tenantId };
+    }
+    return { userId: tenantId, ...EMPTY_PATIENT_SCOPE };
+  }
+
+  const base: Prisma.PatientWhereInput = { userId: tenantId };
+
+  if (activeIntraUser.role === "ADMIN") {
+    return base;
+  }
+
+  return {
+    ...base,
+    OR: [{ ownerId: activeIntraUser.id }, { isShared: true }],
+  };
+}
+
+/**
+ * Decide se um Intra User pode acessar um paciente já carregado (checagem em memória).
+ * Sem perfil ativo → negado (fail-closed).
+ */
+export function canIntraUserAccessPatient(
+  patient: { ownerId: string | null; isShared: boolean },
+  activeIntraUser: ActiveIntraUser | null,
+): boolean {
+  if (!activeIntraUser) return false;
+  if (activeIntraUser.role === "ADMIN") return true;
+  return patient.isShared || patient.ownerId === activeIntraUser.id;
+}
+
+/**
+ * Resolve o filtro de pacientes a partir de um escopo de sessão.
+ * `null` / `denied` → escopo vazio (fail-closed). **Nunca** promove a tenant-wide.
+ * Use no lugar de `scope ? buildPatientScopeWhere(scope) : { userId }`.
+ */
+export function scopedPatientWhereOrEmpty(
+  tenantId: string,
+  scope: {
+    activeIntraUser: ActiveIntraUser | null;
+    denied?: boolean;
+  } | null,
+): Prisma.PatientWhereInput {
+  if (!scope || scope.denied) {
+    return { userId: tenantId, ...EMPTY_PATIENT_SCOPE };
+  }
+  return buildPatientScopeWhere({
+    tenantId,
+    activeIntraUser: scope.activeIntraUser,
+  });
+}

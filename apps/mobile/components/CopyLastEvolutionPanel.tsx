@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
 import { ApiClientError, fetchLastEvolutionCopy, type EvolutionCopyDraft } from "@/lib/api-client";
 import { clinicalCalmTouch } from "@/lib/design-tokens";
 import { useMobileTheme } from "@/lib/use-mobile-theme";
@@ -9,16 +9,49 @@ import type { MobileTheme } from "@/lib/use-mobile-theme";
 type Props = {
   patientId: string | null;
   autoApply?: boolean;
-  onApply: (content: string) => void;
+  /**
+   * Paridade com o painel web: se já há texto/base carregada, confirma antes de substituir
+   * (exceto autoApply silencioso via ?copyLast=1).
+   */
+  hasExistingText?: boolean;
+  /** Aplica rascunho completo (texto + artefactos quando presentes). */
+  onApply: (draft: EvolutionCopyDraft) => void;
 };
 
-export function CopyLastEvolutionPanel({ patientId, autoApply = false, onApply }: Props) {
+export function CopyLastEvolutionPanel({
+  patientId,
+  autoApply = false,
+  hasExistingText = false,
+  onApply,
+}: Props) {
   const theme = useMobileTheme();
   const styles = useThemedStyles(createStyles);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<EvolutionCopyDraft | null>(null);
   const [applied, setApplied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const applyDraft = useCallback(
+    (next: EvolutionCopyDraft, silent = false) => {
+      const run = () => {
+        onApply(next);
+        setApplied(true);
+      };
+      if (hasExistingText && !silent) {
+        Alert.alert(
+          "Substituir base?",
+          "Substituir o texto atual e as orientações / pontos de ação / medicamentos pela última evolução? Você poderá gravar áudio em seguida para a IA mesclar as alterações.",
+          [
+            { text: "Cancelar", style: "cancel" },
+            { text: "Substituir", style: "destructive", onPress: run },
+          ],
+        );
+        return;
+      }
+      run();
+    },
+    [hasExistingText, onApply],
+  );
 
   const loadDraft = useCallback(async () => {
     if (!patientId) {
@@ -31,8 +64,7 @@ export function CopyLastEvolutionPanel({ patientId, autoApply = false, onApply }
       const next = await fetchLastEvolutionCopy(patientId);
       setDraft(next);
       if (autoApply && next) {
-        onApply(next.content);
-        setApplied(true);
+        applyDraft(next, true);
       }
     } catch (e) {
       setDraft(null);
@@ -40,7 +72,7 @@ export function CopyLastEvolutionPanel({ patientId, autoApply = false, onApply }
     } finally {
       setLoading(false);
     }
-  }, [patientId, autoApply, onApply]);
+  }, [patientId, autoApply, applyDraft]);
 
   useEffect(() => {
     setApplied(false);
@@ -75,13 +107,7 @@ export function CopyLastEvolutionPanel({ patientId, autoApply = false, onApply }
         {draft.preview}
       </Text>
       {!applied ? (
-        <Pressable
-          style={styles.btn}
-          onPress={() => {
-            onApply(draft.content);
-            setApplied(true);
-          }}
-        >
+        <Pressable style={styles.btn} onPress={() => applyDraft(draft)}>
           <Text style={styles.btnText}>Usar como base (mesclar na gravação)</Text>
         </Pressable>
       ) : (

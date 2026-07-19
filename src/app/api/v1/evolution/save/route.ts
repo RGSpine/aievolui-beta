@@ -6,6 +6,7 @@ import {
   SaveEvolutionApiSchema,
   saveEvolutionForUser,
 } from "@/server/services/evolution-save";
+import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 /** Persiste evolução revisada (cria paciente se necessário) — auth cookie ou Bearer. */
 export async function POST(request: NextRequest) {
@@ -16,6 +17,15 @@ export async function POST(request: NextRequest) {
       "api/v1/evolution/save",
     );
     if (!auth.ok) return auth.response;
+
+    const intra = await requireApiV1IntraUser(
+      request,
+      auth.ctx.dbUser.id,
+      auth.ctx.dbUser.plan,
+    );
+    if (!intra.ok) {
+      return apiV1Error("PROFILE_REQUIRED", intra.error, 403);
+    }
 
     let rawBody: unknown;
     try {
@@ -33,7 +43,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await saveEvolutionForUser(auth.ctx.dbUser.id, parsed.data);
+    const result = await saveEvolutionForUser(
+      auth.ctx.dbUser.id,
+      parsed.data,
+      intra.activeIntraUser,
+    );
     if (!result.success) {
       return apiV1Error(
         result.planLimit ? "PLAN_LIMIT" : "SAVE_EVOLUTION_FAILED",

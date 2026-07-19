@@ -27,6 +27,7 @@ function mockAppointmentRow(
   return {
     id: "apt_1",
     professionalUserId: "user_1",
+    intraUserId: null,
     patientId: "pat_1",
     startAt: START,
     endAt: END,

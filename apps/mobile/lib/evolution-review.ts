@@ -96,6 +96,7 @@ export type SaveEvolutionRequest = {
   clinicalMeta?: Record<string, string | undefined>;
   professionalActions?: { v: 1; items: unknown[] };
   patientHandout?: { v: 1; bullets: string[]; summary?: string };
+  medicationsAndSupplements?: { v: 1; items: unknown[]; summary?: string };
 };
 
 /** Monta body do POST /api/v1/evolution/save a partir do JSON bruto da IA. */
@@ -139,5 +140,179 @@ export function buildSavePayload(
     };
   }
 
+  if (
+    d.medicationsAndSupplements &&
+    typeof d.medicationsAndSupplements === "object" &&
+    "items" in (d.medicationsAndSupplements as object)
+  ) {
+    payload.medicationsAndSupplements =
+      d.medicationsAndSupplements as SaveEvolutionRequest["medicationsAndSupplements"];
+  } else if (
+    Array.isArray(d.medicationsAndSupplements) &&
+    d.medicationsAndSupplements.length > 0
+  ) {
+    payload.medicationsAndSupplements = { v: 1, items: d.medicationsAndSupplements };
+  }
+
   return payload;
+}
+
+function professionalActionsHasContent(
+  stored: { v: 1; items: unknown[] } | undefined,
+): boolean {
+  if (!stored?.items?.length) return false;
+  return stored.items.some(
+    (item) =>
+      item &&
+      typeof item === "object" &&
+      "label" in item &&
+      typeof (item as { label?: unknown }).label === "string" &&
+      (item as { label: string }).label.trim().length > 0,
+  );
+}
+
+function patientHandoutHasContent(
+  stored: { v: 1; bullets: string[]; summary?: string } | undefined,
+): boolean {
+  if (!stored) return false;
+  return stored.bullets.length > 0 || Boolean(stored.summary?.trim());
+}
+
+function medicationsAndSupplementsHasContent(
+  stored: { v: 1; items: unknown[]; summary?: string } | undefined,
+): boolean {
+  if (!stored) return false;
+  const hasNamedItem = stored.items.some(
+    (item) =>
+      item &&
+      typeof item === "object" &&
+      "name" in item &&
+      typeof (item as { name?: unknown }).name === "string" &&
+      (item as { name: string }).name.trim().length > 0,
+  );
+  return hasNamedItem || Boolean(stored.summary?.trim());
+}
+
+function clinicalMetaHasContent(meta: Record<string, string | undefined> | undefined): boolean {
+  if (!meta) return false;
+  return Object.values(meta).some((v) => typeof v === "string" && v.trim().length > 0);
+}
+
+/** Preserva artefatos copiados («Continuar da última») quando a IA devolve vazio. */
+export function mergeCopiedArtifactsIntoPayload(
+  payload: SaveEvolutionRequest,
+  copied: {
+    professionalActions?: { v: 1; items: unknown[] };
+    patientHandout?: { v: 1; bullets: string[]; summary?: string };
+    medicationsAndSupplements?: { v: 1; items: unknown[]; summary?: string };
+    clinicalMeta?: Record<string, string | undefined>;
+  },
+): void {
+  if (
+    !professionalActionsHasContent(payload.professionalActions) &&
+    professionalActionsHasContent(copied.professionalActions)
+  ) {
+    payload.professionalActions = copied.professionalActions;
+  }
+  if (
+    !patientHandoutHasContent(payload.patientHandout) &&
+    patientHandoutHasContent(copied.patientHandout)
+  ) {
+    payload.patientHandout = copied.patientHandout;
+  }
+  if (
+    !medicationsAndSupplementsHasContent(payload.medicationsAndSupplements) &&
+    medicationsAndSupplementsHasContent(copied.medicationsAndSupplements)
+  ) {
+    payload.medicationsAndSupplements = copied.medicationsAndSupplements;
+  }
+  if (!clinicalMetaHasContent(payload.clinicalMeta) && clinicalMetaHasContent(copied.clinicalMeta)) {
+    payload.clinicalMeta = copied.clinicalMeta;
+  }
+}
+
+export type CopiedEvolutionArtifacts = {
+  professionalActions?: { v: 1; items: unknown[] };
+  patientHandout?: { v: 1; bullets: string[]; summary?: string };
+  medicationsAndSupplements?: { v: 1; items: unknown[]; summary?: string };
+  clinicalMeta?: Record<string, string | undefined>;
+};
+
+/**
+ * Injeta artefactos copiados («Continuar da última») no JSON bruto da IA
+ * quando a resposta veio vazia — para a UI de revisão refletir o copy-last
+ * (não só o payload de save).
+ */
+export function mergeCopiedArtifactsIntoRawResult(
+  raw: unknown,
+  copied: CopiedEvolutionArtifacts | null | undefined,
+): unknown {
+  if (!copied || !raw || typeof raw !== "object") return raw;
+  const d = { ...(raw as Record<string, unknown>) };
+
+  const rawActions = d.professionalActions;
+  const actionsAsStored =
+    rawActions && typeof rawActions === "object" && "items" in (rawActions as object)
+      ? (rawActions as { v: 1; items: unknown[] })
+      : Array.isArray(rawActions)
+        ? { v: 1 as const, items: rawActions }
+        : undefined;
+  if (
+    !professionalActionsHasContent(actionsAsStored) &&
+    professionalActionsHasContent(copied.professionalActions)
+  ) {
+    d.professionalActions = copied.professionalActions;
+  }
+
+  const rawHandout = d.patientHandout;
+  const handoutAsStored =
+    rawHandout && typeof rawHandout === "object"
+      ? (rawHandout as { v: 1; bullets: string[]; summary?: string })
+      : undefined;
+  const handoutFromTopLevel =
+    Array.isArray(d.patientHandoutBullets) || typeof d.patientHandoutSummary === "string"
+      ? {
+          v: 1 as const,
+          bullets: Array.isArray(d.patientHandoutBullets)
+            ? (d.patientHandoutBullets as string[])
+            : [],
+          summary:
+            typeof d.patientHandoutSummary === "string" ? d.patientHandoutSummary : undefined,
+        }
+      : undefined;
+  if (
+    !patientHandoutHasContent(handoutAsStored) &&
+    !patientHandoutHasContent(handoutFromTopLevel) &&
+    patientHandoutHasContent(copied.patientHandout)
+  ) {
+    d.patientHandout = copied.patientHandout;
+    d.patientHandoutBullets = copied.patientHandout!.bullets;
+    if (copied.patientHandout!.summary) {
+      d.patientHandoutSummary = copied.patientHandout!.summary;
+    }
+  }
+
+  const rawMeds = d.medicationsAndSupplements;
+  const medsAsStored =
+    rawMeds && typeof rawMeds === "object" && "items" in (rawMeds as object)
+      ? (rawMeds as { v: 1; items: unknown[]; summary?: string })
+      : Array.isArray(rawMeds)
+        ? { v: 1 as const, items: rawMeds }
+        : undefined;
+  if (
+    !medicationsAndSupplementsHasContent(medsAsStored) &&
+    medicationsAndSupplementsHasContent(copied.medicationsAndSupplements)
+  ) {
+    d.medicationsAndSupplements = copied.medicationsAndSupplements;
+  }
+
+  const rawMeta =
+    d.clinicalMeta && typeof d.clinicalMeta === "object" && !Array.isArray(d.clinicalMeta)
+      ? (d.clinicalMeta as Record<string, string | undefined>)
+      : undefined;
+  if (!clinicalMetaHasContent(rawMeta) && clinicalMetaHasContent(copied.clinicalMeta)) {
+    d.clinicalMeta = copied.clinicalMeta;
+  }
+
+  return d;
 }

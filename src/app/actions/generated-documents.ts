@@ -18,6 +18,12 @@ import {
   isBasicoPlanForDocumentQuota,
   resolveSessionEmail,
 } from "@/lib/plan-limits";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
+import {
+  buildPatientScopeWhere,
+  scopedPatientWhereOrEmpty,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
 import {
   CLINICAL_DOCUMENT_TYPE_LABELS,
   documentTypeSupportsEvolutionClinicalSummary,
@@ -118,10 +124,15 @@ async function getDbUserForDocs() {
 
 async function assertPatientOwnedByUser(
   patientId: string,
-  userId: string
+  userId: string,
+  activeIntraUser?: ActiveIntraUser | null,
 ): Promise<boolean> {
+  const where =
+    activeIntraUser !== undefined
+      ? buildPatientScopeWhere({ tenantId: userId, activeIntraUser })
+      : scopedPatientWhereOrEmpty(userId, await getPatientAccessScope());
   const p = await prisma.patient.findFirst({
-    where: { id: patientId, userId },
+    where: { ...where, id: patientId },
     select: { id: true },
   });
   return !!p;
@@ -561,6 +572,7 @@ export async function reviseClinicalDocumentDraft(
     isInfluencer: boolean;
     name: string | null;
   },
+  options?: { activeIntraUser?: ActiveIntraUser | null },
 ): Promise<
   { body: string; usedEvolutionContext?: boolean } | { error: string }
 > {
@@ -612,7 +624,11 @@ export async function reviseClinicalDocumentDraft(
       isEvolutionAssistDocumentType(documentType);
 
     if (tryEvolutionAssist && patientId) {
-      const owned = await assertPatientOwnedByUser(patientId, u.id);
+      const owned = await assertPatientOwnedByUser(
+        patientId,
+        u.id,
+        options?.activeIntraUser,
+      );
       if (owned) {
         const patient = await prisma.patient.findFirst({
           where: { id: patientId, userId: u.id },
@@ -754,6 +770,7 @@ export async function extractClinicalSummaryFromPatientEvolutions(
     isInfluencer: boolean;
     name: string | null;
   },
+  options?: { activeIntraUser?: ActiveIntraUser | null },
 ): Promise<{ body: string } | { error: string }> {
   try {
     const u = userOverride ?? (await getDbUserForDocs());
@@ -791,7 +808,7 @@ export async function extractClinicalSummaryFromPatientEvolutions(
       return { error: "Tipo de documento não suporta este resumo." };
     }
 
-    if (!(await assertPatientOwnedByUser(patientId, u.id))) {
+    if (!(await assertPatientOwnedByUser(patientId, u.id, options?.activeIntraUser))) {
       return { error: "Paciente não encontrado." };
     }
 

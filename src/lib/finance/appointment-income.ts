@@ -63,6 +63,16 @@ export async function registerAppointmentCashIncome(
       source: true,
       patientServiceSessionId: true,
       patient: { select: { name: true } },
+      originatedPurchase: {
+        select: {
+          id: true,
+          transactions: {
+            where: { kind: FinancialTransactionKind.INCOME },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
     },
   });
 
@@ -83,6 +93,13 @@ export async function registerAppointmentCashIncome(
 
   if (appt.priceCents == null || appt.priceCents <= 0) {
     return { registered: false, reason: "Marcação sem valor definido." };
+  }
+
+  if (appt.originatedPurchase?.transactions.length) {
+    return {
+      registered: false,
+      reason: "Receita já registrada pela venda vinculada a esta marcação.",
+    };
   }
 
   const existing = await prisma.financialTransaction.findUnique({

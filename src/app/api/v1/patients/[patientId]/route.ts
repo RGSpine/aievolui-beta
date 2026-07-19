@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
 import { getPatientDetails } from "@/app/actions/patient";
 import { API_V1_READ_RATE_LIMIT } from "@/lib/rate-limit";
+import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 type RouteParams = { params: Promise<{ patientId: string }> };
 
@@ -17,7 +18,7 @@ function serializePatientDetail(patient: NonNullable<Awaited<ReturnType<typeof g
   };
 }
 
-/** Ficha do paciente + evoluções — isolamento por userId (LGPD). */
+/** Ficha do paciente + evoluções — isolamento por userId + Intra User (LGPD). */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const auth = await requireApiV1Auth(
     _request,
@@ -26,8 +27,20 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   );
   if (!auth.ok) return auth.response;
 
+  const intra = await requireApiV1IntraUser(
+    _request,
+    auth.ctx.dbUser.id,
+    auth.ctx.dbUser.plan,
+  );
+  if (!intra.ok) {
+    return apiV1Error("PROFILE_REQUIRED", intra.error, 403);
+  }
+
   const { patientId } = await params;
-  const result = await getPatientDetails(patientId, { dbUserId: auth.ctx.dbUser.id });
+  const result = await getPatientDetails(patientId, {
+    dbUserId: auth.ctx.dbUser.id,
+    activeIntraUser: intra.activeIntraUser,
+  });
   if (!result.success || !result.patient) {
     return apiV1Error("PATIENT_NOT_FOUND", result.error ?? "Paciente não encontrado.", 404);
   }

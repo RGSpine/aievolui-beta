@@ -30,7 +30,8 @@ export function LandingScrollReveal({
 }: Props) {
   const reduced = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
-  const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
+  const scrollRootRef = useRef<Element | null>(null);
+  const [hasScrollRoot, setHasScrollRoot] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -40,17 +41,18 @@ export function LandingScrollReveal({
     mq.addEventListener("change", syncMobile);
 
     const root = ref.current?.closest(scrollRootSelector);
-    setScrollRoot(root instanceof HTMLElement ? root : null);
+    scrollRootRef.current = root instanceof HTMLElement ? root : null;
+    setHasScrollRoot(scrollRootRef.current !== null);
 
     return () => mq.removeEventListener("change", syncMobile);
   }, [scrollRootSelector]);
 
-  const shouldAnimate = !reduced && (!mobileOnly || isMobile) && scrollRoot !== null;
+  const shouldAnimate = !reduced && (!mobileOnly || isMobile) && hasScrollRoot;
 
   const isInView = useInView(ref, {
     once: true,
     amount: 0.32,
-    root: scrollRoot ?? undefined,
+    root: hasScrollRoot ? scrollRootRef : undefined,
   });
 
   const variants = reduced ? landingScrollRevealReducedVariants : landingScrollRevealVariants;

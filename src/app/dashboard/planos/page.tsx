@@ -57,7 +57,6 @@ export default function PlanosPage() {
 function PlanosContent() {
   const searchParams = useSearchParams();
   const fromSignup = searchParams.get("from") === "signup";
-  const checkoutBasico = searchParams.get("checkout") === "basico";
   const legacyExpired = searchParams.get("legacy") === "expired";
   const [result, setResult] = useState<GetCurrentPlanResult | null>(null);
   const [segment, setSegment] = useState<PlanSegment>("INDIVIDUAL");
@@ -76,34 +75,6 @@ function PlanosContent() {
   }, [searchParams]);
 
   const plan: PlanTier = (result?.plan ?? "BASICO") as PlanTier;
-  const [checkoutTriggered, setCheckoutTriggered] = useState(false);
-
-  useEffect(() => {
-    if (!checkoutBasico || checkoutTriggered || !result?.success) return;
-    if (result.hasStripeSubscription) return;
-
-    setCheckoutTriggered(true);
-    void (async () => {
-      try {
-        const res = await fetch("/api/stripe/checkout", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            planType: "BASICO",
-            interval: isAnnual ? "ANNUAL" : "MONTHLY",
-            couponCode: couponCode.trim() || undefined,
-          }),
-        });
-        const data = (await res.json()) as { url?: string; error?: string };
-        if (data.url) {
-          window.location.href = data.url;
-        }
-      } catch {
-        /* usuário pode clicar no botão manualmente */
-      }
-    })();
-  }, [checkoutBasico, checkoutTriggered, result, isAnnual, couponCode]);
 
   const couponEligible = canUseCheckoutCoupon(plan, fromSignup);
 
@@ -225,32 +196,35 @@ function PlanosContent() {
                 Validando cupom na Stripe…
               </p>
             ) : null}
-            <PlanCurrentPlanBanner
-              plan={plan}
-              planInterval={planInterval ?? null}
-              renewalLabel={
-                currentPeriodEnd && !isInfluencer && !isOwnerLifetimePro
-                  ? `Renovação em ${formatRenewalDate(currentPeriodEnd)}`
-                  : null
-              }
-              trailing={
-                isInfluencer ? (
-                  <p className="text-sm font-semibold leading-relaxed text-primary">
-                    Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
-                  </p>
-                ) : isOwnerLifetimePro ? (
-                  <p className="text-sm font-semibold leading-relaxed text-primary">
-                    Plano PREMIUM vitalício (dono da plataforma). Sem assinatura Stripe.
-                  </p>
-                ) : (
-                  <ManageMySubscriptionButton
-                    currentPlan={plan}
-                    hasStripeSubscription={hasStripeSubscription}
-                    className="w-auto shrink-0"
-                  />
-                )
-              }
-            />
+            {/* Sem assinatura: não rotular "plano atual Básico" (default do DB, não assinatura paga) */}
+            {(hasStripeSubscription || isInfluencer || isOwnerLifetimePro) && (
+              <PlanCurrentPlanBanner
+                plan={plan}
+                planInterval={planInterval ?? null}
+                renewalLabel={
+                  currentPeriodEnd && !isInfluencer && !isOwnerLifetimePro
+                    ? `Renovação em ${formatRenewalDate(currentPeriodEnd)}`
+                    : null
+                }
+                trailing={
+                  isInfluencer ? (
+                    <p className="text-sm font-semibold leading-relaxed text-primary">
+                      Acesso PRO via parceria (Influencer). Sem cobrança e sem portal Stripe.
+                    </p>
+                  ) : isOwnerLifetimePro ? (
+                    <p className="text-sm font-semibold leading-relaxed text-primary">
+                      Plano PREMIUM vitalício (dono da plataforma). Sem assinatura Stripe.
+                    </p>
+                  ) : (
+                    <ManageMySubscriptionButton
+                      currentPlan={plan}
+                      hasStripeSubscription={hasStripeSubscription}
+                      className="w-auto shrink-0"
+                    />
+                  )
+                }
+              />
+            )}
 
             {/* Pricing cards */}
             <div className={`grid gap-6 ${isClinicaView ? "md:mx-auto md:max-w-3xl md:grid-cols-2" : "md:grid-cols-3"}`}>

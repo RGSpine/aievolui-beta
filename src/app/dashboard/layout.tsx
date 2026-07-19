@@ -7,6 +7,8 @@ import { DashboardSubnavChrome } from "@/components/dashboard/DashboardSubnavChr
 import { EvolutionJobRecoveryBanner } from "@/components/dashboard/EvolutionJobRecoveryBanner";
 import { PlanAccessGateClient } from "@/components/dashboard/PlanAccessGateClient";
 import { getPlanAccessGate } from "@/app/actions/plan-access";
+import { IntraUserProfileGate } from "@/components/dashboard/team/IntraUserProfileGate";
+import { getIntraUserContext } from "@/lib/intra-user/context";
 import { isProfessionalProfileComplete } from "@/lib/auth/google-profile";
 import {
   ACCESS_SESSION_COOKIE,
@@ -80,6 +82,7 @@ export default async function DashboardLayout({
   }
 
   const planAccessGate = await getPlanAccessGate();
+  const intraCtx = await getIntraUserContext();
 
   return (
     <DashboardSubnavChrome>
@@ -87,7 +90,11 @@ export default async function DashboardLayout({
         <EvolutionJobRecoveryBanner />
       </Suspense>
       {planAccessGate ? <PlanAccessGateClient gate={planAccessGate} /> : null}
-      {children}
+      {intraCtx?.requiresProfileSelection ? (
+        <IntraUserProfileGate profiles={intraCtx.profiles} />
+      ) : (
+        children
+      )}
     </DashboardSubnavChrome>
   );
 }

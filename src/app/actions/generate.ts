@@ -5,6 +5,7 @@ import { saveEvolution } from "./patient";
 import { persistEvolutionExamAttachmentsSilently } from "./patient-exams";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
+import { formatMedicationsAndSupplementsForDocument } from "@/lib/evolution-artifacts";
 
 export interface GeneratePDFResult {
   success: boolean;
@@ -13,6 +14,8 @@ export interface GeneratePDFResult {
   fileName?: string;
   emailSent?: boolean;
   evolutionSaved?: boolean;
+  evolutionId?: string;
+  patientId?: string;
   /** Erro ao salvar evolução (ex: limite atingido) — frontend pode mostrar UpgradeModal */
   evolutionError?: string;
   error?: string;
@@ -42,6 +45,7 @@ interface PatientData {
   clinicalMeta?: Record<string, string | undefined>;
   professionalActions?: import("@/lib/evolution-artifacts").ProfessionalActionsStored;
   patientHandout?: import("@/lib/evolution-artifacts").PatientHandoutStored;
+  medicationsAndSupplements?: import("@/lib/evolution-artifacts").MedicationsAndSupplementsStored;
 }
 
 /**
@@ -213,6 +217,46 @@ export async function generatePDF(
       yPosition += 5;
     }
 
+    // Medicamentos & Suplementos (secção destacada, como exames)
+    const medsDocText = formatMedicationsAndSupplementsForDocument(
+      patientData.medicationsAndSupplements,
+    );
+    if (medsDocText) {
+      if (yPosition + 20 > maxY) {
+        doc.addPage();
+        yPosition = margin;
+      }
+
+      doc.setFontSize(12);
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(16, 110, 100); // Teal clínico — distinto do azul de exames
+      doc.text("MEDICAMENTOS E SUPLEMENTOS", margin, yPosition);
+      yPosition += 7;
+
+      const cleanMedsText = medsDocText
+        .replace(/\*\*/g, "")
+        .replace(/#{1,6}\s/g, "")
+        .replace(/##\s/g, "")
+        .trim();
+
+      doc.setFontSize(10);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(0, 0, 0);
+
+      const splitMedsText = doc.splitTextToSize(cleanMedsText, pageWidth - 2 * margin);
+
+      for (const line of splitMedsText) {
+        if (yPosition + 6 > maxY) {
+          doc.addPage();
+          yPosition = margin;
+        }
+        doc.text(line, margin, yPosition);
+        yPosition += 5;
+      }
+
+      yPosition += 5;
+    }
+
     // Rodapé - Dados do Profissional (sempre no final da última página)
     // Garantir que há espaço suficiente, se não, criar nova página
     if (yPosition + 40 > pageHeight - footerMargin) {
@@ -333,6 +377,8 @@ export async function generatePDF(
 
     // Salvar evolução no banco de dados (se houver nome do paciente)
     let evolutionSaved = false;
+    let evolutionId: string | undefined;
+    let savedPatientId: string | undefined;
     let evolutionError: string | undefined;
     let pdfUrl: string | undefined = undefined;
     
@@ -386,10 +432,13 @@ export async function generatePDF(
           clinicalMeta: patientData.clinicalMeta,
           professionalActions: patientData.professionalActions,
           patientHandout: patientData.patientHandout,
+          medicationsAndSupplements: patientData.medicationsAndSupplements,
         });
         
         if (saveResult.success) {
           evolutionSaved = true;
+          evolutionId = saveResult.evolutionId;
+          savedPatientId = saveResult.patientId;
           console.log(`✅ [PDF] Evolução salva! ID: ${saveResult.evolutionId}`);
           if (saveResult.isNewPatient) {
             console.log(`✅ [PDF] Novo paciente criado: ${patientData.nome}`);
@@ -427,6 +476,8 @@ export async function generatePDF(
       fileName,
       emailSent,
       evolutionSaved,
+      evolutionId,
+      patientId: savedPatientId,
       evolutionError,
     };
   } catch (error) {

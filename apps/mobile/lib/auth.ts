@@ -38,6 +38,8 @@ export async function signIn(email: string, password: string) {
 }
 
 export async function signOut() {
+  const { clearIntraUserSession } = await import("@/lib/intra-user-session");
+  await clearIntraUserSession().catch(() => undefined);
   await releaseMobileAccessSession();
   await getSupabase().auth.signOut();
 }

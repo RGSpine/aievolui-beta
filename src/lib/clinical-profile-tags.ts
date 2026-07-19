@@ -46,7 +46,8 @@ function sortedUmbrellaKeys(): string[] {
 }
 
 function removeAccentsLocal(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "");
+  // Combina diacríticos (U+0300–U+036F) — compatível com target ES5 (sem \p{M}).
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
 /**

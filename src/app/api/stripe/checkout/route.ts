@@ -194,6 +194,7 @@ export async function POST(request: NextRequest) {
         },
       ],
       success_url: `${appUrl}/dashboard?checkout=success`,
+      // Volta à escolha de plano (Assinar Básico não depende mais de ?from=signup)
       cancel_url: `${appUrl}/dashboard/planos?checkout=cancelled`,
       metadata: {
         userId: dbUser.id,

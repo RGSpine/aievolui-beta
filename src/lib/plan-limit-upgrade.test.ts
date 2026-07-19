@@ -12,6 +12,11 @@ describe("plan-limit-upgrade", () => {
     assert.equal(suggestedUpgradePlan("PROFISSIONAL"), "PREMIUM");
   });
 
+  it("Consultório/Clínica sugerem Premium no CTA (já têm bucket Premium)", () => {
+    assert.equal(suggestedUpgradePlan("CONSULTORIO"), "PREMIUM");
+    assert.equal(suggestedUpgradePlan("CLINICA"), "PREMIUM");
+  });
+
   it("detecta tipo de limite a partir da mensagem do servidor", () => {
     assert.equal(
       detectPlanLimitKindFromError("Limite de evoluções atingido. Faça upgrade."),

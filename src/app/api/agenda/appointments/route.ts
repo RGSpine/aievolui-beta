@@ -3,6 +3,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { enforceRateLimit, API_V1_WRITE_RATE_LIMIT } from "@/lib/rate-limit";
 import { createAppointmentForUser } from "@/server/services/appointments";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
 
 export const maxDuration = 60;
 
@@ -47,7 +48,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Corpo JSON inválido." }, { status: 400 });
   }
 
-  const result = await createAppointmentForUser(dbUser.id, body);
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return NextResponse.json(
+      { error: "Selecione o perfil profissional para continuar." },
+      { status: 403 },
+    );
+  }
+  const result = await createAppointmentForUser(dbUser.id, body, {
+    attendingIntraUserId: scope.activeIntraUser?.id ?? null,
+    activeIntraUser: scope.activeIntraUser ?? null,
+  });
   if (!result.success) {
     return NextResponse.json(
       {

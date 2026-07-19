@@ -197,6 +197,7 @@ export async function dispatchDailyActionItemDigest(): Promise<number> {
 
   let dispatched = 0;
   for (const { userId } of owners) {
+    if (!userId) continue;
     const sent = await dispatchActionItemDigestForUser(
       userId,
       `action-item:digest:${todayKey}`,

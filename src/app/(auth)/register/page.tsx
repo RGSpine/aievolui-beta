@@ -28,7 +28,6 @@ const registerSchema = z
     councilType: z.string().min(1, "Conselho obrigatório."),
     councilNumber: z.string().optional().or(z.literal("")),
     officeAddress: z.string().optional().or(z.literal("")),
-    couponCode: z.string().optional().or(z.literal("")),
     clinicLogo: z.any().optional(),
     acceptTerms: z.boolean().refine((val) => val === true, {
       message: "Você deve aceitar os Termos de Uso e a Política de Privacidade para continuar.",
@@ -116,7 +115,6 @@ export default function RegisterPage() {
       councilType: currentData.councilType || "",
       councilNumber: currentData.councilNumber || "",
       officeAddress: currentData.officeAddress || "",
-      couponCode: currentData.couponCode || "",
       acceptTerms: currentData.acceptTerms || false,
     };
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(dataToSave));
@@ -143,8 +141,6 @@ export default function RegisterPage() {
       formData.append("councilType", data.councilType);
       formData.append("councilNumber", data.councilNumber ?? "");
       formData.append("officeAddress", data.officeAddress ?? "");
-      const normalizedCoupon = (data.couponCode ?? "").trim().toUpperCase();
-      formData.append("couponCode", normalizedCoupon);
 
       const logoFile = data.clinicLogo?.[0];
       if (logoFile) {
@@ -158,11 +154,9 @@ export default function RegisterPage() {
       }
 
       clearFormData();
-      toast.success("Cadastro realizado! Vamos ativar seu plano Básico com 14 dias grátis.");
-      const couponQuery = normalizedCoupon
-        ? `&coupon=${encodeURIComponent(normalizedCoupon)}`
-        : "";
-      router.push(`/dashboard/planos?from=signup&checkout=basico${couponQuery}`);
+      toast.success("Cadastro realizado! Escolha seu plano para continuar.");
+      // Cadastro → página de planos (escolha + cupom) → Stripe — sem auto-checkout do Básico
+      router.push("/dashboard/planos?from=signup");
     } catch (error) {
       console.error("Erro ao cadastrar:", error);
       toast.error("Erro inesperado ao cadastrar.");
@@ -404,23 +398,6 @@ export default function RegisterPage() {
             accept="image/png,image/jpeg"
             className="file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-2 file:text-primary-foreground hover:file:bg-primary/90"
             {...register("clinicLogo")}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="couponCode" className="text-foreground/90">
-            Cupom (Opcional)
-          </Label>
-          <Input
-            id="couponCode"
-            type="text"
-            placeholder="Ex: BEMVINDO20"
-            className="uppercase"
-            {...register("couponCode", {
-              onChange: (event) => {
-                event.target.value = event.target.value.toUpperCase();
-              },
-            })}
           />
         </div>
 

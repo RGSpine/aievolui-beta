@@ -129,6 +129,8 @@ export async function registerAgendaAppointmentFinanceForUser(
       paymentMethod: method,
       paymentOccurredAt: occurredAt,
       paymentDescription: "Venda avulsa via agenda",
+      idempotencyKey: `agenda-sale:${appt.id}:single`,
+      originAppointmentId: appt.id,
     });
 
     if (!purchase.success) {
@@ -165,6 +167,8 @@ export async function registerAgendaAppointmentFinanceForUser(
     paymentMethod: method,
     paymentOccurredAt: occurredAt,
     paymentDescription: "Venda de pacote via agenda",
+    idempotencyKey: `agenda-sale:${appt.id}:package`,
+    originAppointmentId: appt.id,
   });
 
   if (!purchase.success) {

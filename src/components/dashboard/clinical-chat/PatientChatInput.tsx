@@ -185,7 +185,7 @@ export function PatientChatInput({
           <Textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Pergunte sobre o caso deste paciente…"
+            placeholder="Pergunte sobre o caso, exames ou medicamentos deste paciente…"
             rows={1}
             disabled={busy || recording}
             className="min-h-[44px] max-h-32 flex-1 resize-none border-0 bg-transparent text-[0.9375rem] shadow-none placeholder:text-muted-foreground focus-visible:ring-0 dark:placeholder:text-muted-foreground"
@@ -226,7 +226,7 @@ export function PatientChatInput({
           </Button>
         </div>
         <p className="mt-2.5 text-center text-[11px] text-muted-foreground dark:text-muted-foreground">
-          Apoio à decisão clínica — não substitui seu julgamento profissional.
+          A Ester usa evoluções, exames, métricas e medicamentos registrados — não substitui seu julgamento profissional.
         </p>
         {sessionMeta ? (
           <p className="mt-1 text-center text-[11px] leading-relaxed text-muted-foreground dark:text-muted-foreground">

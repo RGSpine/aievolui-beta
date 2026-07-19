@@ -1,11 +1,13 @@
 "use client";
 
-import { PackageOpen, Trash2 } from "lucide-react";
+import { PackageOpen, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { financeOutlineBtnClass } from "./finance-outline-btn";
+import { FinanceServiceEditorPanel } from "./FinanceServiceEditorPanel";
+import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 
 export type FinanceCatalogServiceRow = {
   id: string;
@@ -22,7 +24,20 @@ export function FinanceCatalogPanel({
   onStartEdit,
   onToggleActive,
   onDelete,
-  onGoToConfigure,
+  editorOpen,
+  onEditorOpenChange,
+  financePlan,
+  svcName,
+  svcDesc,
+  svcPriceRaw,
+  editingSvcId,
+  onSvcName,
+  onSvcDesc,
+  onSvcPriceRaw,
+  onSaveService,
+  onCancelEditSvc,
+  onCatalogEnvelope,
+  readOnly = false,
 }: {
   busy: boolean;
   services: FinanceCatalogServiceRow[];
@@ -30,13 +45,49 @@ export function FinanceCatalogPanel({
   onStartEdit: (svc: FinanceCatalogServiceRow) => void;
   onToggleActive: (svc: FinanceCatalogServiceRow) => void;
   onDelete: (svc: FinanceCatalogServiceRow) => void;
-  onGoToConfigure: () => void;
+  editorOpen: boolean;
+  onEditorOpenChange: (open: boolean) => void;
+  financePlan: {
+    maxAudioMinutes: number;
+    officeFinanceAllowsImageUpload: boolean;
+  } | null;
+  svcName: string;
+  svcDesc: string;
+  svcPriceRaw: string;
+  editingSvcId: string | null;
+  onSvcName: (value: string) => void;
+  onSvcDesc: (value: string) => void;
+  onSvcPriceRaw: (value: string) => void;
+  onSaveService: (event: React.FormEvent) => void;
+  onCancelEditSvc: () => void;
+  onCatalogEnvelope: (envelope: OfficeFinanceExtractionEnvelope) => void;
+  /** MEMBER da clínica: catálogo apenas para consulta (sem editar/desativar/excluir/adicionar). */
+  readOnly?: boolean;
 }) {
   const activeCount = services.filter((s) => s.active).length;
   const inactiveCount = services.length - activeCount;
 
   return (
-    <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
+    <div className="space-y-4">
+      {!readOnly && editorOpen && (
+        <FinanceServiceEditorPanel
+          busy={busy}
+          financePlan={financePlan}
+          svcName={svcName}
+          svcDesc={svcDesc}
+          svcPriceRaw={svcPriceRaw}
+          editingSvcId={editingSvcId}
+          onSvcName={onSvcName}
+          onSvcDesc={onSvcDesc}
+          onSvcPriceRaw={onSvcPriceRaw}
+          onSaveService={onSaveService}
+          onCancelEditSvc={onCancelEditSvc}
+          onCatalogEnvelope={onCatalogEnvelope}
+          onClose={() => onEditorOpenChange(false)}
+        />
+      )}
+
+      <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
       <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2">
@@ -48,9 +99,21 @@ export function FinanceCatalogPanel({
             padrão nas entradas.
           </CardDescription>
         </div>
-        <Button type="button" size="sm" onClick={onGoToConfigure} disabled={busy}>
-          Adicionar serviço
-        </Button>
+        {!readOnly && (
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-11"
+            onClick={() => onEditorOpenChange(!editorOpen)}
+            disabled={busy}
+            aria-expanded={editorOpen}
+            aria-controls="finance-service-editor"
+            title="Abra o formulário para cadastrar serviços, preços ou importar uma tabela"
+          >
+            <Plus className="mr-2 h-4 w-4" aria-hidden />
+            Cadastrar Serviços e Preços
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         {services.length > 0 && (
@@ -75,11 +138,20 @@ export function FinanceCatalogPanel({
             />
             <p className="font-medium text-foreground/90 dark:text-foreground">Nenhum serviço no catálogo</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Cadastre manualmente, por áudio ou enviando o PDF da tabela de preços em Configurar.
+              Cadastre manualmente, por áudio ou enviando o PDF da tabela de preços aqui no
+              Catálogo.
             </p>
-            <Button type="button" className="mt-4" onClick={onGoToConfigure} disabled={busy}>
-              Ir para Configurar
-            </Button>
+            {!readOnly && (
+              <Button
+                type="button"
+                className="mt-4 min-h-11"
+                onClick={() => onEditorOpenChange(true)}
+                disabled={busy}
+              >
+                <Plus className="mr-2 h-4 w-4" aria-hidden />
+                Cadastrar Serviços e Preços
+              </Button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border">
@@ -90,7 +162,7 @@ export function FinanceCatalogPanel({
                   <th className="hidden px-4 py-3 font-medium md:table-cell">Descrição</th>
                   <th className="px-4 py-3 font-medium">Valor padrão</th>
                   <th className="px-4 py-3 font-medium">Estado</th>
-                  <th className="px-4 py-3 text-right font-medium">Ações</th>
+                  {!readOnly && <th className="px-4 py-3 text-right font-medium">Ações</th>}
                 </tr>
               </thead>
               <tbody>
@@ -120,42 +192,44 @@ export function FinanceCatalogPanel({
                         <Badge variant="secondary">Inativo</Badge>
                       )}
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className={financeOutlineBtnClass}
-                          disabled={busy}
-                          onClick={() => onStartEdit(svc)}
-                        >
-                          Editar
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className={financeOutlineBtnClass}
-                          disabled={busy}
-                          onClick={() => onToggleActive(svc)}
-                        >
-                          {svc.active ? "Desativar" : "Reativar"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive "
-                          disabled={busy}
-                          onClick={() => onDelete(svc)}
-                          aria-label={`Excluir ${svc.name}`}
-                          title="Excluir"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden />
-                        </Button>
-                      </div>
-                    </td>
+                    {!readOnly && (
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={financeOutlineBtnClass}
+                            disabled={busy}
+                            onClick={() => onStartEdit(svc)}
+                          >
+                            Editar
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={financeOutlineBtnClass}
+                            disabled={busy}
+                            onClick={() => onToggleActive(svc)}
+                          >
+                            {svc.active ? "Desativar" : "Reativar"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive "
+                            disabled={busy}
+                            onClick={() => onDelete(svc)}
+                            aria-label={`Excluir ${svc.name}`}
+                            title="Excluir"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                          </Button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -169,6 +243,7 @@ export function FinanceCatalogPanel({
           </p>
         )}
       </CardContent>
-    </Card>
+      </Card>
+    </div>
   );
 }

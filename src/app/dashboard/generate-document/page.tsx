@@ -40,7 +40,7 @@ import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { BASICO_AI_DOCUMENTS_PER_MONTH } from "@/lib/plan-limits";
 import { PlanLimitUpgradeModal } from "@/components/PlanLimitUpgradeModal";
 import type { PlanLimitKind } from "@/lib/plan-limit-upgrade";
-import type { PlanType } from "@/lib/plan-limits";
+import type { PlanTier } from "@/lib/plan-tier";
 import {
   fileExtensionForAudioBlob,
   getSupportedRecorderMimeOptions,
@@ -155,7 +155,7 @@ function GenerateDocumentContent() {
     limit: number | null;
     unlimited: boolean;
   } | null>(null);
-  const [currentPlan, setCurrentPlan] = useState<PlanType>("BASICO");
+  const [currentPlan, setCurrentPlan] = useState<PlanTier>("BASICO");
   const [upgradeLimitKind, setUpgradeLimitKind] = useState<PlanLimitKind | null>(
     null,
   );

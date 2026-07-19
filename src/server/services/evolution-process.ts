@@ -17,6 +17,7 @@ import {
 import {
   scheduleEvolutionJobProcessing,
 } from "@/lib/evolution-job-worker";
+import { detectEvolutionServiceSuggestion } from "@/lib/evolution-service-suggestion";
 import {
   downloadDirectUpload,
   inferMimeFromStoragePath,
@@ -164,7 +165,30 @@ export async function processEvolutionFormData(
     if ("error" in result) {
       return { kind: "error", message: result.error, httpStatus: 500 };
     }
-    return { kind: "revision", body: result as unknown as Record<string, unknown> };
+    const services = dbUserId
+      ? await prisma.professionalService.findMany({
+          where: { userId: dbUserId, active: true },
+          select: { id: true, name: true, defaultPriceCents: true },
+          take: 200,
+        })
+      : [];
+    return {
+      kind: "revision",
+      body: {
+        ...result,
+        financialServiceSuggestion: detectEvolutionServiceSuggestion(
+          [
+            result.technicalTranscription,
+            result.transcricao_corrigida,
+            result.queixa,
+            result.conduta,
+          ]
+            .filter((value): value is string => typeof value === "string")
+            .join("\n"),
+          services,
+        ),
+      } as unknown as Record<string, unknown>,
+    };
   }
 
   const audioFile = formData.get("audio") as File | null;

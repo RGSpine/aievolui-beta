@@ -33,6 +33,8 @@ import {
 } from "@/lib/api-client";
 import {
   buildSavePayload,
+  mergeCopiedArtifactsIntoPayload,
+  mergeCopiedArtifactsIntoRawResult,
   parseEvolutionResult,
   type EvolutionReview,
 } from "@/lib/evolution-review";
@@ -74,6 +76,16 @@ export default function EvolutionScreen() {
   const [appointmentBootstrap, setAppointmentBootstrap] =
     useState<AppointmentEvolutionBootstrap | null>(null);
   const [mergeBaseContent, setMergeBaseContent] = useState<string | null>(null);
+  const copiedArtifactsRef = useRef<{
+    professionalActions?: { v: 1; items: unknown[] };
+    patientHandout?: { v: 1; bullets: string[]; summary?: string };
+    medicationsAndSupplements?: {
+      v: 1;
+      items: unknown[];
+      summary?: string;
+    };
+    clinicalMeta?: Record<string, string | undefined>;
+  } | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<SelectedPatient>(() =>
     params.linkedPatientId && params.linkedPatientName
       ? { id: params.linkedPatientId, name: params.linkedPatientName }
@@ -95,9 +107,14 @@ export default function EvolutionScreen() {
 
   useEffect(() => {
     void fetchMe()
-      .then((me) => {
+      .then(async (me) => {
         setProfile(me);
         maxAudioSecondsRef.current = maxAudioSecondsFromMinutes(me.plan.limits.maxAudioMinutes);
+        const profiles = me.team?.profiles ?? [];
+        if (profiles.length === 1) {
+          const { setIntraUserSession } = await import("@/lib/intra-user-session");
+          await setIntraUserSession({ id: profiles[0]!.id });
+        }
       })
       .catch(() => {
         // banner opcional — fluxo de gravação continua com default FREE
@@ -143,8 +160,9 @@ export default function EvolutionScreen() {
   const busy = uiState === "recording" || uiState === "uploading" || uiState === "processing";
 
   function applyGenerationResult(result: unknown) {
-    setRawResult(result);
-    setReview(parseEvolutionResult(result));
+    const merged = mergeCopiedArtifactsIntoRawResult(result, copiedArtifactsRef.current);
+    setRawResult(merged);
+    setReview(parseEvolutionResult(merged));
     setSaved(null);
     setUiState("done");
   }
@@ -338,6 +356,10 @@ export default function EvolutionScreen() {
         selectedPatient?.id,
         appointmentIdParam,
       );
+      const copied = copiedArtifactsRef.current;
+      if (copied) {
+        mergeCopiedArtifactsIntoPayload(payload, copied);
+      }
       const result = await saveEvolutionReview(payload);
       setSaved({ isNewPatient: result.isNewPatient });
     } catch (e) {
@@ -379,6 +401,7 @@ export default function EvolutionScreen() {
     setSaved(null);
     setExamAttachments([]);
     setMergeBaseContent(null);
+    copiedArtifactsRef.current = null;
     setError(null);
   }
 
@@ -412,7 +435,58 @@ export default function EvolutionScreen() {
           <CopyLastEvolutionPanel
             patientId={selectedPatient?.id ?? null}
             autoApply={autoCopyLast}
-            onApply={setMergeBaseContent}
+            hasExistingText={Boolean(mergeBaseContent?.trim() || review)}
+            onApply={(draft) => {
+              setMergeBaseContent(draft.content ?? "");
+              const actions = draft.professionalActions;
+              const handout = draft.patientHandout;
+              const meds = draft.medicationsAndSupplements;
+              const hasActions =
+                Array.isArray(actions?.items) && actions.items.length > 0;
+              const hasHandout =
+                Boolean(handout?.summary?.trim()) ||
+                (Array.isArray(handout?.bullets) && handout.bullets.length > 0);
+              const hasMeds =
+                Boolean(meds?.summary?.trim()) ||
+                (Array.isArray(meds?.items) && meds.items.length > 0);
+              const hasClinicalMeta = Boolean(
+                draft.clinicalMeta &&
+                  Object.values(draft.clinicalMeta).some(
+                    (v) => typeof v === "string" && v.trim().length > 0,
+                  ),
+              );
+              const artifacts =
+                hasActions || hasHandout || hasMeds || hasClinicalMeta
+                  ? {
+                      professionalActions: hasActions ? actions : undefined,
+                      patientHandout: hasHandout ? handout : undefined,
+                      medicationsAndSupplements: hasMeds ? meds : undefined,
+                      clinicalMeta: hasClinicalMeta ? draft.clinicalMeta : undefined,
+                    }
+                  : null;
+              copiedArtifactsRef.current = artifacts;
+
+              // Atualiza revisão/salvamento imediatamente (não só na próxima gravação).
+              const rawFromCopy = {
+                nome: selectedPatient?.name?.trim() || "Paciente",
+                idade: "",
+                dataAtendimento: "",
+                queixa: "",
+                diagnostico: "",
+                conduta: "",
+                transcricao_corrigida: draft.content ?? "",
+                examsAnalysis: "",
+                professionalActions: artifacts?.professionalActions,
+                patientHandout: artifacts?.patientHandout,
+                medicationsAndSupplements: artifacts?.medicationsAndSupplements,
+                clinicalMeta: artifacts?.clinicalMeta,
+              };
+              const merged = mergeCopiedArtifactsIntoRawResult(rawFromCopy, artifacts);
+              setRawResult(merged);
+              setReview(parseEvolutionResult(merged));
+              setSaved(null);
+              setUiState("done");
+            }}
           />
 
           {mergeBaseContent ? (

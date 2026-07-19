@@ -1,10 +1,12 @@
 import {
   BASICO_AI_DOCUMENTS_PER_MONTH,
+  effectivePlanForFeatures,
   formatAudioLimitPhrase,
   formatAudioLimitPhraseFromSeconds,
   getPlanLimits,
   type PlanType,
 } from "@/lib/plan-limits";
+import { planDisplayName, type PlanTier } from "@/lib/plan-tier";
 
 export type PlanLimitKind = "evolutions" | "patients" | "audio" | "documents";
 
@@ -15,19 +17,24 @@ export type PlanLimitUpgradeCopy = {
   targetPlan: "PROFISSIONAL" | "PREMIUM";
 };
 
-/** FREE sobe para Starter; Starter sobe para Pro. PRO não deveria abrir este fluxo. */
-export function suggestedUpgradePlan(currentPlan: PlanType): "PROFISSIONAL" | "PREMIUM" {
-  return currentPlan === "BASICO" ? "PROFISSIONAL" : "PREMIUM";
+/** Bucket de limites (BASICO/PROFISSIONAL/PREMIUM) a partir do tier comercial. */
+function limitsBucket(plan: PlanTier | PlanType | string): PlanType {
+  return effectivePlanForFeatures(plan, false);
+}
+
+/** Básico → Profissional; demais (incl. equipe) → Premium. */
+export function suggestedUpgradePlan(
+  currentPlan: PlanTier | PlanType | string,
+): "PROFISSIONAL" | "PREMIUM" {
+  return limitsBucket(currentPlan) === "BASICO" ? "PROFISSIONAL" : "PREMIUM";
 }
 
 function targetPlanLabel(target: "PROFISSIONAL" | "PREMIUM"): string {
   return target === "PROFISSIONAL" ? "Profissional" : "Premium";
 }
 
-function currentPlanLabel(currentPlan: PlanType): string {
-  if (currentPlan === "BASICO") return "Básico";
-  if (currentPlan === "PROFISSIONAL") return "Profissional";
-  return "Premium";
+function currentPlanLabel(currentPlan: PlanTier | PlanType | string): string {
+  return planDisplayName(currentPlan);
 }
 
 function formatMonthlyCap(value: number): string {
@@ -59,7 +66,7 @@ type CopyOptions = {
 
 export function getPlanLimitUpgradeCopy(
   kind: PlanLimitKind,
-  currentPlan: PlanType,
+  currentPlan: PlanTier | PlanType | string,
   options: CopyOptions = {},
 ): PlanLimitUpgradeCopy {
   const target = suggestedUpgradePlan(currentPlan);

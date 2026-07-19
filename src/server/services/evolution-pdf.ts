@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import {
+  formatMedicationsAndSupplementsForDocument,
+  medicationsAndSupplementsStoredSchema,
+} from "@/lib/evolution-artifacts";
 
 export const GenerateEvolutionPdfSchema = z.object({
   patientName: z.string().trim().min(1).max(200),
@@ -11,6 +15,7 @@ export const GenerateEvolutionPdfSchema = z.object({
   conduta: z.string().max(50_000).optional(),
   content: z.string().trim().min(1).max(200_000),
   examsAnalysis: z.string().max(100_000).optional(),
+  medicationsAndSupplements: medicationsAndSupplementsStoredSchema.optional(),
 });
 
 export type GenerateEvolutionPdfInput = z.infer<typeof GenerateEvolutionPdfSchema>;
@@ -130,6 +135,12 @@ export async function generateEvolutionPdfForUser(
     addTextWithPagination("DESCRIÇÃO DO ATENDIMENTO", input.content);
     if (input.examsAnalysis?.trim()) {
       addTextWithPagination("EXAMES COMPLEMENTARES", input.examsAnalysis);
+    }
+    const medsDocText = formatMedicationsAndSupplementsForDocument(
+      input.medicationsAndSupplements,
+    );
+    if (medsDocText) {
+      addTextWithPagination("MEDICAMENTOS E SUPLEMENTOS", medsDocText);
     }
 
     if (yPosition + 40 > pageHeight - footerMargin) {

@@ -2,6 +2,10 @@ import { prisma } from "@/lib/prisma";
 import type { AuthenticatedContext } from "@/lib/auth/session-user";
 import { clinicalPatientWhere } from "@/lib/patient-clinical-scope";
 import { canAccessPatientDocumentsTab } from "@/lib/plan-limits";
+import {
+  buildPatientScopeWhere,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
 import { z } from "zod";
 
 export type PatientExamListItem = {
@@ -19,6 +23,7 @@ export type PatientExamListItem = {
 export async function listPatientExamsForUser(
   ctx: AuthenticatedContext,
   patientId: string,
+  activeIntraUser: ActiveIntraUser | null = null,
 ): Promise<
   | { ok: true; exams: PatientExamListItem[] }
   | { ok: false; error: string; planBlocked?: boolean }
@@ -42,8 +47,12 @@ export async function listPatientExamsForUser(
     };
   }
 
+  const scopeWhere = buildPatientScopeWhere({
+    tenantId: ctx.dbUser.id,
+    activeIntraUser,
+  });
   const owned = await prisma.patient.findFirst({
-    where: { id: parsed.data, userId: ctx.dbUser.id, ...clinicalPatientWhere },
+    where: { ...scopeWhere, id: parsed.data, ...clinicalPatientWhere },
     select: { id: true },
   });
   if (!owned) {

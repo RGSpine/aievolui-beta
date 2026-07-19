@@ -766,12 +766,13 @@ export type OfficeFinanceExtractInputFile = {
  */
 export async function runOfficeFinanceExtraction(params: {
   audio?: { mimeType: string; base64: string } | null;
+  text?: string | null;
   images: OfficeFinanceExtractInputFile[];
   patients: OfficeFinanceContextPatient[];
   services: OfficeFinanceContextService[];
   extractTarget?: OfficeFinanceExtractTarget;
 }): Promise<{ ok: true; envelope: OfficeFinanceExtractionEnvelope } | { ok: false; error: string }> {
-  const { audio, images, patients, services, extractTarget = "auto" } = params;
+  const { audio, text, images, patients, services, extractTarget = "auto" } = params;
   const targetBlock = extractTargetPromptBlock(extractTarget);
 
   const patientLines = patients
@@ -792,7 +793,7 @@ export async function runOfficeFinanceExtraction(params: {
   const promptText = `
 És um assistente para registos financeiros de um consultório de saúde no Brasil.
 
-TAREFA: analisa o ÁUDIO e/ou os FICHEIROS de imagem/PDF enviados (comprovante, recibo, nota escrita).
+TAREFA: analisa o TEXTO, o ÁUDIO e/ou os FICHEIROS de imagem/PDF enviados (comprovante, recibo, nota escrita).
 
 CONTEXTOS já conhecidos do profissional (usa só para desambiguar nomes; NÃO inventes ids):
 Pacientes cadastrados:
@@ -832,6 +833,10 @@ ${extractTarget === "catalog" ? 'Chave opcional extra para catálogo: "services"
 `.trim();
 
   const parts: Part[] = [{ text: promptText }];
+
+  if (text?.trim()) {
+    parts.push({ text: `Texto informado pelo profissional:\n${sanitizeText(text).slice(0, 4000)}` });
+  }
 
   if (audio?.base64) {
     parts.push({

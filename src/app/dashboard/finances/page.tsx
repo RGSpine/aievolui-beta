@@ -13,6 +13,7 @@ import {
   bulkImportProfessionalServices,
   deleteProfessionalService,
   upsertProfessionalService,
+  getFinanceAccess,
 } from "@/app/actions/clinic-finances";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
@@ -24,8 +25,18 @@ import { FinanceConfigurePanel } from "@/components/dashboard/finances/FinanceCo
 import { FinanceRegisterPanel } from "@/components/dashboard/finances/FinanceRegisterPanel";
 import { FiscalExportPanel } from "@/components/dashboard/finances/FiscalExportPanel";
 import { FinanceTabNav } from "@/components/dashboard/finances/FinanceTabNav";
-import type { FinanceTabId } from "@/components/dashboard/finances/finance-tab-types";
+import {
+  FINANCE_TABS,
+  type FinanceTabId,
+} from "@/components/dashboard/finances/finance-tab-types";
 import { toDateInputLocal } from "@/components/dashboard/finances/finance-period-bounds";
+
+/** Abas liberadas para MEMBER (clínica): só visualizar catálogo e registrar entradas. */
+const MEMBER_FINANCE_TABS: readonly FinanceTabId[] = ["catalogo", "registrar"];
+
+function newPurchaseCommandKey(): string {
+  return `finance-sale:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+}
 
 function formatBrlFromCents(cents: number): string {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -62,7 +73,26 @@ function initialPeriodBounds() {
 }
 
 export default function FinancesPage() {
-  const [activeTab, setActiveTab] = useState<FinanceTabId>("analisar");
+  const [financeRole, setFinanceRole] = useState<"ADMIN" | "MEMBER" | null>(null);
+  const [financeAccessError, setFinanceAccessError] = useState<string | null>(null);
+  /** Só libera painéis de ADMIN após o papel ser confirmado — evita flash de conteúdo privilegiado. */
+  const isFinanceAdmin = financeRole === "ADMIN";
+  const isFinanceMember = financeRole === "MEMBER";
+  const financeRoleReady = financeRole !== null;
+  /** Null até o papel ser resolvido — evita aba inválida para o role. */
+  const [activeTab, setActiveTab] = useState<FinanceTabId | null>(null);
+
+  /**
+   * Navegação de abas respeitando RBAC: MEMBER nunca sai das abas permitidas
+   * (painéis de ADMIN não renderizam e a TabNav não teria botão de volta —
+   * evita tela em branco quando um fluxo sugere "configurar"/"analisar").
+   */
+  function goToTab(tab: FinanceTabId, role: "ADMIN" | "MEMBER" | null = financeRole) {
+    if (role === "MEMBER" && !MEMBER_FINANCE_TABS.includes(tab)) {
+      return;
+    }
+    setActiveTab(tab);
+  }
   const [periodBounds, setPeriodBounds] = useState(initialPeriodBounds);
   const [intakeIntent, setIntakeIntent] = useState<OfficeFinanceExtractTarget>("auto");
 
@@ -85,6 +115,7 @@ export default function FinancesPage() {
   const [purchasePackageSessions, setPurchasePackageSessions] = useState("10");
   const [purchasePriceRaw, setPurchasePriceRaw] = useState("");
   const [purchaseNotes, setPurchaseNotes] = useState("");
+  const [purchaseCommandKey, setPurchaseCommandKey] = useState(newPurchaseCommandKey);
   const [registerPayment, setRegisterPayment] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<FinancialTransactionMethod>("PIX");
 
@@ -99,6 +130,13 @@ export default function FinancesPage() {
   const [svcDesc, setSvcDesc] = useState("");
   const [svcPriceRaw, setSvcPriceRaw] = useState("");
   const [editingSvcId, setEditingSvcId] = useState<string | null>(null);
+  const [catalogEditorOpen, setCatalogEditorOpen] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== "catalogo") {
+      setCatalogEditorOpen(false);
+    }
+  }, [activeTab]);
 
   const [financePlan, setFinancePlan] = useState<{
     maxAudioMinutes: number;
@@ -177,6 +215,40 @@ export default function FinancesPage() {
   }, [purchaseServiceId, services]);
 
   useEffect(() => {
+    void getFinanceAccess().then((r) => {
+      if (!r.success || !r.data) {
+        setFinanceRole(null);
+        setActiveTab(null);
+        setFinanceAccessError(r.success === false ? r.error : "Não foi possível carregar o acesso financeiro.");
+        return;
+      }
+      setFinanceAccessError(null);
+      setFinanceRole(r.data.role);
+      const requestedTab = new URLSearchParams(window.location.search).get("tab");
+      const validRequestedTab = FINANCE_TABS.some((tab) => tab.id === requestedTab)
+        ? (requestedTab as FinanceTabId)
+        : null;
+      const canOpenRequestedTab =
+        validRequestedTab &&
+        (r.data.role === "ADMIN" || MEMBER_FINANCE_TABS.includes(validRequestedTab));
+      setActiveTab(
+        canOpenRequestedTab
+          ? validRequestedTab
+          : r.data.role === "MEMBER"
+            ? "registrar"
+            : "analisar",
+      );
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!financeRole || !activeTab) return;
+    if (financeRole === "MEMBER" && !MEMBER_FINANCE_TABS.includes(activeTab)) {
+      setActiveTab("registrar");
+    }
+  }, [financeRole, activeTab]);
+
+  useEffect(() => {
     void getMyPlanLimits().then((r) => {
       if (!r.success || !r.limits) return;
       setFinancePlan({
@@ -216,26 +288,39 @@ export default function FinancesPage() {
     }
 
     if (m.recordType === "catalog_service" && env.suggestedCatalog) {
+      if (isFinanceMember) {
+        toast.info("Item de catálogo identificado — peça a um administrador para cadastrá-lo.", {
+          duration: 7000,
+        });
+        return;
+      }
       const cat = env.suggestedCatalog;
       if (cat.name) setSvcName(cat.name);
       if (cat.description) setSvcDesc(cat.description);
       if (cat.defaultPriceCents != null && cat.defaultPriceCents > 0) {
         setSvcPriceRaw((cat.defaultPriceCents / 100).toFixed(2).replace(".", ","));
       }
-      setActiveTab("configurar");
-      toast.success("Revise os dados em Configurar e clique em Adicionar ao catálogo.");
+      goToTab("catalogo");
+      setCatalogEditorOpen(true);
+      toast.success("Revise os dados no Catálogo e clique em Adicionar ao catálogo.");
       return;
     }
 
     if (m.recordType === "recurring_expense") {
-      setActiveTab("configurar");
-      toast.info("Gasto fixo identificado — complete o formulário em Configurar → Gastos fixos.", {
+      if (isFinanceMember) {
+        toast.info("Gasto fixo identificado — peça a um administrador para registrá-lo.", {
+          duration: 7000,
+        });
+        return;
+      }
+      goToTab("configurar");
+      toast.info("Gasto fixo identificado — complete o formulário na aba Gastos Fixos.", {
         duration: 7000,
       });
       return;
     }
 
-    setActiveTab("registrar");
+    goToTab("registrar");
 
     if (m.recordType === "patient_sale") {
       const pid = env.resolvedPatientId ?? patientIdFallback;
@@ -331,13 +416,15 @@ export default function FinancesPage() {
           if (first.defaultPriceCents != null && first.defaultPriceCents > 0) {
             setSvcPriceRaw((first.defaultPriceCents / 100).toFixed(2).replace(".", ","));
           }
-          setActiveTab("configurar");
+          goToTab("catalogo");
+          setCatalogEditorOpen(true);
           return;
         }
 
         const count = res.data?.count ?? savable.length;
         await loadCatalog();
-        setActiveTab("catalogo");
+        // "catalogo" está em MEMBER_FINANCE_TABS — goToTab aplica a mesma regra RBAC.
+        goToTab("catalogo");
         toast.success(
           count === 1
             ? "1 serviço importado para o catálogo."
@@ -380,7 +467,8 @@ export default function FinancesPage() {
         setSvcPriceRaw("");
         setEditingSvcId(null);
         await loadCatalog();
-        setActiveTab("catalogo");
+        setCatalogEditorOpen(false);
+        goToTab("catalogo");
       }
     } finally {
       setBusy(false);
@@ -468,13 +556,15 @@ export default function FinancesPage() {
         paymentMethod: registerPayment ? paymentMethod : undefined,
         paymentOccurredAt: registerPayment ? new Date(txDateStr + "T12:00:00") : undefined,
         paymentDescription: undefined,
+        idempotencyKey: purchaseCommandKey,
       });
       if (!res.success) toast.error(res.error);
       else {
         toast.success("Registro criado.");
+        setPurchaseCommandKey(newPurchaseCommandKey());
         await loadPatientPurchasesPanel(purchasePatientId);
         bumpReports();
-        setActiveTab("analisar");
+        if (isFinanceAdmin) goToTab("analisar");
       }
     } finally {
       setBusy(false);
@@ -504,7 +594,7 @@ export default function FinancesPage() {
         setTxAmountRaw("");
         setTxDescription("");
         bumpReports();
-        setActiveTab("analisar");
+        if (isFinanceAdmin) goToTab("analisar");
       }
     } finally {
       setBusy(false);
@@ -552,18 +642,62 @@ export default function FinancesPage() {
           </div>
         )}
 
-        <FinanceTabNav active={activeTab} onChange={setActiveTab} />
+        {financeAccessError && (
+          <div
+            className="mb-4 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground"
+            role="alert"
+          >
+            {financeAccessError}
+          </div>
+        )}
 
-        {activeTab === "analisar" && (
+        {!financeRoleReady || !activeTab ? (
+          financeAccessError ? (
+            <p className="text-sm text-muted-foreground">
+              Não foi possível carregar o painel financeiro. Verifique o perfil profissional e tente
+              novamente.
+            </p>
+          ) : (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Carregando permissões…
+            </div>
+          )
+        ) : (
+          <>
+        <FinanceTabNav
+          active={activeTab}
+          onChange={goToTab}
+          allowed={isFinanceMember ? MEMBER_FINANCE_TABS : undefined}
+        />
+
+        {activeTab === "analisar" && isFinanceAdmin && (
           <FinanceAnalyzePanel
             reloadKey={reportReloadKey}
             onPeriodBoundsChange={(start, end) => setPeriodBounds({ start, end })}
           />
         )}
 
-        {activeTab === "configurar" && (
+        {activeTab === "configurar" && isFinanceAdmin && (
           <FinanceConfigurePanel
+            financePlan={financePlan}
+            onRecurringChanged={bumpReports}
+          />
+        )}
+
+        {activeTab === "catalogo" && (
+          <FinanceCatalogPanel
             busy={busy}
+            services={services}
+            formatBrl={formatBrlFromCents}
+            onStartEdit={(svc) => {
+              if (isFinanceMember) return;
+              startEditSvc(svc);
+              setCatalogEditorOpen(true);
+            }}
+            onToggleActive={toggleSvcActive}
+            onDelete={(svc) => void deleteSvc(svc)}
+            editorOpen={catalogEditorOpen}
+            onEditorOpenChange={setCatalogEditorOpen}
             financePlan={financePlan}
             svcName={svcName}
             svcDesc={svcDesc}
@@ -580,22 +714,7 @@ export default function FinancesPage() {
               setSvcPriceRaw("");
             }}
             onCatalogEnvelope={applyCatalogEnvelope}
-            onRecurringChanged={bumpReports}
-          />
-        )}
-
-        {activeTab === "catalogo" && (
-          <FinanceCatalogPanel
-            busy={busy}
-            services={services}
-            formatBrl={formatBrlFromCents}
-            onStartEdit={(svc) => {
-              startEditSvc(svc);
-              setActiveTab("configurar");
-            }}
-            onToggleActive={toggleSvcActive}
-            onDelete={(svc) => void deleteSvc(svc)}
-            onGoToConfigure={() => setActiveTab("configurar")}
+            readOnly={isFinanceMember}
           />
         )}
 
@@ -614,7 +733,7 @@ export default function FinancesPage() {
             onAgentChanged={() => {
               bumpReports();
               loadPatientPurchasesPanel(purchasePatientId).catch(() => undefined);
-              setActiveTab("analisar");
+              if (isFinanceAdmin) goToTab("analisar");
             }}
             onPatientCreated={() => void loadPatients()}
             purchasePatientId={purchasePatientId}
@@ -653,7 +772,7 @@ export default function FinancesPage() {
           />
         )}
 
-        {activeTab === "fiscal" && (
+        {activeTab === "fiscal" && isFinanceAdmin && (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
               Período alinhado com a aba Analisar:{" "}
@@ -668,6 +787,8 @@ export default function FinancesPage() {
               reloadKey={reportReloadKey}
             />
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

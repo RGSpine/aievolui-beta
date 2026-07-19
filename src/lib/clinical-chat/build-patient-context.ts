@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
+import { scopedPatientWhereOrEmpty } from "@/lib/intra-user/patient-scope";
 import { parseClinicalCaseHighlightsStored } from "@/lib/clinical-case-highlights";
 import { formatEvidenceBlockForPrompt } from "@/lib/clinical-chat/citations";
 import type { ClinicalChatCitation } from "@/lib/clinical-chat/citations";
@@ -17,6 +19,11 @@ import {
   CHAT_MAX_METRIC_ROWS,
   CHAT_TOTAL_BUDGET,
 } from "@/lib/clinical-chat/constants";
+import {
+  coerceMedicationsAndSupplementsForReview,
+  formatMedicationsAndSupplementsForDocument,
+  medicationsAndSupplementsHasContent,
+} from "@/lib/evolution-artifacts";
 
 export {
   CHAT_HISTORY_MESSAGES,
@@ -36,6 +43,7 @@ export type PatientChatContext = {
   examCount: number;
   evolutionBlock: string;
   examsBlock: string;
+  medicationsBlock: string;
   metricsBlock: string;
 };
 
@@ -62,8 +70,11 @@ export async function buildPatientContextForChat(
   patientId: string,
   userId: string,
 ): Promise<PatientChatContext | null> {
+  // Segregação por Intra User (owner/compartilhado ou ADMIN); sem perfil → fail-closed.
+  const scope = await getPatientAccessScope();
+  const scopeWhere = scopedPatientWhereOrEmpty(userId, scope);
   const patient = await prisma.patient.findFirst({
-    where: { id: patientId, userId },
+    where: { ...scopeWhere, id: patientId },
     select: {
       id: true,
       name: true,
@@ -81,7 +92,7 @@ export async function buildPatientContextForChat(
       where: { patientId, patient: { userId } },
       orderBy: { date: "desc" },
       take: CHAT_MAX_EVOLUTION_ROWS,
-      select: { content: true, date: true, tags: true },
+      select: { content: true, date: true, tags: true, medicationsAndSupplements: true },
     }),
     prisma.patientExam.findMany({
       where: { patientId, patient: { userId } },
@@ -142,6 +153,23 @@ export async function buildPatientContextForChat(
     if (budget.remaining < 80) break;
   }
 
+  const medicationChunks: string[] = [];
+  for (const ev of evRows) {
+    const stored = coerceMedicationsAndSupplementsForReview(ev.medicationsAndSupplements);
+    if (!medicationsAndSupplementsHasContent(stored)) continue;
+    const text = formatMedicationsAndSupplementsForDocument(stored);
+    if (!text) continue;
+    const dateStr = ev.date.toLocaleDateString("pt-BR");
+    appendBudgetedBlock(
+      medicationChunks,
+      budget,
+      `--- Medicamentos/Suplementos mencionados na evolução ${dateStr} ---\n`,
+      sanitizeText(text).slice(0, CHAT_MAX_CHARS_PER_EXAM),
+      80,
+    );
+    if (budget.remaining < 80) break;
+  }
+
   const metricChunks: string[] = [];
   for (const m of metricRows) {
     const dateStr = m.date.toLocaleDateString("pt-BR");
@@ -176,6 +204,9 @@ export async function buildPatientContextForChat(
     examsBlock:
       examChunks.join("\n\n") ||
       "(Nenhum exame/documento na pasta do paciente.)",
+    medicationsBlock:
+      medicationChunks.join("\n\n") ||
+      "(Sem medicamentos ou suplementos estruturados nas evoluções recentes.)",
     metricsBlock:
       metricChunks.join("\n") ||
       "(Sem métricas clínicas estruturadas registradas.)",
@@ -220,7 +251,7 @@ ${withOnDemandExam ? (evidenceQuotaExceeded ? "12" : "10") : evidenceQuotaExceed
     : "";
   return `${ESTER_SYSTEM_IDENTITY} Você apoia a decisão clínica com base no prontuário.${prof}
 Regras obrigatórias:
-1. Use informações da ficha, resumo clínico, tópicos do caso, métricas, pasta de exames (resumos IA), evoluções e histórico desta conversa.
+1. Use informações da ficha, resumo clínico, tópicos do caso, métricas, pasta de exames (resumos IA), medicamentos/suplementos mencionados nas evoluções, evoluções e histórico desta conversa.
 2. Não invente diagnósticos, exames, medicamentos ou datas que não constem no contexto interno.
 3. Não prescreva tratamentos nem substitua o julgamento clínico do profissional.
 4. Responda em português brasileiro, com clareza e objetividade; pode usar markdown leve (listas, negrito).
@@ -255,6 +286,9 @@ ${context.metricsBlock}`;
   const examsBlock = `Pasta Exames/Documentos (${context.examCount} arquivo(s); resumos IA quando disponíveis):
 ${context.examsBlock}`;
 
+  const medicationsBlock = `Medicamentos e suplementos mencionados nas evoluções recentes:
+${context.medicationsBlock}`;
+
   const evidenceBlock =
     evidenceCitations.length > 0
       ? `EVIDÊNCIA EXTERNA (referências recuperadas — cite só estas):
@@ -285,6 +319,8 @@ ${highlightsBlock}
 ${metricsBlock}
 
 ${examsBlock}
+
+${medicationsBlock}
 
 Evoluções recentes (da mais recente para a mais antiga):
 ${context.evolutionBlock}

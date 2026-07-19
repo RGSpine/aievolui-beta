@@ -2,6 +2,9 @@ import type { AuthenticatedContext } from "@/lib/auth/session-user";
 import { getPlanLimitsForContext } from "@/lib/auth/session-user";
 import { prisma } from "@/lib/prisma";
 import { effectiveMonthlyEvolutionCount } from "@/lib/plan-usage-banner";
+import { planSupportsIntraUsers } from "@/lib/intra-user/constants";
+import { normalizePlanTier } from "@/lib/plan-tier";
+import { ensureOwnerIntraUser } from "@/lib/intra-user/context";
 
 const WEB_BILLING_URL = "https://www.aievolui.com.br/dashboard/planos";
 
@@ -36,6 +39,22 @@ export type ApiUserProfilePayload = {
     hasActiveSubscription: boolean;
     currentPeriodEnd: string | null;
   };
+  /**
+   * Perfis Intra User (Consultório/Clínica). Apps nativos enviam
+   * `X-Intra-User-Id` (+ PIN ADMIN) nas rotas v1.
+   */
+  team: {
+    supported: boolean;
+    requiresSelection: boolean;
+    profiles: Array<{
+      id: string;
+      name: string;
+      color: string;
+      role: "ADMIN" | "MEMBER";
+      isOwner: boolean;
+      hasPin: boolean;
+    }>;
+  };
 };
 
 export async function buildApiUserProfile(
@@ -55,6 +74,47 @@ export async function buildApiUserProfile(
     usageRow?.evolutionCount ?? 0,
     usageRow?.evolutionCountResetAt ?? null,
   );
+
+  const tier = normalizePlanTier(ctx.dbUser.plan);
+  const teamSupported = planSupportsIntraUsers(tier);
+  let teamProfiles: ApiUserProfilePayload["team"]["profiles"] = [];
+  if (teamSupported) {
+    let rows = await prisma.intraUser.findMany({
+      where: { userId: ctx.dbUser.id },
+      orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        color: true,
+        role: true,
+        isOwner: true,
+        pinHash: true,
+      },
+    });
+    if (rows.length === 0) {
+      await ensureOwnerIntraUser(ctx.dbUser.id, ctx.dbUser.name ?? "Titular");
+      rows = await prisma.intraUser.findMany({
+        where: { userId: ctx.dbUser.id },
+        orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          role: true,
+          isOwner: true,
+          pinHash: true,
+        },
+      });
+    }
+    teamProfiles = rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      color: r.color,
+      role: r.role,
+      isOwner: r.isOwner,
+      hasPin: r.role === "ADMIN" && Boolean(r.pinHash),
+    }));
+  }
 
   return {
     id: ctx.dbUser.id,
@@ -82,6 +142,11 @@ export async function buildApiUserProfile(
       subscriptionUrl: WEB_BILLING_URL,
       hasActiveSubscription: Boolean(ctx.dbUser.stripeSubscriptionId),
       currentPeriodEnd: ctx.dbUser.currentPeriodEnd?.toISOString() ?? null,
+    },
+    team: {
+      supported: teamSupported,
+      requiresSelection: teamSupported && teamProfiles.length > 1,
+      profiles: teamProfiles,
     },
   };
 }

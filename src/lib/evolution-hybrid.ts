@@ -1,6 +1,7 @@
 import { generateEvolution } from "@/app/actions/ai";
 import { prisma } from "@/lib/prisma";
 import { canAnalyzeImages, canUseVisionInDocumentMerge } from "@/lib/plan-limits";
+import { detectEvolutionServiceSuggestion } from "@/lib/evolution-service-suggestion";
 import {
   downloadDirectUpload,
   inferMimeFromStoragePath,
@@ -201,7 +202,7 @@ export async function runEvolutionFromPayload(
   }
 
   const examFilesForAI = planAllowsImageAnalysis && examFiles.length > 0 ? examFiles : undefined;
-  return generateEvolution(
+  const generated = await generateEvolution(
     audioBase64,
     null,
     examFilesForAI,
@@ -209,4 +210,28 @@ export async function runEvolutionFromPayload(
     audioMimeForModel,
     payload.audioDurationSec ?? undefined,
   );
+
+  if ("error" in generated || !dbUserId) {
+    return generated;
+  }
+
+  const services = await prisma.professionalService.findMany({
+    where: { userId: dbUserId, active: true },
+    select: { id: true, name: true, defaultPriceCents: true },
+    orderBy: { name: "asc" },
+    take: 200,
+  });
+  const generatedText = [
+    generated.technicalTranscription,
+    generated.transcricao_corrigida,
+    generated.queixa,
+    generated.conduta,
+  ]
+    .filter((value): value is string => typeof value === "string")
+    .join("\n");
+
+  return {
+    ...generated,
+    financialServiceSuggestion: detectEvolutionServiceSuggestion(generatedText, services),
+  };
 }

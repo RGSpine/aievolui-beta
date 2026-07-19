@@ -11,6 +11,7 @@ import {
   ExpenseNature,
   FinancialEntrySource,
   RecurringExpenseFrequency,
+  Prisma,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
@@ -26,6 +27,58 @@ import {
   type ResolvedFinancePeriod,
 } from "@/lib/finance/period";
 import { materializeRecurringExpensesForRange } from "@/lib/finance/recurring-expense";
+import { getIntraUserContext } from "@/lib/intra-user/context";
+import {
+  assertPatientAccessible,
+  getPatientAccessScope,
+  PROFILE_REQUIRED_ERROR,
+} from "@/lib/intra-user/patient-access";
+import { buildPatientScopeWhere } from "@/lib/intra-user/patient-scope";
+
+/**
+ * Papel financeiro do perfil ativo. Planos individuais e o dono operam como ADMIN.
+ * MEMBER (clínica) tem acesso restrito: só Catálogo (visualização) e Adicionar Entradas.
+ * Sem perfil ativo em plano de equipe → DENIED (fail-closed; nunca promover a ADMIN).
+ */
+async function getFinanceAccessRole(): Promise<"ADMIN" | "MEMBER" | "DENIED"> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return "DENIED";
+  if (!ctx.isClinica) return "ADMIN";
+  if (ctx.requiresProfileSelection || !ctx.activeIntraUser) return "DENIED";
+  return ctx.activeIntraUser.role;
+}
+
+async function requireFinanceAdmin(): Promise<{ ok: true } | { ok: false; error: string }> {
+  const role = await getFinanceAccessRole();
+  if (role === "DENIED") {
+    return { ok: false, error: "Selecione o perfil profissional para continuar." };
+  }
+  if (role !== "ADMIN") {
+    return {
+      ok: false,
+      error: "Acesso restrito: apenas administradores da clínica podem ver esta área financeira.",
+    };
+  }
+  return { ok: true };
+}
+
+/** Papel financeiro do perfil ativo para a UI condicional (ADMIN vê tudo; MEMBER restrito). */
+export async function getFinanceAccess(): Promise<
+  ClinicFinanceActionResult<{ role: "ADMIN" | "MEMBER" }>
+> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) {
+    return { success: false, error: "Não autenticado." };
+  }
+  if (ctx.isClinica && (ctx.requiresProfileSelection || !ctx.activeIntraUser)) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+  // Planos individuais (e dono sem seletor) operam como ADMIN; clínica usa o papel do perfil.
+  const role: "ADMIN" | "MEMBER" = !ctx.isClinica
+    ? "ADMIN"
+    : ctx.activeIntraUser!.role;
+  return { success: true, data: { role } };
+}
 
 async function getAuthenticatedUserId(): Promise<string | null> {
   const supabase = await createSupabaseServerClient();
@@ -52,13 +105,15 @@ export type ClinicFinanceActionResult<T = unknown> =
   | { success: true; data?: T }
   | { success: false; error: string };
 
-async function assertPatientOwnedByProfessional(patientId: string, professionalUserId: string) {
-  const p = await prisma.patient.findFirst({
-    where: { id: patientId, userId: professionalUserId },
-    select: { id: true },
-  });
-  if (!p) {
-    return { ok: false as const, error: "Paciente não encontrado ou sem permissão." };
+/** Escopo Intra User (owner/shared/ADMIN). Substitui checagem tenant-only. */
+async function assertPatientOwnedByProfessional(patientId: string, _professionalUserId: string) {
+  void _professionalUserId;
+  const access = await assertPatientAccessible(patientId);
+  if (!access.ok) {
+    return {
+      ok: false as const,
+      error: access.error ?? "Paciente não encontrado ou sem permissão.",
+    };
   }
   return { ok: true as const };
 }
@@ -77,6 +132,10 @@ export async function upsertProfessionalService(
   const userId = await getAuthenticatedUserId();
   if (!userId) {
     return { success: false, error: "Não autenticado." };
+  }
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) {
+    return { success: false, error: admin.error };
   }
   const parsed = upsertServiceSchema.safeParse(input);
   if (!parsed.success) {
@@ -133,6 +192,10 @@ export async function deleteProfessionalService(
   const userId = await getAuthenticatedUserId();
   if (!userId) {
     return { success: false, error: "Não autenticado." };
+  }
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) {
+    return { success: false, error: admin.error };
   }
   const parsed = deleteServiceSchema.safeParse(input);
   if (!parsed.success) {
@@ -211,6 +274,10 @@ export async function bulkImportProfessionalServices(
   const userId = await getAuthenticatedUserId();
   if (!userId) {
     return { success: false, error: "Não autenticado." };
+  }
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) {
+    return { success: false, error: admin.error };
   }
   const parsed = bulkImportServicesSchema.safeParse(preprocessBulkCatalogImport(input));
   if (!parsed.success) {
@@ -307,6 +374,8 @@ const createPurchaseSchema = z
     paymentMethod: z.enum(["PIX", "CASH", "CARD", "TRANSFER", "OTHER"]).optional(),
     paymentOccurredAt: z.coerce.date().optional(),
     paymentDescription: z.string().max(500).optional(),
+    idempotencyKey: z.string().trim().min(8).max(200).optional(),
+    originAppointmentId: z.string().trim().min(1).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.type === "SINGLE" && data.sessionCountTotal !== undefined && data.sessionCountTotal !== 1) {
@@ -352,6 +421,8 @@ export async function createPatientPurchase(
     paymentMethod,
     paymentOccurredAt,
     paymentDescription,
+    idempotencyKey,
+    originAppointmentId,
   } = parsed.data;
 
   const own = await assertPatientOwnedByProfessional(patientId, userId);
@@ -360,11 +431,11 @@ export async function createPatientPurchase(
   }
 
   const svc = await prisma.professionalService.findFirst({
-    where: { id: professionalServiceId, userId },
+    where: { id: professionalServiceId, userId, active: true },
     select: { id: true },
   });
   if (!svc) {
-    return { success: false, error: "Serviço não encontrado no seu catálogo." };
+    return { success: false, error: "Serviço ativo não encontrado no seu catálogo." };
   }
 
   const purchaseType =
@@ -375,11 +446,72 @@ export async function createPatientPurchase(
 
   try {
     const purchaseId = await prisma.$transaction(async (tx) => {
+      const existingPurchase =
+        idempotencyKey || originAppointmentId
+          ? await tx.patientServicePurchase.findFirst({
+              where: {
+                professionalUserId: userId,
+                OR: [
+                  ...(idempotencyKey ? [{ idempotencyKey }] : []),
+                  ...(originAppointmentId ? [{ originAppointmentId }] : []),
+                ],
+              },
+              select: {
+                id: true,
+                patientId: true,
+                professionalServiceId: true,
+                type: true,
+                sessionCountTotal: true,
+                agreedPriceCents: true,
+                transactions: {
+                  where: { kind: FinancialTransactionKind.INCOME },
+                  select: { amountCents: true, method: true, occurredAt: true },
+                  take: 1,
+                },
+              },
+            })
+          : null;
+
+      if (existingPurchase) {
+        const sameCommand =
+          existingPurchase.patientId === patientId &&
+          existingPurchase.professionalServiceId === professionalServiceId &&
+          existingPurchase.type === purchaseType &&
+          existingPurchase.sessionCountTotal === sessions &&
+          existingPurchase.agreedPriceCents === agreedPriceCents &&
+          Boolean(existingPurchase.transactions.length) === Boolean(registerIncomePayment) &&
+          (!registerIncomePayment ||
+            (existingPurchase.transactions[0]?.amountCents === agreedPriceCents &&
+              existingPurchase.transactions[0]?.method === paymentMethod &&
+              existingPurchase.transactions[0]?.occurredAt.getTime() ===
+                paymentOccurredAt?.getTime()));
+        if (!sameCommand) {
+          throw new Error("A chave desta operação já foi usada em outra venda.");
+        }
+        return existingPurchase.id;
+      }
+
+      if (originAppointmentId) {
+        const origin = await tx.appointment.findFirst({
+          where: {
+            id: originAppointmentId,
+            professionalUserId: userId,
+            patientId,
+          },
+          select: { id: true },
+        });
+        if (!origin) {
+          throw new Error("A marcação de origem não pertence ao paciente selecionado.");
+        }
+      }
+
       const purchase = await tx.patientServicePurchase.create({
         data: {
           professionalUserId: userId,
           patientId,
           professionalServiceId,
+          idempotencyKey: idempotencyKey ?? null,
+          originAppointmentId: originAppointmentId ?? null,
           type: purchaseType,
           sessionCountTotal: sessions,
           agreedPriceCents,
@@ -426,6 +558,49 @@ export async function createPatientPurchase(
     revalidatePath(`/dashboard/patients/${patientId}`);
     return { success: true, data: { purchaseId } };
   } catch (e) {
+    if (
+      e instanceof Prisma.PrismaClientKnownRequestError &&
+      e.code === "P2002" &&
+      (idempotencyKey || originAppointmentId)
+    ) {
+      const existing = await prisma.patientServicePurchase.findFirst({
+        where: {
+          professionalUserId: userId,
+          OR: [
+            ...(idempotencyKey ? [{ idempotencyKey }] : []),
+            ...(originAppointmentId ? [{ originAppointmentId }] : []),
+          ],
+        },
+        select: {
+          id: true,
+          patientId: true,
+          professionalServiceId: true,
+          type: true,
+          sessionCountTotal: true,
+          agreedPriceCents: true,
+          transactions: {
+            where: { kind: FinancialTransactionKind.INCOME },
+            select: { amountCents: true, method: true, occurredAt: true },
+            take: 1,
+          },
+        },
+      });
+      if (
+        existing &&
+        existing.patientId === patientId &&
+        existing.professionalServiceId === professionalServiceId &&
+        existing.type === purchaseType &&
+        existing.sessionCountTotal === sessions &&
+        existing.agreedPriceCents === agreedPriceCents &&
+        Boolean(existing.transactions.length) === Boolean(registerIncomePayment) &&
+        (!registerIncomePayment ||
+          (existing.transactions[0]?.amountCents === agreedPriceCents &&
+            existing.transactions[0]?.method === paymentMethod &&
+            existing.transactions[0]?.occurredAt.getTime() === paymentOccurredAt?.getTime()))
+      ) {
+        return { success: true, data: { purchaseId: existing.id } };
+      }
+    }
     const msg = e instanceof Error ? e.message : "Erro ao criar compra.";
     return { success: false, error: msg };
   }
@@ -452,6 +627,12 @@ export async function createFinancialTransaction(
   if (!userId) {
     return { success: false, error: "Não autenticado." };
   }
+
+  const role = await getFinanceAccessRole();
+  if (role === "DENIED") {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
   const parsed = createTxSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -472,6 +653,22 @@ export async function createFinancialTransaction(
     source,
   } = parsed.data;
 
+  // MEMBER: só entradas (INCOME) vinculadas a paciente no escopo; nunca despesas globais.
+  if (role === "MEMBER") {
+    if (kind !== "INCOME") {
+      return {
+        success: false,
+        error: "Membros da equipe só podem registrar entradas (receitas), não despesas.",
+      };
+    }
+    if (!patientId) {
+      return {
+        success: false,
+        error: "Informe o paciente para registrar a entrada.",
+      };
+    }
+  }
+
   if (patientId) {
     const own = await assertPatientOwnedByProfessional(patientId, userId);
     if (!own.ok) {
@@ -480,12 +677,36 @@ export async function createFinancialTransaction(
   }
 
   if (purchaseId) {
-    const p = await prisma.patientServicePurchase.findFirst({
+    // Isolamento por tenant: professionalUserId = User (tenant) pagante.
+    const purchase = await prisma.patientServicePurchase.findFirst({
       where: { id: purchaseId, professionalUserId: userId },
-      select: { id: true },
+      select: { id: true, patientId: true },
     });
-    if (!p) {
+    if (!purchase) {
       return { success: false, error: "Compra não encontrada." };
+    }
+    // MEMBER só referencia compras de pacientes no seu escopo; sem paciente → negar.
+    if (role === "MEMBER") {
+      if (!purchase.patientId) {
+        return {
+          success: false,
+          error: "Membros só podem vincular compras associadas a um paciente acessível.",
+        };
+      }
+      const ownPurchase = await assertPatientOwnedByProfessional(
+        purchase.patientId,
+        userId,
+      );
+      if (!ownPurchase.ok) {
+        return { success: false, error: ownPurchase.error };
+      }
+      // Consistência: se a entrada também informa patientId, deve bater com a compra.
+      if (patientId && patientId !== purchase.patientId) {
+        return {
+          success: false,
+          error: "A compra informada não pertence ao paciente selecionado.",
+        };
+      }
     }
   }
 
@@ -541,6 +762,11 @@ export async function listFinancialTransactions(
   if (!userId) {
     return { success: false, error: "Não autenticado." };
   }
+  const role = await getFinanceAccessRole();
+  if (role === "DENIED") {
+    return { success: false, error: PROFILE_REQUIRED_ERROR };
+  }
+
   const parsed = listTxSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -560,12 +786,43 @@ export async function listFinancialTransactions(
     }
   }
 
+  // ADMIN: extrato completo. MEMBER: só INCOME de pacientes no seu escopo (não relatório global).
+  const where: Prisma.FinancialTransactionWhereInput = {
+    professionalUserId: userId,
+    occurredAt: { gte: start, lte: end },
+  };
+
+  if (role === "MEMBER") {
+    const scope = await getPatientAccessScope();
+    if (!scope || scope.denied || !scope.activeIntraUser) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+    // MEMBER: só INCOME de pacientes no escopo — resolve IDs explicitamente (fail-closed).
+    where.kind = FinancialTransactionKind.INCOME;
+    const scopeWhere = buildPatientScopeWhere({
+      tenantId: scope.tenantId,
+      activeIntraUser: scope.activeIntraUser,
+    });
+    const scopedPatients = await prisma.patient.findMany({
+      where: scopeWhere,
+      select: { id: true },
+    });
+    const scopedPatientIds = scopedPatients.map((p) => p.id);
+    if (patientId) {
+      where.patientId = scopedPatientIds.includes(patientId)
+        ? patientId
+        : { in: [] };
+    } else if (scopedPatientIds.length > 0) {
+      where.patientId = { in: scopedPatientIds };
+    } else {
+      where.patientId = { in: [] };
+    }
+  } else if (patientId) {
+    where.patientId = patientId;
+  }
+
   const rows = await prisma.financialTransaction.findMany({
-    where: {
-      professionalUserId: userId,
-      occurredAt: { gte: start, lte: end },
-      ...(patientId ? { patientId } : {}),
-    },
+    where,
     orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
     select: {
       id: true,
@@ -713,6 +970,10 @@ export async function upsertRecurringExpense(
   if (!userId) {
     return { success: false, error: "Não autenticado." };
   }
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) {
+    return { success: false, error: admin.error };
+  }
   const parsed = upsertRecurringExpenseSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -774,6 +1035,10 @@ export async function listRecurringExpenses(): Promise<
   if (!userId) {
     return { success: false, error: "Não autenticado." };
   }
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) {
+    return { success: false, error: admin.error };
+  }
   const rows = await prisma.recurringExpense.findMany({
     where: { professionalUserId: userId },
     orderBy: [{ active: "desc" }, { name: "asc" }],
@@ -803,6 +1068,10 @@ export async function setRecurringExpenseActive(
   const userId = await getAuthenticatedUserId();
   if (!userId) {
     return { success: false, error: "Não autenticado." };
+  }
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) {
+    return { success: false, error: admin.error };
   }
   const parsed = setRecurringActiveSchema.safeParse(input);
   if (!parsed.success) {
@@ -1107,10 +1376,17 @@ export async function getFinancePeriodReport(
   if (!userId) {
     return { success: false, error: "Não autenticado." };
   }
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) {
+    return { success: false, error: admin.error };
+  }
   return getFinancePeriodReportForUser(userId, input);
 }
 
-const consumeManualSchema = z.object({ sessionId: z.string().min(1) });
+const consumeManualSchema = z.object({
+  sessionId: z.string().min(1),
+  consumedAt: z.coerce.date().optional(),
+});
 
 export async function consumeServiceSessionManual(
   input: unknown,
@@ -1119,6 +1395,12 @@ export async function consumeServiceSessionManual(
   if (!userId) {
     return { success: false, error: "Não autenticado." };
   }
+
+  const role = await getFinanceAccessRole();
+  if (role === "DENIED") {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
   const parsed = consumeManualSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -1126,21 +1408,38 @@ export async function consumeServiceSessionManual(
       error: parsed.error.issues.map((i) => i.message).join(" "),
     };
   }
+  if (
+    parsed.data.consumedAt &&
+    parsed.data.consumedAt.getTime() > Date.now() + 24 * 60 * 60 * 1000
+  ) {
+    return { success: false, error: "A data da realização não pode estar no futuro." };
+  }
 
-  const r = await consumeSessionManually(parsed.data.sessionId, userId);
+  // Validação de escopo do paciente ocorre DENTRO da transação de consumo
+  // (evita TOCTOU entre pré-check e mutate).
+  let revalidatePatientId: string | null = null;
+  const r = await consumeSessionManually(parsed.data.sessionId, userId, {
+    consumedAt: parsed.data.consumedAt,
+    assertPatientAccess: async (patientId) => {
+      revalidatePatientId = patientId;
+      if (patientId) {
+        return assertPatientOwnedByProfessional(patientId, userId);
+      }
+      if (role === "MEMBER") {
+        return {
+          ok: false,
+          error: "Acesso restrito: apenas administradores podem consumir esta sessão.",
+        };
+      }
+      return { ok: true };
+    },
+  });
   if (!r.ok) {
     return { success: false, error: r.error };
   }
 
-  const rel = await prisma.patientServiceSession.findFirst({
-    where: {
-      id: parsed.data.sessionId,
-      purchase: { professionalUserId: userId },
-    },
-    select: { purchase: { select: { patientId: true } } },
-  });
-  if (rel?.purchase?.patientId) {
-    revalidatePath(`/dashboard/patients/${rel.purchase.patientId}`);
+  if (revalidatePatientId) {
+    revalidatePath(`/dashboard/patients/${revalidatePatientId}`);
   }
   revalidatePath("/dashboard/finances");
   return { success: true };

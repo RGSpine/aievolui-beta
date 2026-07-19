@@ -202,3 +202,9 @@ export const API_V1_WRITE_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 60,
   windowSeconds: 60,
 };
+
+/** Tentativas de PIN de Intra User ADMIN — por tenant + perfil. */
+export const INTRA_USER_PIN_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 5,
+  windowSeconds: 60,
+};

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Loader2, Mic, Square, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
 import { getSupportedRecorderMimeOptions, fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
@@ -30,6 +31,7 @@ type Props = {
   disabled?: boolean;
   /** Texto curto acima dos botões */
   hint?: string;
+  allowText?: boolean;
   onEnvelope: (envelope: OfficeFinanceExtractionEnvelope) => void;
   outlineBtnClass?: string;
 };
@@ -40,6 +42,7 @@ export function FinanceFormIntakeToolbar({
   maxAudioMinutes,
   disabled,
   hint,
+  allowText = false,
   onEnvelope,
   outlineBtnClass = financeOutlineBtnClass,
 }: Props) {
@@ -50,6 +53,7 @@ export function FinanceFormIntakeToolbar({
   const [fileInputKey, setFileInputKey] = useState(0);
   const [cameraInputKey, setCameraInputKey] = useState(0);
   const [extracting, setExtracting] = useState(false);
+  const [inputText, setInputText] = useState("");
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
@@ -192,8 +196,9 @@ export function FinanceFormIntakeToolbar({
   async function submitExtract() {
     const hasBlob = !!(recordedBlob && recordedBlob.size > 0);
     const hasFiles = imageFiles.length > 0;
-    if (!hasBlob && !hasFiles) {
-      toast.error("Grave áudio ou anexe imagem/PDF.");
+    const hasText = allowText && inputText.trim().length > 0;
+    if (!hasBlob && !hasFiles && !hasText) {
+      toast.error("Informe texto, grave áudio ou anexe imagem/PDF.");
       return;
     }
     if (recording) {
@@ -209,6 +214,7 @@ export function FinanceFormIntakeToolbar({
     try {
       const fd = new FormData();
       fd.append("extractTarget", target);
+      if (hasText) fd.append("text", inputText.trim());
       if (hasBlob && recordedBlob) {
         const baseMime = recordedBlob.type.split(";")[0]?.trim().toLowerCase() || "audio/webm";
         const ext = fileExtensionForAudioBlob(baseMime);
@@ -244,6 +250,7 @@ export function FinanceFormIntakeToolbar({
       onEnvelope(data.envelope);
       setImageFiles([]);
       setRecordedBlob(null);
+      setInputText("");
       secAtStopRef.current = 0;
       setFileInputKey((k) => k + 1);
       setCameraInputKey((k) => k + 1);
@@ -260,6 +267,17 @@ export function FinanceFormIntakeToolbar({
   return (
     <div className="rounded-lg border border-clinical/30 bg-clinical/10 p-3 space-y-3 dark:border-clinical/25 dark:bg-clinical/15">
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {allowText && (
+        <Textarea
+          value={inputText}
+          onChange={(event) => setInputText(event.target.value)}
+          maxLength={4000}
+          rows={2}
+          disabled={disabled || extracting}
+          placeholder="Ex.: Registre um pacote de 10 sessões de fisioterapia por R$ 1.500, ainda não pago."
+          aria-label="Descrição textual do serviço ou plano"
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {!recording ? (
           <Button

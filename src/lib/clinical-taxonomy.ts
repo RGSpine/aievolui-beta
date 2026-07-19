@@ -495,7 +495,6 @@ export const UMBRELLA_TERMS: Record<string, string> = {
 
   // --- CARDIOPATIA ---
   'cardiopatia': 'Cardiopatia',
-  'insuficiencia cardiaca': 'Cardiopatia',
   'sopro cardiaco': 'Cardiopatia',
   'cardiomiopatia': 'Cardiopatia',
 

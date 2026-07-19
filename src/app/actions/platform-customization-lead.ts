@@ -16,7 +16,7 @@ const LeadSchema = z.object({
     .max(20)
     .regex(/^[\d\s()+-]+$/, "Telefone inválido."),
   profileType: z.enum(["solo", "clinica"], {
-    errorMap: () => ({ message: "Selecione clínico solo ou clínica." }),
+    error: "Selecione clínico solo ou clínica.",
   }),
   description: z
     .string()

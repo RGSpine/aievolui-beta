@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { ProfileFiscalSection } from "@/components/dashboard/ProfileFiscalSection";
+import { TeamManagementSection } from "@/components/dashboard/team/TeamManagementSection";
 import { professionOptions } from "@/lib/profession-options";
 import {
   getMyProfile,
@@ -394,6 +395,8 @@ export default function ProfilePage() {
             </form>
           </CardContent>
         </Card>
+
+        <TeamManagementSection />
 
         <ProfileFiscalSection profession={profession ?? profile?.profession ?? null} />
 

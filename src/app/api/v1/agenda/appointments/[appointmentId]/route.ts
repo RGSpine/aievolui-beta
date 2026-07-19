@@ -3,6 +3,7 @@ import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
 import { serializeSuggestedSlots } from "@/lib/api-v1/serialize-appointment";
 import { updateAppointmentForUser } from "@/server/services/appointments";
 import { API_V1_WRITE_RATE_LIMIT } from "@/lib/rate-limit";
+import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 type RouteParams = { params: Promise<{ appointmentId: string }> };
 
@@ -15,6 +16,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   );
   if (!auth.ok) return auth.response;
 
+  const intra = await requireApiV1IntraUser(
+    request,
+    auth.ctx.dbUser.id,
+    auth.ctx.dbUser.plan,
+  );
+  if (!intra.ok) {
+    return apiV1Error("PROFILE_REQUIRED", intra.error, 403);
+  }
+
   const { appointmentId } = await params;
 
   let body: Record<string, unknown> = {};
@@ -24,10 +34,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return apiV1Error("INVALID_JSON", "Corpo JSON inválido.", 400);
   }
 
-  const result = await updateAppointmentForUser(auth.ctx.dbUser.id, {
-    appointmentId,
-    ...body,
-  });
+  const result = await updateAppointmentForUser(
+    auth.ctx.dbUser.id,
+    {
+      appointmentId,
+      ...body,
+    },
+    { activeIntraUser: intra.activeIntraUser },
+  );
 
   if (!result.success) {
     return apiV1Error(

@@ -1,5 +1,5 @@
 export const FINANCE_TABS = [
-  { id: "configurar", label: "Configurar" },
+  { id: "configurar", label: "Gastos Fixos" },
   { id: "catalogo", label: "Catálogo" },
   { id: "registrar", label: "Registrar entradas" },
   { id: "analisar", label: "Analisar" },

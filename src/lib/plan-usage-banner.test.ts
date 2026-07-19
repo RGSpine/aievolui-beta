@@ -49,6 +49,19 @@ describe("plan-usage-banner", () => {
     assert.equal(warnings.length, 0);
   });
 
+  it("Consultório/Clínica não geram avisos (limites Premium)", () => {
+    const usage = {
+      evolutionsUsedThisMonth: 100,
+      evolutionsLimit: 20,
+      patientsUsed: 100,
+      patientsLimit: 10,
+      documentsUsedThisMonth: 5,
+      documentsLimit: 5,
+    };
+    assert.deepEqual(getPlanUsageWarnings("CONSULTORIO", usage), []);
+    assert.deepEqual(getPlanUsageWarnings("CLINICA", usage), []);
+  });
+
   it("usa ratio configurável", () => {
     assert.equal(PLAN_USAGE_NEAR_LIMIT_RATIO, 0.85);
   });

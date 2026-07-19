@@ -76,6 +76,11 @@ updateAppointmentForUser(status: COMPLETED)
 ```
 Idempotência: `FinancialTransaction.appointmentId` único; `SessionConsumptionEvent.appointmentId` único.
 
+Além dessas chaves, vendas cross-channel usam
+`PatientServicePurchase(professionalUserId, idempotencyKey)` e vendas originadas
+na Agenda têm `originAppointmentId` único. `SessionConsumptionEvent.sessionId`
+também é único: uma mesma sessão nunca pode receber duas baixas.
+
 ### 3. FAB agenda → Financeiro manual
 ```
 registerAgendaAppointmentFinanceForUser
@@ -136,6 +141,7 @@ Se o Chat passar a ler agenda ou financeiro, **documentar na secção correspond
 | Efeitos financeiros ao concluir | `src/lib/finance/appointment-income.ts` — `runAppointmentCompletionFinanceEffects` |
 | Consumo de sessões | `src/lib/finance/reconcile-session.ts` — `onEvolutionRecorded`, `tryConsumePendingSessionForPatient` |
 | FAB financeiro na agenda | `src/server/services/appointment-finance.ts`, `AgendaAppointmentFinanceFab.tsx` |
+| Serviços na ficha do paciente | `src/components/dashboard/finances/PatientServicesPanel.tsx` |
 | Liga pacote → 1.ª sessão | `src/lib/appointment-package-link.ts` |
 | Projeção semanal (read-only) | `src/lib/agenda-finance-projection.ts` |
 | Contexto Chat (clínico) | `src/lib/clinical-chat/build-patient-context.ts` |

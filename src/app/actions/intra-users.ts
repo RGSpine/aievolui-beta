@@ -1,0 +1,681 @@
+"use server";
+
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
+
+import { prisma } from "@/lib/prisma";
+import { sanitizeText } from "@/lib/sanitize";
+import { getIntraUserContext } from "@/lib/intra-user/context";
+import {
+  DEFAULT_INTRA_USER_COLOR,
+  INTRA_USER_COOKIE,
+  isValidHexColor,
+  maxIntraUsersForPlan,
+} from "@/lib/intra-user/constants";
+import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
+import { buildPatientScopeWhere } from "@/lib/intra-user/patient-scope";
+import { assertPatientAccessible } from "@/lib/intra-user/patient-access";
+import {
+  adminPinFormatError,
+  hashAdminPin,
+  intraUserRequiresPin,
+  isValidAdminPinFormat,
+  verifyAdminPin,
+} from "@/lib/intra-user/pin";
+import {
+  enforceRateLimit,
+  INTRA_USER_PIN_RATE_LIMIT,
+} from "@/lib/rate-limit";
+
+export type IntraUserActionResult<T = unknown> =
+  | { success: true; data?: T }
+  | { success: false; error: string; code?: "PIN_REQUIRED" | "PIN_SETUP_REQUIRED" };
+
+export interface IntraUserDTO {
+  id: string;
+  name: string;
+  color: string;
+  role: "ADMIN" | "MEMBER";
+  isOwner: boolean;
+  isActive: boolean;
+  /** ADMIN com PIN configurado (nunca o hash). */
+  hasPin: boolean;
+}
+
+export interface TeamOverview {
+  tier: string;
+  isClinica: boolean;
+  canManage: boolean;
+  maxIntraUsers: number;
+  intraUserCount: number;
+  activeIntraUserId: string | null;
+  members: IntraUserDTO[];
+}
+
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 dias
+
+function setActiveCookie(cookieStore: Awaited<ReturnType<typeof cookies>>, id: string) {
+  cookieStore.set(INTRA_USER_COOKIE, id, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: COOKIE_MAX_AGE,
+  });
+}
+
+/** Lista os perfis da equipe e metadados de permissão para a UI de "Meu Perfil". */
+export async function listIntraUsers(): Promise<IntraUserActionResult<TeamOverview>> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+
+  const rows = await prisma.intraUser.findMany({
+    where: { userId: ctx.tenantId },
+    orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+  });
+
+  const activeId = ctx.activeIntraUser?.id ?? null;
+  const isAdmin = ctx.activeIntraUser?.role === "ADMIN";
+
+  return {
+    success: true,
+    data: {
+      tier: ctx.tier,
+      isClinica: ctx.isClinica,
+      canManage: ctx.isClinica && isAdmin,
+      maxIntraUsers: ctx.maxIntraUsers,
+      intraUserCount: rows.length,
+      activeIntraUserId: activeId,
+      members: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        color: r.color,
+        role: r.role,
+        isOwner: r.isOwner,
+        isActive: r.id === activeId,
+        hasPin: r.role === "ADMIN" && Boolean(r.pinHash),
+      })),
+    },
+  };
+}
+
+const createSchema = z.object({
+  name: z.string().trim().min(2, "Nome muito curto.").max(80),
+  color: z.string().trim().optional(),
+  role: z.enum(["ADMIN", "MEMBER"]).default("MEMBER"),
+  /** Obrigatório ao criar perfil ADMIN (Opção B). */
+  pin: z.string().optional(),
+});
+
+export async function createIntraUser(
+  input: z.infer<typeof createSchema>,
+): Promise<IntraUserActionResult<IntraUserDTO>> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+
+  if (!ctx.isClinica) {
+    return {
+      success: false,
+      error: "Sub-usuários estão disponíveis apenas nos planos Consultório e Clínica.",
+    };
+  }
+  if (ctx.activeIntraUser?.role !== "ADMIN") {
+    return { success: false, error: "Apenas administradores podem gerenciar a equipe." };
+  }
+
+  const parsed = createSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+
+  let pinHash: string | null = null;
+  if (parsed.data.role === "ADMIN") {
+    const pin = parsed.data.pin?.trim() ?? "";
+    if (!isValidAdminPinFormat(pin)) {
+      return { success: false, error: adminPinFormatError() };
+    }
+    pinHash = await hashAdminPin(pin);
+  }
+
+  // Limite por plano (inclui o dono). Consultório = 3, Clínica = 6.
+  // Count + create na mesma transação para evitar corrida acima do teto.
+  const max = maxIntraUsersForPlan(ctx.tier);
+  const color =
+    parsed.data.color && isValidHexColor(parsed.data.color)
+      ? parsed.data.color.trim()
+      : DEFAULT_INTRA_USER_COLOR;
+  const name = sanitizeText(parsed.data.name).slice(0, 80) || "Profissional";
+
+  let created: {
+    id: string;
+    name: string;
+    color: string;
+    role: "ADMIN" | "MEMBER";
+    isOwner: boolean;
+    pinHash: string | null;
+  } | null = null;
+
+  // SERIALIZABLE transforma inserções concorrentes no mesmo tenant em conflito.
+  // O Prisma sinaliza esse conflito com P2034; o retry refaz count + create
+  // sobre o estado mais recente, impedindo ultrapassar o limite do plano.
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      created = await prisma.$transaction(
+        async (tx) => {
+          const count = await tx.intraUser.count({ where: { userId: ctx.tenantId } });
+          if (count >= max) {
+            return null;
+          }
+          return tx.intraUser.create({
+            data: {
+              userId: ctx.tenantId,
+              name,
+              color,
+              role: parsed.data.role,
+              isOwner: false,
+              pinHash,
+              pinUpdatedAt: pinHash ? new Date() : null,
+            },
+            select: {
+              id: true,
+              name: true,
+              color: true,
+              role: true,
+              isOwner: true,
+              pinHash: true,
+            },
+          });
+        },
+        {
+          isolationLevel: "Serializable",
+          maxWait: 5_000,
+          timeout: 10_000,
+        },
+      );
+      break;
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : null;
+      if (code === "P2034" && attempt < maxAttempts) {
+        continue;
+      }
+      console.error("[createIntraUser] Falha na transação de limite:", error);
+      return {
+        success: false,
+        error: "Não foi possível adicionar o profissional. Tente novamente.",
+      };
+    }
+  }
+
+  if (!created) {
+    return {
+      success: false,
+      error: `Limite de ${max} usuários atingido para o plano atual. Faça upgrade para adicionar mais.`,
+    };
+  }
+
+  revalidatePath("/dashboard/perfil");
+  return {
+    success: true,
+    data: {
+      id: created.id,
+      name: created.name,
+      color: created.color,
+      role: created.role,
+      isOwner: created.isOwner,
+      isActive: false,
+      hasPin: created.role === "ADMIN" && Boolean(created.pinHash),
+    },
+  };
+}
+
+const updateSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(2).max(80).optional(),
+  color: z.string().trim().optional(),
+  role: z.enum(["ADMIN", "MEMBER"]).optional(),
+  /** Obrigatório ao promover para ADMIN sem PIN prévio. */
+  pin: z.string().optional(),
+});
+
+export async function updateIntraUser(
+  input: z.infer<typeof updateSchema>,
+): Promise<IntraUserActionResult<IntraUserDTO>> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+  if (ctx.activeIntraUser?.role !== "ADMIN") {
+    return { success: false, error: "Apenas administradores podem gerenciar a equipe." };
+  }
+
+  const parsed = updateSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+
+  const target = await prisma.intraUser.findFirst({
+    where: { id: parsed.data.id, userId: ctx.tenantId },
+  });
+  if (!target) return { success: false, error: "Perfil não encontrado." };
+
+  // O dono é sempre ADMIN e não pode ser rebaixado.
+  if (target.isOwner && parsed.data.role && parsed.data.role !== "ADMIN") {
+    return { success: false, error: "O titular da conta deve permanecer como administrador." };
+  }
+
+  const data: {
+    name?: string;
+    color?: string;
+    role?: "ADMIN" | "MEMBER";
+    pinHash?: string | null;
+    pinUpdatedAt?: Date | null;
+  } = {};
+  if (parsed.data.name) data.name = sanitizeText(parsed.data.name).slice(0, 80) || target.name;
+  if (parsed.data.color && isValidHexColor(parsed.data.color)) data.color = parsed.data.color.trim();
+  if (parsed.data.role && !target.isOwner) data.role = parsed.data.role;
+
+  const nextRole = data.role ?? target.role;
+  if (nextRole === "ADMIN" && !target.pinHash) {
+    const pin = parsed.data.pin?.trim() ?? "";
+    if (!isValidAdminPinFormat(pin)) {
+      return {
+        success: false,
+        error: `Ao promover para administrador, informe um PIN. ${adminPinFormatError()}`,
+        code: "PIN_SETUP_REQUIRED",
+      };
+    }
+    data.pinHash = await hashAdminPin(pin);
+    data.pinUpdatedAt = new Date();
+  }
+  if (nextRole === "MEMBER" && target.role === "ADMIN" && !target.isOwner) {
+    // Rebaixa: remove PIN (MEMBER não usa).
+    data.pinHash = null;
+    data.pinUpdatedAt = null;
+  }
+
+  const updated = await prisma.intraUser.update({
+    where: { id: target.id },
+    data,
+  });
+
+  revalidatePath("/dashboard/perfil");
+  return {
+    success: true,
+    data: {
+      id: updated.id,
+      name: updated.name,
+      color: updated.color,
+      role: updated.role,
+      isOwner: updated.isOwner,
+      isActive: updated.id === ctx.activeIntraUser?.id,
+      hasPin: updated.role === "ADMIN" && Boolean(updated.pinHash),
+    },
+  };
+}
+
+export async function deleteIntraUser(id: string): Promise<IntraUserActionResult> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+  if (ctx.activeIntraUser?.role !== "ADMIN") {
+    return { success: false, error: "Apenas administradores podem gerenciar a equipe." };
+  }
+
+  const target = await prisma.intraUser.findFirst({
+    where: { id, userId: ctx.tenantId },
+  });
+  if (!target) return { success: false, error: "Perfil não encontrado." };
+  if (target.isOwner) {
+    return { success: false, error: "O titular da conta não pode ser removido." };
+  }
+
+  // Reatribui pacientes do membro ao titular. Mantém isShared original:
+  // compartilhamento deve ser explícito; ADMIN já vê todos do tenant.
+  const owner = await prisma.intraUser.findFirst({
+    where: { userId: ctx.tenantId, isOwner: true },
+    select: { id: true },
+  });
+  if (!owner) {
+    // Toda conta deve ter um titular (backfill da migração + bootstrap lazy).
+    // Falhar aqui evita mascarar inconsistência e criar pacientes órfãos.
+    console.error(
+      `[intra-users] Tenant ${ctx.tenantId} sem IntraUser titular ao remover perfil ${target.id}.`,
+    );
+    return {
+      success: false,
+      error: "Não foi possível remover o perfil: titular da conta não encontrado. Contate o suporte.",
+    };
+  }
+  // Após o early-return acima, owner é garantido — captura o id para a transação.
+  const ownerId = owner.id;
+
+  await prisma.$transaction([
+    prisma.patient.updateMany({
+      where: { userId: ctx.tenantId, ownerId: target.id },
+      data: { ownerId },
+    }),
+    prisma.intraUser.delete({ where: { id: target.id } }),
+  ]);
+
+  // Se o perfil ativo era o removido, limpa o cookie.
+  const cookieStore = await cookies();
+  if (cookieStore.get(INTRA_USER_COOKIE)?.value === target.id) {
+    cookieStore.delete(INTRA_USER_COOKIE);
+  }
+
+  revalidatePath("/dashboard/perfil");
+  return { success: true };
+}
+
+export interface PatientSharingState {
+  isShared: boolean;
+  /** Viewer pode alternar o compartilhamento (dono do paciente ou ADMIN). */
+  canManage: boolean;
+  /** Conta de equipe (Consultório/Clínica) — controla exibição do toggle. */
+  isTeamPlan: boolean;
+  ownerName: string | null;
+}
+
+/** Estado de compartilhamento de um paciente para a UI (toggle na página do paciente). */
+export async function getPatientSharingState(
+  patientId: string,
+): Promise<IntraUserActionResult<PatientSharingState>> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+  if (ctx.requiresProfileSelection || !ctx.activeIntraUser) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
+  // Escopo Intra User: paciente fora do acesso → 404 genérico (sem vazar metadados).
+  const access = await assertPatientAccessible(patientId);
+  if (!access.ok || !access.scope) {
+    return { success: false, error: "Paciente não encontrado." };
+  }
+
+  const patient = await prisma.patient.findFirst({
+    where: {
+      ...buildPatientScopeWhere(access.scope),
+      id: patientId,
+    },
+    select: { id: true, isShared: true, ownerId: true, owner: { select: { name: true } } },
+  });
+  if (!patient) return { success: false, error: "Paciente não encontrado." };
+
+  const isOwner = patient.ownerId === ctx.activeIntraUser.id;
+  const isAdmin = ctx.activeIntraUser.role === "ADMIN";
+
+  return {
+    success: true,
+    data: {
+      isShared: patient.isShared,
+      canManage: ctx.isClinica && (isOwner || isAdmin),
+      isTeamPlan: ctx.isClinica,
+      ownerName: patient.owner?.name ?? null,
+    },
+  };
+}
+
+/** Alterna o compartilhamento do paciente com a clínica (apenas dono ou ADMIN). */
+export async function setPatientSharing(
+  patientId: string,
+  isShared: boolean,
+): Promise<IntraUserActionResult<{ isShared: boolean }>> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+  if (ctx.requiresProfileSelection || !ctx.activeIntraUser) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
+  const access = await assertPatientAccessible(patientId);
+  if (!access.ok || !access.scope) {
+    return { success: false, error: "Paciente não encontrado." };
+  }
+
+  const patient = await prisma.patient.findFirst({
+    where: {
+      ...buildPatientScopeWhere(access.scope),
+      id: patientId,
+    },
+    select: { id: true, ownerId: true },
+  });
+  if (!patient) return { success: false, error: "Paciente não encontrado." };
+
+  const isOwner = patient.ownerId === ctx.activeIntraUser.id;
+  const isAdmin = ctx.activeIntraUser.role === "ADMIN";
+  if (!(isOwner || isAdmin)) {
+    return { success: false, error: "Apenas o dono do paciente pode alterar o compartilhamento." };
+  }
+
+  await prisma.patient.update({
+    where: { id: patient.id },
+    data: { isShared },
+  });
+
+  revalidatePath(`/dashboard/patients/${patientId}`);
+  return { success: true, data: { isShared } };
+}
+
+/** Define o perfil (Intra User) ativo da sessão via cookie.
+ * Opção B: MEMBER troca livre; ADMIN exige PIN (ou setup inicial).
+ */
+export async function switchActiveIntraUser(
+  id: string,
+  pin?: string,
+): Promise<IntraUserActionResult<ActiveIntraUser>> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+
+  const target = await prisma.intraUser.findFirst({
+    where: { id, userId: ctx.tenantId },
+  });
+  if (!target) return { success: false, error: "Perfil não encontrado." };
+
+  if (intraUserRequiresPin(target.role)) {
+    if (!target.pinHash) {
+      return {
+        success: false,
+        error: "Defina um PIN para este perfil de administrador antes de usá-lo.",
+        code: "PIN_SETUP_REQUIRED",
+      };
+    }
+
+    const rl = await enforceRateLimit(
+      `intra-pin:${ctx.tenantId}:${target.id}`,
+      INTRA_USER_PIN_RATE_LIMIT,
+    );
+    if (!rl.allowed) {
+      return {
+        success: false,
+        error: `Muitas tentativas. Aguarde ${rl.resetIn}s e tente novamente.`,
+        code: "PIN_REQUIRED",
+      };
+    }
+
+    const ok = await verifyAdminPin(pin?.trim() ?? "", target.pinHash);
+    if (!ok) {
+      return {
+        success: false,
+        error: "PIN incorreto.",
+        code: "PIN_REQUIRED",
+      };
+    }
+  }
+
+  const cookieStore = await cookies();
+  setActiveCookie(cookieStore, target.id);
+
+  revalidatePath("/dashboard", "layout");
+  return {
+    success: true,
+    data: {
+      id: target.id,
+      name: target.name,
+      color: target.color,
+      role: target.role,
+      isOwner: target.isOwner,
+      hasPin: target.role === "ADMIN" && Boolean(target.pinHash),
+    },
+  };
+}
+
+const setPinSchema = z.object({
+  intraUserId: z.string().min(1),
+  pin: z.string().trim(),
+  confirmPin: z.string().trim(),
+  /** Se true, ativa o perfil após definir o PIN (fluxo do gate). */
+  activate: z.boolean().optional(),
+});
+
+/**
+ * Define o PIN de um perfil ADMIN (primeira configuração ou redefinição por outro ADMIN).
+ * Conta autenticada do tenant; rate-limited.
+ */
+export async function setAdminIntraUserPin(
+  input: z.infer<typeof setPinSchema>,
+): Promise<IntraUserActionResult<ActiveIntraUser>> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+  if (!ctx.isClinica) {
+    return { success: false, error: "PIN disponível apenas em planos de equipe." };
+  }
+
+  const parsed = setPinSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+
+  const { intraUserId, pin, confirmPin, activate } = parsed.data;
+  if (pin !== confirmPin) {
+    return { success: false, error: "Os PINs não coincidem." };
+  }
+  if (!isValidAdminPinFormat(pin)) {
+    return { success: false, error: adminPinFormatError() };
+  }
+
+  const target = await prisma.intraUser.findFirst({
+    where: { id: intraUserId, userId: ctx.tenantId },
+  });
+  if (!target) return { success: false, error: "Perfil não encontrado." };
+  if (target.role !== "ADMIN") {
+    return { success: false, error: "Apenas perfis administrador usam PIN." };
+  }
+
+  // Já tem PIN: só o próprio ADMIN ativo (com sessão) ou outro ADMIN ativo pode redefinir
+  // (neste endpoint sem currentPin — use changeAdminIntraUserPin). Setup inicial é livre
+  // na conta compartilhada (primeiro a configurar define o PIN).
+  if (target.pinHash) {
+    if (ctx.activeIntraUser?.role !== "ADMIN") {
+      return {
+        success: false,
+        error: "Para alterar o PIN, entre como administrador e use a troca de PIN.",
+      };
+    }
+  }
+
+  const rl = await enforceRateLimit(
+    `intra-pin-set:${ctx.tenantId}:${target.id}`,
+    INTRA_USER_PIN_RATE_LIMIT,
+  );
+  if (!rl.allowed) {
+    return {
+      success: false,
+      error: `Muitas tentativas. Aguarde ${rl.resetIn}s e tente novamente.`,
+    };
+  }
+
+  const pinHash = await hashAdminPin(pin);
+  await prisma.intraUser.update({
+    where: { id: target.id },
+    data: { pinHash, pinUpdatedAt: new Date() },
+  });
+
+  if (activate) {
+    const cookieStore = await cookies();
+    setActiveCookie(cookieStore, target.id);
+    revalidatePath("/dashboard", "layout");
+  } else {
+    revalidatePath("/dashboard/perfil");
+  }
+
+  return {
+    success: true,
+    data: {
+      id: target.id,
+      name: target.name,
+      color: target.color,
+      role: target.role,
+      isOwner: target.isOwner,
+      hasPin: true,
+    },
+  };
+}
+
+const changePinSchema = z.object({
+  currentPin: z.string().trim(),
+  newPin: z.string().trim(),
+  confirmPin: z.string().trim(),
+});
+
+/** Troca o PIN do perfil ADMIN ativo (exige PIN atual). */
+export async function changeAdminIntraUserPin(
+  input: z.infer<typeof changePinSchema>,
+): Promise<IntraUserActionResult> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+  if (!ctx.activeIntraUser || ctx.activeIntraUser.role !== "ADMIN") {
+    return { success: false, error: "Entre como administrador para alterar o PIN." };
+  }
+
+  const parsed = changePinSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+  if (parsed.data.newPin !== parsed.data.confirmPin) {
+    return { success: false, error: "Os PINs novos não coincidem." };
+  }
+  if (!isValidAdminPinFormat(parsed.data.newPin)) {
+    return { success: false, error: adminPinFormatError() };
+  }
+
+  const target = await prisma.intraUser.findFirst({
+    where: { id: ctx.activeIntraUser.id, userId: ctx.tenantId },
+    select: { id: true, pinHash: true, role: true },
+  });
+  if (!target || target.role !== "ADMIN") {
+    return { success: false, error: "Perfil não encontrado." };
+  }
+  if (!target.pinHash) {
+    return {
+      success: false,
+      error: "Este perfil ainda não tem PIN. Use a definição inicial de PIN.",
+      code: "PIN_SETUP_REQUIRED",
+    };
+  }
+
+  const rl = await enforceRateLimit(
+    `intra-pin:${ctx.tenantId}:${target.id}`,
+    INTRA_USER_PIN_RATE_LIMIT,
+  );
+  if (!rl.allowed) {
+    return {
+      success: false,
+      error: `Muitas tentativas. Aguarde ${rl.resetIn}s e tente novamente.`,
+    };
+  }
+
+  const ok = await verifyAdminPin(parsed.data.currentPin, target.pinHash);
+  if (!ok) {
+    return { success: false, error: "PIN atual incorreto.", code: "PIN_REQUIRED" };
+  }
+
+  const pinHash = await hashAdminPin(parsed.data.newPin);
+  await prisma.intraUser.update({
+    where: { id: target.id },
+    data: { pinHash, pinUpdatedAt: new Date() },
+  });
+
+  revalidatePath("/dashboard/perfil");
+  return { success: true };
+}

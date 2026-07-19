@@ -1,11 +1,12 @@
 ---
 name: evolution-professional-action-items
 description: >-
-  Define Professional Action Items extraídos de evoluções clínicas (áudio, anexos,
-  texto). Usar ao editar prompts do Gemini em src/app/actions/ai.ts, fluxos de
-  nova evolução, patientHandout vs professionalActions, ou ao rever
-  src/lib/evolution-artifacts.ts. Gatilhos: action items, pontos de ação, checklist
-  profissional, extrair tarefas da conduta, handout paciente, artefactos evolução.
+  Define Professional Action Items, patientHandout e medicationsAndSupplements
+  extraídos de evoluções clínicas (áudio, anexos, texto). Usar ao editar prompts
+  do Gemini em src/app/actions/ai.ts, fluxos de nova evolução, Continuar da última
+  / copyLast, ou ao rever src/lib/evolution-artifacts.ts e evolution-copy-draft.ts.
+  Gatilhos: action items, pontos de ação, checklist profissional, handout paciente,
+  medicamentos, suplementos, artefactos evolução, continuar da última.
 ---
 
 # Professional Action Items (evolução)
@@ -76,15 +77,43 @@ Assim a Skill guia desenvolvedores e agentes no Cursor; o texto em `ai.ts` é o 
 
 Se a UI chamar revisão e **não** aplicar `applyEvolutionArtifactsFromApi` / equivalente no cliente, os artefactos voltam da API mas não aparecem na revisão.
 
+### Continuar da última (obrigatório)
+
+O botão **«Continuar da última»** (`?patientId=…&copyLast=1`) e o painel **Usar como base** devem transportar **todo** o rascunho da última evolução para a página de edição:
+
+| Campo | Origem | Destino na Nova Evolução |
+|-------|--------|--------------------------|
+| `content` | `Evolution.content` | Transcrição / texto editável |
+| `professionalActions` | JSON da evolução | `reviewProfessionalActions` + `evolutionExtrasRef` (Pontos de Ação) |
+| `patientHandout` | JSON da evolução | `reviewPatientHandout` + `evolutionExtrasRef` (Orientações) |
+| `medicationsAndSupplements` | JSON da evolução | `reviewMedicationsAndSupplements` + `evolutionExtrasRef` (Medicamentos) |
+| `clinicalMeta` | JSON da evolução | `evolutionExtrasRef.clinicalMeta` |
+
+**Ficheiros:** [`evolution-copy-draft.ts`](../../../src/lib/evolution-copy-draft.ts), [`evolution-copy.ts`](../../../src/server/services/evolution-copy.ts), [`getLastEvolutionCopyDraft`](../../../src/app/actions/patient.ts), [`CopyLastEvolutionPanel`](../../../src/components/dashboard/CopyLastEvolutionPanel.tsx), aplicação em [`new-evolution/page.tsx`](../../../src/app/dashboard/new-evolution/page.tsx).
+
+**PDF:** Orientações e Pontos de Ação **não** entram no documento PDF — vivem na página de edição e na ficha do paciente (`PatientEvolutionArtifacts`). **Medicamentos & Suplementos** entram no PDF como secção destacada (como Exames Complementares), via `formatMedicationsAndSupplementsForDocument` em `generate.ts` / `evolution-pdf.ts`, e também são anexados a `Evolution.content` no save.
+
+### Medicamentos & Suplementos
+
+Garimpar nomes, dose, frequência, via, efeitos, interações e notas a partir de áudio, anexos e texto. Contrato LLM:
+
+- `hasMedicationsAndSupplements`, `medicationsAndSupplements[]`, `medicationsAndSupplementsSummary`
+- Persistência: `Evolution.medicationsAndSupplements` (JSON `v: 1`)
+- UI: secção no `EvolutionArtifactsReviewEditor` + card na ficha (`PatientEvolutionArtifacts`)
+- **Não** confundir com `patientHandout` (adesão genérica sem nome) nem `professionalActions` (tarefa “prescrever X” sem o fármaco já citado)
+
+Ao alterar o shape do draft ou a aplicação no cliente, atualizar este bloco e os testes em `evolution-copy-draft.test.ts`.
+
 ## Checklist ao alterar esta feature
 
 1. **Limites Zod** em [`src/lib/evolution-artifacts.ts`](../../../src/lib/evolution-artifacts.ts):
    - `professionalActionsStoredSchema`: `items: z.array(...).max(20)` — teto absoluto de itens por evolução.
    - `professionalActionItemSchema`: `type` até **80** chars, `rationale` até **2000**, `dueHint` até **200**, `priority` opcional.
    - `patientHandoutStoredSchema`: até **30** bullets de até **2000** chars (não confundir com action items).
+   - `medicationsAndSupplementsStoredSchema`: até **30** itens; `name` até **300**, `effects`/`interactions`/`notes` até **2000**.
    Mudou o teto no prompt? Mudar aqui também.
 2. **Tipos válidos** do campo `type` (atualmente `schedule_exam | message | spreadsheet | referral | nutrition_plan | custom`) — se adicionar/remover, conferir UI (ícones/labels) e qualquer agrupamento por tipo em relatórios futuros.
-3. **UI de revisão** — `reviewProfessionalActions` em [`src/app/dashboard/new-evolution/page.tsx`](../../../src/app/dashboard/new-evolution/page.tsx) controla a edição manual antes de salvar. Mexer no shape do item exige ajustar essa tela e a chave `EVOLUTION_ARTIFACTS_VERSION`.
-4. **Versão dos artefactos** — `EVOLUTION_ARTIFACTS_VERSION` é a chave `v` no JSON persistido (`Evolution.professionalActions` e `Evolution.patientHandout`); bumping requer migração ou `parseAndSanitizeEvolutionArtifacts` retro-compatível.
-5. **Sanitização de saída** — `sanitizeActionItem` corta espaços, remove `label` vazio e aplica truncamento; novas chaves no item devem passar por sanitização equivalente.
-6. **Cross-skills** — separação `professionalActions` vs `patientHandout` é citada também em [`evolution-clinical-case-highlights`](../evolution-clinical-case-highlights/SKILL.md) ("o que NÃO entra"). Mudar a fronteira exige sincronizar lá.
+3. **UI de revisão** — `reviewProfessionalActions` / `reviewMedicationsAndSupplements` em [`src/app/dashboard/new-evolution/page.tsx`](../../../src/app/dashboard/new-evolution/page.tsx) controlam a edição manual antes de salvar. Mexer no shape do item exige ajustar essa tela e a chave `EVOLUTION_ARTIFACTS_VERSION`.
+4. **Versão dos artefactos** — `EVOLUTION_ARTIFACTS_VERSION` é a chave `v` no JSON persistido (`Evolution.professionalActions`, `Evolution.patientHandout`, `Evolution.medicationsAndSupplements`); bumping requer migração ou `parseAndSanitizeEvolutionArtifacts` retro-compatível.
+5. **Sanitização de saída** — `sanitizeActionItem` / `sanitizeMedicationItem` cortam espaços, removem campos vazios e aplicam truncamento; novas chaves no item devem passar por sanitização equivalente.
+6. **Cross-skills** — separação `professionalActions` vs `patientHandout` vs `medicationsAndSupplements` é citada também em [`evolution-clinical-case-highlights`](../evolution-clinical-case-highlights/SKILL.md) ("o que NÃO entra"). Mudar a fronteira exige sincronizar lá.

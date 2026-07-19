@@ -46,6 +46,7 @@ export function appointmentToCalendarEvent(
     end: luxonToZonedDateTime(end, timeZone),
     calendarId: "appointment",
     _patientAgendaColor: appointment.patientAgendaColor,
+    _professionalColor: appointment.professionalColor ?? undefined,
     _status: appointment.status,
     _confirmationStatus: appointment.confirmationStatus,
   };

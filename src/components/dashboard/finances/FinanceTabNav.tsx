@@ -6,22 +6,29 @@ import { FINANCE_TABS, type FinanceTabId } from "./finance-tab-types";
 export function FinanceTabNav({
   active,
   onChange,
+  allowed,
 }: {
   active: FinanceTabId;
   onChange: (tab: FinanceTabId) => void;
+  /** Restringe as abas visíveis (RBAC: MEMBER da clínica vê só Catálogo e Registrar). */
+  allowed?: readonly FinanceTabId[];
 }) {
+  const tabs = allowed ? FINANCE_TABS.filter((t) => allowed.includes(t.id)) : FINANCE_TABS;
   return (
     <nav
       className="mb-6 flex gap-1 overflow-x-auto rounded-xl border border-border bg-white p-1 shadow-sm dark:border-border dark:bg-card [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       aria-label="Secções do consultório financeiro"
     >
-      {FINANCE_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <button
           key={tab.id}
           type="button"
           role="tab"
           aria-selected={active === tab.id}
-          onClick={() => onChange(tab.id)}
+          onClick={() => {
+            if (allowed && !allowed.includes(tab.id)) return;
+            onChange(tab.id);
+          }}
           className={cn(
             "min-w-[5.5rem] shrink-0 rounded-lg px-3 py-2.5 text-sm font-medium transition sm:px-4",
             active === tab.id

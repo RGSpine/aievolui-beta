@@ -17,17 +17,24 @@ export function PlanAccessGateClient({ gate }: Props) {
   const redirected = useRef(false);
 
   useEffect(() => {
-    if (redirected.current) return;
-
     const onPlanos = pathname === PLANOS_PATH || pathname.startsWith(`${PLANOS_PATH}/`);
 
-    if (gate.needsBasicoCheckout && !onPlanos) {
-      redirected.current = true;
-      router.replace(`${PLANOS_PATH}?checkout=basico`);
+    // Em /planos: libera o ref para poder re-bloquear se o user sair sem assinar
+    if (onPlanos) {
+      redirected.current = false;
       return;
     }
 
-    if (gate.legacyGraceExpired && !onPlanos) {
+    if (redirected.current) return;
+
+    // Sem assinatura obrigatória: leva à escolha de plano (não força checkout do Básico)
+    if (gate.needsBasicoCheckout) {
+      redirected.current = true;
+      router.replace(PLANOS_PATH);
+      return;
+    }
+
+    if (gate.legacyGraceExpired) {
       redirected.current = true;
       router.replace(`${PLANOS_PATH}?legacy=expired`);
     }

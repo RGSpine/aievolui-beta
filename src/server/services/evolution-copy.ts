@@ -5,10 +5,15 @@ import {
   evolutionRowToCopyDraft,
   type EvolutionCopyDraft,
 } from "@/lib/evolution-copy-draft";
+import {
+  buildPatientScopeWhere,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
 
 export async function getLastEvolutionCopyDraftForUser(
   userId: string,
   patientId: string,
+  activeIntraUser: ActiveIntraUser | null = null,
 ): Promise<
   { ok: true; data: EvolutionCopyDraft | null } | { ok: false; error: string }
 > {
@@ -17,8 +22,12 @@ export async function getLastEvolutionCopyDraftForUser(
     return { ok: false, error: "Paciente inválido." };
   }
 
+  const scopeWhere = buildPatientScopeWhere({
+    tenantId: userId,
+    activeIntraUser,
+  });
   const owned = await prisma.patient.findFirst({
-    where: { id: parsed.data, userId, ...clinicalPatientWhere },
+    where: { ...scopeWhere, id: parsed.data, ...clinicalPatientWhere },
     select: { id: true },
   });
   if (!owned) {
@@ -31,7 +40,15 @@ export async function getLastEvolutionCopyDraftForUser(
       patient: { userId },
     },
     orderBy: { date: "desc" },
-    select: { id: true, date: true, content: true },
+    select: {
+      id: true,
+      date: true,
+      content: true,
+      professionalActions: true,
+      patientHandout: true,
+      medicationsAndSupplements: true,
+      clinicalMeta: true,
+    },
   });
 
   return { ok: true, data: row ? evolutionRowToCopyDraft(row) : null };

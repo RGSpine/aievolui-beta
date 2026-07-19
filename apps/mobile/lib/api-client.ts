@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "@/lib/config";
 import { getAccessToken } from "@/lib/auth";
 import { getDeviceIdHeader } from "@/lib/access-session";
+import { getIntraUserHeaders } from "@/lib/intra-user-session";
 
 type ApiSuccess<T> = {
   ok: true;
@@ -63,6 +64,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   const deviceHeaders = await getDeviceIdHeader().catch(() => ({}));
+  const intraHeaders = await getIntraUserHeaders().catch(() => ({}));
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -70,6 +72,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
       ...deviceHeaders,
+      ...intraHeaders,
       ...(init?.headers ?? {}),
     },
   });
@@ -84,6 +87,7 @@ async function apiFetchMultipart<T>(path: string, formData: FormData): Promise<T
   }
 
   const deviceHeaders = await getDeviceIdHeader().catch(() => ({}));
+  const intraHeaders = await getIntraUserHeaders().catch(() => ({}));
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
@@ -91,6 +95,7 @@ async function apiFetchMultipart<T>(path: string, formData: FormData): Promise<T
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
       ...deviceHeaders,
+      ...intraHeaders,
     },
     body: formData,
   });
@@ -127,6 +132,18 @@ export type MeProfile = {
     managedOnWeb: true;
     subscriptionUrl: string;
     hasActiveSubscription: boolean;
+  };
+  team?: {
+    supported: boolean;
+    requiresSelection: boolean;
+    profiles: Array<{
+      id: string;
+      name: string;
+      color: string;
+      role: "ADMIN" | "MEMBER";
+      isOwner: boolean;
+      hasPin: boolean;
+    }>;
   };
 };
 
@@ -412,6 +429,10 @@ export type EvolutionCopyDraft = {
   dateLabel: string;
   preview: string;
   content: string;
+  professionalActions?: { v: 1; items: unknown[] };
+  patientHandout?: { v: 1; bullets: string[]; summary?: string };
+  medicationsAndSupplements?: { v: 1; items: unknown[]; summary?: string };
+  clinicalMeta?: Record<string, string | undefined>;
 };
 
 export type AppointmentEvolutionBootstrap = {
@@ -471,6 +492,7 @@ export async function saveEvolutionReview(body: {
   clinicalMeta?: Record<string, string | undefined>;
   professionalActions?: { v: 1; items: unknown[] };
   patientHandout?: { v: 1; bullets: string[]; summary?: string };
+  medicationsAndSupplements?: { v: 1; items: unknown[]; summary?: string };
 }): Promise<SaveEvolutionResponse> {
   return apiFetch<SaveEvolutionResponse>("/evolution/save", {
     method: "POST",

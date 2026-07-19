@@ -16,6 +16,8 @@ import {
 import { extractSchedulingIntent } from "@/lib/scheduling-ai-extract";
 import { bookAppointmentsFromItems } from "@/lib/scheduling-booking";
 import { canUseAgendaIntake } from "@/lib/plan-limits";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
+import { scopedPatientWhereOrEmpty } from "@/lib/intra-user/patient-scope";
 
 export const maxDuration = 300;
 
@@ -112,7 +114,10 @@ export async function POST(request: NextRequest) {
     }
 
     const patients = await prisma.patient.findMany({
-      where: { userId: dbUser.id, ...clinicalPatientWhere },
+      where: {
+        ...scopedPatientWhereOrEmpty(dbUser.id, await getPatientAccessScope()),
+        ...clinicalPatientWhere,
+      },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     });

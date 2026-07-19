@@ -5,6 +5,7 @@ import {
   generateClinicalDocumentForUser,
 } from "@/server/services/clinical-documents";
 import { DOCUMENT_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 export const maxDuration = 120;
 
@@ -17,6 +18,15 @@ export async function POST(request: NextRequest) {
   );
   if (!auth.ok) return auth.response;
 
+  const intra = await requireApiV1IntraUser(
+    request,
+    auth.ctx.dbUser.id,
+    auth.ctx.dbUser.plan,
+  );
+  if (!intra.ok) {
+    return apiV1Error("PROFILE_REQUIRED", intra.error, 403);
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -27,6 +37,7 @@ export async function POST(request: NextRequest) {
   const result = await generateClinicalDocumentForUser(
     buildDocumentsUserContext(auth.ctx),
     body,
+    { activeIntraUser: intra.activeIntraUser },
   );
 
   if (!result.success) {

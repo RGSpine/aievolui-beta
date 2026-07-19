@@ -85,7 +85,10 @@ export async function GET(request: NextRequest) {
       recommendations: result.data,
     });
   } catch (error) {
-    logger.error("[clinical-chat/recommendations]", error);
+    logger.error("[clinical-chat/recommendations]", {
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
     return NextResponse.json(
       { success: false, error: "Erro ao carregar indicações." },
       { status: 500 },

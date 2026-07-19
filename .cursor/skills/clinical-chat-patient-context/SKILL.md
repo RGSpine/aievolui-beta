@@ -86,6 +86,7 @@ Montado em [`build-patient-context.ts`](../../../src/lib/clinical-chat/build-pat
 | Tópicos do caso | `Patient.clinicalCaseHighlights` | Bullets «Tópicos do caso» |
 | Métricas | `PatientMetric` (24 mais recentes) | «Métricas clínicas (Evolução Visual)» |
 | Exames anexados | `PatientExam` (12 mais recentes) | «Pasta Exames/Documentos» — usa `aiSummary` quando existir |
+| Medicamentos/suplementos | `Evolution.medicationsAndSupplements` (15 evoluções recentes) | «Medicamentos e suplementos mencionados» — JSON estruturado extraído da evolução |
 | Evoluções | `Evolution.content` (15 mais recentes) | «Evoluções recentes» — inclui texto de exames embutido em `saveEvolution` (`examsAnalysis`) |
 | Conversa | `PatientChatMessage` (12 últimas) | «Histórico desta conversa» |
 

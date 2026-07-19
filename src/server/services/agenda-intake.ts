@@ -13,6 +13,12 @@ import { extractSchedulingIntent } from "@/lib/scheduling-ai-extract";
 import { bookAppointmentsFromItems } from "@/lib/scheduling-booking";
 import { canUseAgendaIntake } from "@/lib/plan-limits";
 import type { DocumentsUserContext } from "@/server/services/clinical-documents";
+import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
+import {
+  scopedPatientWhereOrEmpty,
+  type ActiveIntraUser,
+  buildPatientScopeWhere,
+} from "@/lib/intra-user/patient-scope";
 
 const IntakeFormSchema = z.object({
   mode: z.enum(["audio", "image"]),
@@ -41,6 +47,7 @@ export type AgendaIntakeResult =
 export async function processAgendaIntakeForUser(
   user: AgendaIntakeUser,
   formData: FormData,
+  options?: { activeIntraUser?: ActiveIntraUser | null },
 ): Promise<AgendaIntakeResult> {
   if (!canUseAgendaIntake(user.plan, user.email, user.isInfluencer)) {
     return {
@@ -103,8 +110,16 @@ export async function processAgendaIntakeForUser(
     images.push({ base64: buf.toString("base64"), mimeType: mime });
   }
 
+  const patientScopeWhere =
+    options?.activeIntraUser !== undefined
+      ? buildPatientScopeWhere({
+          tenantId: user.id,
+          activeIntraUser: options.activeIntraUser,
+        })
+      : scopedPatientWhereOrEmpty(user.id, await getPatientAccessScope());
+
   const patients = await prisma.patient.findMany({
-    where: { userId: user.id, ...clinicalPatientWhere },
+    where: { ...patientScopeWhere, ...clinicalPatientWhere },
     orderBy: { name: "asc" },
     select: { id: true, name: true },
   });

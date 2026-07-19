@@ -63,7 +63,7 @@ export async function uploadWavToDirectStorage(
   const put = await fetch(signed.data.signedUrl, {
     method: "PUT",
     headers: { "Content-Type": signed.data.contentType },
-    body: wav,
+    body: new Uint8Array(wav),
   });
   if (!put.ok) {
     throw new Error(`PUT Storage falhou: HTTP ${put.status}`);

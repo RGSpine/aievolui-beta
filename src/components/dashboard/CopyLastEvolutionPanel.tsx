@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getLastEvolutionCopyDraft } from "@/app/actions/patient";
 import type { EvolutionCopyDraft } from "@/lib/evolution-copy-draft";
+import { ensureEvolutionCopyDraftArtifacts } from "@/lib/evolution-copy-draft";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -13,7 +14,8 @@ type Props = {
   /** Quando true (ex.: ?copyLast=1), aplica o rascunho assim que carregar. */
   autoApply?: boolean;
   hasExistingText: boolean;
-  onApply: (content: string) => void;
+  /** Aplica texto + Pontos de Ação + Orientações (+ clinicalMeta) na página de edição. */
+  onApply: (draft: EvolutionCopyDraft) => void;
   className?: string;
 };
 
@@ -55,17 +57,19 @@ export function CopyLastEvolutionPanel({
   }, [loadDraft]);
 
   const applyDraft = useCallback(
-    (content: string, silent = false) => {
+    (next: EvolutionCopyDraft, silent = false) => {
       if (hasExistingText && !silent) {
         const ok = window.confirm(
-          "Substituir o texto atual pelo conteúdo da última evolução? Você poderá gravar áudio em seguida para a IA mesclar as alterações.",
+          "Substituir o texto atual e as orientações / pontos de ação pela última evolução? Você poderá gravar áudio em seguida para a IA mesclar as alterações.",
         );
         if (!ok) return;
       }
-      onApply(content);
+      onApply(next);
       setApplied(true);
       if (!silent) {
-        toast.success("Última evolução carregada como base — grave ou edite o que mudou hoje.");
+        toast.success(
+          "Última evolução carregada como base (texto, orientações e pontos de ação).",
+        );
       }
     },
     [hasExistingText, onApply],
@@ -73,9 +77,9 @@ export function CopyLastEvolutionPanel({
 
   useEffect(() => {
     if (!autoApply || autoApplied || !draft || applied) return;
-    applyDraft(draft.content, true);
+    applyDraft(draft, true);
     setAutoApplied(true);
-    toast.success("Última evolução carregada como base.");
+    toast.success("Última evolução carregada como base (texto, orientações e pontos de ação).");
   }, [autoApply, autoApplied, draft, applied, applyDraft]);
 
   if (!patientId || loading) {
@@ -95,6 +99,18 @@ export function CopyLastEvolutionPanel({
 
   if (!draft) return null;
 
+  const artifactHint = (() => {
+    const { professionalActions, patientHandout, medicationsAndSupplements } =
+      ensureEvolutionCopyDraftArtifacts(draft);
+    return professionalActions.items.length > 0 ||
+      patientHandout.bullets.length > 0 ||
+      Boolean(patientHandout.summary?.trim()) ||
+      medicationsAndSupplements.items.length > 0 ||
+      Boolean(medicationsAndSupplements.summary?.trim())
+      ? " Inclui orientações, pontos de ação e/ou medicamentos da última evolução."
+      : "";
+  })();
+
   return (
     <div
       className={cn(
@@ -111,7 +127,8 @@ export function CopyLastEvolutionPanel({
             {draft.preview}
           </p>
           <p className="mt-2 text-xs text-primary/70">
-            Use como base e grave áudio ou edite manualmente; a IA pode mesclar o que mudou hoje.
+            Use como base e grave áudio ou edite manualmente; a IA pode mesclar o que mudou
+            hoje.{artifactHint}
           </p>
         </div>
         <Button
@@ -120,7 +137,7 @@ export function CopyLastEvolutionPanel({
           size="sm"
           className="shrink-0 border-primary/30 bg-card/90 text-primary hover:bg-card dark:border-primary/40"
           disabled={applied && autoApply}
-          onClick={() => applyDraft(draft.content)}
+          onClick={() => applyDraft(draft)}
         >
           <Copy className="mr-2 h-4 w-4" aria-hidden />
           {applied ? "Base carregada" : "Usar como base"}
