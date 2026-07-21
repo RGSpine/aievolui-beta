@@ -1,0 +1,41 @@
+"use client";
+
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
+
+const PLANOS_PATH = "/dashboard/planos";
+
+type Props = {
+  children: React.ReactNode;
+};
+
+/**
+ * Barreira client-side: com checkout pendente, só /dashboard/planos renderiza o produto.
+ * Complementa o redirect do layout (que depende de x-pathname no server).
+ */
+export function PendingCheckoutGate({ children }: Props) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const onPlanos =
+    pathname === PLANOS_PATH || Boolean(pathname?.startsWith(`${PLANOS_PATH}/`));
+
+  useEffect(() => {
+    if (!onPlanos) {
+      router.replace(`${PLANOS_PATH}?from=signup`);
+    }
+  }, [onPlanos, router]);
+
+  if (!onPlanos) {
+    return (
+      <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 px-4">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        <p className="text-center text-sm text-muted-foreground">
+          Escolha um plano e conclua o pagamento para acessar o sistema.
+        </p>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}

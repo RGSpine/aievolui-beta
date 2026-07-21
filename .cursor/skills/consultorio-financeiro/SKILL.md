@@ -16,7 +16,7 @@ description: >-
 
 ## Objetivo
 
-Documentar a feature **Consultório Financeiro** com o **Agente Financeiro**: como uma fala/texto/foto vira um lançamento confirmado, como gastos fixos viram lançamentos reais por período e como o relatório calcula **bruto → despesas (fixas + variáveis) → líquido** em dia/semana/mês/trimestre/semestre/ano. Acessível em `/dashboard/finances`.
+Documentar a feature **Consultório Financeiro** com o **Agente Financeiro**: como uma fala/texto/foto vira um lançamento confirmado, como gastos fixos viram lançamentos reais por período e como o relatório calcula **bruto → despesas (fixas + variáveis) → líquido** em dia/semana/mês/trimestre/semestre/ano. Acessível em `/dashboard/finances` — **apenas plano Premium, Consultório ou Clínica** (`canUseOfficeFinance`).
 
 ## Princípio inegociável
 
@@ -182,9 +182,11 @@ Revise sempre antes de «Adicionar ao catálogo».
 ## Segurança (alinhado a `security-gold-standard`)
 
 - Tudo via Server Actions/route autenticadas + **Zod** + `sanitizeText`; nunca Supabase REST no cliente.
+- **Plano:** `canUseOfficeFinance` (Premium+) em `getFinanceAccess`, `clinic-finances.ts`, fiscal-* e rotas `/api/finance-agent` + `/api/office-finance/*` — ver skill [`plan-access-gates`](../plan-access-gates/SKILL.md).
+- UI: `PremiumFeatureUpsellScreen` na página; menu ☰ oculta `/dashboard/finances` quando bloqueado.
 - `RecurringExpense` tem **RLS deny-by-default** (migration), como as demais tabelas financeiras.
 - `/api/finance-agent` está em `SENSITIVE_API_PREFIXES` (`proxy.ts`) e usa `AI_GENERATION_RATE_LIMIT`.
-- Anexos (foto/PDF) só STARTER+ (`officeFinanceAllowsImageUpload`); FREE = texto/áudio.
+- Anexos (foto/PDF) no extrator: Profissional+ **quando** o usuário já tem Premium+ (módulo liberado).
 
 ## Checklist ao alterar esta feature
 
@@ -197,6 +199,7 @@ Revise sempre antes de «Adicionar ao catálogo».
 
 ## Skills relacionadas
 
+- Matriz de planos e bloqueios: [`plan-access-gates`](../plan-access-gates/SKILL.md)
 - Áudio assíncrono e MediaRecorder: [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md)
 - Hub paciente (agenda ↔ evolução ↔ chat): [`patient-cross-feature-hub`](../patient-cross-feature-hub/SKILL.md)
 - Consumo de sessões de pacote (agenda/evolução): mesma página, ver `src/lib/finance/reconcile-session.ts`.

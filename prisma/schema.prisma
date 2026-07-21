@@ -255,10 +255,17 @@ model User {
   stripeSubscriptionId  String?   @unique @map("stripe_subscription_id")
   stripePriceId         String?   @map("stripe_price_id")
   currentPeriodEnd      DateTime? @map("current_period_end")
-  plan                  String    @default("BASICO") // "BASICO", "PROFISSIONAL", "PREMIUM", "CONSULTORIO", "CLINICA"
+  /**
+   * Plano comercial ativo. Novos cadastros usam "PENDING" até concluir o Stripe Checkout.
+   * Valores: PENDING | BASICO | PROFISSIONAL | PREMIUM | CONSULTORIO | CLINICA
+   */
+  plan                  String    @default("PENDING")
   planInterval          String?   @map("plan_interval") // "MONTHLY" ou "ANNUAL"
-  /** Novos cadastros pós-Fase 2: exige checkout do plano Básico (trial Stripe). */
-  basicoCheckoutRequired Boolean  @default(false) @map("basico_checkout_required")
+  /**
+   * Novos cadastros: exige escolha de plano + checkout Stripe antes de liberar o produto.
+   * Default true — qualquer create que esquecer o flag permanece bloqueado.
+   */
+  basicoCheckoutRequired Boolean  @default(true) @map("basico_checkout_required")
   /** E-mail de aviso de fim do gratuito legado enviado. */
   legacyFreeSunsetNoticeSentAt DateTime? @map("legacy_free_sunset_notice_sent_at")
   /** Fim do período de graça de 7 dias (base legada sem assinatura). */

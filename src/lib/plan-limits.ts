@@ -3,6 +3,7 @@
  * Usado para validar criação de evoluções, pacientes e uso de áudio/imagens.
  */
 
+import { PENDING_CHECKOUT_LIMITS, isPendingCheckoutPlan } from "@/lib/basico-plan";
 import { normalizePlanTier } from "@/lib/plan-tier";
 
 export type PlanType = "BASICO" | "PROFISSIONAL" | "PREMIUM";
@@ -101,12 +102,14 @@ const ADMIN_LIMITS: PlanLimits = {
 
 /**
  * Plano armazenado + flag influenciador → tier usado em limites (PRO sem Stripe).
+ * PENDING (pré-pagamento) NÃO é Básico — feature flags devem negar acesso.
  */
 export function effectivePlanForFeatures(
   storedPlan: string | null | undefined,
   isInfluencer: boolean,
 ): PlanType {
   if (isInfluencer) return "PREMIUM";
+  if (isPendingCheckoutPlan(storedPlan)) return "BASICO"; // só para tipagem; gates checam PENDING à parte
   const tier = normalizePlanTier(storedPlan);
   if (tier === "CONSULTORIO" || tier === "CLINICA") return "PREMIUM";
   if (tier === "PROFISSIONAL") return "PROFISSIONAL";
@@ -125,6 +128,11 @@ export function getPlanLimits(
   isInfluencer?: boolean
 ): PlanLimits {
   if (isPlatformOwnerEmail(email)) return { ...ADMIN_LIMITS };
+  if (isInfluencer) return { ...LIMITS.PREMIUM };
+  // Cadastro sem checkout: zero acesso (não herdar limites do Básico legado).
+  if (isPendingCheckoutPlan(userPlan)) {
+    return { ...PENDING_CHECKOUT_LIMITS };
+  }
   const plan = effectivePlanForFeatures(userPlan, !!isInfluencer);
   return { ...LIMITS[plan] };
 }
@@ -196,6 +204,8 @@ export function isProfissionalOrAbove(
 ): boolean {
   if (isPlatformOwnerEmail(email)) return true;
   if (isInfluencer) return true;
+  // Pré-pagamento: sem features pagas.
+  if (isPendingCheckoutPlan(userPlan)) return false;
   const tier = effectivePlanForFeatures(userPlan, !!isInfluencer);
   return tier === "PROFISSIONAL" || tier === "PREMIUM";
 }
@@ -210,6 +220,7 @@ function isPremiumFeatureTier(
 ): boolean {
   if (isPlatformOwnerEmail(email)) return true;
   if (isInfluencer) return true;
+  if (isPendingCheckoutPlan(userPlan)) return false;
   return effectivePlanForFeatures(userPlan, !!isInfluencer) === "PREMIUM";
 }
 
@@ -280,14 +291,25 @@ export function canUseVoiceAgenda(
 }
 
 /**
- * Agente financeiro (texto/áudio/comprovante com IA): apenas Premium.
+ * Módulo Consultório financeiro (/dashboard/finances): Premium, Consultório ou Clínica.
+ */
+export function canUseOfficeFinance(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean,
+): boolean {
+  return isPremiumFeatureTier(userPlan, email, isInfluencer);
+}
+
+/**
+ * Agente financeiro (texto/áudio/comprovante com IA): apenas Premium+.
  */
 export function canUseFinanceAssistant(
   userPlan: string | null | undefined,
   email?: string | null,
   isInfluencer?: boolean
 ): boolean {
-  return isPremiumFeatureTier(userPlan, email, isInfluencer);
+  return canUseOfficeFinance(userPlan, email, isInfluencer);
 }
 
 /**

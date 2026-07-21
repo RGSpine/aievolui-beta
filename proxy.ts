@@ -24,14 +24,20 @@ function isSensitivePath(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({
-    request,
-  });
-
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
-
   const pathname = request.nextUrl.pathname;
+
+  /** Sempre injeta x-pathname para o layout do dashboard (hard-block PENDING). */
+  function nextWithPath() {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-pathname", pathname);
+    return NextResponse.next({
+      request: { headers: requestHeaders },
+    });
+  }
+
+  let supabaseResponse = nextWithPath();
 
   if (!supabaseUrl || !supabaseAnonKey) {
     if (process.env.NODE_ENV === "production" && isSensitivePath(pathname)) {
@@ -67,7 +73,9 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/auth/') ||
     pathname === '/login' ||
     pathname === '/register' ||
-    pathname === '/register/complete';
+    pathname === '/register/complete' ||
+    pathname === '/reset-password' ||
+    pathname === '/forgot-password';
 
   if (!needsAuthCheck) {
     return supabaseResponse;
@@ -80,15 +88,10 @@ export async function proxy(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet) {
-          // Atualiza os cookies no request (para Server Components/Actions lerem)
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)
           );
-          // Recria a response com os headers atualizados do request
-          supabaseResponse = NextResponse.next({
-            request,
-          });
-          // Atualiza os cookies na response (para o browser receber)
+          supabaseResponse = nextWithPath();
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
           );
@@ -114,9 +117,24 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    const isAuthRoute = pathname === '/login' || pathname === '/register';
-    if (isAuthRoute && user && !error) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
+    // Autenticado em rotas de auth:
+    // - /register → planos (nunca hub livre; evita race do legado Free/Básico)
+    // - /login → dashboard (layout faz hard-block se checkout ainda pendente)
+    // - /register/complete → deixa passar (preencher perfil profissional)
+    // - /reset-password → deixa passar (sessão de recovery para trocar senha)
+    if (pathname === "/register/complete" && user && !error) {
+      return supabaseResponse;
+    }
+    if (pathname === "/reset-password" && user && !error) {
+      return supabaseResponse;
+    }
+    if (pathname === "/register" && user && !error) {
+      const planosUrl = new URL("/dashboard/planos", request.url);
+      planosUrl.searchParams.set("from", "signup");
+      return NextResponse.redirect(planosUrl);
+    }
+    if (pathname === "/login" && user && !error) {
+      return NextResponse.redirect(new URL("/dashboard", request.url));
     }
 
     if (process.env.NODE_ENV === 'production' && pathname.startsWith('/dashboard')) {

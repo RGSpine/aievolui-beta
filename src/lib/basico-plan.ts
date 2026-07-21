@@ -54,12 +54,42 @@ export function shouldShowLegacyFreeSunsetBanner(user: LegacyFreeMigrationUser):
   return user.legacyFreeSunsetEndsAt.getTime() > Date.now();
 }
 
+/** Cadastro ainda sem plano pago escolhido (não é Básico ativo). */
+export function isPendingCheckoutPlan(plan: string | null | undefined): boolean {
+  return (plan ?? "").trim().toUpperCase() === "PENDING";
+}
+
+/**
+ * Novo cadastro (ou churn) sem assinatura Stripe: bloqueia o produto até escolher
+ * plano e concluir o checkout. `plan=PENDING` também força o gate mesmo se o flag
+ * `basicoCheckoutRequired` estiver inconsistente.
+ */
 export function needsBasicoCheckout(user: {
   basicoCheckoutRequired: boolean;
   stripeSubscriptionId: string | null;
   isInfluencer: boolean;
+  plan?: string | null;
 }): boolean {
   if (user.isInfluencer) return false;
-  if (!user.basicoCheckoutRequired) return false;
-  return !user.stripeSubscriptionId;
+  if (user.stripeSubscriptionId) return false;
+  if (isPendingCheckoutPlan(user.plan)) return true;
+  return user.basicoCheckoutRequired;
 }
+
+/** Conta com login criado mas sem assinatura Stripe concluída. */
+export function isAwaitingPaidCheckout(user: {
+  basicoCheckoutRequired: boolean;
+  stripeSubscriptionId: string | null;
+  isInfluencer: boolean;
+  plan?: string | null;
+}): boolean {
+  return needsBasicoCheckout(user);
+}
+
+/** Limites zerados enquanto o checkout obrigatório não for concluído. */
+export const PENDING_CHECKOUT_LIMITS = {
+  maxEvolutions: 0,
+  maxPatients: 0,
+  maxAudioMinutes: 0,
+  canAnalyzeImages: false,
+} as const;

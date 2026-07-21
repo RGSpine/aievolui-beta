@@ -22,6 +22,7 @@ export type AuthenticatedContext = {
     | "plan"
     | "isInfluencer"
     | "stripeSubscriptionId"
+    | "basicoCheckoutRequired"
     | "currentPeriodEnd"
     | "profession"
     | "phone"
@@ -42,6 +43,7 @@ const dbUserSelect = {
   plan: true,
   isInfluencer: true,
   stripeSubscriptionId: true,
+  basicoCheckoutRequired: true,
   currentPeriodEnd: true,
   profession: true,
   phone: true,

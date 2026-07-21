@@ -4,10 +4,8 @@ import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { getCurrentPlan, type GetCurrentPlanResult } from "@/app/actions/billing";
-import { validateCouponForDisplay } from "@/app/actions/coupon";
-import { PlanCardActions } from "@/components/planos/PlanCardActions";
-import { PlanPriceDisplay } from "@/components/planos/PlanPriceDisplay";
 import { ManageMySubscriptionButton } from "@/components/planos/ManageMySubscriptionButton";
+import { PlanOfferCard } from "@/components/planos/PlanOfferCard";
 import { canUseCheckoutCoupon } from "@/lib/coupon-eligibility";
 import { getPlanLimits } from "@/lib/plan-limits";
 import {
@@ -28,7 +26,6 @@ import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
 import { PlanWhiteLabelHook } from "@/components/planos/PlanWhiteLabelHook";
 import { PlanPageHero } from "@/components/planos/PlanPageHero";
 import { PlanCurrentPlanBanner } from "@/components/planos/PlanCurrentPlanBanner";
-import { PlanPricingCard } from "@/components/planos/PlanPricingCard";
 import { Check, Loader2, Zap, Crown } from "lucide-react";
 
 function formatRenewalDate(date: Date | null | undefined): string {
@@ -58,76 +55,34 @@ function PlanosContent() {
   const searchParams = useSearchParams();
   const fromSignup = searchParams.get("from") === "signup";
   const legacyExpired = searchParams.get("legacy") === "expired";
+  const couponFromQuery = (searchParams.get("coupon") ?? "").trim().toUpperCase();
   const [result, setResult] = useState<GetCurrentPlanResult | null>(null);
   const [segment, setSegment] = useState<PlanSegment>("INDIVIDUAL");
   const [isAnnual, setIsAnnual] = useState(false);
-  const [couponCode, setCouponCode] = useState("");
-  const [couponErrorMessage, setCouponErrorMessage] = useState("");
-  const [couponDiscountPercent, setCouponDiscountPercent] = useState<number | null>(null);
-  const [couponValidating, setCouponValidating] = useState(false);
-
-  useEffect(() => {
-    const couponFromQuery = (searchParams.get("coupon") ?? "").trim().toUpperCase();
-    if (couponFromQuery) {
-      setCouponCode(couponFromQuery);
-      setCouponErrorMessage("");
-    }
-  }, [searchParams]);
 
   const plan: PlanTier = (result?.plan ?? "BASICO") as PlanTier;
-
-  const couponEligible = canUseCheckoutCoupon(plan, fromSignup);
-
-  useEffect(() => {
-    const normalized = couponCode.trim().toUpperCase();
-    if (!couponEligible || !normalized) {
-      setCouponDiscountPercent(null);
-      if (!couponEligible) setCouponErrorMessage("");
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      setCouponValidating(true);
-      void validateCouponForDisplay(normalized)
-        .then((result) => {
-          if (result.success) {
-            if (result.alreadyRedeemed) {
-              setCouponDiscountPercent(null);
-              setCouponErrorMessage("Você já usou seu cupom único.");
-              return;
-            }
-            setCouponDiscountPercent(result.percentOff);
-            setCouponErrorMessage("");
-            return;
-          }
-          setCouponDiscountPercent(null);
-          setCouponErrorMessage(result.error);
-        })
-        .catch(() => {
-          setCouponDiscountPercent(null);
-          setCouponErrorMessage("Não foi possível validar o cupom.");
-        })
-        .finally(() => setCouponValidating(false));
-    }, 400);
-
-    return () => clearTimeout(timer);
-  }, [couponCode, couponEligible]);
+  const needsCheckout = result?.needsCheckout === true || fromSignup;
+  const couponEligible = canUseCheckoutCoupon(plan, needsCheckout);
 
   useEffect(() => {
     getCurrentPlan()
       .then(setResult)
       .catch(() => setResult({ success: false, plan: "BASICO" }));
   }, []);
+
   const planInterval = result?.planInterval;
   const isInfluencer = result?.isInfluencer === true;
   const isOwnerLifetimePro = result?.isOwnerLifetimePro === true;
   const hasStripeSubscription = result?.hasStripeSubscription === true;
   const currentPeriodEnd = result?.currentPeriodEnd ?? null;
   const isLoading = result === null;
+
   useEffect(() => {
-    if (plan !== "BASICO") {
+    if (plan === "BASICO") return;
+    const id = window.setTimeout(() => {
       setSegment(planSegment(plan));
-    }
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [plan]);
 
   const isClinicaView = segment === "CLINICA";
@@ -143,6 +98,18 @@ function PlanosContent() {
     ? proClinicaPlanFeatures(getPlanLimits("PREMIUM"))
     : proPlanFeatures(getPlanLimits("PREMIUM"));
   const interval = isAnnual ? "ANNUAL" : "MONTHLY";
+
+  const sharedActions = {
+    currentPlan: plan,
+    fromSignup,
+    needsCheckout,
+    isInfluencer,
+    isOwnerLifetimePro,
+    hasStripeSubscription,
+    currentPeriodEnd,
+    interval,
+    couponEligible,
+  } as const;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -167,36 +134,31 @@ function PlanosContent() {
             {legacyExpired && (
               <Card className="mb-6 border-warning/40 bg-warning/10">
                 <CardContent className="py-4 text-sm text-foreground">
-                  <strong>Período gratuito encerrado.</strong> Assine o Plano Básico para continuar usando o AI.Evolui.
-                  Você ainda ganha 14 dias de teste ao cadastrar o cartão.
+                  <strong>Período gratuito encerrado.</strong> Assine o Plano Básico para continuar
+                  usando o AI.Evolui. Você ainda ganha 14 dias de teste ao cadastrar o cartão.
                 </CardContent>
               </Card>
             )}
 
-            {fromSignup && (
+            {(fromSignup || needsCheckout) && (
               <Card className="mb-6 bg-primary/10 dark:bg-primary/20 border-primary/30">
                 <CardContent className="py-4 text-sm text-primary">
-                  <strong>Cadastro realizado!</strong> Escolha seu plano abaixo e comece!!
+                  <strong>Escolha seu plano para concluir o cadastro.</strong> Cupom opcional no card
+                  do plano escolhido. Em seguida você informa o cartão no Stripe; só então a conta
+                  fica ativa e você poderá entrar no sistema.
                 </CardContent>
               </Card>
             )}
-            {couponEligible &&
-            couponCode.trim() &&
-            couponDiscountPercent != null &&
-            !couponErrorMessage ? (
-              <Card className="mb-6 border-success/30 bg-success/10 dark:border-success/35 dark:bg-success/15">
-                <CardContent className="py-3 text-sm text-success">
-                  Cupom <strong>{couponCode.trim().toUpperCase()}</strong> válido —{" "}
-                  <strong>{couponDiscountPercent}%</strong> de desconto nos planos pagos.
+
+            {couponEligible && couponFromQuery ? (
+              <Card className="mb-6 border-border bg-muted/40">
+                <CardContent className="py-3 text-sm text-muted-foreground">
+                  Cupom da URL: <strong className="text-foreground">{couponFromQuery}</strong> — digite-o
+                  no campo do plano que quiser assinar.
                 </CardContent>
               </Card>
             ) : null}
-            {couponEligible && couponValidating ? (
-              <p className="mb-4 text-center text-xs text-muted-foreground">
-                Validando cupom na Stripe…
-              </p>
-            ) : null}
-            {/* Sem assinatura: não rotular "plano atual Básico" (default do DB, não assinatura paga) */}
+
             {(hasStripeSubscription || isInfluencer || isOwnerLifetimePro) && (
               <PlanCurrentPlanBanner
                 plan={plan}
@@ -226,10 +188,11 @@ function PlanosContent() {
               />
             )}
 
-            {/* Pricing cards */}
-            <div className={`grid gap-6 ${isClinicaView ? "md:mx-auto md:max-w-3xl md:grid-cols-2" : "md:grid-cols-3"}`}>
+            <div
+              className={`grid gap-6 ${isClinicaView ? "md:mx-auto md:max-w-3xl md:grid-cols-2" : "md:grid-cols-3"}`}
+            >
               {!isClinicaView ? (
-                <PlanPricingCard
+                <PlanOfferCard
                   index={0}
                   title={
                     <>
@@ -238,37 +201,19 @@ function PlanosContent() {
                     </>
                   }
                   description="Essencial para sua rotina clínica — 14 dias grátis ao assinar"
-                  price={
-                    <PlanPriceDisplay
-                      perMonthPrice={isAnnual ? basicoPricing.annualPerMonth : basicoPricing.monthly}
-                      annualTotalPrice={isAnnual ? basicoPricing.annualTotal : undefined}
-                      isAnnual={isAnnual}
-                      discountPercent={couponEligible ? couponDiscountPercent : null}
-                    />
-                  }
+                  price={{
+                    perMonthPrice: isAnnual
+                      ? basicoPricing.annualPerMonth
+                      : basicoPricing.monthly,
+                    annualTotalPrice: isAnnual ? basicoPricing.annualTotal : undefined,
+                    isAnnual,
+                  }}
                   features={freePlanFeatures(getPlanLimits("BASICO"))}
-                  footer={
-                    <PlanCardActions
-                      cardPlan="BASICO"
-                      currentPlan={plan}
-                      fromSignup={fromSignup}
-                      isInfluencer={isInfluencer}
-                      isOwnerLifetimePro={isOwnerLifetimePro}
-                      hasStripeSubscription={hasStripeSubscription}
-                      currentPeriodEnd={currentPeriodEnd}
-                      interval={interval}
-                      couponCode={couponCode}
-                      couponErrorMessage={couponErrorMessage}
-                      onCouponChange={setCouponCode}
-                      onCouponAlreadyUsed={() =>
-                        setCouponErrorMessage("Você já usou seu cupom único.")
-                      }
-                    />
-                  }
+                  actions={{ ...sharedActions, cardPlan: "BASICO" }}
                 />
               ) : null}
 
-              <PlanPricingCard
+              <PlanOfferCard
                 index={isClinicaView ? 0 : 1}
                 title={
                   <>
@@ -281,38 +226,18 @@ function PlanosContent() {
                     ? "Recursos Premium completos para equipes com até 3 acessos"
                     : "Tração e engajamento na prática clínica"
                 }
-                price={
-                  <PlanPriceDisplay
-                    perMonthPrice={
-                      isAnnual ? profissionalPricing.annualPerMonth : profissionalPricing.monthly
-                    }
-                    annualTotalPrice={isAnnual ? profissionalPricing.annualTotal : undefined}
-                    isAnnual={isAnnual}
-                    discountPercent={couponEligible ? couponDiscountPercent : null}
-                  />
-                }
+                price={{
+                  perMonthPrice: isAnnual
+                    ? profissionalPricing.annualPerMonth
+                    : profissionalPricing.monthly,
+                  annualTotalPrice: isAnnual ? profissionalPricing.annualTotal : undefined,
+                  isAnnual,
+                }}
                 features={starterFeatures}
-                footer={
-                  <PlanCardActions
-                    cardPlan={starterCardPlan}
-                    currentPlan={plan}
-                    fromSignup={fromSignup}
-                    isInfluencer={isInfluencer}
-                    isOwnerLifetimePro={isOwnerLifetimePro}
-                    hasStripeSubscription={hasStripeSubscription}
-                    currentPeriodEnd={currentPeriodEnd}
-                    interval={interval}
-                    couponCode={couponCode}
-                    couponErrorMessage={couponErrorMessage}
-                    onCouponChange={setCouponCode}
-                    onCouponAlreadyUsed={() =>
-                      setCouponErrorMessage("Você já usou seu cupom único.")
-                    }
-                  />
-                }
+                actions={{ ...sharedActions, cardPlan: starterCardPlan }}
               />
 
-              <PlanPricingCard
+              <PlanOfferCard
                 index={isClinicaView ? 1 : 2}
                 variant="featured"
                 badge="Recomendado"
@@ -327,34 +252,16 @@ function PlanosContent() {
                     ? "Clínica em escala com até 6 acessos simultâneos"
                     : "Escala e clínica inteligente"
                 }
-                price={
-                  <PlanPriceDisplay
-                    perMonthPrice={isAnnual ? premiumPricing.annualPerMonth : premiumPricing.monthly}
-                    annualTotalPrice={isAnnual ? premiumPricing.annualTotal : undefined}
-                    isAnnual={isAnnual}
-                    discountPercent={couponEligible ? couponDiscountPercent : null}
-                    featured
-                  />
-                }
+                price={{
+                  perMonthPrice: isAnnual
+                    ? premiumPricing.annualPerMonth
+                    : premiumPricing.monthly,
+                  annualTotalPrice: isAnnual ? premiumPricing.annualTotal : undefined,
+                  isAnnual,
+                  featured: true,
+                }}
                 features={proFeatures}
-                footer={
-                  <PlanCardActions
-                    cardPlan={proCardPlan}
-                    currentPlan={plan}
-                    fromSignup={fromSignup}
-                    isInfluencer={isInfluencer}
-                    isOwnerLifetimePro={isOwnerLifetimePro}
-                    hasStripeSubscription={hasStripeSubscription}
-                    currentPeriodEnd={currentPeriodEnd}
-                    interval={interval}
-                    couponCode={couponCode}
-                    couponErrorMessage={couponErrorMessage}
-                    onCouponChange={setCouponCode}
-                    onCouponAlreadyUsed={() =>
-                      setCouponErrorMessage("Você já usou seu cupom único.")
-                    }
-                  />
-                }
+                actions={{ ...sharedActions, cardPlan: proCardPlan }}
               />
             </div>
           </>

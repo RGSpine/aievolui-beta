@@ -13,10 +13,12 @@ import {
   shouldUseAsyncAudioMode,
 } from "@/lib/evolution-hybrid";
 import {
+  canUseOfficeFinance,
   effectivePlanForFeatures,
   formatAudioLimitPhrase,
   getPlanLimits,
 } from "@/lib/plan-limits";
+import { OFFICE_FINANCE_PLAN_ERROR } from "@/lib/office-finance-access";
 import { logger } from "@/lib/logger";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import type { EvolutionExamPayload } from "@/lib/evolution-hybrid";
@@ -92,6 +94,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: "Usuário não encontrado na base da aplicação." },
         { status: 400 },
+      );
+    }
+
+    if (!canUseOfficeFinance(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+      return NextResponse.json(
+        { success: false, error: OFFICE_FINANCE_PLAN_ERROR },
+        { status: 403 },
       );
     }
 

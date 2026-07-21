@@ -18,6 +18,7 @@ import {
   listProfessionalServices,
 } from "@/app/actions/clinic-finances";
 import { getMyPlanLimits } from "@/app/actions/billing";
+import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTeaserCard";
 import type { FinancialTransactionMethod } from "@prisma/client";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 import { toast } from "sonner";
@@ -72,6 +73,7 @@ export function PatientServicesPanel({
   const [financePlan, setFinancePlan] = useState<{
     maxAudioMinutes: number;
     officeFinanceAllowsImageUpload: boolean;
+    canUseOfficeFinance: boolean;
   } | null>(null);
 
   const activeServices = useMemo(
@@ -99,6 +101,7 @@ export function PatientServicesPanel({
       setFinancePlan({
         maxAudioMinutes: planResult.limits.maxAudioMinutes,
         officeFinanceAllowsImageUpload: Boolean(planResult.officeFinanceAllowsImageUpload),
+        canUseOfficeFinance: planResult.canUseOfficeFinance === true,
       });
     }
     setLoading(false);
@@ -298,6 +301,10 @@ export function PatientServicesPanel({
   }
 
   return (
+    <PremiumFeatureTeaserCard
+      featureId="office-finance"
+      allowed={financePlan?.canUseOfficeFinance === true}
+    >
     <Card className="border-border bg-white shadow-sm dark:bg-card">
       <CardHeader>
         <CardTitle>Serviços e plano de tratamento</CardTitle>
@@ -643,5 +650,6 @@ export function PatientServicesPanel({
         </div>
       </CardContent>
     </Card>
+    </PremiumFeatureTeaserCard>
   );
 }

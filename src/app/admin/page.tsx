@@ -50,10 +50,27 @@ import {
 } from "@/lib/card-entity-name";
 import { cn } from "@/lib/utils";
 import { formatAdminDateTime } from "@/lib/admin-user-activity";
-import { normalizePlanTier, planDisplayName, type PlanTier } from "@/lib/plan-tier";
+import { isAwaitingPaidCheckout } from "@/lib/basico-plan";
+import { planDisplayName } from "@/lib/plan-tier";
 
-function normalizeUserPlan(plan: string | null | undefined): PlanTier {
-  return normalizePlanTier(plan);
+function formatUserPlanLabel(user: {
+  plan: string;
+  isInfluencer: boolean;
+  basicoCheckoutRequired: boolean;
+  stripeSubscriptionId: string | null;
+}): string {
+  if (user.isInfluencer) return planDisplayName("PREMIUM");
+  if (
+    isAwaitingPaidCheckout({
+      plan: user.plan,
+      basicoCheckoutRequired: user.basicoCheckoutRequired,
+      stripeSubscriptionId: user.stripeSubscriptionId,
+      isInfluencer: user.isInfluencer,
+    })
+  ) {
+    return planDisplayName("PENDING");
+  }
+  return planDisplayName(user.plan);
 }
 
 export default function AdminDashboard() {
@@ -653,7 +670,13 @@ export default function AdminDashboard() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {users.map((user) => {
-              const billingPlan = user.isInfluencer ? "PREMIUM" : normalizeUserPlan(user.plan);
+              const awaitingCheckout = isAwaitingPaidCheckout({
+                plan: user.plan,
+                basicoCheckoutRequired: user.basicoCheckoutRequired,
+                stripeSubscriptionId: user.stripeSubscriptionId,
+                isInfluencer: user.isInfluencer,
+              });
+              const planLabel = formatUserPlanLabel(user);
               return (
               <Card 
                 key={user.id} 
@@ -743,10 +766,12 @@ export default function AdminDashboard() {
 
                     {/* Status Badge */}
                     <Badge 
-                      variant={user.isBlocked ? "destructive" : "default"}
+                      variant={user.isBlocked ? "destructive" : awaitingCheckout ? "secondary" : "default"}
                       className={`${
                         user.isBlocked
                           ? "bg-destructive/20 text-destructive border border-destructive/30"
+                          : awaitingCheckout
+                            ? "bg-warning/15 text-warning border border-warning/35"
                           : "bg-success/20 text-success border border-success/30"
                       }`}
                     >
@@ -754,6 +779,11 @@ export default function AdminDashboard() {
                         <>
                           <Ban className="h-3 w-3 mr-1" />
                           BLOQUEADO
+                        </>
+                      ) : awaitingCheckout ? (
+                        <>
+                          <Lock className="h-3 w-3 mr-1" />
+                          AGUARDANDO PAGAMENTO
                         </>
                       ) : (
                         <>
@@ -767,19 +797,21 @@ export default function AdminDashboard() {
                     <Badge
                       variant="secondary"
                       className={
-                        billingPlan !== "BASICO"
+                        awaitingCheckout
+                          ? "border border-warning/35 bg-warning/10 text-warning"
+                          : user.plan !== "BASICO" && user.plan !== "PENDING"
                           ? "border border-success/40 bg-success/20 text-success"
                           : "border-border bg-muted text-foreground/90"
                       }
                     >
-                      {billingPlan === "BASICO" ? (
-                        <UserIcon className="h-3 w-3 mr-1" />
-                      ) : billingPlan === "PROFISSIONAL" ? (
+                      {user.plan === "PROFISSIONAL" || user.plan === "CONSULTORIO" ? (
                         <Zap className="h-3 w-3 mr-1" />
-                      ) : (
+                      ) : user.plan === "PREMIUM" || user.plan === "CLINICA" ? (
                         <Crown className="h-3 w-3 mr-1" />
+                      ) : (
+                        <UserIcon className="h-3 w-3 mr-1" />
                       )}
-                      Plano {planDisplayName(billingPlan)}
+                      Plano {planLabel}
                     </Badge>
 
                     {user.isInfluencer && (

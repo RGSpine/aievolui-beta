@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 import { BackNavLink } from "@/components/navigation/BackNav";
 import { useForm } from "react-hook-form";
@@ -16,6 +15,10 @@ import { signupAction } from "@/app/actions/auth";
 import { professionOptions } from "@/lib/profession-options";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { AuthDivider } from "@/components/auth/AuthDivider";
+import { stashPostSignupLogin } from "@/lib/auth/post-signup-login";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+
+const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
 const registerSchema = z
   .object({
@@ -63,7 +66,6 @@ const formatPhone = (value: string) => {
 const STORAGE_KEY = "register_form_data";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   
@@ -132,6 +134,9 @@ export default function RegisterPage() {
 
   const onSubmit = async (data: RegisterFormValues) => {
     try {
+      // Guarda credenciais antes do redirect do Server Action (pré-preenche Login pós-Stripe).
+      stashPostSignupLogin(data.email, data.password);
+
       const formData = new FormData();
       formData.append("fullName", data.fullName);
       formData.append("email", data.email);
@@ -148,16 +153,20 @@ export default function RegisterPage() {
       }
 
       const result = await signupAction(formData);
+      // Em sucesso o Server Action chama redirect() e não retorna aqui.
       if (!result.success) {
         toast.error(result.error ?? "Não foi possível criar sua conta.");
         return;
       }
 
       clearFormData();
-      toast.success("Cadastro realizado! Escolha seu plano para continuar.");
-      // Cadastro → página de planos (escolha + cupom) → Stripe — sem auto-checkout do Básico
-      router.push("/dashboard/planos?from=signup");
+      toast.success("Dados salvos! Escolha seu plano para concluir o cadastro.");
+      // Fallback se o redirect do action não for aplicado pelo runtime.
+      window.location.assign(result.redirectTo ?? POST_SIGNUP_PLANOS_PATH);
+      return;
     } catch (error) {
+      // redirect() do Next propaga NEXT_REDIRECT — não tratar como falha.
+      if (isRedirectError(error)) throw error;
       console.error("Erro ao cadastrar:", error);
       toast.error("Erro inesperado ao cadastrar.");
     }

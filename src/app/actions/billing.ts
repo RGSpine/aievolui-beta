@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import {
   canAnalyzeImages,
   canUseFinanceAssistant,
+  canUseOfficeFinance,
   canUsePatientClinicalChat,
   canUsePrioritySupport,
   canUseVisionInDocumentMerge,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/plan-usage-banner";
 
 import { normalizePlanTier, type PlanTier } from "@/lib/plan-tier";
+import { needsBasicoCheckout } from "@/lib/basico-plan";
 
 export type PlanType = PlanTier;
 
@@ -39,6 +41,11 @@ export interface GetCurrentPlanResult {
   isOwnerLifetimePro?: boolean;
   /** Assinatura Stripe ativa (downgrade / portal). */
   hasStripeSubscription?: boolean;
+  /**
+   * Cadastro ainda sem plano pago — UI de planos não deve marcar nenhum card
+   * como "plano atual" e deve oferecer checkout em todos.
+   */
+  needsCheckout?: boolean;
   error?: string;
 }
 
@@ -65,6 +72,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         isInfluencer: true,
         email: true,
         stripeSubscriptionId: true,
+        basicoCheckoutRequired: true,
       },
     });
 
@@ -82,6 +90,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         isInfluencer: false,
         isOwnerLifetimePro: true,
         hasStripeSubscription: false,
+        needsCheckout: false,
       };
     }
 
@@ -93,10 +102,21 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         currentPeriodEnd: null,
         isInfluencer: true,
         hasStripeSubscription: false,
+        needsCheckout: false,
       };
     }
 
-    const plan: PlanType = normalizePlanTier(dbUser.plan);
+    const checkoutPending = needsBasicoCheckout({
+      basicoCheckoutRequired: dbUser.basicoCheckoutRequired,
+      stripeSubscriptionId: dbUser.stripeSubscriptionId,
+      isInfluencer: dbUser.isInfluencer,
+      plan: dbUser.plan,
+    });
+
+    // PENDING não é plano comercial — a UI usa needsCheckout para não marcar "atual".
+    const plan: PlanType = checkoutPending
+      ? "BASICO"
+      : normalizePlanTier(dbUser.plan);
     const planInterval =
       dbUser.planInterval === "MONTHLY" || dbUser.planInterval === "ANNUAL"
         ? dbUser.planInterval
@@ -108,6 +128,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       currentPeriodEnd: dbUser.currentPeriodEnd ?? null,
       isInfluencer: false,
       hasStripeSubscription: Boolean(dbUser.stripeSubscriptionId),
+      needsCheckout: checkoutPending,
     };
   } catch (error) {
     console.error("[getCurrentPlan]", error);
@@ -136,6 +157,8 @@ export interface GetMyPlanLimitsResult {
   canUseVoiceAgenda?: boolean;
   /** PRO — agente financeiro com IA. */
   canUseFinanceAssistant?: boolean;
+  /** Premium+ — módulo Consultório financeiro (/dashboard/finances). */
+  canUseOfficeFinance?: boolean;
   /** PRO — chat clínico por paciente com contexto das evoluções. */
   canUsePatientClinicalChat?: boolean;
   /** PRO — suporte prioritário via WhatsApp. */
@@ -311,6 +334,11 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
       canUseAgendaReports: canUseAgendaReports(dbUser.plan, dbUser.email, dbUser.isInfluencer),
       canUseVoiceAgenda: canUseAgendaReports(dbUser.plan, dbUser.email, dbUser.isInfluencer),
       canUseFinanceAssistant: canUseFinanceAssistant(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer,
+      ),
+      canUseOfficeFinance: canUseOfficeFinance(
         dbUser.plan,
         dbUser.email,
         dbUser.isInfluencer,

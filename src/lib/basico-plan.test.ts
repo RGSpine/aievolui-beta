@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   isLegacyFreeGraceExpired,
+  needsBasicoCheckout,
   shouldShowLegacyFreeSunsetBanner,
   type LegacyFreeMigrationUser,
 } from "./basico-plan";
@@ -66,5 +67,43 @@ describe("legacy free sunset banner", () => {
       false,
     );
     assert.equal(shouldShowLegacyFreeSunsetBanner(legacyUser({ isInfluencer: true })), false);
+  });
+});
+
+describe("needsBasicoCheckout", () => {
+  it("bloqueia PENDING mesmo sem flag", () => {
+    assert.equal(
+      needsBasicoCheckout({
+        basicoCheckoutRequired: false,
+        stripeSubscriptionId: null,
+        isInfluencer: false,
+        plan: "PENDING",
+      }),
+      true,
+    );
+  });
+
+  it("bloqueia flag de checkout sem assinatura", () => {
+    assert.equal(
+      needsBasicoCheckout({
+        basicoCheckoutRequired: true,
+        stripeSubscriptionId: null,
+        isInfluencer: false,
+        plan: "BASICO",
+      }),
+      true,
+    );
+  });
+
+  it("libera assinante Stripe", () => {
+    assert.equal(
+      needsBasicoCheckout({
+        basicoCheckoutRequired: true,
+        stripeSubscriptionId: "sub_1",
+        isInfluencer: false,
+        plan: "BASICO",
+      }),
+      false,
+    );
   });
 });

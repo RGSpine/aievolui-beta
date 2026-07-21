@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { RecoveryHashRedirect } from "@/components/auth/RecoveryHashRedirect";
 import { CLINICAL_THEME_BOOTSTRAP_SCRIPT } from "@/lib/clinical-theme";
 import { globalJsonLdGraph } from "@/lib/seo/structured-data";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/seo/site-config";
@@ -91,7 +92,10 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        <Providers>{children}</Providers>
+        <Providers>
+          <RecoveryHashRedirect />
+          {children}
+        </Providers>
       </body>
     </html>
   );

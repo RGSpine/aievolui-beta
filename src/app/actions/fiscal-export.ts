@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import type { FiscalExportStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { enforceRateLimit, FISCAL_EXPORT_RATE_LIMIT } from "@/lib/rate-limit";
 import {
   buildReceitaSaudeCsv,
@@ -22,21 +21,14 @@ import {
   resolveIssuerReadiness,
 } from "@/lib/fiscal/issuer-readiness";
 import { fiscalExportBatchSchema } from "@/lib/fiscal/validation";
+import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
 
-async function getAuthenticatedUserId(): Promise<string | null> {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user?.email) return null;
-  const dbUser = await prisma.user.findUnique({
-    where: { email: user.email },
-    select: { id: true },
-  });
-  return dbUser?.id ?? null;
+async function requireFiscalUser(): Promise<ActionResult<{ userId: string }>> {
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) return { success: false, error: access.error };
+  return { success: true, data: { userId: access.userId } };
 }
 
 export interface FiscalTransactionRow {
@@ -56,8 +48,9 @@ export async function listFiscalTransactions(input: {
   start: Date;
   end: Date;
 }): Promise<ActionResult<FiscalTransactionRow[]>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   if (input.end.getTime() <= input.start.getTime()) {
     return { success: false, error: "Intervalo de datas inválido." };
@@ -185,8 +178,9 @@ export async function exportReceitaSaudeCsv(input: unknown): Promise<
     exportedCount: number;
   }>
 > {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   const rl = await enforceRateLimit(`fiscal-export:${userId}`, FISCAL_EXPORT_RATE_LIMIT);
   if (!rl.allowed) {
@@ -358,8 +352,9 @@ export interface NfsePreviewPayload {
 export async function previewNfseForTransaction(
   transactionId: string,
 ): Promise<ActionResult<NfsePreviewPayload>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   if (!isNfseServerEmitAllowed()) {
     return { success: false, error: NFSE_COMING_SOON_MESSAGE };

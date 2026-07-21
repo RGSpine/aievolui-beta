@@ -58,6 +58,12 @@ const AUTH_MESSAGES: Record<AuthFailureReason, { code: string; message: string; 
       message: "Sessão de acesso inválida ou expirada. Faça login novamente.",
       status: 401,
     },
+    checkout_required: {
+      code: "CHECKOUT_REQUIRED",
+      message:
+        "Conclua a escolha do plano e o pagamento para usar o sistema.",
+      status: 403,
+    },
   };
 
 export function apiV1Ok<T>(data: T, init?: ResponseInit): NextResponse<ApiSuccessBody<T>> {

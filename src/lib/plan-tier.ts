@@ -60,6 +60,8 @@ export function normalizePlanTier(value: string | null | undefined): PlanTier {
 }
 
 export function planDisplayName(tier: PlanTier | string | null | undefined): string {
+  const raw = (tier ?? "").trim().toUpperCase();
+  if (raw === "PENDING") return "Aguardando pagamento";
   switch (normalizePlanTier(tier)) {
     case "CONSULTORIO":
       return "Consultório";

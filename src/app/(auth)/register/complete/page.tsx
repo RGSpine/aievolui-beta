@@ -143,33 +143,41 @@ function RegisterCompleteContent() {
         return;
       }
 
-      const claimed = await claimAccessSessionClient();
-      if (!claimed) {
-        toast.error(
-          "Esta conta já está em uso em outro dispositivo. Os planos individuais permitem apenas 1 acesso simultâneo.",
-          { duration: 9000 },
-        );
-        try {
-          await logoutAction();
-        } catch {
-          // ignore
-        }
-        return;
-      }
-
-      toast.success("Cadastro concluído! Escolha seu plano para continuar.");
-
+      // Em fluxo de escolha de plano (PENDING), a sessão de dispositivo é opcional —
+      // não bloquear o redirect para /planos (evita ficar preso se o claim falhar/atrasar).
       const nextRaw = searchParams.get("next");
       const next =
         nextRaw?.startsWith("/") && !nextRaw.startsWith("//") ? nextRaw : null;
+      const goingToPlanos =
+        fromSignup || !next || next.startsWith("/dashboard/planos");
 
-      // Cadastro → página de planos (escolha + cupom) → Stripe — sem auto-checkout do Básico
-      if (fromSignup || !next || next.startsWith("/dashboard/planos")) {
-        router.push("/dashboard/planos?from=signup");
+      if (!goingToPlanos) {
+        const claimed = await claimAccessSessionClient();
+        if (!claimed) {
+          toast.error(
+            "Esta conta já está em uso em outro dispositivo. Os planos individuais permitem apenas 1 acesso simultâneo.",
+            { duration: 9000 },
+          );
+          try {
+            await logoutAction();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+      } else {
+        void claimAccessSessionClient();
+      }
+
+      toast.success("Dados salvos! Escolha seu plano para concluir o cadastro.");
+
+      // Cadastro → planos (+ cupom) → Stripe → Login
+      if (goingToPlanos) {
+        window.location.assign("/dashboard/planos?from=signup");
         return;
       }
 
-      router.push(next);
+      router.replace(next);
     } catch (error) {
       console.error("Erro ao completar cadastro:", error);
       toast.error("Erro inesperado ao completar cadastro.");

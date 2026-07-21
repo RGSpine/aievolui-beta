@@ -35,10 +35,12 @@ export function DashboardSidebarProvider({ children }: { children: ReactNode }) 
   const [overlayOpen, setOverlayOpen] = useState(false);
 
   useEffect(() => {
-    queueMicrotask(() => {
+    // Lê preferência após o paint — evita setState síncrono no primeiro commit.
+    const id = window.setTimeout(() => {
       setPinnedState(readDashboardSidebarPinned());
       setMounted(true);
-    });
+    }, 0);
+    return () => window.clearTimeout(id);
   }, []);
 
   const setPinned = useCallback((next: boolean) => {

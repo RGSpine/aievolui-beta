@@ -30,7 +30,7 @@ export function PlanAccessGateClient({ gate }: Props) {
     // Sem assinatura obrigatória: leva à escolha de plano (não força checkout do Básico)
     if (gate.needsBasicoCheckout) {
       redirected.current = true;
-      router.replace(PLANOS_PATH);
+      router.replace(`${PLANOS_PATH}?from=signup`);
       return;
     }
 

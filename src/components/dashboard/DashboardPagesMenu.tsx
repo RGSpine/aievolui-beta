@@ -25,12 +25,12 @@ import { logoutAction } from "@/app/actions/auth";
 import { releaseAccessSessionClient } from "@/lib/access-session-client";
 import { toast } from "sonner";
 import {
-  DASHBOARD_NAV_PAGES,
   DASHBOARD_HOME_TITLE,
   isDashboardNavPageActive,
   type DashboardNavIcon,
   type DashboardNavPageDef,
 } from "@/lib/dashboard-nav-pages";
+import { useDashboardNavPages } from "@/hooks/use-dashboard-nav-pages";
 import { cn } from "@/lib/utils";
 
 const NAV_ICONS: Record<
@@ -54,6 +54,7 @@ const NAV_ICONS: Record<
 export function DashboardPagesMenu() {
   const pathname = usePathname();
   const router = useRouter();
+  const navPages = useDashboardNavPages();
   const [open, setOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -143,7 +144,7 @@ export function DashboardPagesMenu() {
               Ir para
             </p>
             <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-0.5 pr-0.5">
-              {DASHBOARD_NAV_PAGES.map((page: DashboardNavPageDef) => {
+              {navPages.map((page: DashboardNavPageDef) => {
                 const Icon = NAV_ICONS[page.icon];
                 const active = isDashboardNavPageActive(pathname, page);
                 return (

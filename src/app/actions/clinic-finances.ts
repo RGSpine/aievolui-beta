@@ -14,7 +14,6 @@ import {
   Prisma,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { sanitizeText } from "@/lib/sanitize";
 import { normalizeCatalogServiceFields } from "@/lib/finance/catalog-service-name";
 import { splitCentsAcrossParts } from "@/lib/finance/split-cents";
@@ -34,6 +33,7 @@ import {
   PROFILE_REQUIRED_ERROR,
 } from "@/lib/intra-user/patient-access";
 import { buildPatientScopeWhere } from "@/lib/intra-user/patient-scope";
+import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
 
 /**
  * Papel financeiro do perfil ativo. Planos individuais e o dono operam como ADMIN.
@@ -49,6 +49,10 @@ async function getFinanceAccessRole(): Promise<"ADMIN" | "MEMBER" | "DENIED"> {
 }
 
 async function requireFinanceAdmin(): Promise<{ ok: true } | { ok: false; error: string }> {
+  const planAccess = await requireOfficeFinanceUser();
+  if (!planAccess.ok) {
+    return planAccess;
+  }
   const role = await getFinanceAccessRole();
   if (role === "DENIED") {
     return { ok: false, error: "Selecione o perfil profissional para continuar." };
@@ -70,6 +74,10 @@ export async function getFinanceAccess(): Promise<
   if (!ctx) {
     return { success: false, error: "Não autenticado." };
   }
+  const planAccess = await requireOfficeFinanceUser();
+  if (!planAccess.ok) {
+    return { success: false, error: planAccess.error };
+  }
   if (ctx.isClinica && (ctx.requiresProfileSelection || !ctx.activeIntraUser)) {
     return { success: false, error: "Selecione o perfil profissional para continuar." };
   }
@@ -80,32 +88,10 @@ export async function getFinanceAccess(): Promise<
   return { success: true, data: { role } };
 }
 
-async function getAuthenticatedUserId(): Promise<string | null> {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user: authUser },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !authUser) {
-    return null;
-  }
-
-  const dbUser = await prisma.user.findFirst({
-    where: {
-      OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
-    },
-    select: { id: true },
-  });
-
-  return dbUser?.id ?? null;
-}
-
 export type ClinicFinanceActionResult<T = unknown> =
   | { success: true; data?: T }
   | { success: false; error: string };
 
-/** Escopo Intra User (owner/shared/ADMIN). Substitui checagem tenant-only. */
 async function assertPatientOwnedByProfessional(patientId: string, _professionalUserId: string) {
   void _professionalUserId;
   const access = await assertPatientAccessible(patientId);
@@ -129,10 +115,11 @@ const upsertServiceSchema = z.object({
 export async function upsertProfessionalService(
   input: unknown,
 ): Promise<ClinicFinanceActionResult<{ id: string }>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const admin = await requireFinanceAdmin();
   if (!admin.ok) {
     return { success: false, error: admin.error };
@@ -189,10 +176,11 @@ const deleteServiceSchema = z.object({
 export async function deleteProfessionalService(
   input: unknown,
 ): Promise<ClinicFinanceActionResult> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const admin = await requireFinanceAdmin();
   if (!admin.ok) {
     return { success: false, error: admin.error };
@@ -271,10 +259,11 @@ function preprocessBulkCatalogImport(input: unknown): unknown {
 export async function bulkImportProfessionalServices(
   input: unknown,
 ): Promise<ClinicFinanceActionResult<{ count: number }>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const admin = await requireFinanceAdmin();
   if (!admin.ok) {
     return { success: false, error: admin.error };
@@ -344,10 +333,11 @@ export async function listProfessionalServices(): Promise<
     }>
   >
 > {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const rows = await prisma.professionalService.findMany({
     where: { userId },
     orderBy: [{ active: "desc" }, { name: "asc" }],
@@ -398,10 +388,11 @@ const createPurchaseSchema = z
 export async function createPatientPurchase(
   input: unknown,
 ): Promise<ClinicFinanceActionResult<{ purchaseId: string }>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const parsed = createPurchaseSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -623,10 +614,11 @@ const createTxSchema = z.object({
 export async function createFinancialTransaction(
   input: unknown,
 ): Promise<ClinicFinanceActionResult<{ id: string }>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
 
   const role = await getFinanceAccessRole();
   if (role === "DENIED") {
@@ -758,10 +750,11 @@ export async function listFinancialTransactions(
     }>
   >
 > {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const role = await getFinanceAccessRole();
   if (role === "DENIED") {
     return { success: false, error: PROFILE_REQUIRED_ERROR };
@@ -891,10 +884,11 @@ export async function listPatientPurchases(
     }>
   >
 > {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const patientIdParsed = z.string().min(1).safeParse(patientIdRaw);
   if (!patientIdParsed.success) {
     return { success: false, error: "Paciente inválido." };
@@ -966,10 +960,11 @@ const upsertRecurringExpenseSchema = z.object({
 export async function upsertRecurringExpense(
   input: unknown,
 ): Promise<ClinicFinanceActionResult<{ id: string }>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const admin = await requireFinanceAdmin();
   if (!admin.ok) {
     return { success: false, error: admin.error };
@@ -1031,10 +1026,11 @@ export async function listRecurringExpenses(): Promise<
     }>
   >
 > {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const admin = await requireFinanceAdmin();
   if (!admin.ok) {
     return { success: false, error: admin.error };
@@ -1065,10 +1061,11 @@ const setRecurringActiveSchema = z.object({
 export async function setRecurringExpenseActive(
   input: unknown,
 ): Promise<ClinicFinanceActionResult> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const admin = await requireFinanceAdmin();
   if (!admin.ok) {
     return { success: false, error: admin.error };
@@ -1372,10 +1369,11 @@ export async function getFinancePeriodReportForUser(
 export async function getFinancePeriodReport(
   input: unknown,
 ): Promise<ClinicFinanceActionResult<FinancePeriodReport>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
   const admin = await requireFinanceAdmin();
   if (!admin.ok) {
     return { success: false, error: admin.error };
@@ -1391,10 +1389,11 @@ const consumeManualSchema = z.object({
 export async function consumeServiceSessionManual(
   input: unknown,
 ): Promise<ClinicFinanceActionResult> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) {
-    return { success: false, error: "Não autenticado." };
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
   }
+  const userId = access.userId;
 
   const role = await getFinanceAccessRole();
   if (role === "DENIED") {

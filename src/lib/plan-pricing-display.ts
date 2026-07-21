@@ -52,6 +52,7 @@ export function starterPlanFeatures(limits: PlanLimits): string[] {
     "Cores de confirmação na agenda (amarelo/verde)",
     "Gerar marcações em lote a partir de tratamento/plano (financeiro)",
     "Projeção financeira da semana na agenda (consultas vs. plano)",
+    "14 dias de teste grátis ao assinar",
   ];
 }
 
@@ -63,8 +64,9 @@ export function proPlanFeatures(limits: PlanLimits): string[] {
     "Tudo do plano Profissional (inclui Evolução Visual, metas e alertas)",
     "Upload manual na Pasta de Exames (PDF/imagem por paciente), além dos documentos por IA",
     "Relatórios da agenda por voz ou texto (ex.: quantos pacientes amanhã)",
-    "Assistente financeiro",
+    "Consultório financeiro (catálogo, caixa, relatórios e assistente com IA)",
     `Suporte prioritário via WhatsApp (resposta ${PRO_PRIORITY_SUPPORT_SLA_LABEL})`,
+    "14 dias de teste grátis ao assinar",
   ];
 }
 

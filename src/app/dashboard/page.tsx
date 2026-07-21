@@ -40,6 +40,12 @@ function DashboardContent() {
   const [recordingTipLastImagePinned, setRecordingTipLastImagePinned] =
     useState(false);
 
+  const canOpenOfficeFinance =
+    isOwnerLifetimePro ||
+    plan === "PREMIUM" ||
+    plan === "CONSULTORIO" ||
+    plan === "CLINICA";
+
   // Toast ao retornar do checkout Stripe
   useEffect(() => {
     const checkout = searchParams.get("checkout");
@@ -447,11 +453,19 @@ function DashboardContent() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <Link href="/dashboard/finances">
-                <Button className="w-full bg-clinical hover:bg-clinical/90">
-                  Abrir finanças
-                </Button>
-              </Link>
+              {canOpenOfficeFinance ? (
+                <Link href="/dashboard/finances">
+                  <Button className="w-full bg-clinical hover:bg-clinical/90">
+                    Abrir finanças
+                  </Button>
+                </Link>
+              ) : (
+                <Link href="/dashboard/upgrade?feature=office-finance">
+                  <Button className="w-full bg-clinical hover:bg-clinical/90">
+                    Ver plano Premium
+                  </Button>
+                </Link>
+              )}
             </CardContent>
           </Card>
 

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Wallet } from "lucide-react";
 import { toast } from "sonner";
+import { PremiumFeatureUpsellScreen } from "@/components/premium/PremiumFeatureUpsellScreen";
+import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
 import { listAppointmentPatients } from "@/app/actions/appointment";
 import {
   consumeServiceSessionManual,
@@ -73,6 +75,7 @@ function initialPeriodBounds() {
 }
 
 export default function FinancesPage() {
+  const [planAllowed, setPlanAllowed] = useState<boolean | null>(null);
   const [financeRole, setFinanceRole] = useState<"ADMIN" | "MEMBER" | null>(null);
   const [financeAccessError, setFinanceAccessError] = useState<string | null>(null);
   /** Só libera painéis de ADMIN após o papel ser confirmado — evita flash de conteúdo privilegiado. */
@@ -189,16 +192,19 @@ export default function FinancesPage() {
   }, []);
 
   useEffect(() => {
+    if (planAllowed !== true) return;
     loadPatients().catch(() => toast.error("Erro ao carregar pacientes"));
-  }, [loadPatients]);
+  }, [loadPatients, planAllowed]);
 
   useEffect(() => {
+    if (planAllowed !== true) return;
     loadCatalog().catch(() => toast.error("Erro ao carregar serviços"));
-  }, [loadCatalog]);
+  }, [loadCatalog, planAllowed]);
 
   useEffect(() => {
+    if (planAllowed !== true) return;
     loadPatientPurchasesPanel(purchasePatientId).catch(() => undefined);
-  }, [purchasePatientId, loadPatientPurchasesPanel]);
+  }, [purchasePatientId, loadPatientPurchasesPanel, planAllowed]);
 
   useEffect(() => {
     if (!purchasePatientId && patients.length > 0) {
@@ -215,6 +221,23 @@ export default function FinancesPage() {
   }, [purchaseServiceId, services]);
 
   useEffect(() => {
+    void getMyPlanLimits().then((r) => {
+      if (!r.success) {
+        setPlanAllowed(false);
+        return;
+      }
+      setPlanAllowed(r.canUseOfficeFinance === true);
+      if (!r.limits) return;
+      setFinancePlan({
+        maxAudioMinutes: r.limits.maxAudioMinutes,
+        officeFinanceAllowsImageUpload: r.officeFinanceAllowsImageUpload ?? false,
+        canUseFinanceAssistant: r.canUseFinanceAssistant === true,
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    if (planAllowed !== true) return;
     void getFinanceAccess().then((r) => {
       if (!r.success || !r.data) {
         setFinanceRole(null);
@@ -239,7 +262,7 @@ export default function FinancesPage() {
             : "analisar",
       );
     });
-  }, []);
+  }, [planAllowed]);
 
   useEffect(() => {
     if (!financeRole || !activeTab) return;
@@ -247,17 +270,6 @@ export default function FinancesPage() {
       setActiveTab("registrar");
     }
   }, [financeRole, activeTab]);
-
-  useEffect(() => {
-    void getMyPlanLimits().then((r) => {
-      if (!r.success || !r.limits) return;
-      setFinancePlan({
-        maxAudioMinutes: r.limits.maxAudioMinutes,
-        officeFinanceAllowsImageUpload: r.officeFinanceAllowsImageUpload ?? false,
-        canUseFinanceAssistant: r.canUseFinanceAssistant === true,
-      });
-    });
-  }, []);
 
   const activeServices = services.filter((s) => s.active);
 
@@ -620,6 +632,23 @@ export default function FinancesPage() {
     setPurchaseServiceId(serviceId);
     const s = activeServices.find((x) => x.id === serviceId);
     if (s) setPurchasePriceRaw((s.defaultPriceCents / 100).toFixed(2).replace(".", ","));
+  }
+
+  if (planAllowed === null) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-success" aria-label="Carregando" />
+      </div>
+    );
+  }
+
+  if (!planAllowed) {
+    return (
+      <PremiumFeatureUpsellScreen
+        feature={PREMIUM_FEATURES["office-finance"]}
+        featureId="office-finance"
+      />
+    );
   }
 
   return (

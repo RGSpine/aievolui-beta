@@ -18,8 +18,11 @@ export interface AdminUser {
   councilType: string | null;
   councilNumber: string | null;
   phone: string | null;
-  /** Plano de assinatura: FREE, STARTER ou PRO */
+  /** Plano de assinatura persistido (PENDING, BASICO, PROFISSIONAL, …) */
   plan: string;
+  /** Checkout Stripe ainda não concluído */
+  basicoCheckoutRequired: boolean;
+  stripeSubscriptionId: string | null;
   /** Acesso PRO via parceria (sem Stripe) */
   isInfluencer: boolean;
   createdAt: Date;
@@ -117,6 +120,8 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
             councilNumber: null,
             phone: null,
             plan: "PREMIUM",
+            basicoCheckoutRequired: false,
+            stripeSubscriptionId: null,
             isInfluencer: false,
             createdAt: new Date(),
             totalEvolutions: 0,
@@ -167,6 +172,8 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
             councilNumber: null,
             phone: null,
             plan: "PREMIUM",
+            basicoCheckoutRequired: false,
+            stripeSubscriptionId: null,
             isInfluencer: false,
             createdAt: new Date(),
             totalEvolutions: 0,
@@ -204,6 +211,8 @@ export async function getAllUsers(): Promise<GetAllUsersResult> {
         councilNumber: true,
         phone: true,
         plan: true,
+        basicoCheckoutRequired: true,
+        stripeSubscriptionId: true,
         isInfluencer: true,
         createdAt: true,
       },

@@ -14,11 +14,12 @@ import {
   type EvolutionExamPayload,
 } from "@/lib/evolution-hybrid";
 import {
-  canUseFinanceAssistant,
+  canUseOfficeFinance,
   effectivePlanForFeatures,
   formatAudioLimitPhrase,
   getPlanLimits,
 } from "@/lib/plan-limits";
+import { OFFICE_FINANCE_PLAN_ERROR } from "@/lib/office-finance-access";
 import { logger } from "@/lib/logger";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { runFinanceAgentRequest } from "@/lib/finance/run-finance-agent-request";
@@ -70,11 +71,11 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
-    if (!canUseFinanceAssistant(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+    if (!canUseOfficeFinance(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
       return NextResponse.json(
         {
           success: false,
-          error: "O assistente financeiro está disponível no plano PREMIUM. Faça upgrade para continuar.",
+          error: OFFICE_FINANCE_PLAN_ERROR,
         },
         { status: 403 },
       );

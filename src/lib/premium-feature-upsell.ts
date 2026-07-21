@@ -2,6 +2,7 @@ import { ESTER_AGENT_NAME, ESTER_UPSELL_DESCRIPTION } from "@/lib/clinical-chat/
 
 export type PremiumFeatureId =
   | "clinical-chat"
+  | "office-finance"
   | "voice-agenda"
   | "agenda-reports"
   | "finance-assistant"
@@ -24,6 +25,12 @@ export const PREMIUM_FEATURES: Record<PremiumFeatureId, PremiumFeatureDef> = {
     requiredPlan: "PREMIUM",
     title: ESTER_AGENT_NAME,
     description: ESTER_UPSELL_DESCRIPTION,
+  },
+  "office-finance": {
+    requiredPlan: "PREMIUM",
+    title: "Consultório financeiro",
+    description:
+      "Catálogo de serviços, vendas, caixa, relatórios por período e exportação fiscal do consultório.",
   },
   "voice-agenda": {
     requiredPlan: "PROFISSIONAL",

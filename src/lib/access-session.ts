@@ -25,6 +25,11 @@ export function getMaxConcurrentSessionsForPlan(
 ): number {
   if (isPlatformOwnerEmail(email)) return Number.POSITIVE_INFINITY;
   if (isInfluencer) return Number.POSITIVE_INFINITY;
+  // Cadastro ainda sem plano pago: não aplicar teto de dispositivos
+  // (evita expulsar o fluxo Planos → Stripe com cookie de dispositivo antigo).
+  if ((plan ?? "").trim().toUpperCase() === "PENDING") {
+    return Number.POSITIVE_INFINITY;
+  }
   const tier = normalizePlanTier(plan);
   if (tier === "CONSULTORIO") return 3;
   if (tier === "CLINICA") return 6;

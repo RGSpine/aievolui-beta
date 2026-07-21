@@ -41,6 +41,11 @@ function AuthConfirmContent() {
             type: otpType,
           });
           if (!result.ok) throw new Error(result.error);
+          if (otpType === "recovery") {
+            toast.success("Link validado! Defina sua nova senha.");
+            router.replace("/reset-password?from=recovery");
+            return;
+          }
           toast.success("E-mail confirmado! Redirecionando...");
           router.replace("/dashboard/planos");
           return;

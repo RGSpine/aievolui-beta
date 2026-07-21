@@ -1,11 +1,20 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
-import { enforceRateLimit, LOGIN_RATE_LIMIT, SIGNUP_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  enforceRateLimit,
+  LOGIN_RATE_LIMIT,
+  SIGNUP_RATE_LIMIT,
+  FORGOT_PASSWORD_RATE_LIMIT,
+} from "@/lib/rate-limit";
 import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 import { isProfessionalProfileComplete } from "@/lib/auth/google-profile";
 import { syncGoogleAuthUser } from "@/lib/auth/sync-google-auth-user";
+import { getPasswordResetRedirectUrl, getPasswordRecoveryLandingUrl } from "@/lib/app-url";
+
+const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
 export interface GoogleSignInActionResult {
   success: boolean;
@@ -16,6 +25,8 @@ export interface GoogleSignInActionResult {
 export interface SignupActionResult {
   success: boolean;
   error?: string;
+  /** Fallback se o redirect do Server Action não for seguido pelo cliente. */
+  redirectTo?: string;
 }
 
 export interface LoginActionResult {
@@ -28,33 +39,139 @@ export interface ForgotPasswordResult {
   error?: string;
 }
 
+export interface ConfirmPasswordRecoveryResult {
+  success: boolean;
+  error?: string;
+}
+
 export interface ResendConfirmationResult {
   success: boolean;
   error?: string;
 }
 
-// Ação para recuperação de senha
+// Ação para recuperação de senha (e-mail branded + token_hash no domínio da app)
 export async function forgotPasswordAction(email: string): Promise<ForgotPasswordResult> {
   try {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      return { success: false, error: "Informe um e-mail válido." };
+    }
+
+    const rl = await enforceRateLimit(
+      `forgot-password:${normalizedEmail}`,
+      FORGOT_PASSWORD_RATE_LIMIT,
+    );
+    if (!rl.allowed) {
+      return {
+        success: false,
+        error: `Aguarde ${rl.resetIn}s antes de solicitar outro e-mail de recuperação.`,
+      };
+    }
+
+    const redirectTo = getPasswordResetRedirectUrl();
+    const emailConfigured = Boolean(
+      process.env.EMAIL_USER?.trim() && process.env.EMAIL_PASS?.trim(),
+    );
+
+    // Caminho preferido: generateLink + Nodemailer (evita /auth/v1/verify e scanner no link Supabase)
+    if (emailConfigured) {
+      let supabaseAdmin;
+      try {
+        supabaseAdmin = createSupabaseAdminClient();
+      } catch (error) {
+        console.error("[forgotPassword] admin client:", error);
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "Supabase não configurado no ambiente.",
+        };
+      }
+
+      const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+        type: "recovery",
+        email: normalizedEmail,
+        options: { redirectTo },
+      });
+
+      if (linkError) {
+        const msg = linkError.message?.toLowerCase() ?? "";
+        if (msg.includes("security purposes") || msg.includes("only request")) {
+          return {
+            success: false,
+            error: "Aguarde cerca de 1 minuto antes de solicitar outro e-mail de recuperação.",
+          };
+        }
+        // Não revelar se o e-mail existe
+        if (
+          msg.includes("not found") ||
+          msg.includes("user not found") ||
+          msg.includes("não encontrado")
+        ) {
+          return { success: true };
+        }
+        console.error("[forgotPassword] generateLink:", linkError);
+        return { success: true };
+      }
+
+      const hashedToken = linkData?.properties?.hashed_token;
+      if (!hashedToken) {
+        console.error("[forgotPassword] hashed_token ausente");
+        return {
+          success: false,
+          error: "Não foi possível gerar o link de recuperação. Tente novamente.",
+        };
+      }
+
+      const recoveryUrl = getPasswordRecoveryLandingUrl(hashedToken);
+      const metaName = linkData?.user?.user_metadata?.full_name ?? linkData?.user?.user_metadata?.name;
+      const userName =
+        typeof metaName === "string" && metaName.trim()
+          ? metaName.trim()
+          : normalizedEmail.split("@")[0];
+
+      const { sendPasswordRecoveryEmail } = await import("@/lib/email");
+      const emailResult = await sendPasswordRecoveryEmail(
+        normalizedEmail,
+        recoveryUrl,
+        userName,
+      );
+
+      if (!emailResult.success) {
+        console.error("[forgotPassword] envio branded:", emailResult.error);
+        return {
+          success: false,
+          error: "Não foi possível enviar o e-mail. Tente novamente em instantes.",
+        };
+      }
+
+      return { success: true };
+    }
+
+    // Fallback: mailer nativo do Supabase (dev sem EMAIL_* )
     let supabase;
     try {
       supabase = await createSupabaseServerClient();
     } catch (error) {
-      console.error("Erro ao criar cliente Supabase:", error);
+      console.error("[forgotPassword] client:", error);
       return {
         success: false,
         error: error instanceof Error ? error.message : "Supabase não configurado no ambiente.",
       };
     }
 
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/reset-password`,
+    const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+      redirectTo,
     });
 
     if (error) {
-      console.error("Erro ao enviar e-mail de recuperação:", error);
-      // Não revelar se o e-mail existe ou não por segurança
-      return { success: true }; // Sempre retorna sucesso para não expor informações
+      const msg = error.message?.toLowerCase() ?? "";
+      if (msg.includes("security purposes") || msg.includes("only request")) {
+        return {
+          success: false,
+          error: "Aguarde cerca de 1 minuto antes de solicitar outro e-mail de recuperação.",
+        };
+      }
+      console.error("[forgotPassword] resetPasswordForEmail:", error);
+      return { success: true };
     }
 
     return { success: true };
@@ -64,6 +181,41 @@ export async function forgotPasswordAction(email: string): Promise<ForgotPasswor
       success: false,
       error: "Erro ao processar solicitação. Tente novamente.",
     };
+  }
+}
+
+/**
+ * Consome o token_hash de recovery (server-side) e grava a sessão nos cookies.
+ * Só deve ser chamado após clique explícito do usuário (anti-scanner).
+ */
+export async function confirmPasswordRecoveryAction(
+  tokenHash: string,
+): Promise<ConfirmPasswordRecoveryResult> {
+  const trimmed = tokenHash.trim();
+  if (!trimmed) {
+    return { success: false, error: "Link inválido. Solicite um novo e-mail de recuperação." };
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase.auth.verifyOtp({
+      token_hash: trimmed,
+      type: "recovery",
+    });
+
+    if (error || !data.session || !data.user) {
+      console.error("[confirmPasswordRecovery]", error?.message ?? "sem sessão");
+      return {
+        success: false,
+        error:
+          "Link inválido ou já utilizado. Solicite um novo e-mail de recuperação e abra-o uma única vez.",
+      };
+    }
+
+    return { success: true };
+  } catch (err) {
+    console.error("[confirmPasswordRecovery]", err);
+    return { success: false, error: "Não foi possível validar o link. Tente novamente." };
   }
 }
 
@@ -309,6 +461,7 @@ export async function completeGoogleSignupAction(
           councilNumber: councilNumber || "",
           officeAddress: officeAddress || null,
           clinicLogoUrl,
+          plan: "PENDING",
           basicoCheckoutRequired: true,
         },
       });
@@ -659,35 +812,153 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { name },
-        emailRedirectTo: `${appUrl}/auth/confirm`,
-      },
-    });
 
-    if (signUpError) {
-      return { success: false, error: signUpError.message };
-    }
+    // Preferir Admin API: cria usuário já confirmado SEM enviar e-mail de confirmação.
+    // O signUp público dispara e-mail e estoura o rate limit do Supabase ("email rate limit exceeded")
+    // após poucas tentativas no mesmo endereço — quebrando o fluxo Planos.
+    let authUserId: string | null = null;
+    try {
+      const supabaseAdmin = createSupabaseAdminClient();
+      const { data: createdAuth, error: createAuthError } =
+        await supabaseAdmin.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: { name },
+        });
 
-    const authUserId = signUpData.user?.id;
+      if (createAuthError) {
+        const msg = (createAuthError.message ?? "").toLowerCase();
+        const alreadyExists =
+          msg.includes("already") ||
+          msg.includes("registered") ||
+          msg.includes("exists") ||
+          createAuthError.status === 422;
 
-    // Se não há sessão (confirmação de e-mail ativada), confirma o usuário e faz login
-    // para que possa assinar um plano imediatamente na página de planos
-    if (!signUpData.session && authUserId) {
-      try {
-        const supabaseAdmin = createSupabaseAdminClient();
-        await supabaseAdmin.auth.admin.updateUserById(authUserId, { email_confirm: true });
-        const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
-        if (signInErr) {
-          console.warn("[signup] Login automático após confirmação falhou:", signInErr.message);
+        if (alreadyExists) {
+          // Auth já existe (tentativa anterior incompleta): tenta entrar e seguir o fluxo.
+          const { data: signInData, error: signInErr } =
+            await supabase.auth.signInWithPassword({ email, password });
+          if (signInErr) {
+            return {
+              success: false,
+              error:
+                "Este e-mail já está cadastrado. Faça login ou use a recuperação de senha.",
+            };
+          }
+          authUserId = signInData.user?.id ?? null;
+
+          const existingDb = await prisma.user.findFirst({
+            where: {
+              OR: [
+                ...(authUserId ? [{ authUserId }, { id: authUserId }] : []),
+                { email },
+              ],
+            },
+            select: {
+              id: true,
+              plan: true,
+              basicoCheckoutRequired: true,
+              stripeSubscriptionId: true,
+            },
+          });
+
+          if (existingDb) {
+            const stillNeedsCheckout =
+              existingDb.plan === "PENDING" ||
+              (existingDb.basicoCheckoutRequired && !existingDb.stripeSubscriptionId);
+            if (stillNeedsCheckout) {
+              // Retoma o fluxo de escolha de plano sem recriar o usuário.
+              redirect(POST_SIGNUP_PLANOS_PATH);
+            }
+            return {
+              success: false,
+              error: "Este e-mail já está cadastrado. Tente fazer login.",
+            };
+          }
+          // Auth existe, Prisma não — cai no create abaixo.
+        } else if (
+          msg.includes("rate limit") ||
+          msg.includes("email rate") ||
+          msg.includes("over_email_send_rate_limit")
+        ) {
+          return {
+            success: false,
+            error:
+              "Limite temporário de e-mails do provedor de autenticação. Aguarde alguns minutos e tente novamente (ou use outro e-mail).",
+          };
+        } else {
+          return {
+            success: false,
+            error: createAuthError.message || "Não foi possível criar a conta.",
+          };
         }
-      } catch (autoConfirmErr) {
-        console.warn("[signup] Erro ao confirmar usuário automaticamente:", autoConfirmErr);
+      } else {
+        authUserId = createdAuth.user?.id ?? null;
+        const { data: signInData, error: signInErr } =
+          await supabase.auth.signInWithPassword({ email, password });
+        if (signInErr || !signInData.session) {
+          console.error("[signup] Login após createUser falhou:", signInErr?.message);
+          return {
+            success: false,
+            error:
+              "Conta criada, mas não foi possível iniciar a sessão. Tente fazer login e escolha o plano.",
+          };
+        }
+      }
+    } catch (adminErr) {
+      if (
+        typeof adminErr === "object" &&
+        adminErr !== null &&
+        "digest" in adminErr &&
+        typeof (adminErr as { digest?: unknown }).digest === "string" &&
+        String((adminErr as { digest: string }).digest).startsWith("NEXT_REDIRECT")
+      ) {
+        throw adminErr;
+      }
+      console.warn("[signup] Admin createUser indisponível, fallback signUp:", adminErr);
+      // Fallback (sem service role): signUp público.
+      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { name },
+          emailRedirectTo: `${appUrl}/auth/confirm`,
+        },
+      });
+
+      if (signUpError) {
+        const msg = (signUpError.message ?? "").toLowerCase();
+        if (msg.includes("rate limit") || msg.includes("email rate")) {
+          return {
+            success: false,
+            error:
+              "Limite temporário de e-mails do provedor de autenticação. Aguarde alguns minutos e tente novamente.",
+          };
+        }
+        if (msg.includes("already") || msg.includes("registered")) {
+          return {
+            success: false,
+            error: "Este e-mail já está cadastrado. Tente fazer login.",
+          };
+        }
+        return { success: false, error: signUpError.message };
+      }
+
+      authUserId = signUpData.user?.id ?? null;
+      if (!signUpData.session && authUserId) {
+        try {
+          const supabaseAdmin = createSupabaseAdminClient();
+          await supabaseAdmin.auth.admin.updateUserById(authUserId, {
+            email_confirm: true,
+          });
+          await supabase.auth.signInWithPassword({ email, password });
+        } catch (autoConfirmErr) {
+          console.warn("[signup] Erro ao confirmar usuário automaticamente:", autoConfirmErr);
+        }
       }
     }
+
     const userData: {
       id?: string;
       email: string;
@@ -713,11 +984,30 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
       userData.id = authUserId;
     }
 
+    // Sem sessão cookie o proxy manda /dashboard/* → /login e o fluxo Planos some.
+    const {
+      data: { session: activeSession },
+    } = await supabase.auth.getSession();
+    if (!activeSession) {
+      const { data: retrySignIn, error: retryErr } =
+        await supabase.auth.signInWithPassword({ email, password });
+      if (retryErr || !retrySignIn.session) {
+        return {
+          success: false,
+          error:
+            "Não foi possível autenticar após o cadastro. Tente fazer login com o mesmo e-mail e senha.",
+        };
+      }
+    }
+
     try {
       const created = await prisma.user.create({
         data: {
           ...userData,
+          // Conta só fica ativa após escolher plano + Stripe Checkout.
+          plan: "PENDING",
           basicoCheckoutRequired: true,
+          ...(authUserId ? { authUserId } : {}),
         },
       });
       const { ensureCrmProfile } = await import("@/lib/crm/sync-account");
@@ -740,6 +1030,21 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
         };
       }
       if (msg.includes("Unique constraint") || msg.includes("duplicate key")) {
+        // Pode ser retomada de tentativa anterior — se ainda precisa de checkout, segue.
+        const existing = await prisma.user.findFirst({
+          where: { OR: [{ email }, ...(authUserId ? [{ authUserId }, { id: authUserId }] : [])] },
+          select: {
+            plan: true,
+            basicoCheckoutRequired: true,
+            stripeSubscriptionId: true,
+          },
+        });
+        const stillNeedsCheckout =
+          existing?.plan === "PENDING" ||
+          (Boolean(existing?.basicoCheckoutRequired) && !existing?.stripeSubscriptionId);
+        if (stillNeedsCheckout) {
+          redirect(POST_SIGNUP_PLANOS_PATH);
+        }
         return {
           success: false,
           error: "Este e-mail já está cadastrado. Tente fazer login.",
@@ -752,8 +1057,18 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
       };
     }
 
-    return { success: true };
+    redirect(POST_SIGNUP_PLANOS_PATH);
   } catch (error) {
+    // `redirect()` do Next lança exceção especial — não engolir como erro de negócio.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "digest" in error &&
+      typeof (error as { digest?: unknown }).digest === "string" &&
+      String((error as { digest: string }).digest).startsWith("NEXT_REDIRECT")
+    ) {
+      throw error;
+    }
     console.error("Erro no signupAction:", error);
     return {
       success: false,

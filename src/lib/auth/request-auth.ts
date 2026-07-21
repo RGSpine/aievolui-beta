@@ -12,6 +12,7 @@ import {
   touchAccessSession,
 } from "@/lib/access-session";
 import { isPlatformOwnerEmail } from "@/lib/plan-limits";
+import { needsBasicoCheckout } from "@/lib/basico-plan";
 
 export type AuthFailureReason =
   | "missing_credentials"
@@ -19,7 +20,8 @@ export type AuthFailureReason =
   | "user_not_found"
   | "account_blocked"
   | "access_limit_exceeded"
-  | "access_session_invalid";
+  | "access_session_invalid"
+  | "checkout_required";
 
 export type AuthResult =
   | { ok: true; ctx: AuthenticatedContext; method: "bearer" | "cookie" }
@@ -150,6 +152,18 @@ export async function authenticateRequest(
     return { ok: false, reason: "account_blocked" };
   }
 
+  // Conta criada no cadastro, mas sem Stripe: APIs do produto ficam bloqueadas.
+  if (
+    needsBasicoCheckout({
+      basicoCheckoutRequired: ctx.dbUser.basicoCheckoutRequired,
+      stripeSubscriptionId: ctx.dbUser.stripeSubscriptionId,
+      isInfluencer: ctx.dbUser.isInfluencer,
+      plan: ctx.dbUser.plan,
+    })
+  ) {
+    return { ok: false, reason: "checkout_required" };
+  }
+
   const accessDenied = await enforceAccessSession(request, ctx);
   if (accessDenied) return accessDenied;
 
@@ -170,6 +184,17 @@ export async function authenticateServerAction(): Promise<AuthResult> {
 
   if (ctx.dbUser.isBlocked) {
     return { ok: false, reason: "account_blocked" };
+  }
+
+  if (
+    needsBasicoCheckout({
+      basicoCheckoutRequired: ctx.dbUser.basicoCheckoutRequired,
+      stripeSubscriptionId: ctx.dbUser.stripeSubscriptionId,
+      isInfluencer: ctx.dbUser.isInfluencer,
+      plan: ctx.dbUser.plan,
+    })
+  ) {
+    return { ok: false, reason: "checkout_required" };
   }
 
   return { ok: true, ctx, method: "cookie" };

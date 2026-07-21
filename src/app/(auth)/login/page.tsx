@@ -16,6 +16,10 @@ import { claimAccessSessionClient } from "@/lib/access-session-client";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { AuthDivider } from "@/components/auth/AuthDivider";
 import { BackNavLink } from "@/components/navigation/BackNav";
+import {
+  clearPostSignupLogin,
+  readPostSignupLogin,
+} from "@/lib/auth/post-signup-login";
 
 const STORAGE_KEY = "ai_evolui_remember_me";
 
@@ -40,9 +44,32 @@ export default function LoginPage() {
     resolver: zodResolver(loginSchema),
   });
 
-  // Carregar dados salvos do localStorage ao montar o componente
+  // Carregar dados salvos do localStorage / pós-checkout Stripe
   useEffect(() => {
     try {
+      const params = new URLSearchParams(window.location.search);
+      const checkoutOk = params.get("checkout") === "success";
+      const emailFromQuery = (params.get("email") ?? "").trim();
+      const stashed = readPostSignupLogin();
+
+      if (checkoutOk) {
+        toast.success(
+          "Pagamento confirmado! Sua conta está ativa. Entre com seu e-mail e senha.",
+          { duration: 8000 },
+        );
+      }
+
+      if (stashed) {
+        setValue("email", stashed.email);
+        setValue("password", stashed.password);
+        clearPostSignupLogin();
+        return;
+      }
+
+      if (emailFromQuery) {
+        setValue("email", emailFromQuery);
+      }
+
       const savedData = localStorage.getItem(STORAGE_KEY);
       if (savedData) {
         const { email, password } = JSON.parse(savedData) as {
@@ -50,7 +77,7 @@ export default function LoginPage() {
           password?: string;
         };
         setRememberMe(Boolean(email));
-        if (email) {
+        if (email && !emailFromQuery) {
           setValue("email", email);
         }
         if (password) {

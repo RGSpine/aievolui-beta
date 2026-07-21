@@ -9,7 +9,7 @@ import { resolveStripePromotionCode } from "@/lib/stripe-promotion-code";
 import type { CheckoutPlanType, PlanTier } from "@/lib/plan-tier";
 import { normalizePlanTier } from "@/lib/plan-tier";
 import { resolveStripePriceId } from "@/lib/stripe-price-map";
-import { BASICO_TRIAL_DAYS } from "@/lib/basico-plan";
+import { BASICO_TRIAL_DAYS, needsBasicoCheckout } from "@/lib/basico-plan";
 
 const CheckoutSchema = z.object({
   planType: z.enum(["BASICO", "PROFISSIONAL", "PREMIUM", "CONSULTORIO", "CLINICA"], {
@@ -125,8 +125,14 @@ export async function POST(request: NextRequest) {
     }
 
     const currentPlan: PlanTier = normalizePlanTier(dbUser.plan);
+    const checkoutPending = needsBasicoCheckout({
+      basicoCheckoutRequired: dbUser.basicoCheckoutRequired,
+      stripeSubscriptionId: dbUser.stripeSubscriptionId,
+      isInfluencer: dbUser.isInfluencer,
+      plan: dbUser.plan,
+    });
 
-    if (couponCode && !canUseCheckoutCoupon(currentPlan)) {
+    if (couponCode && !canUseCheckoutCoupon(currentPlan, checkoutPending)) {
       return NextResponse.json(
         {
           error:
@@ -155,47 +161,21 @@ export async function POST(request: NextRequest) {
       promotionCodeId = resolved.promotionCodeId;
     }
 
-    let stripeCustomerId = dbUser.stripeCustomerId;
+    const stripeCustomerId = dbUser.stripeCustomerId;
 
     const stripe = new Stripe(secretKey);
 
-    // Se não tem Customer na Stripe, cria um
-    if (!stripeCustomerId) {
-      const customer = await stripe.customers.create({
-        email: authUser.email ?? undefined,
-        name: dbUser.name ?? undefined,
-        metadata: { userId: dbUser.id },
-      });
-      stripeCustomerId = customer.id;
-
-      await prisma.user.update({
-        where: { id: dbUser.id },
-        data: { stripeCustomerId },
-      });
-      console.log(
-        "[stripe/checkout] Customer Stripe criado:",
-        JSON.stringify({
-          stripeMode,
-          userId: dbUser.id,
-          stripeCustomerId,
-        })
-      );
-    }
-
-    const session = await stripe.checkout.sessions.create({
+    // Stripe não permite `allow_promotion_codes` e `discounts` juntos — só um ou outro.
+    const sessionParams: Stripe.Checkout.SessionCreateParams = {
       mode: "subscription",
-      customer: stripeCustomerId,
-      allow_promotion_codes: false,
-      ...(promotionCodeId ? { discounts: [{ promotion_code: promotionCodeId }] } : {}),
       line_items: [
         {
           price: priceId,
           quantity: 1,
         },
       ],
-      success_url: `${appUrl}/dashboard?checkout=success`,
-      // Volta à escolha de plano (Assinar Básico não depende mais de ?from=signup)
-      cancel_url: `${appUrl}/dashboard/planos?checkout=cancelled`,
+      success_url: `${appUrl}/auth/checkout-complete?email=${encodeURIComponent(authUser.email)}`,
+      cancel_url: `${appUrl}/dashboard/planos?from=signup&checkout=cancelled`,
       metadata: {
         userId: dbUser.id,
         planType,
@@ -204,11 +184,25 @@ export async function POST(request: NextRequest) {
       },
       subscription_data: {
         metadata: { userId: dbUser.id, planType, interval, couponCode },
-        ...(planType === "BASICO"
-          ? { trial_period_days: BASICO_TRIAL_DAYS }
-          : {}),
+        // Trial de 14 dias em todos os planos (não só Básico).
+        trial_period_days: BASICO_TRIAL_DAYS,
       },
-    });
+    };
+
+    if (stripeCustomerId) {
+      sessionParams.customer = stripeCustomerId;
+    } else {
+      // Evita criar Customer órfão na Stripe se o checkout falhar/cancelar.
+      sessionParams.customer_email = authUser.email ?? undefined;
+    }
+
+    if (promotionCodeId) {
+      sessionParams.discounts = [{ promotion_code: promotionCodeId }];
+    } else {
+      sessionParams.allow_promotion_codes = false;
+    }
+
+    const session = await stripe.checkout.sessions.create(sessionParams);
 
     return NextResponse.json({
       url: session.url,

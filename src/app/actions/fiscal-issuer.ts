@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { FISCAL_CERTIFICATE_UPLOAD_RATE_LIMIT } from "@/lib/rate-limit";
 import {
@@ -32,21 +31,14 @@ import {
   CERTIFICATE_STATUS_LABEL,
 } from "@/lib/fiscal/issuer-readiness";
 import { fiscalIssuerCertificateSchema } from "@/lib/fiscal/validation";
+import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
 
-async function getAuthenticatedUserId(): Promise<string | null> {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user?.email) return null;
-  const dbUser = await prisma.user.findUnique({
-    where: { email: user.email },
-    select: { id: true },
-  });
-  return dbUser?.id ?? null;
+async function requireFiscalUser(): Promise<ActionResult<{ userId: string }>> {
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) return { success: false, error: access.error };
+  return { success: true, data: { userId: access.userId } };
 }
 
 export type FiscalIssuerStatusPayload = FiscalIssuerReadiness & {
@@ -58,8 +50,9 @@ export type FiscalIssuerStatusPayload = FiscalIssuerReadiness & {
 export async function getMyFiscalIssuerStatus(): Promise<
   ActionResult<FiscalIssuerStatusPayload>
 > {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   const issuer = await prisma.fiscalIssuerProfile.findUnique({
     where: { userId },
@@ -84,8 +77,9 @@ export async function getMyFiscalIssuerStatus(): Promise<
 export async function syncMyFiscalIssuerWithNotaas(): Promise<
   ActionResult<{ projectId: string; status: string }>
 > {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   if (!isNotaasOrgConfigured() || !isNfsePublicEnabled()) {
     return {
@@ -228,8 +222,9 @@ export async function syncMyFiscalIssuerWithNotaas(): Promise<
 export async function uploadMyFiscalIssuerCertificate(
   formData: FormData,
 ): Promise<ActionResult<{ status: string; validUntil: string | null }>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   if (!isNotaasOrgConfigured() || !isNfsePublicEnabled()) {
     return {
@@ -374,8 +369,9 @@ export async function uploadMyFiscalIssuerCertificate(
 export async function refreshMyFiscalIssuerFromNotaas(): Promise<
   ActionResult<FiscalIssuerStatusPayload>
 > {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   const issuer = await prisma.fiscalIssuerProfile.findUnique({ where: { userId } });
   if (!issuer?.externalProjectId || !isNotaasOrgConfigured()) {

@@ -3,6 +3,8 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { RouteJobIdSchema } from "@/lib/api-schemas";
 import { enforceRateLimit, JOB_POLL_RATE_LIMIT } from "@/lib/rate-limit";
+import { canUseOfficeFinance } from "@/lib/plan-limits";
+import { OFFICE_FINANCE_PLAN_ERROR } from "@/lib/office-finance-access";
 
 type RouteParams = {
   params: Promise<{ jobId: string }>;
@@ -30,10 +32,14 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
     const dbUser = await prisma.user.findFirst({
       where: { OR: [{ authUserId: authUser.id }, { email: authUser.email }] },
-      select: { id: true },
+      select: { id: true, plan: true, email: true, isInfluencer: true },
     });
     if (!dbUser?.id) {
       return NextResponse.json({ error: "Utilizador não encontrado." }, { status: 404 });
+    }
+
+    if (!canUseOfficeFinance(dbUser.plan, dbUser.email, dbUser.isInfluencer)) {
+      return NextResponse.json({ error: OFFICE_FINANCE_PLAN_ERROR }, { status: 403 });
     }
 
     const rl = await enforceRateLimit(`job-poll:${authUser.email}`, JOB_POLL_RATE_LIMIT);

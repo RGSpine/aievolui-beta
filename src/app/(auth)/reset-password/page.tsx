@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -27,7 +27,25 @@ const resetSchema = z
 type ResetFormValues = z.infer<typeof resetSchema>;
 
 export default function ResetPasswordPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-md space-y-6">
+          <div className="flex flex-col items-center justify-center py-12">
+            <Loader2 className="mb-4 h-12 w-12 animate-spin text-primary" />
+            <p className="text-muted-foreground">Carregando...</p>
+          </div>
+        </div>
+      }
+    >
+      <ResetPasswordContent />
+    </Suspense>
+  );
+}
+
+function ResetPasswordContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -43,8 +61,27 @@ export default function ResetPasswordPage() {
   });
 
   useEffect(() => {
-    const checkSession = async () => {
+    const boot = async () => {
       try {
+        const tokenHash = searchParams.get("token_hash");
+        const type = searchParams.get("type");
+
+        // Links antigos/ branded → landing dedicada (server lê o token; anti-scanner)
+        if (tokenHash && type === "recovery") {
+          const q = new URLSearchParams({ token_hash: tokenHash, type: "recovery" });
+          router.replace(`/auth/recovery?${q.toString()}`);
+          return;
+        }
+
+        const code = searchParams.get("code");
+        if (code) {
+          const result = await exchangeAuthSession({ kind: "code", code });
+          setIsValidToken(result.ok);
+          if (!result.ok) toast.error(result.error ?? "Link inválido ou expirado.");
+          setIsCheckingToken(false);
+          return;
+        }
+
         const hash = window.location.hash;
         if (hash && (hash.includes("access_token") || hash.includes("type=recovery"))) {
           const { accessToken, refreshToken } = parseSupabaseHashTokens(hash);
@@ -55,16 +92,25 @@ export default function ResetPasswordPage() {
               refreshToken,
             });
             setIsValidToken(result.ok);
+            if (result.ok) {
+              window.history.replaceState(null, "", "/reset-password?from=recovery");
+            } else {
+              toast.error(result.error ?? "Link inválido ou expirado.");
+            }
             setIsCheckingToken(false);
             return;
           }
         }
 
+        // Sessão de recovery já criada em /auth/recovery
         const refreshRes = await fetch("/api/auth/refresh", {
           method: "POST",
           credentials: "same-origin",
         });
         setIsValidToken(refreshRes.ok);
+        if (!refreshRes.ok && searchParams.get("from") === "recovery") {
+          toast.error("Sessão de recuperação expirada. Solicite um novo link.");
+        }
       } catch (error) {
         console.error("Erro ao verificar token:", error);
         setIsValidToken(false);
@@ -73,8 +119,8 @@ export default function ResetPasswordPage() {
       }
     };
 
-    void checkSession();
-  }, []);
+    void boot();
+  }, [searchParams, router]);
 
   const onSubmit = async (data: ResetFormValues) => {
     try {
@@ -88,7 +134,7 @@ export default function ResetPasswordPage() {
       toast.success("Senha atualizada com sucesso!");
       setTimeout(() => {
         router.push("/login");
-      }, 3000);
+      }, 2500);
     } catch (error) {
       console.error("Erro ao redefinir senha:", error);
       toast.error("Erro inesperado. Tente novamente.");
@@ -99,7 +145,7 @@ export default function ResetPasswordPage() {
     return (
       <div className="mx-auto max-w-md space-y-6">
         <div className="flex flex-col items-center justify-center py-12">
-          <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
+          <Loader2 className="mb-4 h-12 w-12 animate-spin text-primary" />
           <p className="text-muted-foreground">Verificando link de recuperação...</p>
         </div>
       </div>
@@ -110,20 +156,16 @@ export default function ResetPasswordPage() {
     return (
       <div className="mx-auto max-w-md space-y-6">
         <div className="space-y-4 text-center">
-          <AlertCircle className="h-16 w-16 text-destructive mx-auto" />
-          <h1 className="text-2xl font-semibold text-foreground">
-            Link inválido ou expirado
-          </h1>
+          <AlertCircle className="mx-auto h-16 w-16 text-destructive" />
+          <h1 className="text-2xl font-semibold text-foreground">Link inválido ou expirado</h1>
           <p className="text-sm text-muted-foreground">
-            O link de recuperação de senha é inválido ou já expirou.
-            Solicite um novo link de recuperação.
+            Solicite um novo e-mail de recuperação e use o botão Continuar na página que abrir.
           </p>
         </div>
-
         <div className="space-y-3">
-          <Link href="/forgot-password">
-            <Button className="w-full">Solicitar novo link</Button>
-          </Link>
+          <Button asChild className="w-full">
+            <Link href="/forgot-password">Solicitar novo link</Link>
+          </Button>
           <div className="text-center text-sm text-muted-foreground">
             <Link href="/login" className="text-primary hover:text-primary/80">
               Voltar para o Login
@@ -138,13 +180,12 @@ export default function ResetPasswordPage() {
     return (
       <div className="mx-auto max-w-md space-y-6">
         <div className="space-y-4 text-center">
-          <CheckCircle className="h-16 w-16 text-success mx-auto" />
+          <CheckCircle className="mx-auto h-16 w-16 text-success" />
           <h1 className="text-2xl font-semibold text-foreground">Senha atualizada!</h1>
           <p className="text-sm text-muted-foreground">
-            Sua senha foi redefinida com sucesso. Você será redirecionado para o login em instantes...
+            Redirecionando para o login...
           </p>
         </div>
-
         <div className="text-center text-sm text-muted-foreground">
           <Link href="/login" className="text-primary hover:text-primary/80">
             Ir para o Login agora

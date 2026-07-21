@@ -1,9 +1,10 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { UpgradeButton } from "@/components/stripe/UpgradeButton";
 import { DowngradeButton } from "@/components/planos/DowngradeButton";
 import { ManageMySubscriptionButton } from "@/components/planos/ManageMySubscriptionButton";
+import { validateCouponForDisplay } from "@/app/actions/coupon";
 import { canUseCheckoutCoupon } from "@/lib/coupon-eligibility";
 import {
   isCurrentPlanTier,
@@ -14,67 +15,197 @@ import {
   type PlanTier,
 } from "@/lib/plan-tier";
 
+const COUPON_DEBOUNCE_MS = 600;
+const COUPON_MIN_LENGTH = 3;
+
 type Props = {
   cardPlan: PlanTier;
   currentPlan: PlanTier;
   fromSignup: boolean;
+  /** Sem plano ativo — mostrar Assinar em todos os cards (não marcar "atual"). */
+  needsCheckout?: boolean;
   isInfluencer: boolean;
   isOwnerLifetimePro: boolean;
   hasStripeSubscription: boolean;
   currentPeriodEnd: Date | null;
   interval: "MONTHLY" | "ANNUAL";
-  couponCode: string;
-  couponErrorMessage: string;
-  onCouponChange: (value: string) => void;
-  onCouponAlreadyUsed: () => void;
+  /** Desconto válido deste card (pai do card — já montado). */
+  onCouponDiscountChange?: (discountPercent: number | null) => void;
 };
+
+function CouponField({
+  fieldId,
+  allowsCoupon,
+  onCouponDiscountChange,
+  renderCheckout,
+}: {
+  fieldId: string;
+  allowsCoupon: boolean;
+  onCouponDiscountChange?: (discountPercent: number | null) => void;
+  renderCheckout: (
+    couponCode: string | undefined,
+    onCouponAlreadyUsed: () => void,
+  ) => ReactNode;
+}) {
+  const [couponCode, setCouponCode] = useState("");
+  const [couponErrorMessage, setCouponErrorMessage] = useState("");
+  const [couponValidating, setCouponValidating] = useState(false);
+  const onDiscountRef = useRef(onCouponDiscountChange);
+  const lastReportedRef = useRef<number | null | undefined>(undefined);
+
+  useEffect(() => {
+    onDiscountRef.current = onCouponDiscountChange;
+  }, [onCouponDiscountChange]);
+
+  useEffect(() => {
+    if (!allowsCoupon) return;
+
+    const normalized = couponCode.trim().toUpperCase();
+    if (!normalized || normalized.length < COUPON_MIN_LENGTH) {
+      // Não notifica o pai no mount (evita setState em árvore ainda montando).
+      // Só limpa desconto se já tínhamos reportado um valor.
+      if (lastReportedRef.current != null) {
+        lastReportedRef.current = null;
+        onDiscountRef.current?.(null);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setCouponValidating(true);
+      void validateCouponForDisplay(normalized)
+        .then((result) => {
+          if (cancelled) return;
+          if (result.success) {
+            if (result.alreadyRedeemed) {
+              lastReportedRef.current = null;
+              onDiscountRef.current?.(null);
+              setCouponErrorMessage("Você já usou seu cupom único.");
+              return;
+            }
+            lastReportedRef.current = result.percentOff;
+            onDiscountRef.current?.(result.percentOff);
+            setCouponErrorMessage("");
+            return;
+          }
+          lastReportedRef.current = null;
+          onDiscountRef.current?.(null);
+          setCouponErrorMessage(result.error);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          lastReportedRef.current = null;
+          onDiscountRef.current?.(null);
+          setCouponErrorMessage("Não foi possível validar o cupom.");
+        })
+        .finally(() => {
+          if (!cancelled) setCouponValidating(false);
+        });
+    }, COUPON_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [allowsCoupon, couponCode]);
+
+  if (!allowsCoupon) {
+    return <>{renderCheckout(undefined, () => undefined)}</>;
+  }
+
+  return (
+    <div className="space-y-2">
+      <input
+        type="text"
+        id={fieldId}
+        name={fieldId}
+        value={couponCode}
+        onChange={(event) => {
+          const next = event.target.value.toUpperCase();
+          setCouponCode(next);
+          setCouponErrorMessage("");
+          if (!next.trim() && lastReportedRef.current != null) {
+            lastReportedRef.current = null;
+            onDiscountRef.current?.(null);
+          }
+        }}
+        placeholder="CUPOM (OPCIONAL)"
+        autoComplete="off"
+        className="h-9 w-full rounded-md border border-border bg-card px-3 text-sm uppercase tracking-wide text-foreground placeholder:text-muted-foreground"
+      />
+      {couponValidating ? (
+        <p className="text-xs text-muted-foreground">Validando cupom…</p>
+      ) : null}
+      {couponErrorMessage ? (
+        <p className="text-xs text-destructive">{couponErrorMessage}</p>
+      ) : null}
+      {renderCheckout(couponCode.trim() || undefined, () =>
+        setCouponErrorMessage("Você já usou seu cupom único."),
+      )}
+    </div>
+  );
+}
 
 export function PlanCardActions({
   cardPlan,
   currentPlan,
   fromSignup,
+  needsCheckout = false,
   isInfluencer,
   isOwnerLifetimePro,
   hasStripeSubscription,
   currentPeriodEnd,
   interval,
-  couponCode,
-  couponErrorMessage,
-  onCouponChange,
-  onCouponAlreadyUsed,
+  onCouponDiscountChange,
 }: Props) {
   const isLifetimeOrPartner = isInfluencer || isOwnerLifetimePro;
-  const allowsCoupon = canUseCheckoutCoupon(currentPlan, fromSignup);
+  const choosingPlan = needsCheckout || fromSignup || !hasStripeSubscription;
+  const allowsCoupon = canUseCheckoutCoupon(currentPlan, fromSignup || needsCheckout);
+  const fieldId = `coupon-${cardPlan.toLowerCase()}`;
 
-  if (isCurrentPlanTier(currentPlan, cardPlan)) {
-    // Sem assinatura Stripe: oferecer checkout do Básico (cadastro, cancel Stripe, legado, etc.).
-    // Não depende de ?from=signup — cancel_url e nav direta para /planos não trazem esse param.
-    if (cardPlan === "BASICO" && !hasStripeSubscription && !isLifetimeOrPartner) {
-      return (
-        <div className="space-y-2">
-          {allowsCoupon ? (
-            <>
-              <input
-                type="text"
-                value={couponCode}
-                onChange={(event) => onCouponChange(event.target.value.toUpperCase())}
-                placeholder="CUPOM (OPCIONAL)"
-                className="h-9 w-full rounded-md border border-border bg-card px-3 text-sm uppercase tracking-wide text-foreground placeholder:text-muted-foreground"
-              />
-              {couponErrorMessage ? (
-                <p className="text-xs text-destructive">{couponErrorMessage}</p>
-              ) : null}
-            </>
-          ) : null}
+  if (choosingPlan && !isLifetimeOrPartner) {
+    const planType = cardPlan as CheckoutPlanType;
+    // Trial de 14 dias vale para todos os planos no checkout — label curto para não quebrar o botão.
+    const label = `Assinar ${planDisplayName(planType)} · 14 dias grátis`;
+
+    return (
+      <CouponField
+        fieldId={fieldId}
+        allowsCoupon={allowsCoupon}
+        onCouponDiscountChange={onCouponDiscountChange}
+        renderCheckout={(couponCode, onCouponAlreadyUsed) => (
           <UpgradeButton
-            planType="BASICO"
+            planType={planType}
             interval={interval}
-            couponCode={allowsCoupon ? couponCode : undefined}
+            couponCode={couponCode}
             onCouponAlreadyUsed={onCouponAlreadyUsed}
           >
-            Assinar Básico — 14 dias grátis
+            {label}
           </UpgradeButton>
-        </div>
+        )}
+      />
+    );
+  }
+
+  if (isCurrentPlanTier(currentPlan, cardPlan)) {
+    if (cardPlan === "BASICO" && !hasStripeSubscription && !isLifetimeOrPartner) {
+      return (
+        <CouponField
+          fieldId={fieldId}
+          allowsCoupon={allowsCoupon}
+          onCouponDiscountChange={onCouponDiscountChange}
+          renderCheckout={(couponCode, onCouponAlreadyUsed) => (
+            <UpgradeButton
+              planType="BASICO"
+              interval={interval}
+              couponCode={couponCode}
+              onCouponAlreadyUsed={onCouponAlreadyUsed}
+            >
+              Assinar Básico · 14 dias grátis
+            </UpgradeButton>
+          )}
+        />
       );
     }
 
@@ -107,30 +238,21 @@ export function PlanCardActions({
     const upgradeLabel = `Upgrade para ${planDisplayName(planType)}`;
 
     return (
-      <div className="space-y-2">
-        {allowsCoupon ? (
-          <>
-            <input
-              type="text"
-              value={couponCode}
-              onChange={(event) => onCouponChange(event.target.value.toUpperCase())}
-              placeholder="CUPOM (OPCIONAL)"
-              className="h-9 w-full rounded-md border border-border bg-card px-3 text-sm uppercase tracking-wide text-foreground placeholder:text-muted-foreground"
-            />
-            {couponErrorMessage ? (
-              <p className="text-xs text-destructive">{couponErrorMessage}</p>
-            ) : null}
-          </>
-        ) : null}
-        <UpgradeButton
-          planType={planType}
-          interval={interval}
-          couponCode={allowsCoupon ? couponCode : undefined}
-          onCouponAlreadyUsed={onCouponAlreadyUsed}
-        >
-          {upgradeLabel}
-        </UpgradeButton>
-      </div>
+      <CouponField
+        fieldId={fieldId}
+        allowsCoupon={allowsCoupon}
+        onCouponDiscountChange={onCouponDiscountChange}
+        renderCheckout={(couponCode, onCouponAlreadyUsed) => (
+          <UpgradeButton
+            planType={planType}
+            interval={interval}
+            couponCode={couponCode}
+            onCouponAlreadyUsed={onCouponAlreadyUsed}
+          >
+            {upgradeLabel}
+          </UpgradeButton>
+        )}
+      />
     );
   }
 

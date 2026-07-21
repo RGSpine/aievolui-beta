@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { enforceRateLimit, FISCAL_EMIT_RATE_LIMIT } from "@/lib/rate-limit";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { buildNfseEmitPayload } from "@/lib/fiscal/build-nfse-payload";
 import { resolveFiscalProvider, isNotaasConfigured, isNotaasOrgConfigured } from "@/lib/fiscal/providers";
 import { getIssuerApiKeyForUser } from "@/lib/fiscal/issuer-api-key";
@@ -22,21 +22,14 @@ import {
   isNfseOrgTokenConfigured,
 } from "@/lib/fiscal/nfse-feature-flags";
 import { z } from "zod";
+import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
 
-async function getAuthenticatedUserId(): Promise<string | null> {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user?.email) return null;
-  const dbUser = await prisma.user.findUnique({
-    where: { email: user.email },
-    select: { id: true },
-  });
-  return dbUser?.id ?? null;
+async function requireFiscalUser(): Promise<ActionResult<{ userId: string }>> {
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) return { success: false, error: access.error };
+  return { success: true, data: { userId: access.userId } };
 }
 
 const emitSchema = z.object({
@@ -46,8 +39,9 @@ const emitSchema = z.object({
 export async function emitNfseForTransaction(
   input: unknown,
 ): Promise<ActionResult<{ documentId: string; externalInvoiceId: string }>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   if (!isNfseServerEmitAllowed()) {
     return { success: false, error: NFSE_COMING_SOON_MESSAGE };
@@ -244,8 +238,9 @@ export async function emitNfseForTransaction(
 export async function refreshNfseDocumentStatus(
   transactionId: string,
 ): Promise<ActionResult<{ status: string; nfseNumber: string | null }>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   if (!isNfseServerEmitAllowed()) {
     return { success: false, error: NFSE_COMING_SOON_MESSAGE };

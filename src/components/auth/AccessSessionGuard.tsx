@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { logoutAction } from "@/app/actions/auth";
@@ -34,8 +34,10 @@ async function parseAccessSessionError(
 
 export function AccessSessionGuard({ children }: Props) {
   const router = useRouter();
-  const [ready, setReady] = useState(false);
-  const registeredRef = useRef(false);
+  const pathname = usePathname();
+  const onPlanos =
+    pathname === "/dashboard/planos" || pathname?.startsWith("/dashboard/planos/");
+  const [ready, setReady] = useState(onPlanos);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,18 +55,34 @@ export function AccessSessionGuard({ children }: Props) {
 
     async function registerSession(): Promise<boolean> {
       const deviceId = getOrCreateDeviceId();
-      if (!deviceId) return false;
+      if (!deviceId) return onPlanos;
 
-      const res = await fetch("/api/access-session", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deviceId, platform: "web", claim: false }),
-      });
+      const claim = Boolean(onPlanos);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8_000);
+      let res: Response;
+      try {
+        res = await fetch("/api/access-session", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deviceId, platform: "web", claim }),
+          signal: controller.signal,
+        });
+      } catch {
+        return onPlanos;
+      } finally {
+        clearTimeout(timer);
+      }
 
       if (res.ok) return true;
 
       const { message, errorCode } = await parseAccessSessionError(res);
+      if (onPlanos) {
+        console.warn("[AccessSessionGuard] Sessão opcional em /planos:", message);
+        return true;
+      }
+
       if (res.status === 409 && errorCode === "ACCESS_LIMIT_EXCEEDED") {
         await signOutAndRedirect(message);
         return false;
@@ -82,6 +100,7 @@ export function AccessSessionGuard({ children }: Props) {
     }
 
     async function heartbeat(): Promise<void> {
+      if (onPlanos) return;
       const deviceId = getOrCreateDeviceId();
       if (!deviceId) return;
 
@@ -114,6 +133,17 @@ export function AccessSessionGuard({ children }: Props) {
       }
     }
 
+    // Em /planos: UI imediata + claim leve (sem refresh em loop no focus).
+    if (onPlanos) {
+      setReady(true);
+      void registerSession();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setReady(false);
+
     async function onForeground(): Promise<void> {
       if (cancelled) return;
       await refreshAuthSessionClient();
@@ -131,12 +161,6 @@ export function AccessSessionGuard({ children }: Props) {
     window.addEventListener("focus", onForeground);
 
     void (async () => {
-      if (registeredRef.current) {
-        setReady(true);
-        return;
-      }
-      registeredRef.current = true;
-
       await refreshAuthSessionClient();
       const ok = await registerSession();
       if (cancelled) return;
@@ -155,7 +179,7 @@ export function AccessSessionGuard({ children }: Props) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onForeground);
     };
-  }, [router]);
+  }, [router, onPlanos]);
 
   if (!ready) {
     return (

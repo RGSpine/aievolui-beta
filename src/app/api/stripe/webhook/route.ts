@@ -99,6 +99,10 @@ export async function POST(request: NextRequest) {
           const planInterval =
             session.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY";
           const couponCode = (session.metadata?.couponCode ?? "").trim().toUpperCase();
+          const customerId =
+            typeof session.customer === "string"
+              ? session.customer
+              : session.customer?.id ?? null;
           await prisma.user.update({
             where: { id: dbUserId },
             data: {
@@ -108,6 +112,7 @@ export async function POST(request: NextRequest) {
               plan: planType,
               planInterval,
               basicoCheckoutRequired: false,
+              ...(customerId ? { stripeCustomerId: customerId } : {}),
               ...(couponCode && !existing?.couponRedeemedAt
                 ? {
                     couponRedemptionCode: couponCode,
@@ -182,15 +187,16 @@ export async function POST(request: NextRequest) {
                 stripeSubscriptionId: null,
                 stripePriceId: null,
                 currentPeriodEnd: null,
-                plan: "BASICO",
+                plan: "PENDING",
                 planInterval: null,
+                basicoCheckoutRequired: true,
               },
             });
             console.log(`[stripe/webhook] Assinatura cancelada para userId=${user.id}`);
             scheduleCrmPlanChange({
               userId: user.id,
               fromPlan,
-              toPlan: "BASICO",
+              toPlan: "PENDING",
               reason: "CHURN_VOLUNTARY",
               source: "STRIPE_WEBHOOK",
               stripeEventId: event.id,

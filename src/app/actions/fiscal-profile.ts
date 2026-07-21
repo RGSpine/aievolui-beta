@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { resolveCarneLeaoOccupationCode } from "@/lib/fiscal/carne-leao-occupation";
 import {
   normalizeTaxId,
@@ -11,6 +10,7 @@ import {
   maskCpf,
 } from "@/lib/fiscal/validation";
 import type { FiscalRegime } from "@prisma/client";
+import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
 
 export interface FiscalProfileData {
   fiscalRegime: FiscalRegime;
@@ -35,23 +35,16 @@ export interface FiscalProfileData {
 
 type ActionResult<T = void> = { success: true; data?: T } | { success: false; error: string };
 
-async function getAuthenticatedUserId(): Promise<string | null> {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user?.email) return null;
-  const dbUser = await prisma.user.findUnique({
-    where: { email: user.email },
-    select: { id: true },
-  });
-  return dbUser?.id ?? null;
+async function requireFiscalUser(): Promise<ActionResult<{ userId: string }>> {
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) return { success: false, error: access.error };
+  return { success: true, data: { userId: access.userId } };
 }
 
 export async function getMyFiscalProfile(): Promise<ActionResult<FiscalProfileData>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -112,8 +105,9 @@ export async function getMyFiscalProfile(): Promise<ActionResult<FiscalProfileDa
 }
 
 export async function updateMyFiscalProfile(input: unknown): Promise<ActionResult> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   const parsed = updateFiscalProfileSchema.safeParse(input);
   if (!parsed.success) {
@@ -204,8 +198,9 @@ export async function updateMyFiscalProfile(input: unknown): Promise<ActionResul
 }
 
 export async function updatePatientFiscalData(input: unknown): Promise<ActionResult> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   const parsed = updatePatientFiscalSchema.safeParse(input);
   if (!parsed.success) {
@@ -260,8 +255,9 @@ export interface PatientFiscalSummary {
 export async function getPatientFiscalSummary(
   patientId: string,
 ): Promise<ActionResult<PatientFiscalSummary>> {
-  const userId = await getAuthenticatedUserId();
-  if (!userId) return { success: false, error: "Não autenticado." };
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
 
   const patient = await prisma.patient.findFirst({
     where: { id: patientId, userId },

@@ -173,6 +173,89 @@ export async function sendGeneratedDocumentEmail(
 }
 
 /**
+ * E-mail branded de recuperação de senha (remetente noreplyevoluai / EMAIL_USER).
+ * O link deve apontar para o domínio da app com token_hash (não para /auth/v1/verify).
+ */
+export async function sendPasswordRecoveryEmail(
+  to: string,
+  recoveryLink: string,
+  userName?: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const emailUser = process.env.EMAIL_USER;
+    const emailPass = process.env.EMAIL_PASS;
+
+    if (!emailUser || !emailPass) {
+      console.error("[RECOVERY] EMAIL_USER / EMAIL_PASS não configurados");
+      return { success: false, error: "Configuração de e-mail incompleta." };
+    }
+
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user: emailUser, pass: emailPass },
+    });
+
+    const greeting = userName?.trim() ? `Olá, ${userName.trim()}` : "Olá";
+    const logoUrl = "https://www.aievolui.com.br/icons/icon-192.png";
+
+    await transporter.sendMail({
+      from: `"AI.Evolui" <${emailUser}>`,
+      to,
+      subject: "Redefinir senha — AI.Evolui",
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f8fafc;">
+          <div style="background-color: #0f172a; padding: 28px; border-radius: 12px; text-align: center;">
+            <img src="${logoUrl}" alt="AI.Evolui" width="64" height="64" style="display: inline-block; border-radius: 12px; margin-bottom: 12px;" />
+            <h1 style="color: #3b82f6; margin: 0 0 8px 0; font-size: 26px;">AI.Evolui</h1>
+            <p style="color: #94a3b8; margin: 0; font-size: 14px;">Evoluções clínicas inteligentes</p>
+          </div>
+
+          <div style="background-color: white; padding: 28px; border-radius: 12px; margin-top: 16px;">
+            <p style="font-size: 18px; color: #1e293b; margin: 0 0 16px 0;">${greeting},</p>
+            <p style="font-size: 16px; line-height: 1.65; color: #475569; margin: 0 0 20px 0;">
+              Recebemos um pedido para redefinir a senha da sua conta. Clique no botão abaixo
+              para abrir a página segura do AI.Evolui. Na próxima tela, confirme com
+              &quot;Continuar&quot; e escolha a nova senha. O link é de uso único.
+            </p>
+
+            <div style="text-align: center; margin: 28px 0;">
+              <a href="${recoveryLink}"
+                 style="display: inline-block; background-color: #3b82f6; color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 16px;">
+                Redefinir minha senha
+              </a>
+            </div>
+
+            <p style="font-size: 13px; line-height: 1.5; color: #64748b; margin: 0 0 12px 0;">
+              Se o botão não funcionar, copie e cole este link no navegador:
+            </p>
+            <p style="font-size: 12px; word-break: break-all; color: #94a3b8; margin: 0 0 20px 0;">
+              ${recoveryLink}
+            </p>
+
+            <p style="font-size: 13px; color: #64748b; margin: 0;">
+              Se você não solicitou esta alteração, ignore este e-mail. Sua senha permanece a mesma.
+            </p>
+          </div>
+
+          <div style="text-align: center; padding: 16px; color: #94a3b8; font-size: 12px;">
+            <p style="margin: 0;">Enviado por AI.Evolui &lt;${emailUser}&gt;</p>
+          </div>
+        </div>
+      `,
+      text: `${greeting},\n\nPara redefinir sua senha no AI.Evolui, abra este link (uso único):\n${recoveryLink}\n\nSe você não pediu isso, ignore este e-mail.`,
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("[RECOVERY] Erro ao enviar e-mail:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao enviar e-mail",
+    };
+  }
+}
+
+/**
  * Envia um email de confirmação de cadastro
  * @param to Email do destinatário
  * @param confirmationLink Link de confirmação do Supabase

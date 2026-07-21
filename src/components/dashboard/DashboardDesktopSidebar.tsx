@@ -5,12 +5,12 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  DASHBOARD_NAV_PAGES,
   DASHBOARD_HOME_TITLE,
   isDashboardNavPageActive,
   type DashboardNavIcon,
   type DashboardNavPageDef,
 } from "@/lib/dashboard-nav-pages";
+import { useDashboardNavPages } from "@/hooks/use-dashboard-nav-pages";
 import {
   LayoutDashboard,
   Mic,
@@ -59,6 +59,7 @@ type Props = {
 export function DashboardDesktopSidebar({ variant = "docked", onClose }: Props) {
   const pathname = usePathname();
   const reduced = useReducedMotion();
+  const navPages = useDashboardNavPages();
   const isOverlay = variant === "overlay";
 
   const List = reduced ? "ul" : motion.ul;
@@ -122,7 +123,7 @@ export function DashboardDesktopSidebar({ variant = "docked", onClose }: Props) 
 
       <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 [scrollbar-gutter:stable]">
         <List className="space-y-1" {...listProps}>
-          {DASHBOARD_NAV_PAGES.map((page: DashboardNavPageDef) => {
+          {navPages.map((page: DashboardNavPageDef) => {
             const Icon = NAV_ICONS[page.icon];
             const active = isDashboardNavPageActive(pathname, page);
             return (
