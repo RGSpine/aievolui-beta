@@ -468,7 +468,9 @@ export async function setUserInfluencerStatus(
         where: { id: userId },
         data: {
           isInfluencer: false,
-          plan: "BASICO",
+          // Sem parceria e sem Stripe: volta ao funil de checkout (não liberar Básico).
+          plan: "PENDING",
+          basicoCheckoutRequired: true,
           stripeSubscriptionId: null,
           stripePriceId: null,
           currentPeriodEnd: null,

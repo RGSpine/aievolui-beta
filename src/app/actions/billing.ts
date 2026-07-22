@@ -46,6 +46,8 @@ export interface GetCurrentPlanResult {
    * como "plano atual" e deve oferecer checkout em todos.
    */
   needsCheckout?: boolean;
+  /** Valor persistido em `User.plan` (ex.: PENDING). */
+  storedPlan?: string | null;
   error?: string;
 }
 
@@ -113,7 +115,8 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       plan: dbUser.plan,
     });
 
-    // PENDING não é plano comercial — a UI usa needsCheckout para não marcar "atual".
+    // PENDING não é plano comercial. Mantemos um tier neutro só para tipagem dos cards;
+    // a UI DEVE usar needsCheckout (nunca tratar como assinante Básico ativo).
     const plan: PlanType = checkoutPending
       ? "BASICO"
       : normalizePlanTier(dbUser.plan);
@@ -129,6 +132,8 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       isInfluencer: false,
       hasStripeSubscription: Boolean(dbUser.stripeSubscriptionId),
       needsCheckout: checkoutPending,
+      /** Valor cru no banco (PENDING | BASICO | …) — útil para admin/debug. */
+      storedPlan: dbUser.plan,
     };
   } catch (error) {
     console.error("[getCurrentPlan]", error);

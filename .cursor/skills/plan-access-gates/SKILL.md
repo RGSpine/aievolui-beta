@@ -74,7 +74,7 @@ description: >-
 | Expor flags ao cliente | `src/app/actions/billing.ts` → `getMyPlanLimits` |
 | Menu filtrado | `src/lib/dashboard-nav-filter.ts`, `src/hooks/use-dashboard-nav-pages.ts` |
 | Upsell copy | `src/lib/premium-feature-upsell.ts` |
-| Testes | `src/lib/plan-access-gates.test.ts`, `src/lib/checkout-access.test.ts` |
+| Testes | `src/lib/plan-access-gates.test.ts`, `checkout-access.test.ts`, `onboarding-checkout.test.ts` |
 
 ## Skills relacionadas
 
@@ -82,10 +82,27 @@ description: >-
 - [`clinical-chat-patient-context`](../clinical-chat-patient-context/SKILL.md) — Ester
 - [`agenda-profissional-brasil-google`](../agenda-profissional-brasil-google/SKILL.md) — agenda Profissional+
 
-## Ao alterar planos
+## Funil de onboarding (crítico — anti-loop)
 
-1. Atualizar `LIMITS` e flags em `plan-limits.ts`.
-2. Cards públicos em `plan-pricing-display.ts`.
-3. Stripe/webhook se novo tier.
-4. Testes em `plan-access-gates.test.ts`.
-5. Atualizar **esta skill** se a matriz mudar.
+Fluxo correto: **cadastro → `/dashboard/planos` → Stripe Checkout → webhook ativa plano**.
+
+| Momento | `User.plan` | `basicoCheckoutRequired` | `stripeSubscriptionId` | Acesso ao produto |
+|---------|-------------|--------------------------|------------------------|-------------------|
+| Logo após signup | `PENDING` | `true` | `null` | só `/dashboard/planos` |
+| Após `checkout.session.completed` | BASICO/PROFISSIONAL/… | `false` | `sub_…` | dashboard completo |
+
+### Loop infinito planos ↔ dashboard (causa e fix)
+
+**Causa:** com checkout pendente, o layout renderizava `DashboardSubnavChrome` (sidebar com `<Link href="/dashboard/...">`). O App Router **prefetcheia** essas rotas; o hard-block respondia com redirect para `/planos`; o cliente remontava → `GET /dashboard/planos` em loop + tela branca.
+
+**Fix:** se `needsBasicoCheckout`, o layout usa **shell mínimo** (só `PendingCheckoutGate` + children) — **sem sidebar**. Também não renderizar `PlanWhiteLabelHook` (link para `/dashboard/plataforma-personalizada`) até haver assinatura.
+
+Arquivos: `src/app/dashboard/layout.tsx`, `src/app/dashboard/planos/page.tsx`, `PendingCheckoutGate.tsx`.
+
+### Regras ao alterar
+
+1. Signup **nunca** grava `BASICO`/`FREE` — só `PENDING` + `basicoCheckoutRequired: true`.
+2. Só o webhook Stripe (e admin/influencer) promove o plano.
+3. Não redirecionar `/dashboard/planos` → `/dashboard` com base só no nome do plano.
+4. Testes: `src/lib/onboarding-checkout.test.ts`, `checkout-access.test.ts`.
+

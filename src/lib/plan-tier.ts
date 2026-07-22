@@ -46,6 +46,9 @@ export function normalizePlanTier(value: string | null | undefined): PlanTier {
   if (!value) return "BASICO";
   const trimmed = value.trim();
   const upper = trimmed.toUpperCase();
+  // PENDING = pré-pagamento — NÃO é Básico ativo. Callers devem usar
+  // needsBasicoCheckout / isPendingCheckoutPlan antes de normalizar.
+  if (upper === "PENDING") return "BASICO";
   if (upper in LEGACY_TIER_MAP) return LEGACY_TIER_MAP[upper]!;
   if (
     upper === "BASICO" ||

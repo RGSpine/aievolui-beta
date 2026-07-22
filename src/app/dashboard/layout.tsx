@@ -120,6 +120,18 @@ export default async function DashboardLayout({
     }
   }
 
+  // Checkout pendente: shell mínimo SEM sidebar/menu.
+  // O chrome completo prefetcheia Links para /dashboard/*; o hard-block abaixo
+  // responde com redirect → /planos, e o App Router remonta a página em loop
+  // (tela branca + GET /dashboard/planos infinito).
+  if (checkoutPending) {
+    return (
+      <div className="min-h-screen bg-background text-foreground">
+        <PendingCheckoutGate>{children}</PendingCheckoutGate>
+      </div>
+    );
+  }
+
   const planAccessGate = await getPlanAccessGate();
   const intraCtx = await getIntraUserContext();
 
@@ -135,7 +147,7 @@ export default async function DashboardLayout({
         <EvolutionJobRecoveryBanner />
       </Suspense>
       {planAccessGate ? <PlanAccessGateClient gate={planAccessGate} /> : null}
-      {checkoutPending ? <PendingCheckoutGate>{product}</PendingCheckoutGate> : product}
+      {product}
     </DashboardSubnavChrome>
   );
 }

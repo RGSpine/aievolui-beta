@@ -11,8 +11,9 @@ type Props = {
 };
 
 /**
- * Barreira client-side: com checkout pendente, só /dashboard/planos renderiza o produto.
- * Complementa o redirect do layout (que depende de x-pathname no server).
+ * Barreira client-side: com checkout pendente, só /dashboard/planos renderiza.
+ * Usado no shell mínimo do layout (sem sidebar) — evita prefetch de Links do
+ * chrome completo que gerava loop redirect planos ↔ dashboard.
  */
 export function PendingCheckoutGate({ children }: Props) {
   const pathname = usePathname();

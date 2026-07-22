@@ -122,7 +122,11 @@ function PlanosContent() {
             onBillingChange={setIsAnnual}
           />
 
-          <PlanWhiteLabelHook href="/dashboard/plataforma-personalizada" className="mt-6" />
+          {/* White-label só para assinantes: com checkout pendente o Link
+              prefetcharia /dashboard/* e reativaria o loop de redirect. */}
+          {hasStripeSubscription || isInfluencer || isOwnerLifetimePro ? (
+            <PlanWhiteLabelHook href="/dashboard/plataforma-personalizada" className="mt-6" />
+          ) : null}
         </PlanPageHero>
 
         {isLoading ? (
