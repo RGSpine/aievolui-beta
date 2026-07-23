@@ -47,3 +47,6 @@ next-env.d.ts
 # Projeto RPG separado (vive em ~/spine_labs/RPG-era-do-pesadelo) — não misturar com Evolui
 /RPG-era-do-pesadelo/
 .tmp-video-frames/
+
+# Notas locais do agente (não fazem parte do produto)
+/memory/
