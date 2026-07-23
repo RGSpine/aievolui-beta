@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { ProfileFiscalSection } from "@/components/dashboard/ProfileFiscalSection";
 import { TeamManagementSection } from "@/components/dashboard/team/TeamManagementSection";
 import { PushNotificationsToggle } from "@/components/pwa/PushNotificationsToggle";
+import { AccessSessionsPanel } from "@/components/dashboard/AccessSessionsPanel";
 import { professionOptions } from "@/lib/profession-options";
 import {
   getMyProfile,
@@ -254,8 +255,9 @@ export default function ProfilePage() {
           </p>
         </div>
 
-        <div className="mb-6">
+        <div className="mb-6 space-y-4">
           <PushNotificationsToggle />
+          <AccessSessionsPanel />
         </div>
 
         {/* Formulário */}

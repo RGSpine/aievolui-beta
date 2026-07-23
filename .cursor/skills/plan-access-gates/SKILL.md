@@ -20,9 +20,24 @@ description: >-
 | Premium | `PREMIUM` | `PREMIUM` | 1 |
 | Consultório | `CONSULTORIO` | `PREMIUM` (features) | **3** |
 | Clínica | `CLINICA` | `PREMIUM` (features) | **6** |
-| Pré-pagamento | `PENDING` | limites zero + flags negadas | ∞ (não expulsar checkout) |
+| Pré-pagamento | `PENDING` / `NONE` | limites zero + flags negadas | ∞ (não expulsar checkout) |
 
 **Regra:** Premium, Consultório e Clínica têm **todas** as features Premium. Consultório/Clínica diferem só no teto de dispositivos (`getMaxConcurrentSessionsForPlan` em `access-session.ts`).
+
+### Sessões simultâneas — modelo Netflix (`access-session.ts`)
+
+Telas = dispositivos com **heartbeat recente** (~10 min), não registros antigos no banco.
+
+| Plano | Telas | 4ª / 7ª tentativa |
+|-------|-------|-------------------|
+| Individuais | 1 | Bloqueia (login individual pode assumir a única tela) |
+| Consultório | 3 | **Bloqueia** — aviso “conta já em uso no máximo de aparelhos” |
+| Clínica | 6 | **Bloqueia** |
+
+- Contagem em tempo real (`ACCESS_SESSION_CONCURRENT_MS`).
+- Aparelho ocioso que tenta voltar **não** derruba quem está ativo.
+- Gerenciar/encerrar: Meu Perfil → Dispositivos ativos.
+- Ficheiro: `src/lib/access-session.ts`, API `/api/access-session`, UI `AccessSessionsPanel`.
 
 ## Limites numéricos (`getPlanLimits`)
 

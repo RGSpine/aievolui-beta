@@ -41,3 +41,11 @@ describe("getMaxConcurrentSessionsForPlan", () => {
     );
   });
 });
+
+describe("janela de concorrência", () => {
+  it("usa janela curta (tempo real), não semanas", async () => {
+    const mod = await import("@/lib/access-session");
+    assert.equal(mod.ACCESS_SESSION_CONCURRENT_MS, 10 * 60 * 1000);
+    assert.ok(mod.ACCESS_SESSION_CONCURRENT_MS < 60 * 60 * 1000);
+  });
+});

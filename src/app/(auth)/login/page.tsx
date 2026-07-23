@@ -101,7 +101,7 @@ export default function LoginPage() {
     }
     if (p.get("reason") === "access_limit") {
       toast.error(
-        "Limite de acessos simultâneos atingido para este plano. Encerre a sessão em outro dispositivo e tente novamente.",
+        "Esta conta já está em uso no número máximo de aparelhos do seu plano. Encerre a sessão em outro dispositivo e tente novamente.",
         { duration: 9000 },
       );
     }

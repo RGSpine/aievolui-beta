@@ -3,9 +3,25 @@ import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 import { isIncompletePlan, normalizePlanTier } from "@/lib/plan-tier";
 
 export const ACCESS_SESSION_COOKIE = "aievolui_device_id";
-/** Dispositivo registrado permanece válido — evita logout ao fechar aba/PWA. */
-export const ACCESS_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Janela de concorrência real (tempo real).
+ * Heartbeat a cada ~2 min; sem ping recente o slot é liberado.
+ * NÃO usar TTL de semanas — isso acumulava sessões fantasma (local/incógnito/abas).
+ */
+export const ACCESS_SESSION_CONCURRENT_MS = 10 * 60 * 1000;
+
+/** Heartbeat do cliente. */
 export const ACCESS_SESSION_HEARTBEAT_MS = 2 * 60 * 1000;
+
+/**
+ * Registro do deviceId no banco pode permanecer por mais tempo (mesmo aparelho).
+ * Só a contagem de slots usa ACCESS_SESSION_CONCURRENT_MS.
+ */
+export const ACCESS_SESSION_DEVICE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** @deprecated use ACCESS_SESSION_CONCURRENT_MS — mantido para imports legados de testes. */
+export const ACCESS_SESSION_TTL_MS = ACCESS_SESSION_CONCURRENT_MS;
 
 export type AccessPlatform = "web" | "mobile" | "desktop";
 
@@ -18,8 +34,20 @@ export type AccessSessionRegisterResult =
       activeSessions?: number;
     };
 
-function sessionCutoff(): Date {
-  return new Date(Date.now() - ACCESS_SESSION_TTL_MS);
+export type AccessSessionPublic = {
+  id: string;
+  platform: string;
+  deviceLabel: string | null;
+  lastSeenAt: string;
+  isCurrent: boolean;
+};
+
+function concurrentCutoff(): Date {
+  return new Date(Date.now() - ACCESS_SESSION_CONCURRENT_MS);
+}
+
+function deviceRegistrationCutoff(): Date {
+  return new Date(Date.now() - ACCESS_SESSION_DEVICE_TTL_MS);
 }
 
 /**
@@ -35,8 +63,6 @@ export function getMaxConcurrentSessionsForPlan(
   if (isPlatformOwnerEmail(email)) return Number.POSITIVE_INFINITY;
   if (isInfluencer) return Number.POSITIVE_INFINITY;
   if (isIncompletePlan(plan)) {
-    // Sem plano pago: não aplica teto de "1 individual" (evita falso positivo).
-    // O fluxo de login redireciona a /dashboard/planos sem claim de produto.
     return Number.POSITIVE_INFINITY;
   }
   const tier = normalizePlanTier(plan);
@@ -48,16 +74,24 @@ export function getMaxConcurrentSessionsForPlan(
 
 export function accessLimitExceededMessage(maxSessions: number): string {
   if (maxSessions === 1) {
-    return "Esta conta já está em uso em outro dispositivo. Os planos individuais permitem apenas 1 acesso simultâneo.";
+    return "Esta conta já está em uso no número máximo de aparelhos (1 acesso simultâneo do seu plano). Encerre a sessão em outro dispositivo e tente novamente.";
   }
   if (maxSessions === 3) {
-    return "Limite de 3 acessos simultâneos do plano Consultório atingido. Encerre a sessão em outro dispositivo e tente novamente.";
+    return "Esta conta já está em uso no número máximo de aparelhos (3 acessos do plano Consultório). Encerre a sessão em outro dispositivo e tente novamente.";
   }
   if (maxSessions === 6) {
-    return "Limite de 6 acessos simultâneos do plano Clínica atingido. Encerre a sessão em outro dispositivo e tente novamente.";
+    return "Esta conta já está em uso no número máximo de aparelhos (6 acessos do plano Clínica). Encerre a sessão em outro dispositivo e tente novamente.";
   }
-  return `Limite de ${maxSessions} acessos simultâneos atingido. Encerre a sessão em outro dispositivo e tente novamente.`;
+  return `Esta conta já está em uso no número máximo de aparelhos (${maxSessions} acessos simultâneos). Encerre a sessão em outro dispositivo e tente novamente.`;
 }
+
+/**
+ * Modelo estilo Netflix (telas simultâneas):
+ * - Teto fixo por plano (pré-configurado): Consultório=3, Clínica=6, individuais=1.
+ * - Contagem em tempo real: só dispositivos com heartbeat recente.
+ * - Se o teto está cheio, um aparelho NOVO (ou ocioso que tenta voltar) é BLOQUEADO.
+ * - Não há “expulsar o mais ocioso” para liberar a 4ª tela em planos de equipe.
+ */
 
 export function detectAccessPlatform(userAgent: string | null | undefined): AccessPlatform {
   const ua = (userAgent ?? "").toLowerCase();
@@ -78,23 +112,24 @@ export function buildDeviceLabel(userAgent: string | null | undefined): string {
   return "Navegador";
 }
 
+/** Conta só dispositivos com heartbeat recente (tempo real). */
 async function countActiveSessions(userId: string): Promise<number> {
-  const cutoff = sessionCutoff();
+  const cutoff = concurrentCutoff();
   return prisma.userAccessSession.count({
     where: { userId, lastSeenAt: { gte: cutoff } },
   });
 }
 
+/** Remove registros muito antigos (limpeza) e libera slots sem heartbeat. */
 async function pruneStaleSessions(userId: string): Promise<void> {
-  const cutoff = sessionCutoff();
+  const deviceCutoff = deviceRegistrationCutoff();
   await prisma.userAccessSession.deleteMany({
-    where: { userId, lastSeenAt: { lt: cutoff } },
+    where: { userId, lastSeenAt: { lt: deviceCutoff } },
   });
 }
 
 /**
- * Garante no máximo `maxSessions` ativas, sempre preservando `keepSessionId`.
- * Remove sessões excedentes (ex.: leftover de quando o limite era ilimitado).
+ * Garante no máximo `maxSessions` com heartbeat recente, preservando `keepSessionId`.
  */
 async function enforceSessionCap(
   userId: string,
@@ -105,7 +140,7 @@ async function enforceSessionCap(
     return countActiveSessions(userId);
   }
 
-  const cutoff = sessionCutoff();
+  const cutoff = concurrentCutoff();
   const sessions = await prisma.userAccessSession.findMany({
     where: { userId, lastSeenAt: { gte: cutoff } },
     orderBy: { lastSeenAt: "desc" },
@@ -127,12 +162,21 @@ async function enforceSessionCap(
   return keep.size;
 }
 
+/**
+ * No login (claim) de plano individual (max=1): desconecta os demais.
+ * Em Consultório/Clínica NÃO há reclaim — o 4º dispositivo permanece bloqueado
+ * enquanto houver `maxSessions` com heartbeat recente (tempo real).
+ */
+async function reclaimForIndividualClaim(userId: string): Promise<void> {
+  await prisma.userAccessSession.deleteMany({ where: { userId } });
+}
+
 export async function registerAccessSession(input: {
   userId: string;
   deviceId: string;
   userAgent?: string | null;
   platform?: AccessPlatform;
-  /** No login: assume o slot (planos individuais = 1 dispositivo, desconecta os outros). */
+  /** No login: planos individuais (1) assumem o único slot; equipe respeita o teto. */
   claimSlot?: boolean;
 }): Promise<AccessSessionRegisterResult> {
   const deviceId = input.deviceId.trim();
@@ -153,7 +197,6 @@ export async function registerAccessSession(input: {
   });
   if (!user) return { ok: false, reason: "user_not_found" };
 
-  // Sem plano pago: não ocupa slot de produto (login deve ir a /dashboard/planos).
   if (
     input.claimSlot &&
     !user.isInfluencer &&
@@ -173,19 +216,36 @@ export async function registerAccessSession(input: {
     where: { userId_deviceId: { userId: user.id, deviceId } },
   });
 
+  const cutoff = concurrentCutoff();
+
   if (existing) {
+    const alreadyStreaming = existing.lastSeenAt >= cutoff;
+
+    // Netflix: aparelho ocioso que tenta “voltar a transmitir” conta como nova tela.
+    // Se as N telas do plano já estão ativas, bloqueia — não derruba ninguém.
+    if (!alreadyStreaming && Number.isFinite(maxSessions)) {
+      const activeSessions = await countActiveSessions(user.id);
+      if (activeSessions >= maxSessions) {
+        if (input.claimSlot && maxSessions === 1) {
+          await reclaimForIndividualClaim(user.id);
+        } else {
+          return { ok: false, reason: "limit_exceeded", maxSessions, activeSessions };
+        }
+      }
+    }
+
     const updated = await prisma.userAccessSession.update({
       where: { id: existing.id },
       data: { lastSeenAt: new Date(), platform, deviceLabel },
     });
 
     if (input.claimSlot && maxSessions === 1) {
-      // Plano individual: login assume o único slot e desconecta os demais.
       await prisma.userAccessSession.deleteMany({
         where: { userId: user.id, id: { not: updated.id } },
       });
-    } else {
-      // Remove leftover acima do limite (ex.: período em que o dono era ilimitado).
+    } else if (alreadyStreaming) {
+      // Já estava na contagem: só saneia overflow residual sem priorizar este device
+      // além do que já tinha (mantém teto).
       await enforceSessionCap(user.id, updated.id, maxSessions);
     }
 
@@ -196,8 +256,10 @@ export async function registerAccessSession(input: {
   const activeSessions = await countActiveSessions(user.id);
   if (Number.isFinite(maxSessions) && activeSessions >= maxSessions) {
     if (input.claimSlot && maxSessions === 1) {
-      await prisma.userAccessSession.deleteMany({ where: { userId: user.id } });
+      // Individual (1 tela): novo login assume a única transmissão.
+      await reclaimForIndividualClaim(user.id);
     } else {
+      // 4ª tela (Consultório) / 7ª (Clínica): bloqueio rígido estilo Netflix.
       return { ok: false, reason: "limit_exceeded", maxSessions, activeSessions };
     }
   }
@@ -248,11 +310,23 @@ export async function touchAccessSession(input: {
     user.isInfluencer,
   );
 
+  const cutoff = concurrentCutoff();
+  const alreadyStreaming = existing.lastSeenAt >= cutoff;
+  if (!alreadyStreaming && Number.isFinite(maxSessions)) {
+    const active = await countActiveSessions(input.userId);
+    if (active >= maxSessions) {
+      // Heartbeat de aparelho ocioso não pode “roubar” tela de quem está ativo.
+      return false;
+    }
+  }
+
   await prisma.userAccessSession.update({
     where: { id: existing.id },
     data: { lastSeenAt: new Date() },
   });
-  await enforceSessionCap(input.userId, existing.id, maxSessions);
+  if (alreadyStreaming) {
+    await enforceSessionCap(input.userId, existing.id, maxSessions);
+  }
   return true;
 }
 
@@ -267,6 +341,69 @@ export async function releaseAccessSession(input: {
   });
 }
 
+/**
+ * Lista sessões com heartbeat recente (contador em tempo real) + metadados do plano.
+ */
+export async function listConcurrentAccessSessions(input: {
+  userId: string;
+  currentDeviceId?: string | null;
+}): Promise<{
+  maxSessions: number;
+  activeSessions: number;
+  sessions: AccessSessionPublic[];
+}> {
+  const user = await prisma.user.findUnique({
+    where: { id: input.userId },
+    select: { plan: true, email: true, isInfluencer: true },
+  });
+  if (!user) {
+    return { maxSessions: 0, activeSessions: 0, sessions: [] };
+  }
+
+  await pruneStaleSessions(input.userId);
+
+  const maxSessions = getMaxConcurrentSessionsForPlan(
+    user.plan,
+    user.email,
+    user.isInfluencer,
+  );
+  const cutoff = concurrentCutoff();
+  const rows = await prisma.userAccessSession.findMany({
+    where: { userId: input.userId, lastSeenAt: { gte: cutoff } },
+    orderBy: { lastSeenAt: "desc" },
+    select: {
+      id: true,
+      deviceId: true,
+      platform: true,
+      deviceLabel: true,
+      lastSeenAt: true,
+    },
+  });
+
+  const current = input.currentDeviceId?.trim() ?? "";
+  return {
+    maxSessions: Number.isFinite(maxSessions) ? maxSessions : rows.length,
+    activeSessions: rows.length,
+    sessions: rows.map((r) => ({
+      id: r.id,
+      platform: r.platform,
+      deviceLabel: r.deviceLabel,
+      lastSeenAt: r.lastSeenAt.toISOString(),
+      isCurrent: Boolean(current) && r.deviceId === current,
+    })),
+  };
+}
+
+export async function revokeAccessSessionById(input: {
+  userId: string;
+  sessionId: string;
+}): Promise<boolean> {
+  const result = await prisma.userAccessSession.deleteMany({
+    where: { id: input.sessionId, userId: input.userId },
+  });
+  return result.count > 0;
+}
+
 export async function isAccessSessionActive(input: {
   userId: string;
   deviceId: string;
@@ -274,7 +411,9 @@ export async function isAccessSessionActive(input: {
   const deviceId = input.deviceId.trim();
   if (!deviceId) return false;
 
-  const cutoff = sessionCutoff();
+  // Presença neste dispositivo: registro ainda válido (TTL longo) —
+  // a concorrência entre aparelhos usa a janela curta em count/register.
+  const cutoff = deviceRegistrationCutoff();
   const session = await prisma.userAccessSession.findUnique({
     where: { userId_deviceId: { userId: input.userId, deviceId } },
     select: { lastSeenAt: true },

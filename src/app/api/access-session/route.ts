@@ -172,9 +172,11 @@ export async function PATCH(request: NextRequest) {
         {
           error:
             recovered.reason === "limit_exceeded"
-              ? "Esta conta está ativa em outro dispositivo."
+              ? accessLimitExceededMessage(recovered.maxSessions ?? 1)
               : "Sessão de acesso expirada ou inválida.",
           errorCode,
+          maxSessions: recovered.maxSessions,
+          activeSessions: recovered.activeSessions,
         },
         { status: 409 },
       );
