@@ -153,14 +153,17 @@ export async function getIntraUserContext(): Promise<IntraUserContext | null> {
     if (match) active = toActive(match);
   }
 
-  // Planos individuais: auto-seleciona o único perfil.
-  // Planos de equipe (Consultório/Clínica): só via cookie — força a tela
-  // «Quem está atendendo?» após login (ADMIN com PIN).
-  if (!active && !isClinica && profiles.length >= 1) {
+  // Conta nova de equipe (só o titular): auto-seleciona para permitir
+  // configurar Intra Users em Meu Perfil ANTES da tela «Quem está atendendo?».
+  // Com 2+ perfis e sem cookie → exige seleção (ADMIN com PIN).
+  if (!active && profiles.length === 1) {
+    active = toActive(profiles[0]!);
+  } else if (!active && !isClinica && profiles.length >= 1) {
     active = toActive(profiles[0]!);
   }
 
-  const requiresProfileSelection = isClinica && !active;
+  const requiresProfileSelection =
+    isClinica && profiles.length > 1 && !active;
 
   return {
     tenantId: tenant.id,

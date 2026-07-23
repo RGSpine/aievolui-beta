@@ -39,6 +39,12 @@ Telas = dispositivos com **heartbeat recente** (~10 min), não registros antigos
 - Gerenciar/encerrar: Meu Perfil → Dispositivos ativos.
 - Ficheiro: `src/lib/access-session.ts`, API `/api/access-session`, UI `AccessSessionsPanel`.
 
+### Intra Users — onboarding da equipe
+
+1. Conta Consultório/Clínica **nova** (só titular): entra direto (sem «Quem está atendendo?») para cadastrar a equipe em Meu Perfil.
+2. Com **2+** Intra Users e sem cookie de perfil: tela «Quem está atendendo?» (ADMIN com PIN).
+3. Ao criar o 2º profissional, o cookie é limpo → próxima navegação exige seleção.
+
 ## Limites numéricos (`getPlanLimits`)
 
 | | Básico | Profissional | Premium+ |

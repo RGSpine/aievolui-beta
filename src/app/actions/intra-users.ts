@@ -141,6 +141,9 @@ export async function createIntraUser(
   // Limite por plano (inclui o dono). Consultório = 3, Clínica = 6.
   // Count + create na mesma transação para evitar corrida acima do teto.
   const max = maxIntraUsersForPlan(ctx.tier ?? "BASICO");
+  const countBeforeCreate = await prisma.intraUser.count({
+    where: { userId: ctx.tenantId },
+  });
   const color =
     parsed.data.color && isValidHexColor(parsed.data.color)
       ? parsed.data.color.trim()
@@ -218,6 +221,13 @@ export async function createIntraUser(
     };
   }
 
+  // Ao sair de «só titular» para 2+ perfis, força «Quem está atendendo?» na próxima navegação.
+  if (countBeforeCreate === 1) {
+    const cookieStore = await cookies();
+    cookieStore.delete(INTRA_USER_COOKIE);
+  }
+
+  revalidatePath("/dashboard", "layout");
   revalidatePath("/dashboard/profile");
   revalidatePath("/dashboard/perfil");
   return {

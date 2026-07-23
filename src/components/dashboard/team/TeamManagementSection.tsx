@@ -274,15 +274,16 @@ export function TeamManagementSection() {
   const activeNeedsPinSetup = Boolean(activeIsAdmin && activeMember && !activeMember.hasPin);
 
   return (
-    <Card className="bg-card border-border mb-8">
+    <Card id="equipe-clinica" className="scroll-mt-24 bg-card border-border mb-8">
       <CardHeader>
         <CardTitle className="text-foreground flex items-center gap-2">
           <UsersRound className="h-5 w-5 text-primary" />
           Equipe da clínica
         </CardTitle>
         <CardDescription>
-          Cadastre os profissionais da sua conta. Membros entram sem PIN; administradores
-          exigem PIN de 4 a 6 dígitos para ativar o perfil.
+          {overview && overview.intraUserCount <= 1
+            ? "Conta nova: cadastre os profissionais (Intra Users) aqui. Depois do segundo perfil, o login pedirá «Quem está atendendo?»."
+            : "Cadastre os profissionais da sua conta. Membros entram sem PIN; administradores exigem PIN de 4 a 6 dígitos para ativar o perfil."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

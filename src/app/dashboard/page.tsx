@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 import { PlanUsageNearLimitBanner } from "@/components/dashboard/PlanUsageNearLimitBanner";
 import { DashboardHubStagger } from "@/components/dashboard/DashboardHubStagger";
+import { TeamSetupNudge } from "@/components/dashboard/team/TeamSetupNudge";
 import { DASHBOARD_HOME_TITLE } from "@/lib/dashboard-nav-pages";
 import { EsterFeatureTitle } from "@/components/dashboard/clinical-chat/EsterFeatureTitle";
 import { ESTER_NAV_DESCRIPTION } from "@/lib/clinical-chat/ester-branding";
@@ -171,6 +172,7 @@ function DashboardContent() {
         {planUsageWarnings.length > 0 ? (
           <PlanUsageNearLimitBanner warnings={planUsageWarnings} />
         ) : null}
+        <TeamSetupNudge />
 
         {/* Plano atual + link para planos */}
         <div className="mb-6">
