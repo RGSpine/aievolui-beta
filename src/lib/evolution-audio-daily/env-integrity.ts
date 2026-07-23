@@ -31,10 +31,16 @@ const ENV_SPECS: Array<Omit<EnvVarStatus, "present">> = [
   },
   { key: "E2E_TEST_PASSWORD", required: false, category: "playwright", note: "Login browser" },
   {
+    key: "KV_REST_API_URL",
+    required: false,
+    category: "optional",
+    note: "Vercel KV / Upstash — rate limit Edge + servidor",
+  },
+  {
     key: "UPSTASH_REDIS_REST_URL",
     required: false,
     category: "optional",
-    note: "Rate limit distribuído",
+    note: "Fallback rate limit se KV_* ausente",
   },
 ];
 

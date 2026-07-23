@@ -65,3 +65,14 @@ if (!rl.allowed) return NextResponse.json({ error: `Tente em ${rl.resetIn}s.` },
 ```
 
 Configs disponíveis: `LOGIN_RATE_LIMIT`, `SIGNUP_RATE_LIMIT`, `AI_GENERATION_RATE_LIMIT`.
+
+### Edge (middleware / `proxy.ts`)
+
+Rate limit na borda via `@upstash/ratelimit` + Redis. Credenciais:
+
+- Preferencial: `KV_REST_API_URL` + `KV_REST_API_TOKEN` (Vercel KV)
+- Fallback: `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`
+
+Implementação: `src/lib/redis.ts`, `src/lib/edge-ratelimit.ts` (níveis Auth / IA / API geral).
+
+Em **produção**, Auth e IA usam **fail-closed** (HTTP 503) se `KV_*`/`UPSTASH_*` estiver ausente ou o Redis falhar. API geral permanece fail-open. Roadmap: `docs/SECURITY-RATE-LIMIT-ROADMAP.md`.

@@ -1,10 +1,10 @@
 /**
- * Rate limiting: Upstash Redis quando UPSTASH_REDIS_REST_* estão definidas;
- * fallback em memória por instância (serverless).
+ * Rate limiting (Node / Server Actions / API routes):
+ * Redis via KV_REST_API_* (ou UPSTASH_REDIS_REST_*); fallback em memória.
  */
 
 import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
+import { getRedis, hasKvRedisEnv } from "@/lib/redis";
 
 interface RateLimitEntry {
   count: number;
@@ -26,19 +26,14 @@ function cleanupExpired() {
   }
 }
 
-function hasUpstashEnv(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim(),
-  );
-}
-
-function getUpstashLimiter(config: RateLimitConfig): Ratelimit {
+function getUpstashLimiter(config: RateLimitConfig): Ratelimit | null {
+  const redis = getRedis();
+  if (!redis) return null;
   const cacheKey = `${config.maxRequests}:${config.windowSeconds}`;
   let limiter = upstashLimiters.get(cacheKey);
   if (!limiter) {
     limiter = new Ratelimit({
-      redis: Redis.fromEnv(),
+      redis,
       limiter: Ratelimit.slidingWindow(
         config.maxRequests,
         `${config.windowSeconds} s`,
@@ -102,16 +97,18 @@ export async function enforceRateLimit(
   identifier: string,
   config: RateLimitConfig,
 ): Promise<RateLimitResult> {
-  if (hasUpstashEnv()) {
+  if (hasKvRedisEnv()) {
     try {
       const limiter = getUpstashLimiter(config);
-      const { success, remaining, reset } = await limiter.limit(identifier);
-      const resetIn = Math.max(0, Math.ceil((reset - Date.now()) / 1000));
-      return {
-        allowed: success,
-        remaining: success ? remaining : 0,
-        resetIn,
-      };
+      if (limiter) {
+        const { success, remaining, reset } = await limiter.limit(identifier);
+        const resetIn = Math.max(0, Math.ceil((reset - Date.now()) / 1000));
+        return {
+          allowed: success,
+          remaining: success ? remaining : 0,
+          resetIn,
+        };
+      }
     } catch (err) {
       console.warn(
         JSON.stringify({

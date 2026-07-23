@@ -8,6 +8,7 @@ import { ClinicalThemeSync } from "@/components/theme/ClinicalThemeSync";
 import { PwaRegister } from "@/components/pwa/PwaRegister";
 import { PushNotificationPrompt } from "@/components/pwa/PushNotificationPrompt";
 import { PwaInstallProvider } from "@/components/pwa/PwaInstallProvider";
+import { RateLimitFetchGuard } from "@/components/security/RateLimitFetchGuard";
 
 /** Rotas `/dashboard/*` usam chrome próprio com ThemeToggle no `DashboardSubnavChrome`. */
 function useShowFloatingThemeToggle(): boolean {
@@ -40,6 +41,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     >
       <ClinicalThemeSync />
       <PwaInstallProvider>
+        <RateLimitFetchGuard />
         <PwaRegister />
         <PushNotificationPrompt />
         <FloatingThemeToggle />

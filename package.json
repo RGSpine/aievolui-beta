@@ -40,6 +40,8 @@
     "test:api-v1": "node --require ./scripts/shims/register-server-only.cjs --import tsx --test src/lib/api-v1/response.test.ts src/lib/uploads/direct-upload.test.ts src/server/services/evolution-save.schemas.test.ts src/server/services/appointments.schemas.test.ts src/server/services/appointment-evolution-link.test.ts src/server/services/clinical-documents.schemas.test.ts src/server/services/evolution-process.schemas.test.ts",
     "test:api-v1-local": "bash scripts/test-api-v1-local.sh",
     "test:postgrest-rls": "bash scripts/test-postgrest-rls.sh",
+    "test:edge-ratelimit": "bash scripts/test-edge-ratelimit-kv.sh",
+    "test:loadtest-edge": "bash scripts/loadtest-edge-ratelimit.sh",
     "pwa:icons": "bash scripts/generate-pwa-icons.sh",
     "pwa:screenshots": "bash scripts/generate-pwa-screenshots.sh",
     "db:migrate:local": "bash scripts/prisma-local-migrate-dev.sh appointment"

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { enforceEdgeRateLimit } from "@/lib/edge-ratelimit";
 import {
   isCheckoutAllowedDashboardPath,
   PAID_ACCESS_COOKIE,
@@ -53,6 +54,10 @@ export async function proxy(request: NextRequest) {
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
   const pathname = request.nextUrl.pathname;
+
+  // Rate limit na borda (Upstash/KV) — antes de Auth/DB; fail-open se Redis ausente.
+  const rateLimited = await enforceEdgeRateLimit(request);
+  if (rateLimited) return rateLimited;
 
   /** Sempre injeta x-pathname para o layout do dashboard (hard-block PENDING). */
   function nextWithPath() {
