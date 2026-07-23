@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import {
   ACCESS_SESSION_COOKIE,
+  accessLimitExceededMessage,
   registerAccessSession,
   releaseAccessSession,
   touchAccessSession,
@@ -106,13 +107,20 @@ export async function POST(request: NextRequest) {
   });
 
   if (!result.ok) {
+    if (result.reason === "checkout_required") {
+      return NextResponse.json(
+        {
+          error: "Conclua a escolha do plano e o pagamento para acessar o sistema.",
+          errorCode: "CHECKOUT_REQUIRED",
+          redirectTo: "/dashboard/planos?from=signup",
+        },
+        { status: 402 },
+      );
+    }
     if (result.reason === "limit_exceeded") {
       return NextResponse.json(
         {
-          error:
-            result.maxSessions === 1
-              ? "Esta conta já está em uso em outro dispositivo. Os planos individuais permitem apenas 1 acesso simultâneo."
-              : `Limite de ${result.maxSessions} acessos simultâneos atingido. Encerre a sessão em outro dispositivo e tente novamente.`,
+          error: accessLimitExceededMessage(result.maxSessions ?? 1),
           errorCode: "ACCESS_LIMIT_EXCEEDED",
           maxSessions: result.maxSessions,
           activeSessions: result.activeSessions,

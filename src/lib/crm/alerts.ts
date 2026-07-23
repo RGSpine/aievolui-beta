@@ -4,8 +4,9 @@ import { getPlanLimits, type PlanType } from "@/lib/plan-limits";
 import { normalizePlanTier } from "@/lib/plan-tier";
 import { suggestUpgradeTarget } from "@/lib/crm/commercial-stage";
 
-function planLimitsForUser(plan: string): PlanType {
+function planLimitsForUser(plan: string | null | undefined): PlanType {
   const tier = normalizePlanTier(plan);
+  if (!tier) return "BASICO";
   if (tier === "CONSULTORIO" || tier === "CLINICA") return "PREMIUM";
   if (tier === "PROFISSIONAL" || tier === "PREMIUM") return tier;
   return "BASICO";

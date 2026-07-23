@@ -82,27 +82,33 @@ description: >-
 - [`clinical-chat-patient-context`](../clinical-chat-patient-context/SKILL.md) — Ester
 - [`agenda-profissional-brasil-google`](../agenda-profissional-brasil-google/SKILL.md) — agenda Profissional+
 
-## Funil de onboarding (crítico — anti-loop)
+## Funil de onboarding (crítico — anti-herança Free/Básico)
+
+**Diretriz de negócio:** o plano Free acabou. Absolutamente NENHUM usuário nasce com plano Básico ou status ATIVO.
 
 Fluxo correto: **cadastro → `/dashboard/planos` → Stripe Checkout → webhook ativa plano**.
 
-| Momento | `User.plan` | `basicoCheckoutRequired` | `stripeSubscriptionId` | Acesso ao produto |
-|---------|-------------|--------------------------|------------------------|-------------------|
-| Logo após signup | `PENDING` | `true` | `null` | só `/dashboard/planos` |
-| Após `checkout.session.completed` | BASICO/PROFISSIONAL/… | `false` | `sub_…` | dashboard completo |
+| Momento | `User.plan` | `User.accountStatus` | `basicoCheckoutRequired` | `stripeSubscriptionId` | Acesso |
+|---------|-------------|----------------------|--------------------------|------------------------|--------|
+| Logo após signup | `null` | `INCOMPLETE` | `true` | `null` | só `/dashboard/planos` |
+| Após `checkout.session.completed` | BASICO/PROFISSIONAL/… | `ACTIVE` | `false` | `sub_…` | dashboard completo |
 
-### Loop infinito planos ↔ dashboard (causa e fix)
+### Regra de ouro (única fonte da verdade)
 
-**Causa:** com checkout pendente, o layout renderizava `DashboardSubnavChrome` (sidebar com `<Link href="/dashboard/...">`). O App Router **prefetcheia** essas rotas; o hard-block respondia com redirect para `/planos`; o cliente remontava → `GET /dashboard/planos` em loop + tela branca.
+**Só** `src/app/api/stripe/webhook/route.ts` (eventos `checkout.session.completed` / `customer.subscription.*`) pode gravar plano comercial (`BASICO`…) e `accountStatus: ACTIVE`.
 
-**Fix:** se `needsBasicoCheckout`, o layout usa **shell mínimo** (só `PendingCheckoutGate` + children) — **sem sidebar**. Também não renderizar `PlanWhiteLabelHook` (link para `/dashboard/plataforma-personalizada`) até haver assinatura.
+Signup (`auth.ts`), Google sync e admin (exceto influencer) **nunca** gravam BASICO/ATIVO.
 
-Arquivos: `src/app/dashboard/layout.tsx`, `src/app/dashboard/planos/page.tsx`, `PendingCheckoutGate.tsx`.
+### Herança maldita erradicada
+
+1. `normalizePlanTier(null|PENDING)` **não** retorna mais `BASICO` — retorna `null`.
+2. Schema: `plan String?` sem default; `accountStatus @default("INCOMPLETE")`.
+3. Fallbacks `plan ?? "BASICO"` removidos dos caminhos de signup/admin display.
 
 ### Regras ao alterar
 
-1. Signup **nunca** grava `BASICO`/`FREE` — só `PENDING` + `basicoCheckoutRequired: true`.
-2. Só o webhook Stripe (e admin/influencer) promove o plano.
+1. Signup grava `plan: null` + `accountStatus: "INCOMPLETE"` + `basicoCheckoutRequired: true`.
+2. Só o webhook Stripe (e toggle influencer admin) promove o plano.
 3. Não redirecionar `/dashboard/planos` → `/dashboard` com base só no nome do plano.
-4. Testes: `src/lib/onboarding-checkout.test.ts`, `checkout-access.test.ts`.
-
+4. Admin: sem Stripe → badge `INCOMPLETE` / `Sem plano` (nunca ATIVO + Plano Básico).
+5. Testes: `src/lib/onboarding-checkout.test.ts`, `checkout-access.test.ts`.

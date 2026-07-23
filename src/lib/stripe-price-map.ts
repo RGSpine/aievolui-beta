@@ -91,11 +91,15 @@ function allConfiguredPriceIds(): { id: string; tier: PlanTier }[] {
     .filter((item): item is { id: string; tier: PlanTier } => item != null);
 }
 
-/** Infere plano a partir do price id Stripe (webhook / assinatura). */
-export function planTierFromStripePriceId(priceId: string | null | undefined): PlanTier {
-  if (!priceId) return "BASICO";
+/** Infere plano a partir do price id Stripe (webhook / assinatura).
+ * Desconhecido → null (NUNCA inventar BASICO — quebra Consultório/Clínica).
+ */
+export function planTierFromStripePriceId(
+  priceId: string | null | undefined,
+): PlanTier | null {
+  if (!priceId) return null;
   const match = allConfiguredPriceIds().find((item) => item.id === priceId);
-  return match?.tier ?? "BASICO";
+  return match?.tier ?? null;
 }
 
 export function planIntervalFromStripePriceId(

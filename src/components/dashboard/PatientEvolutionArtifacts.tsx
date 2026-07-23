@@ -169,8 +169,14 @@ export function PatientEvolutionArtifacts({
               Para você (profissional)
             </CardTitle>
             <p className="text-xs text-muted-foreground">
-              Pontos de ação sugeridos com base na última evolução. Ative as
-              notificações push no Menu Principal para receber lembretes.
+              Pontos de ação sugeridos com base na última evolução. Gerencie as{" "}
+              <a
+                href="/dashboard/profile#notificacoes-push"
+                className="font-medium text-primary underline-offset-2 hover:underline"
+              >
+                notificações push em Meu Perfil
+              </a>{" "}
+              para receber lembretes.
             </p>
           </CardHeader>
           <CardContent className="space-y-3">

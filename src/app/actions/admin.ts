@@ -18,8 +18,10 @@ export interface AdminUser {
   councilType: string | null;
   councilNumber: string | null;
   phone: string | null;
-  /** Plano de assinatura persistido (PENDING, BASICO, PROFISSIONAL, …) */
-  plan: string;
+  /** Plano comercial (null = sem checkout). */
+  plan: string | null;
+  /** INCOMPLETE | ACTIVE | BLOCKED */
+  accountStatus: string;
   /** Checkout Stripe ainda não concluído */
   basicoCheckoutRequired: boolean;
   stripeSubscriptionId: string | null;
@@ -96,6 +98,9 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
         councilNumber: true,
         phone: true,
         plan: true,
+        accountStatus: true,
+        basicoCheckoutRequired: true,
+        stripeSubscriptionId: true,
         isInfluencer: true,
         createdAt: true,
       },
@@ -120,6 +125,7 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
             councilNumber: null,
             phone: null,
             plan: "PREMIUM",
+            accountStatus: "ACTIVE",
             basicoCheckoutRequired: false,
             stripeSubscriptionId: null,
             isInfluencer: false,
@@ -171,9 +177,10 @@ export async function getCurrentAdmin(): Promise<GetCurrentAdminResult> {
             councilType: null,
             councilNumber: null,
             phone: null,
-            plan: "PREMIUM",
-            basicoCheckoutRequired: false,
-            stripeSubscriptionId: null,
+          plan: "PREMIUM",
+          accountStatus: "ACTIVE",
+          basicoCheckoutRequired: false,
+          stripeSubscriptionId: null,
             isInfluencer: false,
             createdAt: new Date(),
             totalEvolutions: 0,
@@ -197,29 +204,46 @@ export async function getAllUsers(): Promise<GetAllUsersResult> {
       return { success: false, error: "Acesso negado. Apenas administradores." };
     }
 
-    const users = await prisma.user.findMany({
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        image: true,
-        avatarUrl: true,
-        role: true,
-        isBlocked: true,
-        profession: true,
-        councilType: true,
-        councilNumber: true,
-        phone: true,
-        plan: true,
-        basicoCheckoutRequired: true,
-        stripeSubscriptionId: true,
-        isInfluencer: true,
-        createdAt: true,
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
+    const userSelect = {
+      id: true,
+      name: true,
+      email: true,
+      image: true,
+      avatarUrl: true,
+      role: true,
+      isBlocked: true,
+      profession: true,
+      councilType: true,
+      councilNumber: true,
+      phone: true,
+      plan: true,
+      accountStatus: true,
+      basicoCheckoutRequired: true,
+      stripeSubscriptionId: true,
+      isInfluencer: true,
+      createdAt: true,
+    } as const;
+
+    let users;
+    try {
+      users = await prisma.user.findMany({
+        select: userSelect,
+        orderBy: { createdAt: "desc" },
+      });
+    } catch (parseError) {
+      // Resiliência: registros legados com plan=null quebram o client tipado String.
+      console.error(
+        "[admin/getAllUsers] findMany falhou (sanitizando plan null → NONE):",
+        parseError,
+      );
+      await prisma.$executeRawUnsafe(
+        `UPDATE "User" SET plan = 'NONE' WHERE plan IS NULL`,
+      );
+      users = await prisma.user.findMany({
+        select: userSelect,
+        orderBy: { createdAt: "desc" },
+      });
+    }
 
     const activityMap = await getUserActivityStatsMap(users.map((u) => u.id));
 
@@ -456,6 +480,8 @@ export async function setUserInfluencerStatus(
         data: {
           isInfluencer: true,
           plan: "PREMIUM",
+          accountStatus: "ACTIVE",
+          basicoCheckoutRequired: false,
           stripeCustomerId: null,
           stripeSubscriptionId: null,
           stripePriceId: null,
@@ -468,8 +494,8 @@ export async function setUserInfluencerStatus(
         where: { id: userId },
         data: {
           isInfluencer: false,
-          // Sem parceria e sem Stripe: volta ao funil de checkout (não liberar Básico).
-          plan: "PENDING",
+          plan: "NONE",
+          accountStatus: "INCOMPLETE",
           basicoCheckoutRequired: true,
           stripeSubscriptionId: null,
           stripePriceId: null,

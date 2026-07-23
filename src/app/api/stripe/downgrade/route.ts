@@ -77,6 +77,13 @@ export async function POST(request: NextRequest) {
     const currentPlan = normalizePlanTier(dbUser.plan);
     const { targetPlan } = parsed.data;
 
+    if (!currentPlan) {
+      return NextResponse.json(
+        { error: "Conclua o checkout de um plano antes de fazer downgrade." },
+        { status: 400 },
+      );
+    }
+
     if (currentPlan === "BASICO") {
       return NextResponse.json({ error: "Você já está no plano Básico." }, { status: 400 });
     }

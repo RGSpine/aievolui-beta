@@ -14,9 +14,19 @@ function fetchWithTimeout(
   );
 }
 
-export async function claimAccessSessionClient(): Promise<boolean> {
+export type ClaimAccessSessionResult =
+  | { ok: true }
+  | {
+      ok: false;
+      errorCode?: string;
+      error?: string;
+      maxSessions?: number;
+      redirectTo?: string;
+    };
+
+export async function claimAccessSessionClient(): Promise<ClaimAccessSessionResult> {
   const deviceId = getOrCreateDeviceId();
-  if (!deviceId) return false;
+  if (!deviceId) return { ok: false, error: "Dispositivo inválido." };
   try {
     const res = await fetchWithTimeout(
       "/api/access-session",
@@ -28,9 +38,22 @@ export async function claimAccessSessionClient(): Promise<boolean> {
       },
       ACCESS_SESSION_FETCH_MS,
     );
-    return res.ok;
+    if (res.ok) return { ok: true };
+    const data = (await res.json().catch(() => ({}))) as {
+      errorCode?: string;
+      error?: string;
+      maxSessions?: number;
+      redirectTo?: string;
+    };
+    return {
+      ok: false,
+      errorCode: data.errorCode,
+      error: data.error,
+      maxSessions: data.maxSessions,
+      redirectTo: data.redirectTo,
+    };
   } catch {
-    return false;
+    return { ok: false, error: "Não foi possível validar o acesso neste dispositivo." };
   }
 }
 

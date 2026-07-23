@@ -357,7 +357,9 @@ export async function recordCrmPlanChange(input: {
 }) {
   const from = normalizePlanTier(input.fromPlan);
   const to = normalizePlanTier(input.toPlan);
-  if (from === to) return null;
+  const fromLabel = from ?? input.fromPlan ?? "INCOMPLETE";
+  const toLabel = to ?? input.toPlan ?? "INCOMPLETE";
+  if (fromLabel === toLabel) return null;
 
   const profile = await ensureCrmProfile(input.userId);
 
@@ -369,7 +371,7 @@ export async function recordCrmPlanChange(input: {
   if (existing) return existing;
 
   let reason = input.reason ?? "UNKNOWN";
-  if (reason === "UNKNOWN") {
+  if (reason === "UNKNOWN" && from && to) {
     const cmp = comparePlanTiers(from, to);
     if (cmp < 0) reason = "UPGRADE_USAGE";
     else if (cmp > 0) reason = "DOWNGRADE_COST";
@@ -378,8 +380,8 @@ export async function recordCrmPlanChange(input: {
   const event = await prisma.crmPlanChangeEvent.create({
     data: {
       profileId: profile.id,
-      fromPlan: from,
-      toPlan: to,
+      fromPlan: fromLabel,
+      toPlan: toLabel,
       reason,
       reasonNote: input.reasonNote,
       source: input.source ?? "SYSTEM",

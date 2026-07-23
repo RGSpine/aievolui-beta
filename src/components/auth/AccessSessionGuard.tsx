@@ -13,11 +13,18 @@ type Props = {
   children: React.ReactNode;
 };
 
-type AccessSessionErrorCode = "ACCESS_LIMIT_EXCEEDED" | "ACCESS_SESSION_INVALID";
+type AccessSessionErrorCode =
+  | "ACCESS_LIMIT_EXCEEDED"
+  | "ACCESS_SESSION_INVALID"
+  | "CHECKOUT_REQUIRED";
 
 async function parseAccessSessionError(
   res: Response,
-): Promise<{ message: string; errorCode?: AccessSessionErrorCode }> {
+): Promise<{
+  message: string;
+  errorCode?: AccessSessionErrorCode;
+  redirectTo?: string;
+}> {
   const data = await res.json().catch(() => ({}));
   return {
     message:
@@ -26,9 +33,12 @@ async function parseAccessSessionError(
         : "Não foi possível validar o acesso deste dispositivo.",
     errorCode:
       data?.errorCode === "ACCESS_LIMIT_EXCEEDED" ||
-      data?.errorCode === "ACCESS_SESSION_INVALID"
+      data?.errorCode === "ACCESS_SESSION_INVALID" ||
+      data?.errorCode === "CHECKOUT_REQUIRED"
         ? data.errorCode
         : undefined,
+    redirectTo:
+      typeof data?.redirectTo === "string" ? data.redirectTo : undefined,
   };
 }
 
@@ -77,10 +87,15 @@ export function AccessSessionGuard({ children }: Props) {
 
       if (res.ok) return true;
 
-      const { message, errorCode } = await parseAccessSessionError(res);
+      const { message, errorCode, redirectTo } = await parseAccessSessionError(res);
       if (onPlanos) {
         console.warn("[AccessSessionGuard] Sessão opcional em /planos:", message);
         return true;
+      }
+
+      if (res.status === 402 || errorCode === "CHECKOUT_REQUIRED") {
+        router.replace(redirectTo ?? "/dashboard/planos?from=signup");
+        return false;
       }
 
       if (res.status === 409 && errorCode === "ACCESS_LIMIT_EXCEEDED") {

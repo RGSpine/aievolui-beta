@@ -131,7 +131,7 @@ export async function getPatientDocumentsAccess(): Promise<PatientDocumentsAcces
 
 async function getDbUserWithPlan(): Promise<{
   id: string;
-  plan: string;
+  plan: string | null;
   email: string | null;
   isInfluencer: boolean;
 } | null> {

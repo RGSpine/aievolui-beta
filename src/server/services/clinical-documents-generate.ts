@@ -14,7 +14,7 @@ import { buildPatientExamShareUrl } from "@/lib/document-share-link";
 
 export type DocumentsUserContext = {
   id: string;
-  plan: string;
+  plan: string | null;
   email: string | null;
   sessionEmail: string | null;
   isInfluencer: boolean;

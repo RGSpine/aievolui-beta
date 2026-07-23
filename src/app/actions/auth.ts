@@ -13,8 +13,36 @@ import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 import { isProfessionalProfileComplete } from "@/lib/auth/google-profile";
 import { syncGoogleAuthUser } from "@/lib/auth/sync-google-auth-user";
 import { getPasswordResetRedirectUrl, getPasswordRecoveryLandingUrl } from "@/lib/app-url";
+import { cookies } from "next/headers";
+import {
+  PAID_ACCESS_COOKIE,
+  PAID_ACCESS_COOKIE_MAX_AGE_SEC,
+} from "@/lib/subscription-access";
+import { isIncompletePlan } from "@/lib/plan-tier";
+import { INTRA_USER_COOKIE } from "@/lib/intra-user/constants";
 
 const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
+
+async function setPaidAccessCookie(value: "0" | "1"): Promise<void> {
+  const jar = await cookies();
+  jar.set(PAID_ACCESS_COOKIE, value, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: PAID_ACCESS_COOKIE_MAX_AGE_SEC,
+  });
+}
+
+/** Após login/logout: remove perfil Intra User para forçar seleção em contas de equipe. */
+async function clearIntraUserCookie(): Promise<void> {
+  try {
+    const jar = await cookies();
+    jar.delete(INTRA_USER_COOKIE);
+  } catch {
+    // cookie opcional
+  }
+}
 
 export interface GoogleSignInActionResult {
   success: boolean;
@@ -32,6 +60,9 @@ export interface SignupActionResult {
 export interface LoginActionResult {
   success: boolean;
   error?: string;
+  /** Conta sem plano pago — cliente deve ir a /dashboard/planos (sem claim de produto). */
+  needsCheckout?: boolean;
+  redirectTo?: string;
 }
 
 export interface ForgotPasswordResult {
@@ -461,7 +492,8 @@ export async function completeGoogleSignupAction(
           councilNumber: councilNumber || "",
           officeAddress: officeAddress || null,
           clinicLogoUrl,
-          plan: "PENDING",
+          plan: "NONE",
+          accountStatus: "INCOMPLETE",
           basicoCheckoutRequired: true,
         },
       });
@@ -556,6 +588,13 @@ export async function logoutAction(): Promise<{ success: boolean; error?: string
       console.error("Erro ao fazer logout:", error);
       return { success: false, error: error.message };
     }
+
+    try {
+      await setPaidAccessCookie("0");
+    } catch {
+      // cookie opcional no logout
+    }
+    await clearIntraUserCookie();
     
     return { success: true };
   } catch (error) {
@@ -658,6 +697,9 @@ export async function loginAction(email: string, password: string): Promise<Logi
             authUserId: data.user.id,
             email: data.user.email,
             name: data.user.user_metadata?.name || data.user.email?.split('@')[0] || "Usuário",
+            plan: "NONE",
+            accountStatus: "INCOMPLETE",
+            basicoCheckoutRequired: true,
           },
         });
         console.log("Registro de usuário criado com sucesso:", dbUser.id);
@@ -711,6 +753,25 @@ export async function loginAction(email: string, password: string): Promise<Logi
       } catch (e) {
         console.warn("[login] Não foi possível garantir role ADMIN para o dono:", e);
       }
+    }
+
+    const paid =
+      Boolean(dbUser.stripeSubscriptionId) ||
+      dbUser.isInfluencer ||
+      isPlatformOwnerEmail(data.user.email);
+    await setPaidAccessCookie(paid ? "1" : "0");
+    await clearIntraUserCookie();
+
+    const needsCheckout =
+      !paid &&
+      isIncompletePlan(dbUser.plan);
+
+    if (needsCheckout) {
+      return {
+        success: true,
+        needsCheckout: true,
+        redirectTo: POST_SIGNUP_PLANOS_PATH,
+      };
     }
 
     return { success: true };
@@ -865,11 +926,28 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
 
           if (existingDb) {
             const stillNeedsCheckout =
-              existingDb.plan === "PENDING" ||
-              (existingDb.basicoCheckoutRequired && !existingDb.stripeSubscriptionId);
+              (!existingDb.plan || existingDb.plan === "PENDING" || existingDb.plan === "INCOMPLETE") ||
+              !existingDb.stripeSubscriptionId ||
+              Boolean(existingDb.basicoCheckoutRequired);
             if (stillNeedsCheckout) {
+              // Garante PENDING (nunca deixar BASICO/ATIVO sem Stripe).
+              if (
+                existingDb.plan !== "PENDING" ||
+                !existingDb.basicoCheckoutRequired
+              ) {
+                await prisma.user.update({
+                  where: { id: existingDb.id },
+                  data: {
+                    plan: "NONE",
+                    accountStatus: "INCOMPLETE",
+                    basicoCheckoutRequired: true,
+                  },
+                });
+              }
+              await setPaidAccessCookie("0");
               // Retoma o fluxo de escolha de plano sem recriar o usuário.
-              redirect(POST_SIGNUP_PLANOS_PATH);
+              // Cliente faz navigation full-page (cookies já setados pelo signIn).
+              return { success: true, redirectTo: POST_SIGNUP_PLANOS_PATH };
             }
             return {
               success: false,
@@ -1005,13 +1083,17 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
         data: {
           ...userData,
           // Conta só fica ativa após escolher plano + Stripe Checkout.
-          plan: "PENDING",
+          // NUNCA gravar plan:"BASICO" ou status ativo aqui.
+          plan: "NONE",
+          accountStatus: "INCOMPLETE",
           basicoCheckoutRequired: true,
           ...(authUserId ? { authUserId } : {}),
         },
       });
-      const { ensureCrmProfile } = await import("@/lib/crm/sync-account");
-      await ensureCrmProfile(created.id);
+      // CRM não bloqueia o funil de planos (signup ~5s vinha daqui + Auth).
+      void import("@/lib/crm/sync-account")
+        .then(({ ensureCrmProfile }) => ensureCrmProfile(created.id))
+        .catch((err) => console.warn("[signup] ensureCrmProfile:", err));
     } catch (dbError) {
       console.error("Erro ao criar usuário no banco de dados:", dbError);
       
@@ -1040,10 +1122,23 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
           },
         });
         const stillNeedsCheckout =
-          existing?.plan === "PENDING" ||
-          (Boolean(existing?.basicoCheckoutRequired) && !existing?.stripeSubscriptionId);
-        if (stillNeedsCheckout) {
-          redirect(POST_SIGNUP_PLANOS_PATH);
+          (!existing?.plan || existing.plan === "PENDING" || existing.plan === "INCOMPLETE") ||
+          !existing?.stripeSubscriptionId ||
+          Boolean(existing?.basicoCheckoutRequired);
+        if (stillNeedsCheckout && existing) {
+          // Garante estado PENDING mesmo se tentativa anterior gravou BASICO.
+          await prisma.user.updateMany({
+            where: {
+              OR: [{ email }, ...(authUserId ? [{ authUserId }, { id: authUserId }] : [])],
+            },
+            data: {
+              plan: "NONE",
+              accountStatus: "INCOMPLETE",
+              basicoCheckoutRequired: true,
+            },
+          });
+          await setPaidAccessCookie("0");
+          return { success: true, redirectTo: POST_SIGNUP_PLANOS_PATH };
         }
         return {
           success: false,
@@ -1057,18 +1152,13 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
       };
     }
 
-    redirect(POST_SIGNUP_PLANOS_PATH);
+    await setPaidAccessCookie("0");
+    // Sessão cookie OK — NÃO usar redirect() do Next aqui.
+    // redirect() na mesma resposta do Set-Cookie causa race: o request seguinte
+    // a /dashboard/planos chega sem refresh token válido → AuthApiError em loop.
+    return { success: true, redirectTo: POST_SIGNUP_PLANOS_PATH };
   } catch (error) {
-    // `redirect()` do Next lança exceção especial — não engolir como erro de negócio.
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "digest" in error &&
-      typeof (error as { digest?: unknown }).digest === "string" &&
-      String((error as { digest: string }).digest).startsWith("NEXT_REDIRECT")
-    ) {
-      throw error;
-    }
+    // Sem tratamento de NEXT_REDIRECT — esta action não chama mais redirect().
     console.error("Erro no signupAction:", error);
     return {
       success: false,

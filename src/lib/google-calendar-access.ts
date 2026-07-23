@@ -37,6 +37,7 @@ export function canRequestGoogleCalendarManualSync(
   if (isPlatformOwnerEmail(email)) return false;
   if (isInfluencer) return true;
   const tier = normalizePlanTier(storedPlan);
+  if (!tier) return false;
   return comparePlanTiers(tier, "PROFISSIONAL") >= 0;
 }
 

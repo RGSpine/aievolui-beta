@@ -10,7 +10,7 @@ export type E2EUserContext = {
   dbUserId: string;
   authUserId: string;
   email: string;
-  plan: string;
+  plan: string | null;
 };
 
 export type StepResult = {

@@ -10,7 +10,7 @@ export const BASICO_PRICING = {
 } as const;
 
 export const LEGACY_FREE_SUNSET_COPY =
-  "O AI.Evolui está crescendo! Para continuarmos oferecendo a melhor inteligência artificial e um tempo maior de gravação (agora 2 minutos!), nosso plano gratuito passará a ser o Plano Básico. Você tem mais 7 dias de acesso livre. Após esse período, basta cadastrar seu cartão para assinar por apenas R$ 18,90/mês (ou R$ 15,12/mês no plano anual) e você ainda ganha +14 dias de teste grátis!";
+  "O AI.Evolui está crescendo! Para continuarmos oferecendo a melhor inteligência artificial e um tempo maior de gravação (agora 2 minutos!), nosso plano gratuito passou a exigir assinatura. Cadastre um cartão para assinar o Plano Básico por R$ 18,90/mês (ou R$ 15,12/mês no anual) e ganhe +14 dias de teste grátis.";
 
 export type LegacyFreeMigrationUser = {
   plan: string | null;
@@ -21,12 +21,15 @@ export type LegacyFreeMigrationUser = {
   legacyFreeSunsetEndsAt: Date | null;
 };
 
-/** Usuário da base legada: Básico sem assinatura Stripe e sem fluxo de checkout obrigatório. */
+/**
+ * @deprecated Free acabou. Mantido só para banner de migração de base legada
+ * (BASICO/FREE sem Stripe). Novos cadastros NUNCA entram aqui (plan null + checkout).
+ */
 export function isLegacyFreeUser(user: LegacyFreeMigrationUser): boolean {
   if (user.isInfluencer) return false;
   if (user.basicoCheckoutRequired) return false;
   if (user.stripeSubscriptionId) return false;
-  const plan = (user.plan ?? "BASICO").trim().toUpperCase();
+  const plan = (user.plan ?? "").trim().toUpperCase();
   return plan === "BASICO" || plan === "FREE";
 }
 
@@ -43,47 +46,68 @@ export function isLegacyFreeGraceExpired(user: LegacyFreeMigrationUser): boolean
   return user.legacyFreeSunsetEndsAt.getTime() <= Date.now();
 }
 
-/**
- * Banner in-app para free legado — não depende do e-mail ter sido enviado.
- * Some enquanto o usuário é legado e a janela de graça ainda não expirou
- * (ou ainda não foi iniciada; nesse caso o gate inicia a contagem no 1º acesso).
- */
 export function shouldShowLegacyFreeSunsetBanner(user: LegacyFreeMigrationUser): boolean {
   if (!isLegacyFreeUser(user)) return false;
   if (!user.legacyFreeSunsetEndsAt) return true;
   return user.legacyFreeSunsetEndsAt.getTime() > Date.now();
 }
 
-/** Cadastro ainda sem plano pago escolhido (não é Básico ativo). */
+/** Cadastro sem plano comercial (null, PENDING, INCOMPLETE, …). */
 export function isPendingCheckoutPlan(plan: string | null | undefined): boolean {
-  return (plan ?? "").trim().toUpperCase() === "PENDING";
+  if (plan == null) return true;
+  const upper = plan.trim().toUpperCase();
+  return (
+    upper === "" ||
+    upper === "PENDING" ||
+    upper === "INCOMPLETE" ||
+    upper === "NONE"
+  );
 }
 
 /**
- * Novo cadastro (ou churn) sem assinatura Stripe: bloqueia o produto até escolher
- * plano e concluir o checkout. `plan=PENDING` também força o gate mesmo se o flag
- * `basicoCheckoutRequired` estiver inconsistente.
+ * Sem `stripeSubscriptionId` → precisa de checkout (exceto influenciador).
+ * Free legado acabou: texto de `plan` NÃO libera produto.
  */
 export function needsBasicoCheckout(user: {
   basicoCheckoutRequired: boolean;
   stripeSubscriptionId: string | null;
   isInfluencer: boolean;
   plan?: string | null;
+  accountStatus?: string | null;
 }): boolean {
   if (user.isInfluencer) return false;
-  if (user.stripeSubscriptionId) return false;
-  if (isPendingCheckoutPlan(user.plan)) return true;
-  return user.basicoCheckoutRequired;
+  if (user.stripeSubscriptionId?.trim()) return false;
+  return true;
 }
 
-/** Conta com login criado mas sem assinatura Stripe concluída. */
+/**
+ * Acesso “ATIVO” ao produto: Stripe ou influenciador.
+ * Conta INCOMPLETE / sem Stripe nunca é ativa.
+ */
+export function hasProductAccess(user: {
+  basicoCheckoutRequired: boolean;
+  stripeSubscriptionId: string | null;
+  isInfluencer: boolean;
+  plan?: string | null;
+  accountStatus?: string | null;
+}): boolean {
+  if (user.isInfluencer) return true;
+  if (user.stripeSubscriptionId?.trim()) return true;
+  if ((user.accountStatus ?? "").toUpperCase() === "ACTIVE" && user.stripeSubscriptionId) {
+    return true;
+  }
+  return false;
+}
+
+/** Conta criada mas sem assinatura Stripe concluída. */
 export function isAwaitingPaidCheckout(user: {
   basicoCheckoutRequired: boolean;
   stripeSubscriptionId: string | null;
   isInfluencer: boolean;
   plan?: string | null;
+  accountStatus?: string | null;
 }): boolean {
-  return needsBasicoCheckout(user);
+  return !hasProductAccess(user);
 }
 
 /** Limites zerados enquanto o checkout obrigatório não for concluído. */

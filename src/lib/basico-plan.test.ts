@@ -106,4 +106,16 @@ describe("needsBasicoCheckout", () => {
       false,
     );
   });
+
+  it("Free acabou: BASICO sem Stripe também exige checkout", () => {
+    assert.equal(
+      needsBasicoCheckout({
+        basicoCheckoutRequired: false,
+        stripeSubscriptionId: null,
+        isInfluencer: false,
+        plan: "BASICO",
+      }),
+      true,
+    );
+  });
 });

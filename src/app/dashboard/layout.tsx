@@ -19,28 +19,6 @@ import {
 import { resolveSessionEmail } from "@/lib/plan-limits";
 import { needsBasicoCheckout } from "@/lib/basico-plan";
 
-function resolveDashboardPathname(headerStore: Headers): string {
-  const fromProxy = headerStore.get("x-pathname")?.trim() ?? "";
-  if (fromProxy) return fromProxy;
-  const nextUrl = headerStore.get("next-url")?.trim() ?? "";
-  if (nextUrl) {
-    try {
-      return new URL(nextUrl, "http://localhost").pathname;
-    } catch {
-      /* ignore */
-    }
-  }
-  const referer = headerStore.get("referer")?.trim() ?? "";
-  if (referer) {
-    try {
-      return new URL(referer).pathname;
-    } catch {
-      /* ignore */
-    }
-  }
-  return "";
-}
-
 export default async function DashboardLayout({
   children,
 }: {
@@ -89,22 +67,32 @@ export default async function DashboardLayout({
     redirect("/login?reason=blocked");
   }
 
-  const pathname = resolveDashboardPathname(await headers());
-  const onPlanos =
-    pathname === "/dashboard/planos" || pathname.startsWith("/dashboard/planos/");
+  const headerStore = await headers();
+  // Só confiar em x-pathname (injetado pelo proxy) para hard-block server.
+  // Fallback via referer/next-url em request de /planos gerava pathname falso →
+  // redirect("/dashboard/planos") em loop de HTTP 307.
+  const proxyPath = headerStore.get("x-pathname")?.trim() ?? "";
+  const proxyOnPlanos =
+    proxyPath === "/dashboard/planos" || proxyPath.startsWith("/dashboard/planos/");
+  // Acesso ao produto: só Stripe (ou influenciador). O texto de `plan` NÃO libera.
   const checkoutPending = needsBasicoCheckout({
     basicoCheckoutRequired: dbUser.basicoCheckoutRequired,
     stripeSubscriptionId: dbUser.stripeSubscriptionId,
     isInfluencer: dbUser.isInfluencer,
     plan: dbUser.plan,
   });
-  // Hard-block server: pathname conhecido e fora de planos → redireciona.
-  // Pathname vazio: PendingCheckoutGate (client) impede o produto sem loop de redirect.
-  if (checkoutPending && pathname.length > 0 && !onPlanos) {
-    redirect("/dashboard/planos?from=signup");
-  }
 
   const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
+
+  // Hard-block: sem Stripe → só planos. Nunca ejetar /planos por nome de plano.
+  // Sem x-pathname: PendingCheckoutGate + cookie aievolui_paid cobrem sem 307 loop.
+  if (
+    checkoutPending &&
+    proxyPath.startsWith("/dashboard") &&
+    !proxyOnPlanos
+  ) {
+    redirect("/dashboard/planos?from=signup");
+  }
   const maxSessions = getMaxConcurrentSessionsForPlan(
     dbUser.plan,
     sessionEmail,
@@ -135,6 +123,19 @@ export default async function DashboardLayout({
   const planAccessGate = await getPlanAccessGate();
   const intraCtx = await getIntraUserContext();
 
+  const activeIntraUser = intraCtx?.activeIntraUser
+    ? {
+        id: intraCtx.activeIntraUser.id,
+        name: intraCtx.activeIntraUser.name,
+        color: intraCtx.activeIntraUser.color,
+        role: intraCtx.activeIntraUser.role,
+      }
+    : null;
+  const isTeamPlan = Boolean(intraCtx?.isClinica);
+  const canSwitchIntraUser = Boolean(
+    isTeamPlan && (intraCtx?.intraUserCount ?? 0) > 1,
+  );
+
   const product = intraCtx?.requiresProfileSelection ? (
     <IntraUserProfileGate profiles={intraCtx.profiles} />
   ) : (
@@ -142,7 +143,11 @@ export default async function DashboardLayout({
   );
 
   return (
-    <DashboardSubnavChrome>
+    <DashboardSubnavChrome
+      activeIntraUser={activeIntraUser}
+      isTeamPlan={isTeamPlan}
+      canSwitchIntraUser={canSwitchIntraUser}
+    >
       <Suspense fallback={null}>
         <EvolutionJobRecoveryBanner />
       </Suspense>

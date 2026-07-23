@@ -7,7 +7,7 @@ import { ManageSubscriptionButton } from "@/components/stripe/ManageSubscription
 import type { PlanTier } from "@/lib/plan-tier";
 
 type Props = {
-  currentPlan: PlanTier;
+  currentPlan: PlanTier | null;
   hasStripeSubscription: boolean;
   className?: string;
 };
@@ -21,7 +21,7 @@ export function ManageMySubscriptionButton({
   hasStripeSubscription,
   className,
 }: Props) {
-  if (currentPlan === "BASICO" || !hasStripeSubscription) {
+  if (!currentPlan || currentPlan === "BASICO" || !hasStripeSubscription) {
     return (
       <Button
         variant="outline"

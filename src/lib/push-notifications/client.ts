@@ -37,6 +37,33 @@ export function dismissPushPrompt(days = 7): void {
   }
 }
 
+export type WebPushUiStatus =
+  | "loading"
+  | "unsupported"
+  | "denied"
+  | "subscribed"
+  | "unsubscribed"
+  | "needs_ios_install";
+
+/** Estado atual da subscription no browser (para toggle em Meu Perfil). */
+export async function getWebPushUiStatus(options?: {
+  iosNeedsInstall?: boolean;
+}): Promise<WebPushUiStatus> {
+  if (typeof window === "undefined") return "unsupported";
+  if (options?.iosNeedsInstall) return "needs_ios_install";
+  if (!isPushSupported()) return "unsupported";
+  if (Notification.permission === "denied") return "denied";
+
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    if (subscription && Notification.permission === "granted") return "subscribed";
+    return "unsubscribed";
+  } catch {
+    return "unsupported";
+  }
+}
+
 export async function subscribeToWebPush(): Promise<"granted" | "denied" | "unsupported" | "error"> {
   if (!isPushSupported()) return "unsupported";
 

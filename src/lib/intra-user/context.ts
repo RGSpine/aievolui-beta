@@ -18,13 +18,13 @@ export interface Tenant {
   id: string;
   name: string | null;
   email: string | null;
-  tier: PlanTier;
+  tier: PlanTier | null;
 }
 
 export interface IntraUserContext {
   tenantId: string;
   tenantName: string | null;
-  tier: PlanTier;
+  tier: PlanTier | null;
   /** Plano de equipe (Consultório/Clínica) com seletor de perfil. */
   isClinica: boolean;
   maxIntraUsers: number;
@@ -143,7 +143,7 @@ export async function getIntraUserContext(): Promise<IntraUserContext | null> {
     });
   }
 
-  const isClinica = planSupportsIntraUsers(tenant.tier);
+  const isClinica = tenant.tier ? planSupportsIntraUsers(tenant.tier) : false;
   const cookieStore = await cookies();
   const cookieId = cookieStore.get(INTRA_USER_COOKIE)?.value ?? null;
 
@@ -153,19 +153,21 @@ export async function getIntraUserContext(): Promise<IntraUserContext | null> {
     if (match) active = toActive(match);
   }
 
-  // Planos individuais ou tenants com um único perfil: auto-seleciona.
-  if (!active && (!isClinica || profiles.length === 1)) {
+  // Planos individuais: auto-seleciona o único perfil.
+  // Planos de equipe (Consultório/Clínica): só via cookie — força a tela
+  // «Quem está atendendo?» após login (ADMIN com PIN).
+  if (!active && !isClinica && profiles.length >= 1) {
     active = toActive(profiles[0]!);
   }
 
-  const requiresProfileSelection = isClinica && profiles.length > 1 && !active;
+  const requiresProfileSelection = isClinica && !active;
 
   return {
     tenantId: tenant.id,
     tenantName: tenant.name,
     tier: tenant.tier,
     isClinica,
-    maxIntraUsers: maxIntraUsersForPlan(tenant.tier),
+    maxIntraUsers: tenant.tier ? maxIntraUsersForPlan(tenant.tier) : 1,
     intraUserCount: profiles.length,
     profiles: profiles.map(toActive),
     activeIntraUser: active,

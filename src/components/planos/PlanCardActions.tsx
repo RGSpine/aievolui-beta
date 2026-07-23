@@ -20,7 +20,7 @@ const COUPON_MIN_LENGTH = 3;
 
 type Props = {
   cardPlan: PlanTier;
-  currentPlan: PlanTier;
+  currentPlan: PlanTier | null;
   fromSignup: boolean;
   /** Sem plano ativo — mostrar Assinar em todos os cards (não marcar "atual"). */
   needsCheckout?: boolean;
@@ -160,7 +160,7 @@ export function PlanCardActions({
   onCouponDiscountChange,
 }: Props) {
   const isLifetimeOrPartner = isInfluencer || isOwnerLifetimePro;
-  const choosingPlan = needsCheckout || fromSignup || !hasStripeSubscription;
+  const choosingPlan = needsCheckout || fromSignup || !hasStripeSubscription || !currentPlan;
   const allowsCoupon = canUseCheckoutCoupon(currentPlan, fromSignup || needsCheckout);
   const fieldId = `coupon-${cardPlan.toLowerCase()}`;
 
@@ -189,7 +189,7 @@ export function PlanCardActions({
   }
 
   if (isCurrentPlanTier(currentPlan, cardPlan)) {
-    if (cardPlan === "BASICO" && !hasStripeSubscription && !isLifetimeOrPartner) {
+    if ((!currentPlan || cardPlan === "BASICO") && !hasStripeSubscription && !isLifetimeOrPartner) {
       return (
         <CouponField
           fieldId={fieldId}
@@ -233,7 +233,7 @@ export function PlanCardActions({
     );
   }
 
-  if (isUpgradeTarget(currentPlan, cardPlan)) {
+  if (currentPlan && isUpgradeTarget(currentPlan, cardPlan)) {
     const planType = cardPlan as CheckoutPlanType;
     const upgradeLabel = `Upgrade para ${planDisplayName(planType)}`;
 
@@ -256,7 +256,7 @@ export function PlanCardActions({
     );
   }
 
-  if (isDowngradeTarget(currentPlan, cardPlan)) {
+  if (currentPlan && isDowngradeTarget(currentPlan, cardPlan)) {
     if (isLifetimeOrPartner) {
       return (
         <p className="py-2 text-center text-xs text-muted-foreground">

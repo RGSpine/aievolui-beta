@@ -39,7 +39,7 @@ function startEndUtcMonth(d = new Date()): { start: Date; end: Date } {
 }
 
 export type DocumentQuotaPayload = {
-  plan: string;
+  plan: string | null;
   usedThisMonth: number;
   limitThisMonth: number | null;
   unlimited: boolean;

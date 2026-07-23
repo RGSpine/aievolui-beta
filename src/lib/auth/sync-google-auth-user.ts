@@ -57,7 +57,8 @@ export async function syncGoogleAuthUser(
         email,
         name,
         image,
-        plan: "PENDING",
+        plan: "NONE",
+        accountStatus: "INCOMPLETE",
         basicoCheckoutRequired: true,
       },
       select: {

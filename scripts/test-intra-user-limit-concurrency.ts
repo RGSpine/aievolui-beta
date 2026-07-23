@@ -15,7 +15,6 @@ import {
   resolvePrismaDirectUrl,
 } from "../src/lib/prisma-db-url";
 import { maxIntraUsersForPlan } from "../src/lib/intra-user/constants";
-import { normalizePlanTier } from "../src/lib/plan-tier";
 
 dotenv.config();
 
@@ -89,7 +88,7 @@ async function runScenario(
   plan: "CONSULTORIO" | "CLINICA",
   concurrency: number,
 ): Promise<boolean> {
-  const max = maxIntraUsersForPlan(normalizePlanTier(plan));
+  const max = maxIntraUsersForPlan(plan);
   const email = `qa_intra_limit_${plan}_${Date.now()}@test.local`;
 
   console.log(`\n── Cenário ${plan} (max=${max}) — ${concurrency} criações concorrentes`);

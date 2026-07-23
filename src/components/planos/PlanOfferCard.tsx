@@ -15,7 +15,7 @@ type PriceProps = {
 
 type ActionsProps = {
   cardPlan: PlanTier;
-  currentPlan: PlanTier;
+  currentPlan: PlanTier | null;
   fromSignup: boolean;
   needsCheckout?: boolean;
   isInfluencer: boolean;

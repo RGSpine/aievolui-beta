@@ -67,7 +67,7 @@ export interface CrmAccountListItem {
   email: string | null;
   phone: string | null;
   profession: string | null;
-  plan: string;
+  plan: string | null;
   planLabel: string;
   isInfluencer: boolean;
   commercialStage: CrmCommercialStage;
@@ -790,8 +790,8 @@ export async function addCrmPlanChangeNote(
     await prisma.crmPlanChangeEvent.create({
       data: {
         profileId: profile.id,
-        fromPlan: user.plan,
-        toPlan: user.plan,
+        fromPlan: user.plan ?? "INCOMPLETE",
+        toPlan: user.plan ?? "INCOMPLETE",
         reason: parsed.data.reason,
         reasonNote: sanitizeText(parsed.data.reasonNote),
         source: "ADMIN",

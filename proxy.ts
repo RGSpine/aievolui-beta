@@ -1,5 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  isCheckoutAllowedDashboardPath,
+  PAID_ACCESS_COOKIE,
+} from "@/lib/subscription-access";
 
 // Rotas que requerem autenticação
 const PROTECTED_ROUTES = ["/dashboard", "/admin"];
@@ -21,6 +25,28 @@ function isSensitivePath(pathname: string): boolean {
   if (pathname.startsWith("/auth/")) return true;
   if (pathname === "/login" || pathname === "/register") return true;
   return SENSITIVE_API_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
+function isRefreshTokenError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "refresh_token_not_found") return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return msg.includes("refresh token") && msg.includes("not found");
+}
+
+/** Remove cookies de auth Supabase corrompidos (evita loop refresh_token_not_found). */
+function clearSupabaseAuthCookies(response: NextResponse, request: NextRequest) {
+  for (const cookie of request.cookies.getAll()) {
+    if (cookie.name.startsWith("sb-") && cookie.name.includes("auth-token")) {
+      response.cookies.set(cookie.name, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 0,
+      });
+    }
+  }
 }
 
 export async function proxy(request: NextRequest) {
@@ -61,21 +87,20 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse;
   }
 
-  // Rotas que precisam de refresh de sessão Supabase (evita timeout em estáticas)
   const needsAuthCheck =
-    pathname.startsWith('/dashboard') ||
-    pathname.startsWith('/api/auth') ||
-    pathname.startsWith('/api/access-session') ||
-    pathname.startsWith('/api/agenda') ||
-    pathname.startsWith('/api/stripe') ||
-    pathname.startsWith('/api/evolution') ||
-    pathname.startsWith('/api/integrations') ||
-    pathname.startsWith('/auth/') ||
-    pathname === '/login' ||
-    pathname === '/register' ||
-    pathname === '/register/complete' ||
-    pathname === '/reset-password' ||
-    pathname === '/forgot-password';
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/api/auth") ||
+    pathname.startsWith("/api/access-session") ||
+    pathname.startsWith("/api/agenda") ||
+    pathname.startsWith("/api/stripe") ||
+    pathname.startsWith("/api/evolution") ||
+    pathname.startsWith("/api/integrations") ||
+    pathname.startsWith("/auth/") ||
+    pathname === "/login" ||
+    pathname === "/register" ||
+    pathname === "/register/complete" ||
+    pathname === "/reset-password" ||
+    pathname === "/forgot-password";
 
   if (!needsAuthCheck) {
     return supabaseResponse;
@@ -88,40 +113,78 @@ export async function proxy(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value)
-          );
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           supabaseResponse = nextWithPath();
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            supabaseResponse.cookies.set(name, value, options),
           );
         },
       },
     });
 
-    const { data: { session } } = await supabase.auth.getSession();
+    // Só getUser() — getSession() + refresh com token inválido dispara AuthApiError em loop.
     const { data: { user }, error } = await supabase.auth.getUser();
+    const onCheckoutPath = isCheckoutAllowedDashboardPath(pathname);
 
-    if (!session && process.env.NODE_ENV === 'production' && pathname.startsWith('/dashboard')) {
-      console.log(`[Proxy] Sessão ausente em ${pathname}`);
+    if (isRefreshTokenError(error)) {
+      // Limpa cookies corrompidos. NUNCA 307 em /dashboard/planos:
+      // planos ↔ login (paid=0) gerava loop infinito de HTTP 307.
+      clearSupabaseAuthCookies(supabaseResponse, request);
+      supabaseResponse.cookies.set(PAID_ACCESS_COOKIE, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 0,
+      });
+      if (onCheckoutPath) {
+        return supabaseResponse;
+      }
+      if (pathname.startsWith("/dashboard") || pathname.startsWith("/admin")) {
+        const url = new URL("/login", request.url);
+        url.searchParams.set("redirect", pathname);
+        url.searchParams.set("reason", "session_expired");
+        const redirectRes = NextResponse.redirect(url);
+        clearSupabaseAuthCookies(redirectRes, request);
+        redirectRes.cookies.set(PAID_ACCESS_COOKIE, "", {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          path: "/",
+          maxAge: 0,
+        });
+        return redirectRes;
+      }
+      return supabaseResponse;
     }
 
-    const isProtectedRoute = PROTECTED_ROUTES.some(route => pathname.startsWith(route));
+    const isProtectedRoute = PROTECTED_ROUTES.some((route) => pathname.startsWith(route));
 
     if (isProtectedRoute && (!user || error)) {
-      if (process.env.NODE_ENV === 'production') {
-        console.log(`[Proxy] Redirecionando usuário não autenticado de ${pathname} para /`);
+      // Em /planos: layout decide (uma redirect). Edge 307 aqui alimenta o loop.
+      if (onCheckoutPath) {
+        return supabaseResponse;
       }
       const url = new URL("/login", request.url);
       url.searchParams.set("redirect", pathname);
       return NextResponse.redirect(url);
     }
 
-    // Autenticado em rotas de auth:
-    // - /register → planos (nunca hub livre; evita race do legado Free/Básico)
-    // - /login → dashboard (layout faz hard-block se checkout ainda pendente)
-    // - /register/complete → deixa passar (preencher perfil profissional)
-    // - /reset-password → deixa passar (sessão de recovery para trocar senha)
+    // Trava Edge: cookie aievolui_paid=0 → só /dashboard/planos (e upgrade).
+    // Cookie ausente: layout (Prisma) decide. Cookie=1: liberado.
+    if (
+      user &&
+      pathname.startsWith("/dashboard") &&
+      !onCheckoutPath
+    ) {
+      const paidCookie = request.cookies.get(PAID_ACCESS_COOKIE)?.value;
+      if (paidCookie === "0") {
+        const planosUrl = new URL("/dashboard/planos", request.url);
+        planosUrl.searchParams.set("from", "signup");
+        return NextResponse.redirect(planosUrl);
+      }
+    }
+
     if (pathname === "/register/complete" && user && !error) {
       return supabaseResponse;
     }
@@ -134,21 +197,29 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(planosUrl);
     }
     if (pathname === "/login" && user && !error) {
+      // Sessão acabou de expirar: não bounce de volta a planos (evita 307 loop).
+      const reason = request.nextUrl.searchParams.get("reason");
+      if (reason === "session_expired") {
+        return supabaseResponse;
+      }
+      // Sem assinatura: manda direto a planos (evita hub → redirect → planos).
+      const paidCookie = request.cookies.get(PAID_ACCESS_COOKIE)?.value;
+      if (paidCookie === "0") {
+        const planosUrl = new URL("/dashboard/planos", request.url);
+        planosUrl.searchParams.set("from", "signup");
+        return NextResponse.redirect(planosUrl);
+      }
       return NextResponse.redirect(new URL("/dashboard", request.url));
-    }
-
-    if (process.env.NODE_ENV === 'production' && pathname.startsWith('/dashboard')) {
-      console.log(`[Proxy] Path: ${pathname}, User: ${user?.email || 'null'}, Error: ${error?.message || 'none'}`);
     }
   } catch (err) {
     console.error("[Proxy] Erro ao atualizar sessão:", err);
-    const isProtectedRoute = PROTECTED_ROUTES.some(route => pathname.startsWith(route));
-    if (isProtectedRoute) {
-      return NextResponse.redirect(new URL('/', request.url));
+    const isProtectedRoute = PROTECTED_ROUTES.some((route) => pathname.startsWith(route));
+    if (isProtectedRoute && !isCheckoutAllowedDashboardPath(pathname)) {
+      const redirectRes = NextResponse.redirect(new URL("/login", request.url));
+      clearSupabaseAuthCookies(redirectRes, request);
+      return redirectRes;
     }
   }
 
   return supabaseResponse;
 }
-
-// Obs: `config.matcher` do middleware fica em middleware.ts (Next.js não permite reexportar `config`).

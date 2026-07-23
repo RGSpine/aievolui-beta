@@ -14,6 +14,7 @@ export function monthlyRevenueCentsForPlan(
   planInterval: string | null | undefined,
 ): number {
   const tier = normalizePlanTier(plan);
+  if (!tier) return 0;
   const monthly = MONTHLY_CENTS[tier];
   if (planInterval === "ANNUAL") {
     return Math.round(monthly * 0.8);
@@ -29,7 +30,9 @@ export function isPaidPlan(
 ): boolean {
   if (isInfluencer) return true;
   if (stripeSubscriptionId) return true;
-  return normalizePlanTier(plan) !== "BASICO";
+  const tier = normalizePlanTier(plan);
+  if (!tier) return false;
+  return tier !== "BASICO";
 }
 
 /** Gera receita direta (Stripe). Influencers têm Premium gratuito — não entram aqui. */
@@ -40,7 +43,9 @@ export function generatesDirectRevenue(
 ): boolean {
   if (isInfluencer) return false;
   if (stripeSubscriptionId) return true;
-  return normalizePlanTier(plan) !== "BASICO";
+  const tier = normalizePlanTier(plan);
+  if (!tier) return false;
+  return tier !== "BASICO";
 }
 
 export function formatLtvLabel(ltvCents: number, isInfluencer: boolean): string {

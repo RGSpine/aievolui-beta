@@ -102,15 +102,17 @@ const ADMIN_LIMITS: PlanLimits = {
 
 /**
  * Plano armazenado + flag influenciador → tier usado em limites (PRO sem Stripe).
- * PENDING (pré-pagamento) NÃO é Básico — feature flags devem negar acesso.
+ * Incomplete/null NÃO é Básico — retorna BASICO só como tipagem morta; callers
+ * devem checar isPendingCheckoutPlan / needsBasicoCheckout antes.
  */
 export function effectivePlanForFeatures(
   storedPlan: string | null | undefined,
   isInfluencer: boolean,
 ): PlanType {
   if (isInfluencer) return "PREMIUM";
-  if (isPendingCheckoutPlan(storedPlan)) return "BASICO"; // só para tipagem; gates checam PENDING à parte
+  if (isPendingCheckoutPlan(storedPlan)) return "BASICO"; // tipagem; gates usam PENDING_CHECKOUT_LIMITS
   const tier = normalizePlanTier(storedPlan);
+  if (!tier) return "BASICO"; // desconhecido sem Stripe já foi filtrado acima
   if (tier === "CONSULTORIO" || tier === "CLINICA") return "PREMIUM";
   if (tier === "PROFISSIONAL") return "PROFISSIONAL";
   if (tier === "PREMIUM") return "PREMIUM";

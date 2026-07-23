@@ -38,8 +38,10 @@ describe("pré-pagamento (PENDING) — segurança de acesso", () => {
     assert.equal(isProfissionalOrAbove("PROFISSIONAL"), true);
   });
 
-  it("admin/exibição não mascara PENDING como Básico", () => {
-    assert.equal(planDisplayName("PENDING"), "Aguardando pagamento");
+  it("admin/exibição não mascara PENDING/null como Básico", () => {
+    assert.equal(planDisplayName("PENDING"), "Sem plano");
+    assert.equal(planDisplayName(null), "Sem plano");
+    assert.equal(planDisplayName("INCOMPLETE"), "Sem plano");
     assert.equal(planDisplayName("BASICO"), "Básico");
   });
 

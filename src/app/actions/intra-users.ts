@@ -44,7 +44,7 @@ export interface IntraUserDTO {
 }
 
 export interface TeamOverview {
-  tier: string;
+  tier: string | null;
   isClinica: boolean;
   canManage: boolean;
   maxIntraUsers: number;
@@ -140,7 +140,7 @@ export async function createIntraUser(
 
   // Limite por plano (inclui o dono). Consultório = 3, Clínica = 6.
   // Count + create na mesma transação para evitar corrida acima do teto.
-  const max = maxIntraUsersForPlan(ctx.tier);
+  const max = maxIntraUsersForPlan(ctx.tier ?? "BASICO");
   const color =
     parsed.data.color && isValidHexColor(parsed.data.color)
       ? parsed.data.color.trim()
@@ -218,6 +218,7 @@ export async function createIntraUser(
     };
   }
 
+  revalidatePath("/dashboard/profile");
   revalidatePath("/dashboard/perfil");
   return {
     success: true,
@@ -247,6 +248,12 @@ export async function updateIntraUser(
 ): Promise<IntraUserActionResult<IntraUserDTO>> {
   const ctx = await getIntraUserContext();
   if (!ctx) return { success: false, error: "Não autenticado." };
+  if (!ctx.isClinica) {
+    return {
+      success: false,
+      error: "Gerenciamento de equipe disponível apenas nos planos Consultório e Clínica.",
+    };
+  }
   if (ctx.activeIntraUser?.role !== "ADMIN") {
     return { success: false, error: "Apenas administradores podem gerenciar a equipe." };
   }
@@ -301,6 +308,7 @@ export async function updateIntraUser(
     data,
   });
 
+  revalidatePath("/dashboard/profile");
   revalidatePath("/dashboard/perfil");
   return {
     success: true,
@@ -457,6 +465,20 @@ export async function setPatientSharing(
   return { success: true, data: { isShared } };
 }
 
+/**
+ * Limpa o perfil Intra User ativo (cookie) e força a tela «Quem está atendendo?».
+ * Usado pelo chip de troca no chrome e após login em contas de equipe.
+ */
+export async function clearActiveIntraUserSession(): Promise<IntraUserActionResult> {
+  const ctx = await getIntraUserContext();
+  if (!ctx) return { success: false, error: "Não autenticado." };
+
+  const cookieStore = await cookies();
+  cookieStore.delete(INTRA_USER_COOKIE);
+  revalidatePath("/dashboard", "layout");
+  return { success: true };
+}
+
 /** Define o perfil (Intra User) ativo da sessão via cookie.
  * Opção B: MEMBER troca livre; ADMIN exige PIN (ou setup inicial).
  */
@@ -562,16 +584,24 @@ export async function setAdminIntraUserPin(
     return { success: false, error: "Apenas perfis administrador usam PIN." };
   }
 
-  // Já tem PIN: só o próprio ADMIN ativo (com sessão) ou outro ADMIN ativo pode redefinir
-  // (neste endpoint sem currentPin — use changeAdminIntraUserPin). Setup inicial é livre
-  // na conta compartilhada (primeiro a configurar define o PIN).
+  // Já tem PIN: alteração exige o PIN atual via changeAdminIntraUserPin.
   if (target.pinHash) {
-    if (ctx.activeIntraUser?.role !== "ADMIN") {
-      return {
-        success: false,
-        error: "Para alterar o PIN, entre como administrador e use a troca de PIN.",
-      };
-    }
+    return {
+      success: false,
+      error: "Este perfil já tem PIN. Use «Alterar PIN» e informe o PIN atual.",
+    };
+  }
+
+  // Setup inicial (sem PIN): ADMIN ativo, ou tela de seleção de perfil (gate).
+  const canSetup =
+    ctx.activeIntraUser?.role === "ADMIN" ||
+    ctx.requiresProfileSelection ||
+    !ctx.activeIntraUser;
+  if (!canSetup) {
+    return {
+      success: false,
+      error: "Apenas um administrador pode definir o PIN.",
+    };
   }
 
   const rl = await enforceRateLimit(

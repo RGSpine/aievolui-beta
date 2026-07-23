@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { ProfileFiscalSection } from "@/components/dashboard/ProfileFiscalSection";
 import { TeamManagementSection } from "@/components/dashboard/team/TeamManagementSection";
+import { PushNotificationsToggle } from "@/components/pwa/PushNotificationsToggle";
 import { professionOptions } from "@/lib/profession-options";
 import {
   getMyProfile,
@@ -251,6 +252,10 @@ export default function ProfilePage() {
           <p className="text-muted-foreground">
             Visualize e edite seus dados cadastrais
           </p>
+        </div>
+
+        <div className="mb-6">
+          <PushNotificationsToggle />
         </div>
 
         {/* Formulário */}

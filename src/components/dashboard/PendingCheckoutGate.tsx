@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
@@ -18,13 +18,18 @@ type Props = {
 export function PendingCheckoutGate({ children }: Props) {
   const pathname = usePathname();
   const router = useRouter();
+  const redirected = useRef(false);
   const onPlanos =
     pathname === PLANOS_PATH || Boolean(pathname?.startsWith(`${PLANOS_PATH}/`));
 
   useEffect(() => {
-    if (!onPlanos) {
-      router.replace(`${PLANOS_PATH}?from=signup`);
+    if (onPlanos) {
+      redirected.current = false;
+      return;
     }
+    if (redirected.current) return;
+    redirected.current = true;
+    router.replace(`${PLANOS_PATH}?from=signup`);
   }, [onPlanos, router]);
 
   if (!onPlanos) {

@@ -124,7 +124,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const currentPlan: PlanTier = normalizePlanTier(dbUser.plan);
+    const currentPlan = normalizePlanTier(dbUser.plan);
     const checkoutPending = needsBasicoCheckout({
       basicoCheckoutRequired: dbUser.basicoCheckoutRequired,
       stripeSubscriptionId: dbUser.stripeSubscriptionId,

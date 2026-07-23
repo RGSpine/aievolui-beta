@@ -8,6 +8,15 @@ import {
 import { normalizePlanTier, type PlanTier } from "@/lib/plan-tier";
 import { scheduleCrmAccountSync, scheduleCrmPlanChange } from "@/lib/crm/touch";
 
+/**
+ * REGRA DE OURO — única fonte da verdade para ativar plano comercial:
+ * Este webhook (checkout.session.completed / subscription.*) é o ÚNICO
+ * caminho de aplicação autorizado a gravar `User.plan` = BASICO|PROFISSIONAL|…
+ * e `User.accountStatus` = ACTIVE após pagamento.
+ *
+ * Signup/auth NUNCA deve gravar plano comercial nem ACTIVE.
+ */
+
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
@@ -95,14 +104,46 @@ export async function POST(request: NextRequest) {
             );
             break;
           }
-          const planType: PlanTier = normalizePlanTier(session.metadata?.planType);
+          // Resolve plano: metadata do checkout (fonte) + price_id (confirmação).
+          // Nunca fallback para BASICO — isso virava limite de 1 sessão no Consultório.
+          const fromMeta = normalizePlanTier(session.metadata?.planType);
+          const fromPrice = planTierFromStripePriceId(priceId);
+          const planType = fromMeta ?? fromPrice;
+          if (!planType) {
+            console.error(
+              "[stripe/webhook] checkout.session.completed sem planType/price mapeável:",
+              JSON.stringify({
+                metadataPlanType: session.metadata?.planType,
+                priceId,
+                envKeys: {
+                  consultorioMonthly: Boolean(
+                    process.env.STRIPE_CONSULTORIO_MONTHLY_PRICE_ID ||
+                      process.env.STRIPE_STARTER_CLINICA_MONTHLY_PRICE_ID,
+                  ),
+                  consultorioAnnual: Boolean(
+                    process.env.STRIPE_CONSULTORIO_ANNUAL_PRICE_ID ||
+                      process.env.STRIPE_STARTER_CLINICA_ANNUAL_PRICE_ID,
+                  ),
+                },
+              }),
+            );
+            break;
+          }
+          if (fromMeta && fromPrice && fromMeta !== fromPrice) {
+            console.warn(
+              `[stripe/webhook] Divergência metadata=${fromMeta} vs price=${fromPrice}; usando metadata.`,
+            );
+          }
           const planInterval =
-            session.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY";
+            session.metadata?.interval === "ANNUAL"
+              ? "ANNUAL"
+              : planIntervalFromStripePriceId(priceId) ?? "MONTHLY";
           const couponCode = (session.metadata?.couponCode ?? "").trim().toUpperCase();
           const customerId =
             typeof session.customer === "string"
               ? session.customer
               : session.customer?.id ?? null;
+          // ÚNICA autoridade para ativar plano comercial + accountStatus ACTIVE.
           await prisma.user.update({
             where: { id: dbUserId },
             data: {
@@ -110,6 +151,7 @@ export async function POST(request: NextRequest) {
               stripePriceId: priceId,
               currentPeriodEnd: periodEnd,
               plan: planType,
+              accountStatus: "ACTIVE",
               planInterval,
               basicoCheckoutRequired: false,
               ...(customerId ? { stripeCustomerId: customerId } : {}),
@@ -135,10 +177,12 @@ export async function POST(request: NextRequest) {
               })
             );
           }
-          console.log(`[stripe/webhook] Plano ${planType} (${planInterval}) ativado para userId=${dbUserId}`);
+          console.log(
+            `[stripe/webhook] Plano ${planType} (${planInterval}) ativado para userId=${dbUserId} priceId=${priceId}`,
+          );
           scheduleCrmPlanChange({
             userId: dbUserId,
-            fromPlan: existing?.plan ?? "BASICO",
+            fromPlan: existing?.plan ?? "INCOMPLETE",
             toPlan: planType,
             reason: couponCode ? "COUPON" : "UPGRADE_USAGE",
             source: "STRIPE_WEBHOOK",
@@ -174,6 +218,7 @@ export async function POST(request: NextRequest) {
                 currentPeriodEnd: null,
                 planInterval: null,
                 plan: "PREMIUM",
+                accountStatus: "ACTIVE",
               },
             });
             console.log(
@@ -187,7 +232,8 @@ export async function POST(request: NextRequest) {
                 stripeSubscriptionId: null,
                 stripePriceId: null,
                 currentPeriodEnd: null,
-                plan: "PENDING",
+                plan: "NONE",
+                accountStatus: "INCOMPLETE",
                 planInterval: null,
                 basicoCheckoutRequired: true,
               },
@@ -195,8 +241,8 @@ export async function POST(request: NextRequest) {
             console.log(`[stripe/webhook] Assinatura cancelada para userId=${user.id}`);
             scheduleCrmPlanChange({
               userId: user.id,
-              fromPlan,
-              toPlan: "PENDING",
+              fromPlan: fromPlan ?? "NONE",
+              toPlan: "NONE",
               reason: "CHURN_VOLUNTARY",
               source: "STRIPE_WEBHOOK",
               stripeEventId: event.id,
@@ -213,10 +259,8 @@ export async function POST(request: NextRequest) {
             : null;
           const planFromPrice = planTierFromStripePriceId(priceId);
           const intervalFromPrice = planIntervalFromStripePriceId(priceId);
-          const planType: PlanTier =
-            planFromPrice !== "BASICO"
-              ? planFromPrice
-              : normalizePlanTier(subscription.metadata?.planType);
+          const planFromMeta = normalizePlanTier(subscription.metadata?.planType);
+          const planType = planFromPrice ?? planFromMeta;
           const planInterval =
             intervalFromPrice ??
             (subscription.metadata?.interval === "ANNUAL" ? "ANNUAL" : "MONTHLY");
@@ -227,26 +271,35 @@ export async function POST(request: NextRequest) {
             ? planType
             : user.isInfluencer
               ? "PREMIUM"
-              : "BASICO";
+              : "NONE";
+          if (active && !planType) {
+            console.error(
+              `[stripe/webhook] subscription.updated ativa sem plano mapeável userId=${user.id} priceId=${priceId}`,
+            );
+            break;
+          }
+          const nextStatus = active || user.isInfluencer ? "ACTIVE" : "INCOMPLETE";
 
           await prisma.user.update({
             where: { id: user.id },
             data: {
               stripePriceId: priceId,
               currentPeriodEnd: periodEnd,
-              plan: nextPlan,
+              plan: nextPlan as string,
+              accountStatus: nextStatus,
               planInterval: active ? planInterval : null,
-              basicoCheckoutRequired: active ? false : user.basicoCheckoutRequired,
+              basicoCheckoutRequired: active ? false : true,
+              ...(active ? {} : { stripeSubscriptionId: null }),
             },
           });
           console.log(
-            `[stripe/webhook] Assinatura atualizada para userId=${user.id}, status=${subscription.status}`
+            `[stripe/webhook] Assinatura atualizada userId=${user.id} status=${subscription.status} plan=${nextPlan}`,
           );
           if (fromPlan !== nextPlan) {
             scheduleCrmPlanChange({
               userId: user.id,
-              fromPlan,
-              toPlan: nextPlan,
+              fromPlan: fromPlan ?? "NONE",
+              toPlan: (nextPlan as string) ?? "NONE",
               reason: active ? "UPGRADE_USAGE" : "CHURN_PAYMENT_FAILED",
               source: "STRIPE_WEBHOOK",
               stripeEventId: event.id,

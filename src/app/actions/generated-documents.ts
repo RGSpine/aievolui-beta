@@ -140,7 +140,7 @@ async function assertPatientOwnedByUser(
 
 export interface DocumentQuotaResult {
   success: boolean;
-  plan?: string;
+  plan?: string | null;
   usedThisMonth?: number;
   limitThisMonth?: number | null;
   unlimited?: boolean;
@@ -566,7 +566,7 @@ export async function reviseClinicalDocumentDraft(
   raw: unknown,
   userOverride?: {
     id: string;
-    plan: string;
+    plan: string | null;
     email: string | null;
     sessionEmail: string | null;
     isInfluencer: boolean;
@@ -764,7 +764,7 @@ export async function extractClinicalSummaryFromPatientEvolutions(
   raw: unknown,
   userOverride?: {
     id: string;
-    plan: string;
+    plan: string | null;
     email: string | null;
     sessionEmail: string | null;
     isInfluencer: boolean;

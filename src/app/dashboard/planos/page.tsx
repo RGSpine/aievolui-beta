@@ -60,14 +60,21 @@ function PlanosContent() {
   const [segment, setSegment] = useState<PlanSegment>("INDIVIDUAL");
   const [isAnnual, setIsAnnual] = useState(false);
 
-  const plan: PlanTier = (result?.plan ?? "BASICO") as PlanTier;
-  const needsCheckout = result?.needsCheckout === true || fromSignup;
-  const couponEligible = canUseCheckoutCoupon(plan, needsCheckout);
+  const plan = (result?.plan ?? null) as PlanTier | null;
+  // Ejeção / "já tem plano" NÃO usa o texto de `plan`. Só Stripe (ou from=signup).
+  const needsCheckout =
+    fromSignup ||
+    result?.needsCheckout === true ||
+    (result?.success === true &&
+      result.hasStripeSubscription !== true &&
+      result.isInfluencer !== true &&
+      result.isOwnerLifetimePro !== true);
+  const couponEligible = canUseCheckoutCoupon(plan ?? "BASICO", needsCheckout);
 
   useEffect(() => {
     getCurrentPlan()
       .then(setResult)
-      .catch(() => setResult({ success: false, plan: "BASICO" }));
+      .catch(() => setResult({ success: false, plan: null, needsCheckout: true }));
   }, []);
 
   const planInterval = result?.planInterval;
@@ -78,7 +85,7 @@ function PlanosContent() {
   const isLoading = result === null;
 
   useEffect(() => {
-    if (plan === "BASICO") return;
+    if (!plan || plan === "BASICO") return;
     const id = window.setTimeout(() => {
       setSegment(planSegment(plan));
     }, 0);
@@ -163,7 +170,7 @@ function PlanosContent() {
               </Card>
             ) : null}
 
-            {(hasStripeSubscription || isInfluencer || isOwnerLifetimePro) && (
+            {(hasStripeSubscription || isInfluencer || isOwnerLifetimePro) && plan ? (
               <PlanCurrentPlanBanner
                 plan={plan}
                 planInterval={planInterval ?? null}
@@ -190,7 +197,7 @@ function PlanosContent() {
                   )
                 }
               />
-            )}
+            ) : null}
 
             <div
               className={`grid gap-6 ${isClinicaView ? "md:mx-auto md:max-w-3xl md:grid-cols-2" : "md:grid-cols-3"}`}

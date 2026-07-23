@@ -10,7 +10,6 @@ import {
   maxIntraUsersForPlan,
   planSupportsIntraUsers,
 } from "@/lib/intra-user/constants";
-import { normalizePlanTier } from "@/lib/plan-tier";
 
 const tenantId = "tenant_1";
 const member = {
@@ -178,17 +177,17 @@ describe("scopedPatientWhereOrEmpty (Bearer / scope null / denied)", () => {
 
 describe("limites de plano Intra User", () => {
   it("Consultório = 3, Clínica = 6, individuais = 1", () => {
-    assert.equal(maxIntraUsersForPlan(normalizePlanTier("CONSULTORIO")), 3);
-    assert.equal(maxIntraUsersForPlan(normalizePlanTier("CLINICA")), 6);
-    assert.equal(maxIntraUsersForPlan(normalizePlanTier("BASICO")), 1);
-    assert.equal(maxIntraUsersForPlan(normalizePlanTier("PROFISSIONAL")), 1);
-    assert.equal(maxIntraUsersForPlan(normalizePlanTier("PREMIUM")), 1);
+    assert.equal(maxIntraUsersForPlan("CONSULTORIO"), 3);
+    assert.equal(maxIntraUsersForPlan("CLINICA"), 6);
+    assert.equal(maxIntraUsersForPlan("BASICO"), 1);
+    assert.equal(maxIntraUsersForPlan("PROFISSIONAL"), 1);
+    assert.equal(maxIntraUsersForPlan("PREMIUM"), 1);
   });
 
   it("apenas Consultório/Clínica suportam múltiplos perfis", () => {
-    assert.equal(planSupportsIntraUsers(normalizePlanTier("CONSULTORIO")), true);
-    assert.equal(planSupportsIntraUsers(normalizePlanTier("CLINICA")), true);
-    assert.equal(planSupportsIntraUsers(normalizePlanTier("BASICO")), false);
-    assert.equal(planSupportsIntraUsers(normalizePlanTier("PREMIUM")), false);
+    assert.equal(planSupportsIntraUsers("CONSULTORIO"), true);
+    assert.equal(planSupportsIntraUsers("CLINICA"), true);
+    assert.equal(planSupportsIntraUsers("BASICO"), false);
+    assert.equal(planSupportsIntraUsers("PREMIUM"), false);
   });
 });

@@ -166,7 +166,7 @@ export async function resolveIntraUserForApiRequest(
   requiresProfile: boolean;
 }> {
   const tier = normalizePlanTier(plan);
-  const isClinica = planSupportsIntraUsers(tier);
+  const isClinica = tier ? planSupportsIntraUsers(tier) : false;
 
   const profiles = await prisma.intraUser.findMany({
     where: { userId: tenantId },
@@ -221,6 +221,8 @@ export async function resolveIntraUserForApiRequest(
   }
 
   if (!isClinica || rows.length === 1) {
+    // Individual: auto. Equipe com 1 perfil via API: auto (mobile/header).
+    // Web exige cookie (tela de seleção) via getIntraUserContext.
     const only = rows[0]!;
     return {
       activeIntraUser: toActiveFromRow(only),

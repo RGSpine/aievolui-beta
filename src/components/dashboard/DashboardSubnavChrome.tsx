@@ -14,25 +14,49 @@ import { DashboardSidebarToggle } from "@/components/dashboard/DashboardSidebarT
 import { getDashboardNavPageTitle, DASHBOARD_HOME_LINK_LABELS, isEsterClinicalChatPath } from "@/lib/dashboard-nav-pages";
 import { EsterFeatureTitle } from "@/components/dashboard/clinical-chat/EsterFeatureTitle";
 import { AccessSessionGuard } from "@/components/auth/AccessSessionGuard";
+import {
+  ActiveIntraUserBadge,
+  type DashboardIntraChromeProps,
+} from "@/components/dashboard/team/ActiveIntraUserBadge";
 
 function isDashboardRoot(pathname: string | null): boolean {
   if (!pathname) return false;
   return pathname === "/dashboard" || pathname === "/dashboard/";
 }
 
-function DashboardChromeToolbar({ className }: { className?: string }) {
+export type { DashboardIntraChromeProps };
+
+function DashboardChromeToolbar({
+  className,
+  intra,
+}: {
+  className?: string;
+  intra: DashboardIntraChromeProps;
+}) {
   return (
     <div className={className}>
+      <ActiveIntraUserBadge
+        profile={intra.activeIntraUser}
+        isTeamPlan={intra.isTeamPlan}
+        canSwitch={intra.canSwitchIntraUser}
+        compact
+      />
       <DashboardSidebarToggle className="hidden lg:inline-flex" />
       <ThemeToggle />
     </div>
   );
 }
 
-function DashboardShell({ children }: { children: React.ReactNode }) {
+function DashboardShell({
+  children,
+  intra,
+}: {
+  children: React.ReactNode;
+  intra: DashboardIntraChromeProps;
+}) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mounted, pinned, overlayOpen, isVisible, closeOverlay } = useDashboardSidebar();
+  const { mounted, pinned, overlayOpen, closeOverlay } = useDashboardSidebar();
   const isRoot = isDashboardRoot(pathname);
 
   const handleBack = () => {
@@ -49,7 +73,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <AccessSessionGuard>
       <div className="flex min-h-screen bg-background">
-        {showDockedSidebar ? <DashboardDesktopSidebar variant="docked" /> : null}
+        {showDockedSidebar ? (
+          <DashboardDesktopSidebar variant="docked" intra={intra} />
+        ) : null}
 
         <DashboardSidebarOverlayBackdrop open={showOverlaySidebar} onClose={closeOverlay} />
         <AnimatePresence>
@@ -58,6 +84,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               key="overlay-sidebar"
               variant="overlay"
               onClose={closeOverlay}
+              intra={intra}
             />
           ) : null}
         </AnimatePresence>
@@ -65,7 +92,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col">
           {isRoot ? (
             <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] flex justify-end gap-2 p-4 safe-area-pt">
-              <DashboardChromeToolbar className="pointer-events-auto flex items-center gap-2" />
+              <DashboardChromeToolbar
+                className="pointer-events-auto flex items-center gap-2"
+                intra={intra}
+              />
             </div>
           ) : (
             <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur-md safe-area-pt">
@@ -92,7 +122,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                       </p>
                     )}
                   </div>
-                  <DashboardChromeToolbar className="flex shrink-0 items-center gap-2" />
+                  <DashboardChromeToolbar
+                    className="flex shrink-0 items-center gap-2"
+                    intra={intra}
+                  />
                 </div>
               </div>
             </header>
@@ -105,10 +138,22 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function DashboardSubnavChrome({ children }: { children: React.ReactNode }) {
+export function DashboardSubnavChrome({
+  children,
+  activeIntraUser = null,
+  isTeamPlan = false,
+  canSwitchIntraUser = false,
+}: {
+  children: React.ReactNode;
+} & Partial<DashboardIntraChromeProps>) {
+  const intra: DashboardIntraChromeProps = {
+    activeIntraUser,
+    isTeamPlan,
+    canSwitchIntraUser,
+  };
   return (
     <DashboardSidebarProvider>
-      <DashboardShell>{children}</DashboardShell>
+      <DashboardShell intra={intra}>{children}</DashboardShell>
     </DashboardSidebarProvider>
   );
 }

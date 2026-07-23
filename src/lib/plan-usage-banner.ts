@@ -80,7 +80,7 @@ function buildWarning(
  * Premium / Consultório / Clínica (limites Premium) não geram banner.
  */
 export function getPlanUsageWarnings(
-  plan: string,
+  plan: string | null | undefined,
   usage: PlanUsageMetrics,
   nearRatio = PLAN_USAGE_NEAR_LIMIT_RATIO,
 ): PlanUsageWarning[] {
@@ -88,6 +88,7 @@ export function getPlanUsageWarnings(
   if (featurePlan === "PREMIUM") return [];
 
   const tier = normalizePlanTier(plan);
+  if (!tier) return [];
   const limits = getPlanLimits(plan);
   const warnings: PlanUsageWarning[] = [];
 

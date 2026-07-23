@@ -26,6 +26,13 @@ describe("getMaxConcurrentSessionsForPlan", () => {
     assert.equal(getMaxConcurrentSessionsForPlan("CLINICA", null, false), 6);
   });
 
+  it("não aplica teto individual a NONE/PENDING/null (checkout pendente)", () => {
+    assert.equal(getMaxConcurrentSessionsForPlan("NONE", null, false), Number.POSITIVE_INFINITY);
+    assert.equal(getMaxConcurrentSessionsForPlan("PENDING", null, false), Number.POSITIVE_INFINITY);
+    assert.equal(getMaxConcurrentSessionsForPlan(null, null, false), Number.POSITIVE_INFINITY);
+    assert.equal(getMaxConcurrentSessionsForPlan("", null, false), Number.POSITIVE_INFINITY);
+  });
+
   it("influenciadores permanecem sem limite de dispositivos", () => {
     assert.equal(getMaxConcurrentSessionsForPlan("PREMIUM", null, true), Number.POSITIVE_INFINITY);
     assert.equal(

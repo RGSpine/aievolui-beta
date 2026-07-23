@@ -16,7 +16,6 @@ import { professionOptions } from "@/lib/profession-options";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { AuthDivider } from "@/components/auth/AuthDivider";
 import { stashPostSignupLogin } from "@/lib/auth/post-signup-login";
-import { isRedirectError } from "next/dist/client/components/redirect-error";
 
 const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
@@ -153,7 +152,8 @@ export default function RegisterPage() {
       }
 
       const result = await signupAction(formData);
-      // Em sucesso o Server Action chama redirect() e não retorna aqui.
+      // Em sucesso: navigation full-page (não redirect() do Server Action).
+      // Garante que Set-Cookie da sessão exista antes do GET /dashboard/planos.
       if (!result.success) {
         toast.error(result.error ?? "Não foi possível criar sua conta.");
         return;
@@ -161,12 +161,10 @@ export default function RegisterPage() {
 
       clearFormData();
       toast.success("Dados salvos! Escolha seu plano para concluir o cadastro.");
-      // Fallback se o redirect do action não for aplicado pelo runtime.
       window.location.assign(result.redirectTo ?? POST_SIGNUP_PLANOS_PATH);
       return;
     } catch (error) {
-      // redirect() do Next propaga NEXT_REDIRECT — não tratar como falha.
-      if (isRedirectError(error)) throw error;
+      // redirect() do Next não é mais usado no signup — qualquer throw é erro real.
       console.error("Erro ao cadastrar:", error);
       toast.error("Erro inesperado ao cadastrar.");
     }

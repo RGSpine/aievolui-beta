@@ -256,10 +256,17 @@ model User {
   stripePriceId         String?   @map("stripe_price_id")
   currentPeriodEnd      DateTime? @map("current_period_end")
   /**
-   * Plano comercial ativo. Novos cadastros usam "PENDING" até concluir o Stripe Checkout.
-   * Valores: PENDING | BASICO | PROFISSIONAL | PREMIUM | CONSULTORIO | CLINICA
+   * Plano comercial. "NONE" = pré-checkout (nunca BASICO automático).
+   * Valores: NONE | BASICO | PROFISSIONAL | PREMIUM | CONSULTORIO | CLINICA
+   * Legado: PENDING/INCOMPLETE tratados como incompletos no código.
    */
-  plan                  String    @default("PENDING")
+  plan                  String    @default("NONE")
+  /**
+   * Ciclo de vida da conta. Novos usuários = INCOMPLETE.
+   * ACTIVE só após checkout.session.completed (webhook Stripe) ou isenção (influencer/admin).
+   * Valores: INCOMPLETE | ACTIVE | BLOCKED
+   */
+  accountStatus         String    @default("INCOMPLETE") @map("account_status")
   planInterval          String?   @map("plan_interval") // "MONTHLY" ou "ANNUAL"
   /**
    * Novos cadastros: exige escolha de plano + checkout Stripe antes de liberar o produto.

@@ -19,7 +19,7 @@ export type ApiUserProfilePayload = {
   officeAddress: string | null;
   clinicLogoUrl: string | null;
   plan: {
-    stored: string;
+    stored: string | null;
     effective: string;
     limits: ReturnType<typeof getPlanLimitsForContext>;
   };
@@ -76,7 +76,7 @@ export async function buildApiUserProfile(
   );
 
   const tier = normalizePlanTier(ctx.dbUser.plan);
-  const teamSupported = planSupportsIntraUsers(tier);
+  const teamSupported = tier ? planSupportsIntraUsers(tier) : false;
   let teamProfiles: ApiUserProfilePayload["team"]["profiles"] = [];
   if (teamSupported) {
     let rows = await prisma.intraUser.findMany({

@@ -134,10 +134,22 @@ export default function LoginPage() {
 
       toast.success("Login realizado com sucesso!");
 
+      if (result.needsCheckout) {
+        window.location.assign(result.redirectTo ?? "/dashboard/planos?from=signup");
+        return;
+      }
+
       const claimed = await claimAccessSessionClient();
-      if (!claimed) {
+      if (!claimed.ok) {
+        if (claimed.errorCode === "CHECKOUT_REQUIRED") {
+          window.location.assign(
+            claimed.redirectTo ?? "/dashboard/planos?from=signup",
+          );
+          return;
+        }
         toast.error(
-          "Esta conta já está em uso em outro dispositivo. Os planos individuais permitem apenas 1 acesso simultâneo.",
+          claimed.error ??
+            "Limite de acessos simultâneos atingido. Encerre a sessão em outro dispositivo e tente novamente.",
           { duration: 9000 },
         );
         try {

@@ -50,25 +50,19 @@ import {
 } from "@/lib/card-entity-name";
 import { cn } from "@/lib/utils";
 import { formatAdminDateTime } from "@/lib/admin-user-activity";
-import { isAwaitingPaidCheckout } from "@/lib/basico-plan";
 import { planDisplayName } from "@/lib/plan-tier";
 
 function formatUserPlanLabel(user: {
-  plan: string;
+  plan: string | null;
+  accountStatus?: string;
   isInfluencer: boolean;
   basicoCheckoutRequired: boolean;
   stripeSubscriptionId: string | null;
 }): string {
   if (user.isInfluencer) return planDisplayName("PREMIUM");
-  if (
-    isAwaitingPaidCheckout({
-      plan: user.plan,
-      basicoCheckoutRequired: user.basicoCheckoutRequired,
-      stripeSubscriptionId: user.stripeSubscriptionId,
-      isInfluencer: user.isInfluencer,
-    })
-  ) {
-    return planDisplayName("PENDING");
+  // Sem Stripe = sem plano. Nunca exibir "Básico".
+  if (!user.stripeSubscriptionId?.trim()) {
+    return "Sem plano";
   }
   return planDisplayName(user.plan);
 }
@@ -127,6 +121,8 @@ export default function AdminDashboard() {
 
         if (usersResult.success && usersResult.users) {
           setUsers(usersResult.users);
+        } else if (!usersResult.success) {
+          toast.error(usersResult.error ?? "Não foi possível carregar a lista de usuários.");
         }
 
         if (statsResult.success && statsResult.stats) {
@@ -241,7 +237,10 @@ export default function AdminDashboard() {
             ? {
                 ...u,
                 isInfluencer: next,
-                plan: next ? "PREMIUM" : "BASICO",
+                plan: next ? "PREMIUM" : null,
+                accountStatus: next ? "ACTIVE" : "INCOMPLETE",
+                basicoCheckoutRequired: !next,
+                stripeSubscriptionId: next ? u.stripeSubscriptionId : null,
               }
             : u
         )
@@ -670,13 +669,20 @@ export default function AdminDashboard() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {users.map((user) => {
-              const awaitingCheckout = isAwaitingPaidCheckout({
-                plan: user.plan,
-                basicoCheckoutRequired: user.basicoCheckoutRequired,
-                stripeSubscriptionId: user.stripeSubscriptionId,
-                isInfluencer: user.isInfluencer,
-              });
+              // ATIVO só com Stripe (ou influencer). accountStatus/plan text não bastam.
+              const awaitingCheckout =
+                !user.isInfluencer && !user.stripeSubscriptionId?.trim();
+              const productActive =
+                !user.isBlocked &&
+                (user.isInfluencer || Boolean(user.stripeSubscriptionId?.trim()));
               const planLabel = formatUserPlanLabel(user);
+              const statusLabel = user.isBlocked
+                ? "BLOQUEADO"
+                : awaitingCheckout
+                  ? "INCOMPLETE"
+                  : productActive
+                    ? "ATIVO"
+                    : "INCOMPLETE";
               return (
               <Card 
                 key={user.id} 
@@ -772,7 +778,9 @@ export default function AdminDashboard() {
                           ? "bg-destructive/20 text-destructive border border-destructive/30"
                           : awaitingCheckout
                             ? "bg-warning/15 text-warning border border-warning/35"
-                          : "bg-success/20 text-success border border-success/30"
+                          : productActive
+                            ? "bg-success/20 text-success border border-success/30"
+                            : "bg-muted text-muted-foreground border-border"
                       }`}
                     >
                       {user.isBlocked ? (
@@ -783,12 +791,12 @@ export default function AdminDashboard() {
                       ) : awaitingCheckout ? (
                         <>
                           <Lock className="h-3 w-3 mr-1" />
-                          AGUARDANDO PAGAMENTO
+                          INCOMPLETE
                         </>
                       ) : (
                         <>
                           <CheckCircle className="h-3 w-3 mr-1" />
-                          ATIVO
+                          {statusLabel}
                         </>
                       )}
                     </Badge>
@@ -799,7 +807,10 @@ export default function AdminDashboard() {
                       className={
                         awaitingCheckout
                           ? "border border-warning/35 bg-warning/10 text-warning"
-                          : user.plan !== "BASICO" && user.plan !== "PENDING"
+                          : user.plan &&
+                              user.plan !== "BASICO" &&
+                              user.plan !== "PENDING" &&
+                              user.plan !== "INCOMPLETE"
                           ? "border border-success/40 bg-success/20 text-success"
                           : "border-border bg-muted text-foreground/90"
                       }
@@ -811,7 +822,7 @@ export default function AdminDashboard() {
                       ) : (
                         <UserIcon className="h-3 w-3 mr-1" />
                       )}
-                      Plano {planLabel}
+                      {awaitingCheckout ? planLabel : `Plano ${planLabel}`}
                     </Badge>
 
                     {user.isInfluencer && (

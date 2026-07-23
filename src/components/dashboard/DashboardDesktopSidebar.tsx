@@ -31,6 +31,10 @@ import { menuItemVariants, menuStaggerVariants, clinicalPanelTransition } from "
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { Button } from "@/components/ui/button";
 import type { ComponentType } from "react";
+import {
+  ActiveIntraUserBadge,
+  type DashboardIntraChromeProps,
+} from "@/components/dashboard/team/ActiveIntraUserBadge";
 
 const NAV_ICONS: Record<
   DashboardNavIcon,
@@ -53,10 +57,15 @@ const NAV_ICONS: Record<
 type Props = {
   variant?: "docked" | "overlay";
   onClose?: () => void;
+  intra?: DashboardIntraChromeProps;
 };
 
 /** Sidebar desktop (≥1024px) — grouped list estilo HIG */
-export function DashboardDesktopSidebar({ variant = "docked", onClose }: Props) {
+export function DashboardDesktopSidebar({
+  variant = "docked",
+  onClose,
+  intra,
+}: Props) {
   const pathname = usePathname();
   const reduced = useReducedMotion();
   const navPages = useDashboardNavPages();
@@ -146,6 +155,20 @@ export function DashboardDesktopSidebar({ variant = "docked", onClose }: Props) 
           })}
         </List>
       </nav>
+
+      {intra?.isTeamPlan && intra.activeIntraUser ? (
+        <div className="shrink-0 border-t border-border p-3">
+          <p className="mb-2 px-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Atendendo como
+          </p>
+          <ActiveIntraUserBadge
+            profile={intra.activeIntraUser}
+            isTeamPlan={intra.isTeamPlan}
+            canSwitch={intra.canSwitchIntraUser}
+            className="w-full max-w-none justify-start"
+          />
+        </div>
+      ) : null}
     </aside>
   );
 

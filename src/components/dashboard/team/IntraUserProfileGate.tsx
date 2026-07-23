@@ -96,7 +96,7 @@ export function IntraUserProfileGate({ profiles }: { profiles: ActiveIntraUser[]
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/95 px-4 backdrop-blur">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-background/95 px-4 backdrop-blur">
       <div className="w-full max-w-lg text-center">
         <div className="mb-8 space-y-2">
           <UsersRound className="mx-auto h-10 w-10 text-primary" aria-hidden />

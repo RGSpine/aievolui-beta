@@ -100,7 +100,7 @@ export type CrmAccountSignals = {
   name: string | null;
   phone: string | null;
   profession: string | null;
-  plan: string;
+  plan: string | null;
   planInterval: string | null;
   isInfluencer: boolean;
   createdAt: Date;

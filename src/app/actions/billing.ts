@@ -32,7 +32,8 @@ export type PlanType = PlanTier;
 
 export interface GetCurrentPlanResult {
   success: boolean;
-  plan?: PlanType;
+  /** Tier comercial ativo; null/undefined se ainda sem checkout. */
+  plan?: PlanType | null;
   planInterval?: "MONTHLY" | "ANNUAL" | null;
   currentPeriodEnd?: Date | null;
   /** PRO via parceria; sem assinatura Stripe */
@@ -46,8 +47,9 @@ export interface GetCurrentPlanResult {
    * como "plano atual" e deve oferecer checkout em todos.
    */
   needsCheckout?: boolean;
-  /** Valor persistido em `User.plan` (ex.: PENDING). */
+  /** Valor persistido em `User.plan` (null = incompleto). */
   storedPlan?: string | null;
+  accountStatus?: string | null;
   error?: string;
 }
 
@@ -75,6 +77,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         email: true,
         stripeSubscriptionId: true,
         basicoCheckoutRequired: true,
+        accountStatus: true,
       },
     });
 
@@ -115,10 +118,9 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       plan: dbUser.plan,
     });
 
-    // PENDING não é plano comercial. Mantemos um tier neutro só para tipagem dos cards;
-    // a UI DEVE usar needsCheckout (nunca tratar como assinante Básico ativo).
-    const plan: PlanType = checkoutPending
-      ? "BASICO"
+    // Sem checkout: plan=null. NUNCA mascarar como BASICO (herança Free).
+    const plan: PlanType | null = checkoutPending
+      ? null
       : normalizePlanTier(dbUser.plan);
     const planInterval =
       dbUser.planInterval === "MONTHLY" || dbUser.planInterval === "ANNUAL"
@@ -132,8 +134,8 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       isInfluencer: false,
       hasStripeSubscription: Boolean(dbUser.stripeSubscriptionId),
       needsCheckout: checkoutPending,
-      /** Valor cru no banco (PENDING | BASICO | …) — útil para admin/debug. */
       storedPlan: dbUser.plan,
+      accountStatus: dbUser.accountStatus ?? null,
     };
   } catch (error) {
     console.error("[getCurrentPlan]", error);
@@ -147,7 +149,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
 export interface GetMyPlanLimitsResult {
   success: boolean;
   limits?: PlanLimits;
-  plan?: PlanType;
+  plan?: PlanType | null;
   /** STARTER+/PRO/influenciador — pode anexar imagem/PDF no extrator financeiro. */
   officeFinanceAllowsImageUpload?: boolean;
   /** STARTER+ — agendar consultas na agenda por áudio ou foto. */
@@ -176,7 +178,7 @@ export interface GetMyPlanLimitsResult {
 // ========== DADOS UNIFICADOS DO DASHBOARD ==========
 
 export interface DashboardData {
-  plan: PlanType;
+  plan: PlanType | null;
   isOwnerLifetimePro: boolean;
   isInfluencer: boolean;
   isAdmin: boolean;
@@ -232,7 +234,7 @@ export async function getDashboardData(): Promise<GetDashboardDataResult> {
     const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
 
     const ownerLifetime = isPlatformOwnerEmail(sessionEmail);
-    const plan: PlanType = ownerLifetime
+    const plan: PlanType | null = ownerLifetime
       ? "PREMIUM"
       : dbUser.isInfluencer
         ? "PREMIUM"
@@ -312,7 +314,7 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
       return { success: false, error: "Usuário não encontrado." };
     }
     const sessionEmail = resolveSessionEmail(authUser.email, dbUser.email);
-    const plan: PlanType = isPlatformOwnerEmail(sessionEmail)
+    const plan: PlanType | null = isPlatformOwnerEmail(sessionEmail)
       ? "PREMIUM"
       : dbUser.isInfluencer
         ? "PREMIUM"

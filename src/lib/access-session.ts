@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { isPlatformOwnerEmail } from "@/lib/plan-limits";
-import { normalizePlanTier } from "@/lib/plan-tier";
+import { isIncompletePlan, normalizePlanTier } from "@/lib/plan-tier";
 
 export const ACCESS_SESSION_COOKIE = "aievolui_device_id";
 /** Dispositivo registrado permanece válido — evita logout ao fechar aba/PWA. */
@@ -11,13 +11,22 @@ export type AccessPlatform = "web" | "mobile" | "desktop";
 
 export type AccessSessionRegisterResult =
   | { ok: true; sessionId: string; maxSessions: number; activeSessions: number }
-  | { ok: false; reason: "limit_exceeded"; maxSessions: number; activeSessions: number }
-  | { ok: false; reason: "invalid_device" | "user_not_found" };
+  | {
+      ok: false;
+      reason: "limit_exceeded" | "checkout_required" | "invalid_device" | "user_not_found";
+      maxSessions?: number;
+      activeSessions?: number;
+    };
 
 function sessionCutoff(): Date {
   return new Date(Date.now() - ACCESS_SESSION_TTL_MS);
 }
 
+/**
+ * Limites de acesso simultâneo por plano comercial.
+ * CONSULTORIO = 3 · CLINICA = 6 · individuais (BASICO/PROFISSIONAL/PREMIUM) = 1
+ * NONE/PENDING/incompleto: sem produto (login redireciona a /dashboard/planos).
+ */
 export function getMaxConcurrentSessionsForPlan(
   plan: string | null | undefined,
   email?: string | null,
@@ -25,15 +34,29 @@ export function getMaxConcurrentSessionsForPlan(
 ): number {
   if (isPlatformOwnerEmail(email)) return Number.POSITIVE_INFINITY;
   if (isInfluencer) return Number.POSITIVE_INFINITY;
-  // Cadastro ainda sem plano pago: não aplicar teto de dispositivos
-  // (evita expulsar o fluxo Planos → Stripe com cookie de dispositivo antigo).
-  if ((plan ?? "").trim().toUpperCase() === "PENDING") {
+  if (isIncompletePlan(plan)) {
+    // Sem plano pago: não aplica teto de "1 individual" (evita falso positivo).
+    // O fluxo de login redireciona a /dashboard/planos sem claim de produto.
     return Number.POSITIVE_INFINITY;
   }
   const tier = normalizePlanTier(plan);
+  if (!tier) return Number.POSITIVE_INFINITY;
   if (tier === "CONSULTORIO") return 3;
   if (tier === "CLINICA") return 6;
   return 1;
+}
+
+export function accessLimitExceededMessage(maxSessions: number): string {
+  if (maxSessions === 1) {
+    return "Esta conta já está em uso em outro dispositivo. Os planos individuais permitem apenas 1 acesso simultâneo.";
+  }
+  if (maxSessions === 3) {
+    return "Limite de 3 acessos simultâneos do plano Consultório atingido. Encerre a sessão em outro dispositivo e tente novamente.";
+  }
+  if (maxSessions === 6) {
+    return "Limite de 6 acessos simultâneos do plano Clínica atingido. Encerre a sessão em outro dispositivo e tente novamente.";
+  }
+  return `Limite de ${maxSessions} acessos simultâneos atingido. Encerre a sessão em outro dispositivo e tente novamente.`;
 }
 
 export function detectAccessPlatform(userAgent: string | null | undefined): AccessPlatform {
@@ -119,9 +142,26 @@ export async function registerAccessSession(input: {
 
   const user = await prisma.user.findUnique({
     where: { id: input.userId },
-    select: { id: true, plan: true, email: true, isInfluencer: true },
+    select: {
+      id: true,
+      plan: true,
+      email: true,
+      isInfluencer: true,
+      stripeSubscriptionId: true,
+      basicoCheckoutRequired: true,
+    },
   });
   if (!user) return { ok: false, reason: "user_not_found" };
+
+  // Sem plano pago: não ocupa slot de produto (login deve ir a /dashboard/planos).
+  if (
+    input.claimSlot &&
+    !user.isInfluencer &&
+    !user.stripeSubscriptionId &&
+    isIncompletePlan(user.plan)
+  ) {
+    return { ok: false, reason: "checkout_required", maxSessions: 0, activeSessions: 0 };
+  }
 
   await pruneStaleSessions(user.id);
 

@@ -22,7 +22,7 @@ import {
 } from "@/lib/google-calendar-access";
 import { sendGoogleCalendarManualEnrollmentEmail } from "@/lib/email";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { planDisplayName, normalizePlanTier } from "@/lib/plan-tier";
+import { planDisplayName } from "@/lib/plan-tier";
 
 const ManualGoogleEmailSchema = z.object({
   googleEmail: z.string().trim().toLowerCase().email("Informe um e-mail Google válido."),
@@ -32,7 +32,7 @@ type ProfessionalUser = {
   id: string;
   email: string | null;
   name: string | null;
-  plan: string;
+  plan: string | null;
   isInfluencer: boolean;
   googleCalendarManualEmail: string | null;
   googleCalendarManualRequestedAt: Date | null;
@@ -213,7 +213,7 @@ export async function requestGoogleCalendarManualSync(
   const emailResult = await sendGoogleCalendarManualEnrollmentEmail({
     professionalName,
     professionalEmail,
-    professionalPlan: planDisplayName(normalizePlanTier(dbUser.plan)),
+    professionalPlan: planDisplayName(dbUser.plan),
     googleEmail: normalizedGoogleEmail,
     adminPhone: GOOGLE_CALENDAR_MANUAL_ADMIN_PHONE,
   });

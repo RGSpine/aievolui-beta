@@ -1,7 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, UsersRound, Plus, Trash2, Check, Lock, KeyRound } from "lucide-react";
+import {
+  Loader2,
+  UsersRound,
+  Plus,
+  Trash2,
+  Check,
+  Lock,
+  KeyRound,
+  Pencil,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +22,7 @@ import {
   listIntraUsers,
   createIntraUser,
   deleteIntraUser,
+  updateIntraUser,
   switchActiveIntraUser,
   setAdminIntraUserPin,
   changeAdminIntraUserPin,
@@ -35,9 +46,16 @@ export function TeamManagementSection() {
   const [setupPin, setSetupPin] = useState("");
   const [setupConfirm, setSetupConfirm] = useState("");
 
+  /** Primeira definição de PIN do ADMIN ativo (sem PIN antigo). */
+  const [firstPin, setFirstPin] = useState("");
+  const [firstPinConfirm, setFirstPinConfirm] = useState("");
+
   const [changeCurrent, setChangeCurrent] = useState("");
   const [changeNew, setChangeNew] = useState("");
   const [changeConfirm, setChangeConfirm] = useState("");
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
 
   const load = useCallback(async () => {
     const res = await listIntraUsers();
@@ -185,13 +203,75 @@ export function TeamManagementSection() {
     }
   }
 
+  async function handleFirstPinSetup(e: React.FormEvent) {
+    e.preventDefault();
+    const active = overview?.members.find((m) => m.isActive);
+    if (!active || active.role !== "ADMIN") {
+      toast.error("Entre como administrador para definir o PIN.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await setAdminIntraUserPin({
+        intraUserId: active.id,
+        pin: firstPin,
+        confirmPin: firstPinConfirm,
+        activate: false,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("PIN definido com sucesso.");
+      setFirstPin("");
+      setFirstPinConfirm("");
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startRename(member: IntraUserDTO) {
+    setEditingId(member.id);
+    setEditingName(member.name);
+  }
+
+  function cancelRename() {
+    setEditingId(null);
+    setEditingName("");
+  }
+
+  async function saveRename(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingId) return;
+    const name = editingName.trim();
+    if (name.length < 2) {
+      toast.error("Informe um nome com pelo menos 2 caracteres.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await updateIntraUser({ id: editingId, name });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Nome atualizado.");
+      cancelRename();
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Recurso exclusivo dos planos de equipe (Consultório/Clínica).
   if (!loading && overview && !overview.isClinica) {
     return null;
   }
 
-  const activeIsAdmin =
-    overview?.members.some((m) => m.isActive && m.role === "ADMIN") ?? false;
+  const activeMember = overview?.members.find((m) => m.isActive) ?? null;
+  const activeIsAdmin = activeMember?.role === "ADMIN";
+  const activeNeedsPinSetup = Boolean(activeIsAdmin && activeMember && !activeMember.hasPin);
 
   return (
     <Card className="bg-card border-border mb-8">
@@ -232,23 +312,65 @@ export function TeamManagementSection() {
                     aria-hidden
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-foreground">
-                      {m.name}
-                      {m.isActive && (
-                        <span className="ml-2 text-xs font-normal text-primary">(perfil ativo)</span>
-                      )}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {m.isOwner ? "Titular · " : ""}
-                      {m.role === "ADMIN" ? "Administrador" : "Membro"}
-                      {m.role === "ADMIN" && (
-                        <span className="ml-1 inline-flex items-center gap-0.5">
-                          <Lock className="h-3 w-3" aria-hidden />
-                          {m.hasPin ? "PIN ativo" : "sem PIN"}
-                        </span>
-                      )}
-                    </p>
+                    {editingId === m.id ? (
+                      <form onSubmit={saveRename} className="flex flex-wrap items-center gap-2">
+                        <Input
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          className="h-8 max-w-xs bg-card border-border text-sm"
+                          maxLength={80}
+                          autoFocus
+                          aria-label="Novo nome do profissional"
+                        />
+                        <Button type="submit" size="sm" disabled={busy}>
+                          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Salvar"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={cancelRename}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </form>
+                    ) : (
+                      <>
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {m.name}
+                          {m.isActive && (
+                            <span className="ml-2 text-xs font-normal text-primary">
+                              (perfil ativo)
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {m.isOwner ? "Titular · " : ""}
+                          {m.role === "ADMIN" ? "Administrador" : "Membro"}
+                          {m.role === "ADMIN" && (
+                            <span className="ml-1 inline-flex items-center gap-0.5">
+                              <Lock className="h-3 w-3" aria-hidden />
+                              {m.hasPin ? "PIN ativo" : "sem PIN"}
+                            </span>
+                          )}
+                        </p>
+                      </>
+                    )}
                   </div>
+                  {overview.canManage && editingId !== m.id && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                      disabled={busy}
+                      onClick={() => startRename(m)}
+                      aria-label={`Renomear ${m.name}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  )}
                   {!m.isActive && (
                     <Button
                       type="button"
@@ -347,7 +469,63 @@ export function TeamManagementSection() {
               </form>
             )}
 
-            {activeIsAdmin && (
+            {activeIsAdmin && activeNeedsPinSetup && activeMember && (
+              <form
+                onSubmit={handleFirstPinSetup}
+                className="space-y-3 rounded-lg border border-dashed border-primary/40 bg-primary/5 p-3"
+              >
+                <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <KeyRound className="h-4 w-4 text-primary" />
+                  Criar PIN do administrador
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Este perfil ainda não tem PIN. Defina um código de 4 a 6 dígitos para proteger o
+                  acesso de administrador (não é necessário PIN antigo).
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="first-pin" className="text-foreground/90">
+                      Novo PIN
+                    </Label>
+                    <Input
+                      id="first-pin"
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={firstPin}
+                      onChange={(e) => setFirstPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="4–6 dígitos"
+                      className="bg-card border-border tracking-widest"
+                      autoComplete="new-password"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="first-pin-confirm" className="text-foreground/90">
+                      Confirmar PIN
+                    </Label>
+                    <Input
+                      id="first-pin-confirm"
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={firstPinConfirm}
+                      onChange={(e) =>
+                        setFirstPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 6))
+                      }
+                      placeholder="Repita o PIN"
+                      className="bg-card border-border tracking-widest"
+                      autoComplete="new-password"
+                    />
+                  </div>
+                </div>
+                <Button type="submit" size="sm" disabled={busy || firstPin.length < 4}>
+                  {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Definir PIN
+                </Button>
+              </form>
+            )}
+
+            {activeIsAdmin && !activeNeedsPinSetup && (
               <form
                 onSubmit={handleChangePin}
                 className="space-y-3 rounded-lg border border-dashed border-border p-3"
@@ -367,6 +545,7 @@ export function TeamManagementSection() {
                     }
                     placeholder="PIN atual"
                     className="bg-card border-border"
+                    autoComplete="current-password"
                   />
                   <Input
                     type="password"
@@ -376,6 +555,7 @@ export function TeamManagementSection() {
                     onChange={(e) => setChangeNew(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="Novo PIN"
                     className="bg-card border-border"
+                    autoComplete="new-password"
                   />
                   <Input
                     type="password"
@@ -387,6 +567,7 @@ export function TeamManagementSection() {
                     }
                     placeholder="Confirmar"
                     className="bg-card border-border"
+                    autoComplete="new-password"
                   />
                 </div>
                 <Button type="submit" size="sm" variant="outline" disabled={busy}>
