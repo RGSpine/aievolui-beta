@@ -41,6 +41,7 @@
     "test:api-v1-local": "bash scripts/test-api-v1-local.sh",
     "test:postgrest-rls": "bash scripts/test-postgrest-rls.sh",
     "test:edge-ratelimit": "bash scripts/test-edge-ratelimit-kv.sh",
+    "test:rate-limit-adversarial": "tsx scripts/test-rate-limit-adversarial.ts",
     "test:loadtest-edge": "bash scripts/loadtest-edge-ratelimit.sh",
     "pwa:icons": "bash scripts/generate-pwa-icons.sh",
     "pwa:screenshots": "bash scripts/generate-pwa-screenshots.sh",

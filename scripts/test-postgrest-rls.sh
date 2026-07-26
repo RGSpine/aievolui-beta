@@ -125,6 +125,7 @@ assert_blocked_anon "SELECT Patient" "/Patient?select=id,name&limit=1"
 assert_blocked_anon "SELECT _prisma_migrations" "/_prisma_migrations?select=migration_name&limit=1"
 assert_blocked_anon "SELECT patient_chat_message" "/patient_chat_message?select=id&limit=1"
 assert_blocked_anon "SELECT FiscalIssuerProfile" "/FiscalIssuerProfile?select=id&limit=1"
+assert_blocked_anon "SELECT IntraUser" "/IntraUser?select=id,name,role&limit=1"
 
 echo ""
 echo "--- Teste de escalação (precisa JWT de usuário comum) ---"
