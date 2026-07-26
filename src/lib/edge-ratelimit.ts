@@ -1,14 +1,19 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  getAiRateLimitPerHour,
+  getAiRateLimitPerMinute,
+} from "@/lib/ai-billing-rate-limit";
 import { getRedis, hasKvRedisEnv } from "@/lib/redis";
 
 /** Nível 1 — Auth / credential stuffing: 5 req / IP / 15 min */
 export const EDGE_AUTH_MAX = 5;
 const AUTH_WINDOW = "15 m" as const;
 
-/** Nível 2 — IA / billing pesado: 15 req / min (IP sempre; user se houver) */
-export const EDGE_AI_MAX = 15;
+/** Nível 2 — IA / billing (minuto + hora; IP sempre; user se houver) */
+export const EDGE_AI_MAX = 15; // default; sobrescrito por AI_RATE_LIMIT_PER_MINUTE
 const AI_WINDOW = "1 m" as const;
+const AI_HOUR_WINDOW = "1 h" as const;
 
 /** Nível 3 — API geral / DDoS básico: 100 req / IP / min */
 export const EDGE_API_MAX = 100;
@@ -32,6 +37,9 @@ const AI_PATH_PREFIXES = [
   "/api/office-finance/extract",
   "/api/agenda/intake",
   "/api/agenda/report",
+  "/api/v1/evolution",
+  "/api/v1/agenda/intake",
+  "/api/v1/documents/",
   "/api/stripe/checkout",
   "/api/stripe/portal",
   "/api/stripe/downgrade",
@@ -44,7 +52,8 @@ const AI_POLL_EXCLUSIONS = [
 ] as const;
 
 let authLimiter: Ratelimit | null = null;
-let aiLimiter: Ratelimit | null = null;
+let aiMinuteLimiter: Ratelimit | null = null;
+let aiHourLimiter: Ratelimit | null = null;
 let apiLimiter: Ratelimit | null = null;
 
 /** Produção Vercel ou NODE_ENV=production → fail-closed em Auth/IA. */
@@ -76,17 +85,32 @@ function getAuthLimiter(): Ratelimit | null {
   return authLimiter;
 }
 
-function getAiLimiter(): Ratelimit | null {
-  if (aiLimiter) return aiLimiter;
+function getAiMinuteLimiter(): Ratelimit | null {
+  if (aiMinuteLimiter) return aiMinuteLimiter;
   const redis = getRedis();
   if (!redis) return null;
-  aiLimiter = new Ratelimit({
+  const max = getAiRateLimitPerMinute();
+  aiMinuteLimiter = new Ratelimit({
     redis,
-    limiter: Ratelimit.slidingWindow(EDGE_AI_MAX, AI_WINDOW),
-    prefix: "aievolui:edge:ai",
+    limiter: Ratelimit.slidingWindow(max, AI_WINDOW),
+    prefix: `aievolui:edge:ai:m:${max}`,
     analytics: false,
   });
-  return aiLimiter;
+  return aiMinuteLimiter;
+}
+
+function getAiHourLimiter(): Ratelimit | null {
+  if (aiHourLimiter) return aiHourLimiter;
+  const redis = getRedis();
+  if (!redis) return null;
+  const max = getAiRateLimitPerHour();
+  aiHourLimiter = new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(max, AI_HOUR_WINDOW),
+    prefix: `aievolui:edge:ai:h:${max}`,
+    analytics: false,
+  });
+  return aiHourLimiter;
 }
 
 function getApiLimiter(): Ratelimit | null {
@@ -264,19 +288,27 @@ export async function enforceEdgeRateLimit(
     }
 
     if (needsAi) {
-      const limiter = getAiLimiter();
-      if (!limiter) {
+      const minuteLimiter = getAiMinuteLimiter();
+      const hourLimiter = getAiHourLimiter();
+      if (!minuteLimiter || !hourLimiter) {
         if (failClosed) return serviceUnavailableRateLimit();
       } else {
-        const { success: ipOk, reset: ipReset } = await limiter.limit(`ai:ip:${ip}`);
-        if (!ipOk) return tooManyRequests(ipReset);
-
         const userId = extractSupabaseUserIdFromCookies(request);
+
+        // Minuto: IP (anti-spoof JWT) + user
+        const ipMin = await minuteLimiter.limit(`ai:ip:${ip}`);
+        if (!ipMin.success) return tooManyRequests(ipMin.reset);
         if (userId) {
-          const { success: userOk, reset: userReset } = await limiter.limit(
-            `ai:user:${userId}`,
-          );
-          if (!userOk) return tooManyRequests(userReset);
+          const userMin = await minuteLimiter.limit(`ai:user:${userId}`);
+          if (!userMin.success) return tooManyRequests(userMin.reset);
+        }
+
+        // Hora: teto de billing abuse
+        const ipHour = await hourLimiter.limit(`ai:ip:${ip}`);
+        if (!ipHour.success) return tooManyRequests(ipHour.reset);
+        if (userId) {
+          const userHour = await hourLimiter.limit(`ai:user:${userId}`);
+          if (!userHour.success) return tooManyRequests(userHour.reset);
         }
       }
     }

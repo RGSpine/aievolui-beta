@@ -1,21 +1,16 @@
 import type { NextRequest } from "next/server";
-import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
+import { apiV1Error, apiV1Ok, requireApiV1AiAuth } from "@/lib/api-v1/response";
 import {
   buildDocumentsUserContext,
   generateClinicalDocumentForUser,
 } from "@/server/services/clinical-documents";
-import { DOCUMENT_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 export const maxDuration = 120;
 
 /** Gera documento clínico (PDF) a partir de rascunho + IA. */
 export async function POST(request: NextRequest) {
-  const auth = await requireApiV1Auth(
-    request,
-    DOCUMENT_GENERATION_RATE_LIMIT,
-    "api/v1/documents/generate",
-  );
+  const auth = await requireApiV1AiAuth(request, "api/v1/documents/generate");
   if (!auth.ok) return auth.response;
 
   const intra = await requireApiV1IntraUser(

@@ -1,16 +1,12 @@
 import type { NextRequest } from "next/server";
 import { extractClinicalSummaryFromPatientEvolutions } from "@/app/actions/generated-documents";
-import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
-import { DOCUMENT_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import { apiV1Error, apiV1Ok, requireApiV1Session } from "@/lib/api-v1/response";
 import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 /** Extrai texto-base das evoluções do paciente para o tipo de documento. */
 export async function POST(request: NextRequest) {
-  const auth = await requireApiV1Auth(
-    request,
-    DOCUMENT_GENERATION_RATE_LIMIT,
-    "api/v1/documents:extract-summary",
-  );
+  // Billing limit fica na Server Action (evita contagem dupla).
+  const auth = await requireApiV1Session(request);
   if (!auth.ok) return auth.response;
 
   const intra = await requireApiV1IntraUser(

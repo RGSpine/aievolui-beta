@@ -3,10 +3,14 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { extractVisualMetricsForPatient } from "@/app/actions/ai";
 import { RoutePatientIdSchema } from "@/lib/api-schemas";
-import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ patientId: string }> }
 ) {
   try {
@@ -45,13 +49,13 @@ export async function POST(
       );
     }
 
-    const rl = await enforceRateLimit(
-      `metrics-auto:${authUser.email}`,
-      AI_GENERATION_RATE_LIMIT,
-    );
+    const rl = await enforceAiBillingRateLimit({
+      userKey: (authUser.email ?? authUser.id).toLowerCase(),
+      ip: getRequestClientIp(request.headers),
+    });
     if (!rl.allowed) {
       return NextResponse.json(
-        { error: `Limite de geração excedido. Tente em ${rl.resetIn}s.` },
+        { error: aiBillingRateLimitMessage(rl.resetIn) },
         { status: 429 },
       );
     }

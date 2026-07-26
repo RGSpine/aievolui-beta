@@ -76,3 +76,5 @@ Rate limit na borda via `@upstash/ratelimit` + Redis. Credenciais:
 Implementação: `src/lib/redis.ts`, `src/lib/edge-ratelimit.ts` (níveis Auth / IA / API geral).
 
 Em **produção**, Auth e IA usam **fail-closed** (HTTP 503) se `KV_*`/`UPSTASH_*` estiver ausente ou o Redis falhar. API geral permanece fail-open. Roadmap: `docs/SECURITY-RATE-LIMIT-ROADMAP.md`.
+
+Billing abuse LLM: `AI_RATE_LIMIT_PER_MINUTE` (default 15) + `AI_RATE_LIMIT_PER_HOUR` (default 60) via `enforceAiBillingRateLimit` / Edge. Docs: `docs/AI-BILLING-RATE-LIMIT.md`. Chaves `GEMINI_*` / `DEEPSEEK_*` / `PERPLEXITY_*` **nunca** com `NEXT_PUBLIC_`.

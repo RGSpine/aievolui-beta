@@ -10,9 +10,11 @@ import { getGeminiFastModel, getGeminiModel, generateContentSafe } from "@/lib/g
 import { sanitizeText } from "@/lib/sanitize";
 import { sendGeneratedDocumentEmail } from "@/lib/email";
 import {
-  enforceRateLimit,
-  DOCUMENT_GENERATION_RATE_LIMIT,
-} from "@/lib/rate-limit";
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
+import { headers } from "next/headers";
 import {
   BASICO_AI_DOCUMENTS_PER_MONTH,
   isBasicoPlanForDocumentQuota,
@@ -486,14 +488,15 @@ export async function generateClinicalDocument(
     if (!u) return { success: false, error: "Não autenticado." };
 
     const emailKey = u.sessionEmail || u.id;
-    const rl = await enforceRateLimit(
-      `doc-gen:${emailKey}`,
-      DOCUMENT_GENERATION_RATE_LIMIT
-    );
+    const hdrs = await headers();
+    const rl = await enforceAiBillingRateLimit({
+      userKey: emailKey.toLowerCase(),
+      ip: getRequestClientIp(hdrs),
+    });
     if (!rl.allowed) {
       return {
         success: false,
-        error: `Muitas gerações em pouco tempo. Tente em ${rl.resetIn}s.`,
+        error: aiBillingRateLimitMessage(rl.resetIn),
       };
     }
 
@@ -581,10 +584,14 @@ export async function reviseClinicalDocumentDraft(
     if (!u) return { error: "Não autenticado." };
 
     const key = u.sessionEmail || u.id;
-    const rl = await enforceRateLimit(`doc-revise:${key}`, DOCUMENT_GENERATION_RATE_LIMIT);
+    const hdrs = await headers();
+    const rl = await enforceAiBillingRateLimit({
+      userKey: key.toLowerCase(),
+      ip: getRequestClientIp(hdrs),
+    });
     if (!rl.allowed) {
       return {
-        error: `Muitas revisões em pouco tempo. Tente em ${rl.resetIn}s.`,
+        error: aiBillingRateLimitMessage(rl.resetIn),
       };
     }
 
@@ -777,13 +784,14 @@ export async function extractClinicalSummaryFromPatientEvolutions(
     if (!u) return { error: "Não autenticado." };
 
     const key = u.sessionEmail || u.id;
-    const rl = await enforceRateLimit(
-      `doc-evolution-summary:${key}`,
-      DOCUMENT_GENERATION_RATE_LIMIT
-    );
+    const hdrs = await headers();
+    const rl = await enforceAiBillingRateLimit({
+      userKey: key.toLowerCase(),
+      ip: getRequestClientIp(hdrs),
+    });
     if (!rl.allowed) {
       return {
-        error: `Muitas solicitações em pouco tempo. Tente em ${rl.resetIn}s.`,
+        error: aiBillingRateLimitMessage(rl.resetIn),
       };
     }
 

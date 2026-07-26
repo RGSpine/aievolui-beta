@@ -8,7 +8,11 @@ import {
   canUsePatientExamFolder,
   isStarterOrAbove,
 } from "@/lib/plan-limits";
-import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
 
 const MetricsGenerateSchema = z.object({
   patientId: z.string().uuid("patientId deve ser um UUID válido"),
@@ -159,11 +163,13 @@ export async function POST(request: NextRequest) {
     }
     const { dbUser, authUser } = userRes;
 
-    // Rate limiting por usuário (mesmos limites da rota de evolução)
-    const rl = await enforceRateLimit(`metrics:${authUser.email}`, AI_GENERATION_RATE_LIMIT);
+    const rl = await enforceAiBillingRateLimit({
+      userKey: authUser.email.toLowerCase(),
+      ip: getRequestClientIp(request.headers),
+    });
     if (!rl.allowed) {
       return NextResponse.json(
-        { success: false, error: `Muitas requisições. Tente novamente em ${rl.resetIn}s.` },
+        { success: false, error: aiBillingRateLimitMessage(rl.resetIn) },
         { status: 429 }
       );
     }

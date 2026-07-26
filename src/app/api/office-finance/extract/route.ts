@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
-import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
 import {
   ALLOWED_AUDIO_MIME,
   MAX_AUDIO_BYTES,
@@ -66,16 +70,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rateLimitResult = await enforceRateLimit(
-      `office-finance-extract:${authUser.email}`,
-      AI_GENERATION_RATE_LIMIT,
-    );
+    const rateLimitResult = await enforceAiBillingRateLimit({
+      userKey: authUser.email.toLowerCase(),
+      ip: getRequestClientIp(request.headers),
+    });
     if (!rateLimitResult.allowed) {
       logger.warn("API office-finance/extract: rate limit", { feature: "office-finance" });
       return NextResponse.json(
         {
           success: false,
-          error: `Muitas requisições. Tente novamente em ${rateLimitResult.resetIn}s.`,
+          error: aiBillingRateLimitMessage(rateLimitResult.resetIn),
         },
         { status: 429 },
       );

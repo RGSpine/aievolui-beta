@@ -1,6 +1,5 @@
 import type { NextRequest } from "next/server";
-import { apiV1Error, apiV1Ok, requireApiV1Auth } from "@/lib/api-v1/response";
-import { AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import { apiV1Error, apiV1Ok, requireApiV1AiAuth } from "@/lib/api-v1/response";
 import { processAgendaIntakeForUser } from "@/server/services/agenda-intake";
 import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
@@ -8,11 +7,7 @@ export const maxDuration = 300;
 
 /** Agendar por áudio ou foto (intake IA). */
 export async function POST(request: NextRequest) {
-  const auth = await requireApiV1Auth(
-    request,
-    AI_GENERATION_RATE_LIMIT,
-    "api/v1/agenda:intake",
-  );
+  const auth = await requireApiV1AiAuth(request, "api/v1/agenda:intake");
   if (!auth.ok) return auth.response;
 
   const intra = await requireApiV1IntraUser(

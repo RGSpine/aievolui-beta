@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateRequest, type AuthFailureReason } from "@/lib/auth/request-auth";
 import type { AuthenticatedContext } from "@/lib/auth/session-user";
+import {
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
 import { enforceRateLimit, type RateLimitConfig } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
@@ -132,6 +137,52 @@ export async function requireApiV1Auth(
         `Muitas requisições. Tente novamente em ${rl.resetIn}s.`,
         429,
       ),
+    };
+  }
+
+  return { ok: true, ctx: auth.ctx };
+}
+
+/** Auth API v1 sem rate limit (quando o handler/service já aplica billing limit). */
+export async function requireApiV1Session(
+  request: NextRequest,
+): Promise<
+  | { ok: true; ctx: AuthenticatedContext }
+  | { ok: false; response: NextResponse<ApiErrorBody> }
+> {
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) {
+    return { ok: false, response: apiV1AuthError(auth.reason) };
+  }
+  return { ok: true, ctx: auth.ctx };
+}
+
+/**
+ * Auth API v1 + rate limit anti billing-abuse (minuto + hora, IP + usuário).
+ * Usar em rotas que disparam chamadas a LLMs.
+ */
+export async function requireApiV1AiAuth(
+  request: NextRequest,
+  feature: string,
+): Promise<
+  | { ok: true; ctx: AuthenticatedContext }
+  | { ok: false; response: NextResponse<ApiErrorBody> }
+> {
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) {
+    return { ok: false, response: apiV1AuthError(auth.reason) };
+  }
+
+  const userKey = auth.ctx.email?.toLowerCase() || auth.ctx.dbUser.id;
+  const rl = await enforceAiBillingRateLimit({
+    userKey,
+    ip: getRequestClientIp(request.headers),
+  });
+  if (!rl.allowed) {
+    logger.warn("API v1: rate limit IA excedido", { feature });
+    return {
+      ok: false,
+      response: apiV1Error("RATE_LIMITED", aiBillingRateLimitMessage(rl.resetIn), 429),
     };
   }
 

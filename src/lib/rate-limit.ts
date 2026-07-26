@@ -128,9 +128,20 @@ export const FORGOT_PASSWORD_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 1,
   windowSeconds: 60,
 };
+/**
+ * Burst por minuto em rotas LLM (Node).
+ * Preferir `enforceAiBillingRateLimit` (minuto + hora) em novos caminhos.
+ * Defaults alinhados a AI_RATE_LIMIT_PER_MINUTE (15) quando a env não existe ainda no boot.
+ */
 export const AI_GENERATION_RATE_LIMIT: RateLimitConfig = {
-  maxRequests: 10,
+  maxRequests: Number.parseInt(process.env.AI_RATE_LIMIT_PER_MINUTE ?? "15", 10) || 15,
   windowSeconds: 60,
+};
+
+/** Teto horário anti billing-abuse (Node). */
+export const AI_GENERATION_HOURLY_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: Number.parseInt(process.env.AI_RATE_LIMIT_PER_HOUR ?? "60", 10) || 60,
+  windowSeconds: 3600,
 };
 
 /** Geração de documentos clínicos (PDF por IA) — por utilizador. */

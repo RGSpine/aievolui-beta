@@ -6,7 +6,10 @@ import { readFileSync } from "node:fs";
 import { Redis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import {
-  EDGE_AI_MAX,
+  getAiRateLimitPerHour,
+  getAiRateLimitPerMinute,
+} from "../src/lib/ai-billing-rate-limit";
+import {
   EDGE_AUTH_MAX,
   isAiRateLimitedPath,
   isAuthRateLimitedPath,
@@ -52,6 +55,9 @@ async function main() {
     "/api/evolution",
     "/api/clinical-chat",
     "/api/metrics/generate",
+    "/api/v1/evolution",
+    "/api/v1/agenda/intake",
+    "/api/v1/documents/generate",
     "/api/stripe/checkout",
   ];
   const shouldNotAi = [
@@ -77,23 +83,44 @@ async function main() {
   if (isAuthRateLimitedPath("/api/auth/exchange", "GET")) ok("/api/auth covered");
   else bad("/api/auth not covered");
 
+  const perMin = getAiRateLimitPerMinute();
+  const perHour = getAiRateLimitPerHour();
+  if (perMin >= 1 && perHour >= perMin) ok(`AI limits env: ${perMin}/min, ${perHour}/h`);
+  else bad("AI limits env inválidos", `${perMin}/${perHour}`);
+
   const aiLim = new Ratelimit({
     redis,
-    limiter: Ratelimit.slidingWindow(EDGE_AI_MAX, "1 m"),
+    limiter: Ratelimit.slidingWindow(perMin, "1 m"),
     prefix: `${prefix}:ai`,
     analytics: false,
   });
   const ip = "203.0.113.99";
   let ipAllowed = 0;
-  for (let i = 0; i < EDGE_AI_MAX + 5; i++) {
+  for (let i = 0; i < perMin + 5; i++) {
     const forged = `forged-user-${i}`;
     const ipRes = await aiLim.limit(`ai:ip:${ip}`);
     if (!ipRes.success) break;
     ipAllowed += 1;
     await aiLim.limit(`ai:user:${forged}`);
   }
-  if (ipAllowed === EDGE_AI_MAX) ok(`Forged-user bypass blocked by IP (allowed=${ipAllowed})`);
-  else bad("Forged-user bypass", `allowed=${ipAllowed} expected=${EDGE_AI_MAX}`);
+  if (ipAllowed === perMin) ok(`Forged-user bypass blocked by IP (allowed=${ipAllowed})`);
+  else bad("Forged-user bypass", `allowed=${ipAllowed} expected=${perMin}`);
+
+  const hourLim = new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(3, "1 h"),
+    prefix: `${prefix}:aih`,
+    analytics: false,
+  });
+  let hourOk = 0;
+  let hourBlock = 0;
+  for (let i = 0; i < 5; i++) {
+    const r = await hourLim.limit(`ai:ip:hour-test`);
+    if (r.success) hourOk += 1;
+    else hourBlock += 1;
+  }
+  if (hourOk === 3 && hourBlock === 2) ok("Hourly sliding window 3/h works");
+  else bad("Hourly window", `${hourOk}/${hourBlock}`);
 
   const authLim = new Ratelimit({
     redis,

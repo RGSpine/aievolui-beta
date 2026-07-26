@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import type { Part } from "@google/generative-ai";
@@ -11,6 +12,11 @@ import {
   getDocumentMergeVisionModelIds,
 } from "@/lib/gemini";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
+import {
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import { getClinicalTaggingInstruction } from "@/lib/clinical-tagger-by-profession";
 import {
@@ -140,10 +146,12 @@ export async function reviseEvolutionContent(
   try {
     // Buscar profissao do usuario logado
     let userProfession: string | null = null;
+    let billingUserKey: string | null = null;
     try {
       const supabase = await createSupabaseServerClient();
       const { data: { user: authUser } } = await supabase.auth.getUser();
       if (authUser?.email) {
+        billingUserKey = authUser.email.toLowerCase();
         const userFromDb = await prisma.user.findUnique({
           where: { email: authUser.email },
           select: { profession: true },
@@ -152,6 +160,15 @@ export async function reviseEvolutionContent(
       }
     } catch (e) {
       console.warn("[Revision] Nao foi possivel buscar dados do usuario:", e);
+    }
+
+    const hdrs = await headers();
+    const rl = await enforceAiBillingRateLimit({
+      userKey: billingUserKey,
+      ip: getRequestClientIp(hdrs),
+    });
+    if (!rl.allowed) {
+      return { error: aiBillingRateLimitMessage(rl.resetIn) };
     }
 
     const clinicalTaggingInstruction = getClinicalTaggingInstruction(userProfession);
@@ -274,10 +291,12 @@ export async function generateEvolution(
     // Buscar profissao e ID do usuario logado
     let userProfession: string | null = null;
     let loggedUserId: string | null = null;
+    let billingUserKey: string | null = null;
     try {
       const supabase = await createSupabaseServerClient();
       const { data: { user: authUser } } = await supabase.auth.getUser();
       if (authUser?.email) {
+        billingUserKey = authUser.email.toLowerCase();
         const userFromDb = await prisma.user.findUnique({
           where: { email: authUser.email },
           select: { id: true, profession: true },
@@ -288,6 +307,15 @@ export async function generateEvolution(
       }
     } catch (e) {
       console.warn("[Clinical Tagger] Nao foi possivel buscar dados do usuario:", e);
+    }
+
+    const hdrs = await headers();
+    const rl = await enforceAiBillingRateLimit({
+      userKey: billingUserKey ?? loggedUserId,
+      ip: getRequestClientIp(hdrs),
+    });
+    if (!rl.allowed) {
+      return { error: aiBillingRateLimitMessage(rl.resetIn) };
     }
 
     // NUNCA fazer JSON.stringify em objetos com base64 — duplica MB na RAM e pode derrubar o serverless (413/OOM/timeout).
@@ -1017,6 +1045,15 @@ export async function extractVisualMetricsForPatient(
   try {
     const dbUserId = await getAuthenticatedDbUserId();
     if (!dbUserId) {
+      return [];
+    }
+
+    const hdrs = await headers();
+    const rl = await enforceAiBillingRateLimit({
+      userKey: dbUserId,
+      ip: getRequestClientIp(hdrs),
+    });
+    if (!rl.allowed) {
       return [];
     }
 

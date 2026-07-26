@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { processEvolutionFormData } from "@/server/services/evolution-process";
@@ -49,17 +53,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rateLimitResult = await enforceRateLimit(
-      `evolution:${authUser.email}`,
-      AI_GENERATION_RATE_LIMIT,
-    );
+    const rateLimitResult = await enforceAiBillingRateLimit({
+      userKey: authUser.email.toLowerCase(),
+      ip: getRequestClientIp(request.headers),
+    });
     if (!rateLimitResult.allowed) {
       logger.warn("API evolution: rate limit excedido", {
         feature: "api/evolution",
         email: authUser.email.slice(0, 3) + "***",
       });
       return NextResponse.json(
-        { error: `Muitas requisições. Tente novamente em ${rateLimitResult.resetIn}s.` },
+        { error: aiBillingRateLimitMessage(rateLimitResult.resetIn) },
         { status: 429 },
       );
     }

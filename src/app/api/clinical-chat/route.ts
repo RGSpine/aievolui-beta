@@ -3,9 +3,10 @@ import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import {
-  enforceRateLimit,
-  CLINICAL_CHAT_RATE_LIMIT,
-} from "@/lib/rate-limit";
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
 import {
   ALLOWED_AUDIO_MIME,
   MAX_AUDIO_BYTES,
@@ -44,13 +45,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rl = await enforceRateLimit(
-      `clinical-chat:${authUser.email}`,
-      CLINICAL_CHAT_RATE_LIMIT,
-    );
+    const rl = await enforceAiBillingRateLimit({
+      userKey: authUser.email.toLowerCase(),
+      ip: getRequestClientIp(request.headers),
+    });
     if (!rl.allowed) {
       return NextResponse.json(
-        { success: false, error: `Muitas requisições. Tente novamente em ${rl.resetIn}s.` },
+        { success: false, error: aiBillingRateLimitMessage(rl.resetIn) },
         { status: 429 },
       );
     }

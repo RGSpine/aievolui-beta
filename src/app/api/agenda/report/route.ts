@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { enforceRateLimit, AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  aiBillingRateLimitMessage,
+  enforceAiBillingRateLimit,
+} from "@/lib/ai-billing-rate-limit";
+import { getRequestClientIp } from "@/lib/request-client-ip";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import {
@@ -41,10 +45,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
     }
 
-    const rl = await enforceRateLimit(`agenda-report:${authUser.email}`, AI_GENERATION_RATE_LIMIT);
+    const rl = await enforceAiBillingRateLimit({
+      userKey: authUser.email.toLowerCase(),
+      ip: getRequestClientIp(request.headers),
+    });
     if (!rl.allowed) {
       return NextResponse.json(
-        { error: `Muitas requisições. Tente em ${rl.resetIn}s.` },
+        { error: aiBillingRateLimitMessage(rl.resetIn) },
         { status: 429 },
       );
     }

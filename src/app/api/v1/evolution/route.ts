@@ -3,13 +3,12 @@ import { NextResponse } from "next/server";
 import {
   apiV1Error,
   apiV1Ok,
-  requireApiV1Auth,
+  requireApiV1AiAuth,
 } from "@/lib/api-v1/response";
 import {
   processEvolutionFormData,
   type EvolutionProcessResult,
 } from "@/server/services/evolution-process";
-import { AI_GENERATION_RATE_LIMIT } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
 export const maxDuration = 300;
@@ -41,11 +40,7 @@ function mapProcessResultToV1Response(result: EvolutionProcessResult) {
 /** Gera evolução clínica (áudio/exames) — auth cookie ou Bearer. */
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireApiV1Auth(
-      request,
-      AI_GENERATION_RATE_LIMIT,
-      "api/v1/evolution",
-    );
+    const auth = await requireApiV1AiAuth(request, "api/v1/evolution");
     if (!auth.ok) {
       return auth.response;
     }
