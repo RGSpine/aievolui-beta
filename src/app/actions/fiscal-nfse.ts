@@ -22,14 +22,14 @@ import {
   isNfseOrgTokenConfigured,
 } from "@/lib/fiscal/nfse-feature-flags";
 import { z } from "zod";
-import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
+import { requireFinanceAdmin } from "@/lib/finance/finance-rbac";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
 
 async function requireFiscalUser(): Promise<ActionResult<{ userId: string }>> {
-  const access = await requireOfficeFinanceUser();
-  if (!access.ok) return { success: false, error: access.error };
-  return { success: true, data: { userId: access.userId } };
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  return { success: true, data: { userId: admin.userId } };
 }
 
 const emitSchema = z.object({

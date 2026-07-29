@@ -981,7 +981,9 @@ model PatientServiceSession {
   id                  String                      @id @default(cuid())
   purchaseId          String                      @map("purchase_id")
   /**
-   * Ordem dentro do pacote (1..sessionCountTotal).
+   * Ordem no pacote (1..sessionCountTotal).
+   * Após cada consumo, as realizadas são reordenadas por `consumedAt` (cronológico);
+   * pendentes ficam no final.
    */
   sequence            Int
   status              PatientServiceSessionStatus @default(PENDING)
@@ -1088,6 +1090,7 @@ model FinancialTransaction {
   @@index([professionalUserId, occurredAt])
   @@index([patientId, occurredAt])
   @@index([professionalUserId, kind, occurredAt])
+  // Unicidade parcial INCOME+purchaseId: migration 20260728190000 (SQL).
   @@map("FinancialTransaction")
 }
 

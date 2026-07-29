@@ -5,6 +5,7 @@ import {
   AppointmentSource,
   AppointmentStatus,
   AppointmentVisitKind,
+  FinancialTransactionKind,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { appointmentPatientDisplayName, clinicalPatientWhere } from "@/lib/patient-clinical-scope";
@@ -830,6 +831,15 @@ export async function listAppointmentsInRangeForUser(
       confirmationStatus: true,
       evolution: { select: { id: true } },
       financialTransaction: { select: { id: true } },
+      originatedPurchase: {
+        select: {
+          transactions: {
+            where: { kind: FinancialTransactionKind.INCOME },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
     },
   });
 
@@ -863,7 +873,9 @@ export async function listAppointmentsInRangeForUser(
         r.professionalService?.name ??
         r.patientServiceSession?.purchase.service.name ??
         null,
-      hasFinanceIncome: Boolean(r.financialTransaction),
+      hasFinanceIncome:
+        Boolean(r.financialTransaction) ||
+        Boolean(r.originatedPurchase?.transactions.length),
       confirmationStatus: r.confirmationStatus,
       evolutionId: r.evolution?.id ?? null,
       hasEvolution: Boolean(r.evolution),

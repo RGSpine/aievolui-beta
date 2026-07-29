@@ -13,6 +13,60 @@ function anchorCalendarDayLocal(anchorUtc: Date, timezoneIana: string): string {
     .toFormat("yyyy-LL-dd");
 }
 
+/**
+ * Reordena `sequence` do pacote: realizadas por `consumedAt` crescente,
+ * depois pendentes (e demais) na ordem anterior. Assim «Sessão 1…N»
+ * reflete a cronologia dos atendimentos, mesmo se datas forem lançadas fora de ordem.
+ */
+export async function reorderPurchaseSessionsChronologically(
+  tx: Prisma.TransactionClient,
+  purchaseId: string,
+): Promise<void> {
+  const sessions = await tx.patientServiceSession.findMany({
+    where: { purchaseId },
+    select: { id: true, status: true, sequence: true, consumedAt: true },
+  });
+  if (sessions.length <= 1) return;
+
+  const consumed = sessions
+    .filter((s) => s.status === PatientServiceSessionStatus.CONSUMED)
+    .sort((a, b) => {
+      const ta = a.consumedAt?.getTime() ?? 0;
+      const tb = b.consumedAt?.getTime() ?? 0;
+      if (ta !== tb) return ta - tb;
+      return a.sequence - b.sequence;
+    });
+  const pending = sessions
+    .filter((s) => s.status === PatientServiceSessionStatus.PENDING)
+    .sort((a, b) => a.sequence - b.sequence);
+  const other = sessions
+    .filter(
+      (s) =>
+        s.status !== PatientServiceSessionStatus.CONSUMED &&
+        s.status !== PatientServiceSessionStatus.PENDING,
+    )
+    .sort((a, b) => a.sequence - b.sequence);
+
+  const ordered = [...consumed, ...pending, ...other];
+  const alreadyOk = ordered.every((s, i) => s.sequence === i + 1);
+  if (alreadyOk) return;
+
+  // Duas fases por causa de @@unique([purchaseId, sequence]).
+  const tempBase = 100_000;
+  for (let i = 0; i < ordered.length; i++) {
+    await tx.patientServiceSession.update({
+      where: { id: ordered[i]!.id },
+      data: { sequence: tempBase + i },
+    });
+  }
+  for (let i = 0; i < ordered.length; i++) {
+    await tx.patientServiceSession.update({
+      where: { id: ordered[i]!.id },
+      data: { sequence: i + 1 },
+    });
+  }
+}
+
 export type ReconcileConsumptionResult =
   | { consumed: true; sessionId: string }
   | { consumed: false; reason: string };
@@ -170,6 +224,8 @@ export async function tryConsumePendingSessionForPatient(params: {
         },
       });
 
+      await reorderPurchaseSessionsChronologically(tx, session.purchaseId);
+
       return { consumed: true, sessionId: session.id };
     });
   } catch (e) {
@@ -253,6 +309,8 @@ export async function consumeSessionManually(
       },
     });
 
+    await reorderPurchaseSessionsChronologically(tx, session.purchaseId);
+
     return { ok: true };
   });
 }
@@ -265,14 +323,35 @@ export async function onEvolutionRecorded(params: {
   evolutionId: string;
   appointmentId?: string | null;
 }): Promise<ReconcileConsumptionResult> {
+  let calendarTimezone = DEFAULT_SCHEDULE_TIMEZONE;
+  let preferredSessionId: string | null = null;
+
+  if (params.appointmentId) {
+    const appt = await prisma.appointment.findFirst({
+      where: {
+        id: params.appointmentId,
+        professionalUserId: params.professionalUserId,
+      },
+      select: {
+        timezoneAtBooking: true,
+        patientServiceSessionId: true,
+      },
+    });
+    if (appt?.timezoneAtBooking?.trim()) {
+      calendarTimezone = appt.timezoneAtBooking;
+    }
+    preferredSessionId = appt?.patientServiceSessionId ?? null;
+  }
+
   return tryConsumePendingSessionForPatient({
     professionalUserId: params.professionalUserId,
     patientId: params.patientId,
     anchorUtc: params.evolutionDate,
-    calendarTimezone: DEFAULT_SCHEDULE_TIMEZONE,
+    calendarTimezone,
     source: SessionConsumptionSource.EVOLUTION_RECORDED,
     evolutionId: params.evolutionId,
     appointmentId: params.appointmentId ?? null,
+    preferredSessionId,
   });
 }
 

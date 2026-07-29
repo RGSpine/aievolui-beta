@@ -13,6 +13,7 @@ import { FinanceFormIntakeToolbar } from "./FinanceFormIntakeToolbar";
 import { formatBrlFromCents, rawMoneyToCents, todayInput } from "./finance-format";
 import {
   consumeServiceSessionManual,
+  createFinancialTransaction,
   createPatientPurchase,
   listPatientPurchases,
   listProfessionalServices,
@@ -22,6 +23,11 @@ import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTea
 import type { FinancialTransactionMethod } from "@prisma/client";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 import { toast } from "sonner";
+import {
+  dismissCommercialPlanReminder,
+  readCommercialPlanReminder,
+  type CommercialPlanReminderPayload,
+} from "@/lib/evolution-commercial-plan";
 
 const METHOD_LABELS: Record<FinancialTransactionMethod, string> = {
   PIX: "PIX",
@@ -70,11 +76,17 @@ export function PatientServicesPanel({
   const [registerPayment, setRegisterPayment] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<FinancialTransactionMethod>("PIX");
   const [paymentDate, setPaymentDate] = useState(todayInput);
+  /** Compra com pagamento pendente em modo «receber agora» (não mistura com nova venda). */
+  const [collectingPurchaseId, setCollectingPurchaseId] = useState<string | null>(null);
+  const [collectMethod, setCollectMethod] = useState<FinancialTransactionMethod>("PIX");
+  const [collectDate, setCollectDate] = useState(todayInput);
+  const [collectPriceRaw, setCollectPriceRaw] = useState("");
   const [financePlan, setFinancePlan] = useState<{
     maxAudioMinutes: number;
     officeFinanceAllowsImageUpload: boolean;
     canUseOfficeFinance: boolean;
   } | null>(null);
+  const [planReminder, setPlanReminder] = useState<CommercialPlanReminderPayload | null>(null);
 
   const activeServices = useMemo(
     () => (services ?? []).filter((service) => service.active),
@@ -103,6 +115,13 @@ export function PatientServicesPanel({
         officeFinanceAllowsImageUpload: Boolean(planResult.officeFinanceAllowsImageUpload),
         canUseOfficeFinance: planResult.canUseOfficeFinance === true,
       });
+    } else {
+      // Plano resolvido sem acesso (ou falha) — evita teaser falso e loading eterno.
+      setFinancePlan({
+        maxAudioMinutes: 5,
+        officeFinanceAllowsImageUpload: false,
+        canUseOfficeFinance: false,
+      });
     }
     setLoading(false);
   }, [patientId]);
@@ -110,6 +129,15 @@ export function PatientServicesPanel({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setPlanReminder(readCommercialPlanReminder(patientId));
+  }, [patientId]);
+
+  function dismissPlanReminder() {
+    dismissCommercialPlanReminder(patientId);
+    setPlanReminder(null);
+  }
 
   function addServiceToSelection(serviceId = serviceToAddId) {
     const selected = activeServices.find((service) => service.id === serviceId);
@@ -265,9 +293,14 @@ export function PatientServicesPanel({
       }
       toast.success(
         drafts.length === 1
-          ? "Serviço vinculado ao paciente e sincronizado com o financeiro."
-          : `${drafts.length} serviços vinculados ao paciente e sincronizados com o financeiro.`,
+          ? registerPayment
+            ? "Serviço vinculado e entrada registrada no Consultório Financeiro."
+            : "Serviço vinculado ao paciente (pagamento pendente — registre a entrada no Consultório Financeiro)."
+          : registerPayment
+            ? `${drafts.length} serviços vinculados com entradas no Consultório Financeiro.`
+            : `${drafts.length} serviços vinculados (pagamento pendente no caixa).`,
       );
+      dismissPlanReminder();
       setDrafts([]);
       setServiceToAddId("");
       await load();
@@ -300,10 +333,57 @@ export function PatientServicesPanel({
     }
   }
 
+  function openCollectPayment(row: PurchasesResult[number]) {
+    setCollectingPurchaseId(row.purchase.id);
+    setCollectMethod("PIX");
+    setCollectDate(todayInput());
+    setCollectPriceRaw(
+      row.purchase.agreedPriceCents > 0
+        ? (row.purchase.agreedPriceCents / 100).toFixed(2).replace(".", ",")
+        : "",
+    );
+  }
+
+  async function submitCollectPayment(row: PurchasesResult[number]) {
+    if (row.hasIncomePayment) {
+      toast.info("Esta compra já está paga no caixa.");
+      setCollectingPurchaseId(null);
+      return;
+    }
+    const cents = rawMoneyToCents(collectPriceRaw);
+    if (cents == null || cents <= 0) {
+      toast.error("Informe um valor válido para o recebimento.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await createFinancialTransaction({
+        kind: "INCOME",
+        amountCents: cents,
+        occurredAt: new Date(`${collectDate}T12:00:00`),
+        method: collectMethod,
+        patientId,
+        purchaseId: row.purchase.id,
+        description: `Recebimento — ${row.purchase.serviceName}`,
+        source: "MANUAL",
+      });
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Entrada registrada no Consultório Financeiro e vinculada à compra.");
+      setCollectingPurchaseId(null);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <PremiumFeatureTeaserCard
       featureId="office-finance"
       allowed={financePlan?.canUseOfficeFinance === true}
+      pending={financePlan === null}
     >
     <Card className="border-border bg-white shadow-sm dark:bg-card">
       <CardHeader>
@@ -314,6 +394,44 @@ export function PatientServicesPanel({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
+        {planReminder ? (
+          <div
+            className="relative rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 pr-10 text-sm text-foreground"
+            role="status"
+          >
+            <button
+              type="button"
+              className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground hover:bg-warning/20 hover:text-foreground"
+              aria-label="Fechar lembrete"
+              onClick={dismissPlanReminder}
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <p className="font-medium">Lembrete da evolução</p>
+            <p className="mt-1 text-muted-foreground">
+              Foi mencionado que {patientName} contratou{" "}
+              {planReminder.purchaseType === "PACKAGE" || (planReminder.sessionCount ?? 0) >= 2
+                ? `um plano${planReminder.sessionCount ? ` de ${planReminder.sessionCount} sessões` : ""}`
+                : "um serviço"}
+              {planReminder.serviceNameHint
+                ? ` («${planReminder.serviceNameHint}»)`
+                : ""}
+              , mas o catálogo ainda não tinha match. Cadastre/selecione o serviço abaixo e
+              salve o vínculo para liberar a Agenda.
+            </p>
+            {activeServices.length === 0 ? (
+              <p className="mt-2">
+                <Link
+                  href="/dashboard/finances"
+                  className="font-medium text-foreground underline underline-offset-2"
+                >
+                  Abrir Consultório Financeiro para cadastrar o serviço
+                </Link>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         {financePlan && (
           <FinanceFormIntakeToolbar
             target="purchase"
@@ -585,12 +703,98 @@ export function PatientServicesPanel({
                     <span className="text-sm text-muted-foreground">
                       {formatBrlFromCents(row.purchase.agreedPriceCents)}
                     </span>
+                    <Badge variant="outline">
+                      {row.hasIncomePayment ? "Pago no caixa" : "Pagamento pendente"}
+                    </Badge>
+                    {!row.hasIncomePayment && collectingPurchaseId !== row.purchase.id && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-7"
+                        disabled={busy}
+                        onClick={() => openCollectPayment(row)}
+                      >
+                        Registrar pagamento
+                      </Button>
+                    )}
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {row.consumedCount} de {row.sessions.length} realizada(s) ·{" "}
                     {row.pendingCount} pendente(s) ·{" "}
                     {new Date(row.purchase.purchasedAt).toLocaleDateString("pt-BR")}
                   </p>
+                  {!row.hasIncomePayment && collectingPurchaseId === row.purchase.id && (
+                    <div className="mt-3 space-y-3 rounded-md border border-dashed border-border bg-muted/40 p-3">
+                      <p className="text-xs text-muted-foreground">
+                        Registra uma entrada no Consultório Financeiro ligada a esta
+                        compra — não cria nova venda nem altera sessões.
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div>
+                          <Label htmlFor={`collect-price-${row.purchase.id}`}>
+                            Valor (R$)
+                          </Label>
+                          <Input
+                            id={`collect-price-${row.purchase.id}`}
+                            inputMode="decimal"
+                            value={collectPriceRaw}
+                            onChange={(event) => setCollectPriceRaw(event.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor={`collect-method-${row.purchase.id}`}>
+                            Forma
+                          </Label>
+                          <select
+                            id={`collect-method-${row.purchase.id}`}
+                            className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:bg-card"
+                            value={collectMethod}
+                            onChange={(event) =>
+                              setCollectMethod(
+                                event.target.value as FinancialTransactionMethod,
+                              )
+                            }
+                          >
+                            {Object.entries(METHOD_LABELS).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <Label htmlFor={`collect-date-${row.purchase.id}`}>Data</Label>
+                          <Input
+                            id={`collect-date-${row.purchase.id}`}
+                            type="date"
+                            max={todayInput()}
+                            value={collectDate}
+                            onChange={(event) => setCollectDate(event.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void submitCollectPayment(row)}
+                        >
+                          {busy ? "Registrando…" : "Confirmar no caixa"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => setCollectingPurchaseId(null)}
+                        >
+                          Cancelar
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                   <div className="mt-3 space-y-2">
                     {row.sessions.map((session) => (
                       <div

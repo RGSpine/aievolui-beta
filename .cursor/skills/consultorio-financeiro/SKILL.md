@@ -5,11 +5,12 @@ description: >-
   ou foto (DeepSeek-v4-flash raciocina; Gemini Flash só transcreve/OCR), vínculo a
   pacientes novos/existentes, gastos fixos recorrentes materializados e relatórios
   bruto/líquido por dia/semana/mês/trimestre/semestre/ano. Usar ao editar
-  src/lib/finance/* , src/app/actions/clinic-finances.ts, src/app/api/finance-agent,
+  src/lib/finance/* , src/app/actions/clinic-finances.ts, fiscal-*, src/app/api/finance-agent,
   ou a UI em src/app/dashboard/finances + src/components/dashboard/finances/*.
   Gatilhos: agente financeiro, entrada bruta, total líquido, gasto fixo, despesa
-  flutuante, RecurringExpense, getFinancePeriodReport, deepseek-v4-flash, materializar
-  despesa, período financeiro, relatório por período.
+  flutuante, RecurringExpense, getFinancePeriodReport, finance-rbac, period-report,
+  createPatientPurchase, deepseek-v4-flash, materializar despesa, período financeiro,
+  relatório por período, RBAC MEMBER ADMIN fiscal.
 ---
 
 # Consultório Financeiro — Agente + relatórios por período
@@ -20,7 +21,32 @@ Documentar a feature **Consultório Financeiro** com o **Agente Financeiro**: co
 
 ## Princípio inegociável
 
-**A IA nunca faz aritmética de dinheiro.** O DeepSeek só interpreta intenção e extrai campos; **todo cálculo de centavos e datas vive em código** (`src/lib/finance/period.ts`, `recurring-expense.ts`, agregações em `clinic-finances.ts`). Nada é persistido sem confirmação humana na UI.
+**A IA nunca faz aritmética de dinheiro.** O DeepSeek só interpreta intenção e extrai campos; **todo cálculo de centavos e datas vive em código** (`src/lib/finance/period.ts`, `recurring-expense.ts`, `period-report.ts`). Nada é persistido sem confirmação humana na UI.
+
+## RBAC (Intra User — Clínica)
+
+Fonte: `src/lib/finance/finance-rbac.ts` (`getFinanceAccessRole`, `requireFinanceAdmin`, `canAccessFinanceAdminAreas`).
+
+| Papel | Pode |
+|-------|------|
+| **ADMIN** (plano individual, dono, ou perfil ADMIN) | Catálogo CRUD, vendas/pacotes, despesas, fixos, relatório, fiscal, agente com report |
+| **MEMBER** | Catálogo **só leitura** + **entradas** (`createFinancialTransaction` INCOME de paciente no escopo) |
+| **DENIED** | Sem perfil ativo em plano de equipe — fail-closed |
+
+Regras server-side (não confiar só na UI):
+
+- `createPatientPurchase` → `requireFinanceAdmin()`
+- Relatório `getFinancePeriodReport` → `requireFinanceAdmin()`
+- Fiscal (`fiscal-export`, `fiscal-nfse`, `fiscal-issuer`, `fiscal-profile`) → `requireFinanceAdmin()`
+- Agente: `allowPeriodReport` só se `canAccessFinanceAdminAreas()` (fail-closed no job se omitido)
+- Agenda `register_income` → `assertPatientAccessible` no paciente da marcação
+- `registerAppointmentCashIncome` → exige `canUseOfficeFinance` no tenant
+
+## Relatório de período (não é Server Action pública)
+
+- **Lógica:** `src/lib/finance/period-report.ts` (`import "server-only"`) → `getFinancePeriodReportForUser(professionalUserId, input)`
+- **Action autenticada:** `getFinancePeriodReport` em `clinic-finances.ts` (auth + ADMIN + chama o módulo)
+- **Nunca** reexportar `getFinancePeriodReportForUser` como `"use server"` — era IDOR cross-tenant
 
 ## Divisão de modelos (DeepSeek é texto puro)
 
@@ -47,8 +73,9 @@ Texto manual ──────────────────────�
 
 [API] src/app/api/finance-agent/route.ts
   -> auth + rate limit + gating de anexos por plano
-  -> áudio longo (≥180s ou ~6 MB, `shouldUseAsyncAudioMode`): 202 + FinanceAgentJob
-  -> síncrono: runFinanceAgentRequest (Gemini transcreve → DeepSeek raciocina) → proposal (+ report)
+  -> allowPeriodReport = canAccessFinanceAdminAreas()
+  -> áudio longo (≥180s ou ~6 MB, `shouldUseAsyncAudioMode`): 202 + FinanceAgentJob (+ allowPeriodReport no payload)
+  -> síncrono: runFinanceAgentRequest (Gemini → DeepSeek) → proposal (+ report se ADMIN)
 
 [Worker] src/lib/finance-agent-job-worker.ts
   -> cron `/api/cron/evolution-jobs` (após evolução e extração financeira)
@@ -56,9 +83,9 @@ Texto manual ──────────────────────�
 
 [UI] mostra cartão de confirmação editável → Confirmar:
   - income/expense → createFinancialTransaction (source=AGENT)
-  - patient_sale → createPatientPurchase (+ receita no caixa se registerPayment)
+  - patient_sale → createPatientPurchase (+ receita no caixa se registerPayment) [ADMIN]
   - paciente novo → createPatient → vincula
-  - fixed → upsertRecurringExpense
+  - fixed → upsertRecurringExpense [ADMIN]
 ```
 
 ## Preenchimento por formulário (áudio / PDF / foto)
@@ -125,11 +152,32 @@ Revise sempre antes de «Adicionar ao catálogo».
 - `startUtc` inclusivo, **`endUtc` exclusivo** — consultar com `occurredAt >= start && occurredAt < end`.
 - `previousFinancePeriod` para o comparativo (delta %).
 
+## Agenda ↔ Evolução ↔ sessões (P0–P2)
+
+Reconciliador: `src/lib/finance/reconcile-session.ts` + efeitos em `appointment-income.ts` / `appointments.ts` / `createPatientPurchase`.
+
+| Prioridade | Regra |
+|------------|--------|
+| **P0** | Adiar consumo automático da evolução quando a venda consome a 1ª sessão (`deferAutomaticSessionConsumption` / `resumeDeferred…`); same-day civil com advisory lock |
+| **P1** | Efeitos Agenda (consumo + receita) sequenciais; fuso da marcação na baixa |
+| **P2** | Evolução com `appointmentId` não abre venda paralela; `consumeFirstSessionAt` exige `evolutionId` ou `originAppointmentId`; dia civil com evolução↔Agenda bloqueia standalone sem `originAppointmentId` |
+
+Caixa:
+
+- Pacote pago → INCOME com `purchaseId` (não duplica no COMPLETED do TREATMENT_PLAN)
+- Consulta/retorno avulso → INCOME com `appointmentId` (`@unique`)
+- Compra pendente → `hasIncomePayment` na ficha; registrar depois via `createFinancialTransaction({ purchaseId })`
+- INCOME + `purchaseId` → `amountCents === agreedPriceCents`
+- Anti-corrida: `pg_advisory_xact_lock` + índice único parcial `FinancialTransaction_purchase_id_income_uidx` (migration `20260728190000_*`)
+
 ## Ficheiros-chave
 
 | Área | Caminho |
 |------|---------|
+| RBAC financeiro | `src/lib/finance/finance-rbac.ts` |
+| Relatório (server-only) | `src/lib/finance/period-report.ts` |
 | Caixa única do agente (UI) | `src/components/dashboard/finances/FinanceAgentBox.tsx` |
+| Ficha paciente (vendas + pagar pendente) | `src/components/dashboard/finances/PatientServicesPanel.tsx` |
 | Barra áudio/PDF por formulário | `src/components/dashboard/finances/FinanceFormIntakeToolbar.tsx` |
 | Targets de extração | `src/lib/office-finance-extract-target.ts` |
 | Extração IA (envelope) | `src/lib/office-finance-ai-extract.ts` |
@@ -149,20 +197,28 @@ Revise sempre antes de «Adicionar ao catálogo».
 | Cliente DeepSeek (jsonMode/reasoningEffort) | `src/lib/deepseek.ts` |
 | Períodos (Luxon) | `src/lib/finance/period.ts` |
 | Materialização de fixos | `src/lib/finance/recurring-expense.ts` |
-| Server actions (relatório, fixos, tx) | `src/app/actions/clinic-finances.ts` |
-| Schema/migration | `prisma/schema.prisma`, migrations `20260607210000_*` e `20260608120000_finance_agent_async_job/` |
+| Reconcílio de sessões | `src/lib/finance/reconcile-session.ts` |
+| Receita na conclusão Agenda | `src/lib/finance/appointment-income.ts` |
+| Financeiro na Agenda (FAB) | `src/server/services/appointment-finance.ts` |
+| Server actions (caixa, vendas, fixos) | `src/app/actions/clinic-finances.ts` |
+| Fiscal | `src/app/actions/fiscal-*.ts` |
+| Match plano comercial (evolução) | `src/lib/evolution-commercial-plan.ts` |
+| Schema/migration | `prisma/schema.prisma`, `20260728190000_finance_purchase_income_unique/` |
+| QA caixa↔agenda | `npm run qa:finance` / `npm run test:finance` |
 
 ## Modelo de dados (novidades)
 
 - **`RecurringExpense`** — gasto fixo salvo.
 - **`FinancialTransaction`** ganhou `expenseNature` (FIXED/VARIABLE), `category`, `source` (MANUAL/AUDIO/PHOTO/AGENT/RECURRING), `recurringExpenseId`, `periodKey` + único `(recurringExpenseId, periodKey)`.
+- Unicidade parcial: **uma INCOME por `purchase_id`** (SQL; ver migration).
 - Enums: `ExpenseNature`, `FinancialEntrySource`, `RecurringExpenseFrequency`.
-- **`FinanceAgentJob`** — fila assíncrona do agente (áudio longo; mesmo enum `EvolutionProcessingJobStatus`).
+- **`FinanceAgentJob`** — fila assíncrona do agente (áudio longo; mesmo enum `EvolutionProcessingJobStatus`); payload pode incluir `allowPeriodReport`.
 
 ## Vínculo unificado paciente ↔ agenda ↔ evolução
 
 - A ficha do paciente usa `PatientServicesPanel`: texto/áudio/foto apenas
-  preenchem um rascunho de venda; a confirmação chama `createPatientPurchase`.
+  preenchem um rascunho de venda; a confirmação chama `createPatientPurchase` (ADMIN).
+- Compras pendentes: badge + ação «Registrar pagamento» → `createFinancialTransaction` com `purchaseId`.
 - `PatientServicePurchase` é o contrato comercial; `FinancialTransaction` é o
   caixa; `PatientServiceSession` + `SessionConsumptionEvent` controlam realização.
 - Vendas manuais usam `idempotencyKey`; vendas da Agenda usam também
@@ -171,31 +227,39 @@ Revise sempre antes de «Adicionar ao catálogo».
   slot e serializa Agenda/Evolução por paciente/dia.
 - Uma sessão só pode ter um `SessionConsumptionEvent` (restrição única no banco).
 - Evolução fora da Agenda pode sugerir serviço do catálogo, mas exige confirmação
-  e nunca presume pagamento.
+  e nunca presume pagamento (checkbox «Pagamento já recebido»).
 
 ## Server actions (contrato a não quebrar)
 
-- `getFinancePeriodReport({ preset, anchorIso?, offset? })` → `{ totals(grossIncome/fixedExpense/variableExpense/totalExpense/net), previous(delta%), byCategory, byMethod, topPatients, timeseries }`. Materializa fixos **antes** de somar.
-- `upsertRecurringExpense | listRecurringExpenses | setRecurringExpenseActive`.
-- `createFinancialTransaction` aceita `expenseNature/category/source` (despesa default = VARIABLE; receita ignora natureza).
+- `getFinancePeriodReport({ preset, anchorIso?, offset? })` → `{ totals(grossIncome/fixedExpense/variableExpense/totalExpense/net), previous(delta%), byCategory, byMethod, topPatients, timeseries }`. Materializa fixos **antes** de somar. **ADMIN only.**
+- `upsertRecurringExpense | listRecurringExpenses | setRecurringExpenseActive` — ADMIN.
+- `createPatientPurchase` — ADMIN; opcional `registerIncomePayment`, `consumeFirstSessionAt` + `evolutionId`.
+- `createFinancialTransaction` aceita `expenseNature/category/source` (despesa default = VARIABLE; receita ignora natureza). Com `purchaseId`+INCOME: valor = `agreedPriceCents`, no máximo uma entrada.
 
 ## Segurança (alinhado a `security-gold-standard`)
 
 - Tudo via Server Actions/route autenticadas + **Zod** + `sanitizeText`; nunca Supabase REST no cliente.
 - **Plano:** `canUseOfficeFinance` (Premium+) em `getFinanceAccess`, `clinic-finances.ts`, fiscal-* e rotas `/api/finance-agent` + `/api/office-finance/*` — ver skill [`plan-access-gates`](../plan-access-gates/SKILL.md).
-- UI: `PremiumFeatureUpsellScreen` na página; menu ☰ oculta `/dashboard/finances` quando bloqueado.
+- **RBAC:** `finance-rbac.ts` — ver secção acima.
+- UI: `PremiumFeatureUpsellScreen` na página; menu ☰ oculta `/dashboard/finances` quando bloqueado; MEMBER vê abas restritas (`FinanceTabNav`).
 - `RecurringExpense` tem **RLS deny-by-default** (migration), como as demais tabelas financeiras.
-- `/api/finance-agent` está em `SENSITIVE_API_PREFIXES` (`proxy.ts`) e usa `AI_GENERATION_RATE_LIMIT`.
+- `/api/finance-agent` está em `SENSITIVE_API_PREFIXES` (`proxy.ts`) e usa rate limit de IA / billing.
 - Anexos (foto/PDF) no extrator: Profissional+ **quando** o usuário já tem Premium+ (módulo liberado).
+
+### Pendências Low (auditoria)
+
+Resolvidas: escopo de pacientes no agente (`patientScope` + `buildPatientScopeWhere`); Zod em `listFiscalTransactions`; `agreedPriceCents.min(1)` com `registerIncomePayment`.
 
 ## Checklist ao alterar esta feature
 
 1. Mudou enums/campos financeiros → editar `schema.prisma` **e** criar migration + `npx prisma generate` (aplicar com `prisma migrate deploy`).
-2. Mudou cálculo de período → só em `period.ts` (nunca no prompt).
+2. Mudou cálculo de período → só em `period.ts` / `period-report.ts` (nunca no prompt).
 3. Mudou intenções/campos do agente → `financeAgentOutputSchema` + prompt em `agent.ts` + draft/confirm em `FinanceAgentBox.tsx`.
 4. Mudou extração por formulário → `office-finance-ai-extract.ts` + `extractTarget` + `applyFinanceExtractionEnvelope` em `page.tsx` / `RecurringExpensesPanel.tsx`.
 5. Mudou modelo DeepSeek → `DEEPSEEK_MODEL` no `.env` (não hard-code); transcrição multimodal continua no Gemini.
-6. Atualizar **esta skill** se o diagrama/ficheiros mudarem.
+6. Mudou RBAC → `finance-rbac.ts` + actions fiscais/caixa + `allowPeriodReport` no agente.
+7. Atualizar **esta skill** se o diagrama/ficheiros mudarem.
+8. Rodar `npm run test:finance` e `npm run qa:finance` após mudanças de caixa/sessões.
 
 ## Skills relacionadas
 

@@ -6,7 +6,17 @@ import { effectivePlanForFeatures, getPlanLimits } from "@/lib/plan-limits";
 import { transcribeAgentMedia } from "@/lib/finance/agent-transcribe";
 import { runFinanceAgent } from "@/lib/finance/agent";
 import type { FinanceAgentProposal } from "@/lib/finance/agent";
-import { getFinancePeriodReportForUser } from "@/app/actions/clinic-finances";
+import { getFinancePeriodReportForUser } from "@/lib/finance/period-report";
+import {
+  buildPatientScopeWhere,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
+
+export type FinanceAgentPatientScope = {
+  /** Plano de equipe (Consultório/Clínica) com Intra Users. */
+  isClinica: boolean;
+  activeIntraUser: ActiveIntraUser | null;
+};
 
 export type FinanceAgentRunInput = {
   professionalUserId: string;
@@ -16,6 +26,16 @@ export type FinanceAgentRunInput = {
   typedText: string;
   audio?: { mimeType: string; base64: string } | null;
   images?: Array<{ mimeType: string; base64: string; fileName?: string }>;
+  /**
+   * Relatório completo (despesas/líquido) só para ADMIN.
+   * Fail-closed: omitido/false → não materializa report.
+   */
+  allowPeriodReport?: boolean;
+  /**
+   * Escopo de pacientes no prompt da IA.
+   * Fail-closed: omitido → nenhum paciente (evita vazamento cross-MEMBER em jobs antigos).
+   */
+  patientScope?: FinanceAgentPatientScope;
 };
 
 export type FinanceAgentRunResult =
@@ -31,8 +51,17 @@ export type FinanceAgentRunResult =
 export async function runFinanceAgentRequest(
   input: FinanceAgentRunInput,
 ): Promise<FinanceAgentRunResult> {
-  const { professionalUserId, userPlan, userEmail, isInfluencer, typedText, audio, images } =
-    input;
+  const {
+    professionalUserId,
+    userPlan,
+    userEmail,
+    isInfluencer,
+    typedText,
+    audio,
+    images,
+    allowPeriodReport = false,
+    patientScope,
+  } = input;
 
   const effectivePlan = effectivePlanForFeatures(userPlan, isInfluencer);
   const planAllowsAttachments = effectivePlan !== "BASICO";
@@ -51,9 +80,17 @@ export async function runFinanceAgentRequest(
     return { ok: false, error: "Não foi possível extrair conteúdo do envio." };
   }
 
+  const patientWhere = patientScope
+    ? buildPatientScopeWhere({
+        tenantId: professionalUserId,
+        activeIntraUser: patientScope.activeIntraUser,
+        whenNoProfile: patientScope.isClinica ? "deny" : "tenant",
+      })
+    : { id: { in: [] as string[] } };
+
   const [patients, services, recurring] = await Promise.all([
     prisma.patient.findMany({
-      where: { userId: professionalUserId },
+      where: patientWhere,
       select: { id: true, name: true },
       orderBy: { name: "asc" },
       take: 500,
@@ -83,6 +120,13 @@ export async function runFinanceAgentRequest(
 
   let report: unknown = null;
   if (result.proposal.model.intent === "report") {
+    if (!allowPeriodReport) {
+      return {
+        ok: false,
+        error:
+          "Relatórios financeiros (bruto, despesas e líquido) estão disponíveis apenas para administradores da clínica.",
+      };
+    }
     const rep = await getFinancePeriodReportForUser(professionalUserId, {
       preset: result.proposal.model.reportPreset ?? "MONTH",
       offset: result.proposal.model.reportOffset ?? 0,

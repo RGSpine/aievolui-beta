@@ -39,6 +39,7 @@ import {
   type PatientHandoutStored,
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
+import { stripCommercialRegistrationActions } from "@/lib/evolution-commercial-plan";
 
 /** Alinhado a .cursor/skills/evolution-professional-action-items/SKILL.md — manter sincronizado. */
 const EVOLUTION_ARTEFACTOS_PROMPT_BLOCK = `
@@ -56,6 +57,12 @@ NAO INCLUIR em medicationsAndSupplements: orientacoes genericas de adesao sem no
 - hasMedicationsAndSupplements: true quando existir pelo menos UM nome concreto de medicamento ou suplemento no material.
 - medicationsAndSupplements: array de ate 30 objetos { "name": "nome do farmaco ou suplemento", "kind": "medication|supplement|other", "dose": "opcional", "frequency": "opcional", "route": "opcional", "effects": "opcional", "interactions": "opcional", "notes": "opcional" }.
 - medicationsAndSupplementsSummary: paragrafo opcional resumindo o contexto terapeutico (ex polifarmacia adesao).
+DEFINICAO DE commercialCarePlan: se o profissional AFIRMA no audio/texto que o paciente CONTRATOU / COMPROU / FECHOU um plano ou pacote de N sessoes/atendimentos/consultas (ou que ESTA consulta e sessao de um plano ja contratado), preencha o objeto. Nao invente venda sem base no material.
+FLUXO DE DADOS COMERCIAIS (OBRIGATORIO): mencoes a valor, preco, R$, Pix, "pago", "nao pago", forma de pagamento e montantes vao EXCLUSIVAMENTE em commercialCarePlan (evidence pode citar o trecho). NUNCA coloquem dinheiro/preco/status de pagamento em technicalTranscription, transcricao_corrigida, conduta, queixa ou professionalActions.
+Na narrativa clinica PODE constar que o paciente iniciou tratamento / plano de N sessoes SE o profissional mencionou o numero — sem valor nem "pago".
+NAO colocar em professionalActions tarefas do tipo "cadastrar plano", "registrar pacote", "lembrar de vincular venda" — isso e commercialCarePlan (financeiro/agenda), nao checklist clinico.
+- commercialCarePlan: objeto ou omitir. Campos: { "contracted": true|false, "purchaseType": "SINGLE"|"PACKAGE", "sessionCount": numero, "serviceNameHint": "nome do servico se citado", "thisVisitIsPlanSession": true|false, "evidence": "trecho curto que fundamenta" }.
+  Ex.: "contratou plano de 8 sessoes, valor pago" → contracted=true, purchaseType=PACKAGE, sessionCount=8, thisVisitIsPlanSession=true; technicalTranscription SEM "valor pago"/R$; evidencia financeira so em commercialCarePlan.
 `;
 
 export interface ClinicalMeta {
@@ -98,6 +105,15 @@ export interface ExtractedPatientData {
   patientHandout?: PatientHandoutStored;
   /** Medicamentos e suplementos mencionados (nome, dose, efeitos, interações). */
   medicationsAndSupplements?: MedicationsAndSupplementsStored;
+  /** Plano/pacote comercial afirmado no áudio (venda ou sessão de plano). */
+  commercialCarePlan?: {
+    contracted?: boolean;
+    purchaseType?: "SINGLE" | "PACKAGE";
+    sessionCount?: number;
+    serviceNameHint?: string;
+    thisVisitIsPlanSession?: boolean;
+    evidence?: string;
+  };
 }
 
 /** Extrai o primeiro objeto JSON balanceado (evita regex gananciosa com chaves dentro de strings). */
@@ -220,7 +236,8 @@ Responda APENAS com um objeto JSON valido:
   "patientHandoutBullets": [],
   "patientHandoutSummary": "",
   "medicationsAndSupplements": [],
-  "medicationsAndSupplementsSummary": ""
+  "medicationsAndSupplementsSummary": "",
+  "commercialCarePlan": null
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}`;
 
@@ -261,14 +278,19 @@ ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}`;
       data.examsAnalysis = '';
     }
 
-    const { professionalActions, patientHandout, medicationsAndSupplements } =
+    const { professionalActions, patientHandout, medicationsAndSupplements, commercialCarePlan } =
       parseAndSanitizeEvolutionArtifacts(raw);
+    const filteredActions = stripCommercialRegistrationActions(
+      professionalActions,
+      commercialCarePlan,
+    );
 
     return {
       ...data,
-      professionalActions,
+      professionalActions: filteredActions,
       patientHandout,
       medicationsAndSupplements,
+      commercialCarePlan,
     };
   } catch (error) {
     console.error("Erro na revisao com IA:", error);
@@ -568,6 +590,8 @@ PROIBIDO em technicalTranscription/transcricao_corrigida:
 - Titulos de documento ("EVOLUCAO FISIOTERAPUTICA", "EVOLUCAO CLINICA")
 - Secao "IDENTIFICACAO" ou dados demograficos (nome, idade, sexo, ocupacao, esporte/hobby)
 - Repetir nome ou idade do paciente no inicio do texto
+- Qualquer mencao a valor, preco, R$, Pix, cartao, "valor pago", "ja pago", "nao pago" ou status financeiro (isso vai so em commercialCarePlan / Serviços-Fiscal)
+PERMITIDO na narrativa: paciente iniciou plano/tratamento de N sessoes/atendimentos SE mencionado no audio — sem montante nem pagamento.
 Comece direto pela HMA/anamnese ou pelo relato clinico principal.
 
 REGRA DE DATA DO ATENDIMENTO (OBRIGATORIA):
@@ -667,7 +691,8 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "patientHandoutBullets": [],
   "patientHandoutSummary": "",
   "medicationsAndSupplements": [],
-  "medicationsAndSupplementsSummary": ""
+  "medicationsAndSupplementsSummary": "",
+  "commercialCarePlan": null
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 REGRA DE TEXTO LIMPO:
@@ -703,7 +728,8 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" qu
   "patientHandoutBullets": [],
   "patientHandoutSummary": "",
   "medicationsAndSupplements": [],
-  "medicationsAndSupplementsSummary": ""
+  "medicationsAndSupplementsSummary": "",
+  "commercialCarePlan": null
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 Garimpe professionalActions, patientHandout e medicationsAndSupplements a partir do CONTEUDO EXISTENTE e do que extraiu dos anexos (nao invente).`;
@@ -769,7 +795,8 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "patientHandoutBullets": [],
   "patientHandoutSummary": "",
   "medicationsAndSupplements": [],
-  "medicationsAndSupplementsSummary": ""
+  "medicationsAndSupplementsSummary": "",
+  "commercialCarePlan": null
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 REGRA DE TEXTO LIMPO:
@@ -1009,8 +1036,12 @@ Audio fornecido`;
       data.examsAnalysis = '';
     }
 
-    const { professionalActions, patientHandout, medicationsAndSupplements } =
+    const { professionalActions, patientHandout, medicationsAndSupplements, commercialCarePlan } =
       parseAndSanitizeEvolutionArtifacts(data);
+    const filteredActions = stripCommercialRegistrationActions(
+      professionalActions,
+      commercialCarePlan,
+    );
 
     // NOTA: Pacientes NÃO são mais criados aqui. A criação/vinculação acontece apenas
     // no saveEvolution (patient.ts), quando o PDF é gerado. Isso evita "pacientes fantasma":
@@ -1025,9 +1056,10 @@ Audio fornecido`;
 
     return {
       ...data,
-      professionalActions,
+      professionalActions: filteredActions,
       patientHandout,
       medicationsAndSupplements,
+      commercialCarePlan,
       patientMessage,
     };
   } catch (error) {

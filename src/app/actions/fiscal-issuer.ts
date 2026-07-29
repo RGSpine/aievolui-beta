@@ -31,14 +31,14 @@ import {
   CERTIFICATE_STATUS_LABEL,
 } from "@/lib/fiscal/issuer-readiness";
 import { fiscalIssuerCertificateSchema } from "@/lib/fiscal/validation";
-import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
+import { requireFinanceAdmin } from "@/lib/finance/finance-rbac";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
 
 async function requireFiscalUser(): Promise<ActionResult<{ userId: string }>> {
-  const access = await requireOfficeFinanceUser();
-  if (!access.ok) return { success: false, error: access.error };
-  return { success: true, data: { userId: access.userId } };
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  return { success: true, data: { userId: admin.userId } };
 }
 
 export type FiscalIssuerStatusPayload = FiscalIssuerReadiness & {

@@ -105,7 +105,7 @@ export function AgendaAppointmentMetaFields({
   }, []);
 
   useEffect(() => {
-    if (state.visitKind !== "TREATMENT_PLAN" || !patientId) {
+    if (!patientId) {
       setSessions([]);
       return;
     }
@@ -115,22 +115,29 @@ export function AgendaAppointmentMetaFields({
     void listPendingTreatmentPlanSessions(patientId, appointmentId).then((res) => {
       if (cancelled) return;
       setLoadingSessions(false);
-      if (res.success && res.data) {
-        setSessions(res.data);
-        if (
-          !state.patientServiceSessionId &&
-          res.data.length === 1 &&
-          res.data[0]
-        ) {
-          const session = res.data[0];
-          onChange({
-            patientServiceSessionId: session.id,
-            professionalServiceId: session.professionalServiceId,
-            priceReais: formatCentsToPriceReais(session.allocatedPriceCents),
-          });
-        }
-      } else {
-        setSessions([]);
+      const pending = res.success && res.data ? res.data : [];
+      setSessions(pending);
+
+      if (pending.length === 0) return;
+
+      const first = pending[0]!;
+      // Memória do plano: com sessões pendentes, prefere TREATMENT_PLAN + 1.ª sessão FIFO.
+      if (state.visitKind !== "TREATMENT_PLAN") {
+        onChange({
+          visitKind: "TREATMENT_PLAN",
+          patientServiceSessionId: first.id,
+          professionalServiceId: first.professionalServiceId,
+          priceReais: formatCentsToPriceReais(first.allocatedPriceCents),
+        });
+        return;
+      }
+
+      if (!state.patientServiceSessionId) {
+        onChange({
+          patientServiceSessionId: first.id,
+          professionalServiceId: first.professionalServiceId,
+          priceReais: formatCentsToPriceReais(first.allocatedPriceCents),
+        });
       }
     });
 
@@ -138,7 +145,7 @@ export function AgendaAppointmentMetaFields({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.visitKind, patientId, appointmentId]);
+  }, [patientId, appointmentId]);
 
   const notesPlaceholder = CARE_SETTING_NOTES_PLACEHOLDER[state.careSetting];
 

@@ -46,6 +46,8 @@ interface PatientData {
   professionalActions?: import("@/lib/evolution-artifacts").ProfessionalActionsStored;
   patientHandout?: import("@/lib/evolution-artifacts").PatientHandoutStored;
   medicationsAndSupplements?: import("@/lib/evolution-artifacts").MedicationsAndSupplementsStored;
+  /** Adia onEvolutionRecorded — consumo virá do createPatientPurchase. */
+  deferAutomaticSessionConsumption?: boolean;
 }
 
 /**
@@ -433,6 +435,8 @@ export async function generatePDF(
           professionalActions: patientData.professionalActions,
           patientHandout: patientData.patientHandout,
           medicationsAndSupplements: patientData.medicationsAndSupplements,
+          deferAutomaticSessionConsumption:
+            patientData.deferAutomaticSessionConsumption === true,
         });
         
         if (saveResult.success) {

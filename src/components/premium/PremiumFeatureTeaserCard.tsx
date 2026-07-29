@@ -16,6 +16,11 @@ type Props = {
   className?: string;
   children?: React.ReactNode;
   allowed: boolean;
+  /**
+   * Plano ainda a carregar — não mostrar teaser de upgrade nem o conteúdo gated
+   * (evita flash de “faça upgrade” em contas com acesso).
+   */
+  pending?: boolean;
 };
 
 /**
@@ -26,7 +31,18 @@ export function PremiumFeatureTeaserCard({
   className,
   children,
   allowed,
+  pending = false,
 }: Props) {
+  if (pending) {
+    return (
+      <Card className={cn("border-border bg-white shadow-sm dark:bg-card", className)}>
+        <CardContent className="flex min-h-[8rem] items-center justify-center py-10 text-sm text-muted-foreground">
+          Carregando…
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (allowed) {
     return className ? <div className={cn("h-full min-h-0", className)}>{children}</div> : <>{children}</>;
   }

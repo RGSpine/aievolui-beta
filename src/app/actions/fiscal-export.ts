@@ -21,15 +21,21 @@ import {
   resolveIssuerReadiness,
 } from "@/lib/fiscal/issuer-readiness";
 import { fiscalExportBatchSchema } from "@/lib/fiscal/validation";
-import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
+import { requireFinanceAdmin } from "@/lib/finance/finance-rbac";
+import { z } from "zod";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
 
 async function requireFiscalUser(): Promise<ActionResult<{ userId: string }>> {
-  const access = await requireOfficeFinanceUser();
-  if (!access.ok) return { success: false, error: access.error };
-  return { success: true, data: { userId: access.userId } };
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  return { success: true, data: { userId: admin.userId } };
 }
+
+const listFiscalTransactionsSchema = z.object({
+  start: z.coerce.date(),
+  end: z.coerce.date(),
+});
 
 export interface FiscalTransactionRow {
   id: string;
@@ -44,15 +50,23 @@ export interface FiscalTransactionRow {
   fiscalExportStatus: FiscalExportStatus;
 }
 
-export async function listFiscalTransactions(input: {
-  start: Date;
-  end: Date;
-}): Promise<ActionResult<FiscalTransactionRow[]>> {
+export async function listFiscalTransactions(
+  input: unknown,
+): Promise<ActionResult<FiscalTransactionRow[]>> {
   const auth = await requireFiscalUser();
   if (!auth.success) return auth;
   const userId = auth.data.userId;
 
-  if (input.end.getTime() <= input.start.getTime()) {
+  const parsed = listFiscalTransactionsSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" ") || "Intervalo de datas inválido.",
+    };
+  }
+  const { start, end } = parsed.data;
+
+  if (end.getTime() <= start.getTime()) {
     return { success: false, error: "Intervalo de datas inválido." };
   }
 
@@ -74,7 +88,7 @@ export async function listFiscalTransactions(input: {
     prisma.financialTransaction.findMany({
       where: {
         professionalUserId: userId,
-        occurredAt: { gte: input.start, lte: input.end },
+        occurredAt: { gte: start, lte: end },
       },
       orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
       select: {

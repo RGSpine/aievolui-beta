@@ -17,6 +17,24 @@ export const FinanceAgentJobPayloadSchema = z.object({
   audioMimeForModel: z.string().nullable().optional(),
   audioDurationSec: z.number().nullable().optional(),
   images: z.array(StoredExamPayloadSchema),
+  /** Fail-closed: ausente → false (sem relatório ADMIN). */
+  allowPeriodReport: z.boolean().optional(),
+  /** Escopo Intra User para filtrar pacientes no prompt. Ausente → lista vazia. */
+  patientScope: z
+    .object({
+      isClinica: z.boolean(),
+      activeIntraUser: z
+        .object({
+          id: z.string().min(1),
+          name: z.string(),
+          color: z.string(),
+          role: z.enum(["ADMIN", "MEMBER"]),
+          isOwner: z.boolean(),
+          hasPin: z.boolean(),
+        })
+        .nullable(),
+    })
+    .optional(),
 });
 
 type StoredExamPayload = z.infer<typeof StoredExamPayloadSchema>;
@@ -119,6 +137,8 @@ export async function processFinanceAgentJobById(jobId: string): Promise<void> {
       typedText: payload.text?.trim() ?? "",
       audio,
       images,
+      allowPeriodReport: payload.allowPeriodReport === true,
+      patientScope: payload.patientScope,
     });
 
     if (!runResult.ok) {

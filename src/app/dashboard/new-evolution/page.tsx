@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { generatePDF } from "@/app/actions/generate";
 import { getMyProfile } from "@/app/actions/profile";
-import { findSimilarPatients, getPatientNewEvolutionPrefill, type SimilarPatient } from "@/app/actions/patient";
+import { findSimilarPatients, getPatientNewEvolutionPrefill, resumeDeferredEvolutionSessionConsumption, type SimilarPatient } from "@/app/actions/patient";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import { createPatientPurchase } from "@/app/actions/clinic-finances";
 import { getAppointmentEvolutionBootstrap } from "@/app/actions/appointment";
@@ -91,6 +91,11 @@ import {
 import { formatAudioLimitPhraseFromSeconds } from "@/lib/plan-limits";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 import type { EvolutionServiceSuggestion } from "@/lib/evolution-service-suggestion";
+import type { EnrichedEvolutionServiceSuggestion } from "@/lib/evolution-commercial-plan";
+import {
+  dismissCommercialPlanReminder,
+  saveCommercialPlanReminder,
+} from "@/lib/evolution-commercial-plan";
 import { rawMoneyToCents } from "@/components/dashboard/finances/finance-format";
 
 type AppState = "initial" | "recording" | "processing" | "review";
@@ -108,7 +113,7 @@ type EvolutionApiSuccess = {
   professionalActions?: ProfessionalActionsStored;
   patientHandout?: PatientHandoutStored;
   medicationsAndSupplements?: MedicationsAndSupplementsStored;
-  financialServiceSuggestion?: EvolutionServiceSuggestion | null;
+  financialServiceSuggestion?: EnrichedEvolutionServiceSuggestion | EvolutionServiceSuggestion | null;
 };
 
 /** Pré-carregamento do cronómetro antes de `getMyPlanLimits()` — alinhado ao FREE em `plan-limits`. */
@@ -230,21 +235,7 @@ interface SpeechRecognitionErrorEvent {
   message: string;
 }
 
-// Mapeamento de profissões para conselhos (ordem alfabética)
-const PROFESSION_COUNCIL_MAP: Record<string, string> = {
-  "Cirurgião-Dentista": "CRO",
-  "Enfermeiro": "COREN",
-  "Fisioterapeuta": "CREFITO",
-  "Fonoaudiólogo": "CREFONO",
-  "Médico": "CRM",
-  "Nutricionista": "CRN",
-  "Profissional de Educação Física": "CREF",
-  "Psicólogo": "CRP",
-  "Terapeuta Ocupacional": "CREFITO",
-  "Veterinário": "CRMV",
-};
-
-const PROFESSIONS = Object.keys(PROFESSION_COUNCIL_MAP);
+// Profissão/conselho na Nova Evolução vêm do cadastro (read-only). Cadastro e Meu Perfil mantêm o select editável.
 
 export default function NewEvolutionPageWrapper() {
   return (
@@ -286,8 +277,10 @@ function NewEvolutionPage() {
   const appointmentBootstrapAttemptedRef = useRef(false);
   const [activePatientId, setActivePatientId] = useState<string | null>(null);
   const [financialServiceSuggestion, setFinancialServiceSuggestion] =
-    useState<EvolutionServiceSuggestion | null>(null);
+    useState<EnrichedEvolutionServiceSuggestion | null>(null);
   const [acceptFinancialSuggestion, setAcceptFinancialSuggestion] = useState(false);
+  /** Entrada no Consultório Financeiro ao vincular (default: sim — caixa como fonte de verdade). */
+  const [registerEvolutionPayment, setRegisterEvolutionPayment] = useState(true);
   const [suggestedPurchaseType, setSuggestedPurchaseType] =
     useState<"SINGLE" | "PACKAGE">("SINGLE");
   const [suggestedSessionCount, setSuggestedSessionCount] = useState("10");
@@ -330,14 +323,44 @@ function NewEvolutionPage() {
   const syncFinancialSuggestionFromApi = useCallback((data: EvolutionApiSuccess) => {
     const suggestion = data.financialServiceSuggestion;
     if (!suggestion) return;
-    setFinancialServiceSuggestion(suggestion);
-    setAcceptFinancialSuggestion(false);
-    setSuggestedPurchaseType("SINGLE");
-    setSuggestedSessionCount("10");
+    const enriched = suggestion as EnrichedEvolutionServiceSuggestion;
+    setFinancialServiceSuggestion({
+      ...suggestion,
+      purchaseType: enriched.purchaseType ?? "SINGLE",
+      sessionCount: enriched.sessionCount ?? 10,
+      thisVisitIsPlanSession: Boolean(enriched.thisVisitIsPlanSession),
+      autoAcceptRecommended: Boolean(enriched.autoAcceptRecommended),
+      catalogMissing: Boolean(enriched.catalogMissing),
+      commercialEvidence: enriched.commercialEvidence,
+      commercialCarePlan: enriched.commercialCarePlan,
+    });
+    const purchaseType = enriched.purchaseType ?? "SINGLE";
+    const sessionCount = String(enriched.sessionCount ?? (purchaseType === "PACKAGE" ? 8 : 1));
+    setSuggestedPurchaseType(purchaseType);
+    setSuggestedSessionCount(sessionCount);
     setSuggestedPriceRaw(
-      (suggestion.defaultPriceCents / 100).toFixed(2).replace(".", ","),
+      suggestion.defaultPriceCents > 0
+        ? (suggestion.defaultPriceCents / 100).toFixed(2).replace(".", ",")
+        : "",
     );
-  }, []);
+    // Plano afirmado no áudio + catálogo ok → já marca vincular (user pode desmarcar).
+    setAcceptFinancialSuggestion(
+      Boolean(enriched.autoAcceptRecommended && !enriched.catalogMissing && !appointmentBootstrap),
+    );
+
+    const pid = linkedPatientIdRef.current ?? activePatientId;
+    if (enriched.catalogMissing && pid) {
+      saveCommercialPlanReminder(pid, {
+        sessionCount: enriched.sessionCount,
+        purchaseType: enriched.purchaseType,
+        serviceNameHint:
+          enriched.commercialCarePlan?.serviceNameHint || suggestion.serviceName,
+        evidence: enriched.commercialEvidence,
+      });
+    } else if (pid && !enriched.catalogMissing) {
+      dismissCommercialPlanReminder(pid);
+    }
+  }, [activePatientId, appointmentBootstrap]);
 
   // Modal de sucesso após gerar evolução ("Evolução feita! Agora você deseja:")
   const [showEvolutionSuccessModal, setShowEvolutionSuccessModal] = useState(false);
@@ -658,16 +681,7 @@ function NewEvolutionPage() {
     setExamFiles(prev => prev.filter((_, i) => i !== index));
   };
 
-  // Atualizar conselho automaticamente quando a profissão mudar
-  const handleProfessionChange = (profissao: string) => {
-    setProfessionalData({
-      ...professionalData,
-      profissao,
-      conselho: PROFESSION_COUNCIL_MAP[profissao] || "",
-    });
-  };
-
-  // Atualizar label do número do conselho baseado na profissão
+  // Atualizar label do número do conselho baseado na profissão (fixa do cadastro)
   useEffect(() => {
     switch (professionalData.profissao) {
       case "Cirurgião-Dentista":
@@ -2143,6 +2157,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         medicationsAndSupplements: medsToSave,
       };
 
+      const deferAutomaticSessionConsumption = Boolean(
+        acceptFinancialSuggestion &&
+          financialServiceSuggestion &&
+          !financialServiceSuggestion.catalogMissing &&
+          financialServiceSuggestion.thisVisitIsPlanSession &&
+          !appointmentBootstrap,
+      );
+
       // Chamar Server Action para gerar PDF
       const result = await generatePDF({
         nome: patientData.nome,
@@ -2168,6 +2190,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         professionalActions: profToSave,
         patientHandout: handoutToSave,
         medicationsAndSupplements: medsToSave,
+        deferAutomaticSessionConsumption,
       });
 
       if (!result.success || !result.pdfBase64 || !result.fileName) {
@@ -2176,9 +2199,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         return;
       }
 
+      let sessionConsumedViaPurchase = false;
       if (
         acceptFinancialSuggestion &&
         financialServiceSuggestion &&
+        !financialServiceSuggestion.catalogMissing &&
+        financialServiceSuggestion.serviceId &&
         !appointmentBootstrap &&
         result.evolutionSaved &&
         result.evolutionId &&
@@ -2190,6 +2216,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             "Evolução salva, mas o serviço não foi vinculado porque o valor é inválido.",
           );
         } else {
+          const attendanceIso =
+            ptBrToIsoDate(patientData.dataAtendimento) || todayIso;
+          const shouldConsumeFirstSession = Boolean(
+            financialServiceSuggestion.thisVisitIsPlanSession,
+          );
           const purchaseResult = await createPatientPurchase({
             patientId: result.patientId,
             professionalServiceId: financialServiceSuggestion.serviceId,
@@ -2199,19 +2230,71 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 ? Number(suggestedSessionCount) || 0
                 : 1,
             agreedPriceCents: priceCents,
-            registerIncomePayment: false,
-            notes: "Serviço identificado e confirmado durante a Nova Evolução.",
+            registerIncomePayment: registerEvolutionPayment,
+            paymentMethod: registerEvolutionPayment ? "PIX" : undefined,
+            paymentOccurredAt: registerEvolutionPayment
+              ? new Date(`${attendanceIso}T12:00:00`)
+              : undefined,
+            paymentDescription: registerEvolutionPayment
+              ? "Recebimento vinculado na Nova Evolução"
+              : undefined,
+            notes: "Serviço/plano identificado e confirmado durante a Nova Evolução.",
             idempotencyKey: `evolution-sale:${result.evolutionId}`,
+            evolutionId: result.evolutionId,
+            ...(shouldConsumeFirstSession
+              ? { consumeFirstSessionAt: new Date(`${attendanceIso}T12:00:00`) }
+              : {}),
           });
           if (purchaseResult.success) {
-            toast.success("Serviço vinculado ao paciente e ao Consultório Financeiro.");
+            sessionConsumedViaPurchase =
+              purchaseResult.data?.firstSessionConsumed === true;
+            const consumed = sessionConsumedViaPurchase;
+            toast.success(
+              registerEvolutionPayment
+                ? suggestedPurchaseType === "PACKAGE"
+                  ? consumed
+                    ? "Plano vinculado, 1ª sessão realizada e entrada no Consultório Financeiro."
+                    : "Plano vinculado e entrada registrada no Consultório Financeiro."
+                  : "Serviço vinculado e entrada registrada no Consultório Financeiro."
+                : suggestedPurchaseType === "PACKAGE"
+                  ? consumed
+                    ? "Plano vinculado — 1ª sessão realizada (pagamento pendente no caixa)."
+                    : "Plano vinculado (pagamento pendente — registre a entrada no Consultório Financeiro)."
+                  : "Serviço vinculado (pagamento pendente no Consultório Financeiro).",
+            );
             setAcceptFinancialSuggestion(false);
+            dismissCommercialPlanReminder(result.patientId);
           } else {
             toast.warning("Evolução salva, mas o serviço não pôde ser vinculado.", {
               description: purchaseResult.error,
             });
           }
         }
+      } else if (
+        financialServiceSuggestion?.catalogMissing &&
+        result.patientId
+      ) {
+        saveCommercialPlanReminder(result.patientId, {
+          sessionCount: financialServiceSuggestion.sessionCount,
+          purchaseType: financialServiceSuggestion.purchaseType,
+          serviceNameHint: financialServiceSuggestion.serviceName,
+          evidence: financialServiceSuggestion.commercialEvidence,
+        });
+      }
+
+      // Se adiamos o consumo e a venda não debitou, retoma FIFO (idempotente).
+      if (
+        deferAutomaticSessionConsumption &&
+        !sessionConsumedViaPurchase &&
+        result.evolutionSaved &&
+        result.evolutionId &&
+        result.patientId
+      ) {
+        await resumeDeferredEvolutionSessionConsumption({
+          patientId: result.patientId,
+          evolutionId: result.evolutionId,
+          attendanceDate: patientData.dataAtendimento,
+        });
       }
 
       // Download compatível com iOS (Blob/URL em vez de data: URI)
@@ -3050,20 +3133,66 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           )}
 
           {(state === "review" || step === "form") && financialServiceSuggestion && (
-            <Card className="mb-6 border-clinical/30 bg-clinical/5">
+            <Card
+              className={
+                financialServiceSuggestion.catalogMissing
+                  ? "mb-6 border-warning/40 bg-warning/10"
+                  : "mb-6 border-clinical/30 bg-clinical/5"
+              }
+            >
               <CardHeader>
-                <CardTitle className="text-base">Possível serviço identificado</CardTitle>
+                <CardTitle className="text-base">
+                  {financialServiceSuggestion.catalogMissing
+                    ? "Plano mencionado — catálogo incompleto"
+                    : financialServiceSuggestion.purchaseType === "PACKAGE"
+                      ? "Plano/pacote identificado no áudio"
+                      : "Possível serviço identificado"}
+                </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  A transcrição menciona{" "}
-                  <strong className="text-foreground">
-                    {financialServiceSuggestion.serviceName}
-                  </strong>
-                  . Isto é apenas uma sugestão do catálogo; menção clínica não comprova
-                  venda, pagamento ou realização.
-                </p>
-                {!appointmentBootstrap && (
+                {financialServiceSuggestion.catalogMissing ? (
+                  <p className="text-sm text-muted-foreground">
+                    O áudio indica que o paciente{" "}
+                    <strong className="text-foreground">contratou um plano</strong>
+                    {financialServiceSuggestion.sessionCount >= 2
+                      ? ` de ${financialServiceSuggestion.sessionCount} sessões`
+                      : ""}
+                    {financialServiceSuggestion.commercialCarePlan?.serviceNameHint ||
+                    (financialServiceSuggestion.catalogMissing &&
+                      financialServiceSuggestion.serviceName &&
+                      !financialServiceSuggestion.serviceName.startsWith("Serviço do plano"))
+                      ? ` («${
+                          financialServiceSuggestion.commercialCarePlan?.serviceNameHint ||
+                          financialServiceSuggestion.serviceName
+                        }»)`
+                      : ""}
+                    , mas não há serviço correspondente no catálogo ativo. Cadastre o serviço em{" "}
+                    <Link
+                      href="/dashboard/finances"
+                      className="font-medium text-foreground underline underline-offset-2"
+                    >
+                      Consultório Financeiro
+                    </Link>{" "}
+                    e depois vincule em Serviços/Fiscal na ficha do paciente. Um lembrete
+                    flutuante ficará disponível nessa aba.
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    A transcrição indica{" "}
+                    <strong className="text-foreground">
+                      {financialServiceSuggestion.serviceName}
+                    </strong>
+                    {financialServiceSuggestion.purchaseType === "PACKAGE"
+                      ? ` como plano/pacote de ${financialServiceSuggestion.sessionCount} sessões`
+                      : " como serviço avulso"}
+                    {financialServiceSuggestion.thisVisitIsPlanSession
+                      ? " — esta consulta será contabilizada como 1ª sessão realizada na data do atendimento."
+                      : "."}{" "}
+                    Confirme abaixo para gravar no paciente e liberar a Agenda (forma de cobrança
+                    «Sessão de pacote»).
+                  </p>
+                )}
+                {!appointmentBootstrap && !financialServiceSuggestion.catalogMissing && (
                   <label className="flex items-start gap-2 text-sm">
                     <input
                       type="checkbox"
@@ -3071,10 +3200,26 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       checked={acceptFinancialSuggestion}
                       onChange={(event) => setAcceptFinancialSuggestion(event.target.checked)}
                     />
-                    Ao salvar a evolução, vincular este serviço ao paciente
+                    {financialServiceSuggestion.thisVisitIsPlanSession
+                      ? "Ao salvar a evolução, vincular este plano e marcar a 1ª sessão como realizada"
+                      : "Ao salvar a evolução, vincular este serviço/plano ao paciente"}
                   </label>
                 )}
-                {acceptFinancialSuggestion && !appointmentBootstrap && (
+                {acceptFinancialSuggestion &&
+                  !appointmentBootstrap &&
+                  !financialServiceSuggestion.catalogMissing && (
+                  <>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={registerEvolutionPayment}
+                      onChange={(event) =>
+                        setRegisterEvolutionPayment(event.target.checked)
+                      }
+                    />
+                    Pagamento já recebido — registrar entrada no Consultório Financeiro
+                  </label>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <div>
                       <Label htmlFor="evolution-finance-type">Modalidade</Label>
@@ -3115,6 +3260,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       />
                     </div>
                   </div>
+                  </>
                 )}
                 {appointmentBootstrap && (
                   <p className="text-xs text-muted-foreground">
@@ -3199,19 +3345,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     <Label htmlFor="profession" className="text-foreground/90">
                       Profissão
                     </Label>
-                    <select
+                    <Input
                       id="profession"
+                      type="text"
                       value={professionalData.profissao}
-                      onChange={(e) => handleProfessionChange(e.target.value)}
-                      className="w-full px-4 py-2 bg-card border border-border rounded-lg text-foreground focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
-                    >
-                      <option value="">Selecione sua profissão</option>
-                      {PROFESSIONS.map((prof) => (
-                        <option key={prof} value={prof}>
-                          {prof}
-                        </option>
-                      ))}
-                    </select>
+                      readOnly
+                      className="bg-muted border-border text-muted-foreground cursor-not-allowed"
+                      placeholder="Definida no cadastro"
+                    />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

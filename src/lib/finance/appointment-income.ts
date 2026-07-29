@@ -14,6 +14,8 @@ import {
   onAppointmentMarkedCompleted,
   type AppointmentConsumptionHint,
 } from "@/lib/finance/reconcile-session";
+import { canUseOfficeFinance } from "@/lib/plan-limits";
+import { OFFICE_FINANCE_PLAN_ERROR } from "@/lib/office-finance-access";
 
 export type RegisterAppointmentIncomeResult =
   | { registered: true; transactionId: string; amountCents: number }
@@ -50,6 +52,17 @@ export async function registerAppointmentCashIncome(
   appointmentId: string,
   options?: { paymentMethod?: FinancialTransactionMethod },
 ): Promise<RegisterAppointmentIncomeResult> {
+  const planUser = await prisma.user.findUnique({
+    where: { id: professionalUserId },
+    select: { plan: true, email: true, isInfluencer: true },
+  });
+  if (
+    !planUser ||
+    !canUseOfficeFinance(planUser.plan, planUser.email, planUser.isInfluencer)
+  ) {
+    return { registered: false, reason: OFFICE_FINANCE_PLAN_ERROR };
+  }
+
   const appt = await prisma.appointment.findFirst({
     where: { id: appointmentId, professionalUserId },
     select: {

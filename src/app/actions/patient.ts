@@ -329,6 +329,12 @@ export interface SaveEvolutionInput {
   patientHandout?: import("@/lib/evolution-artifacts").PatientHandoutStored;
   /** Medicamentos e suplementos mencionados (JSON validado). */
   medicationsAndSupplements?: import("@/lib/evolution-artifacts").MedicationsAndSupplementsStored;
+  /**
+   * Quando true, não debita sessão automaticamente aqui — a Nova Evolução
+   * fará createPatientPurchase com consumeFirstSessionAt em seguida.
+   * Evita corrida com onEvolutionRecorded (fire-and-forget) debitando outro pacote.
+   */
+  deferAutomaticSessionConsumption?: boolean;
 }
 
 export interface SaveEvolutionResult {
@@ -753,27 +759,47 @@ export async function saveEvolution(
 
     if (appointmentMarkedCompleted && linkedAppointment) {
       scheduleGoogleCalendarPush(dbUser.id, linkedAppointment.id);
-      void runAppointmentCompletionFinanceEffects({
-        id: linkedAppointment.id,
-        patientId: patient.id,
-        professionalUserId: dbUser.id,
-        startAt: linkedAppointment.startAt,
-        timezoneAtBooking: linkedAppointment.timezoneAtBooking,
-        patientServiceSessionId: linkedAppointment.patientServiceSessionId,
-      })
-        .then(() => revalidatePath("/dashboard/finances"))
-        .catch((err) =>
-          console.error("[saveEvolution] efeitos financeiros da marcação:", err),
-        );
+      // P1: sequencial — primeiro efeitos da marcação, depois tentativa da evolução
+      // (idempotente por appointmentId / evolutionId / same-day).
+      try {
+        await runAppointmentCompletionFinanceEffects({
+          id: linkedAppointment.id,
+          patientId: patient.id,
+          professionalUserId: dbUser.id,
+          startAt: linkedAppointment.startAt,
+          timezoneAtBooking: linkedAppointment.timezoneAtBooking,
+          patientServiceSessionId: linkedAppointment.patientServiceSessionId,
+        });
+        revalidatePath("/dashboard/finances");
+      } catch (err) {
+        console.error("[saveEvolution] efeitos financeiros da marcação:", err);
+      }
+      if (!data.deferAutomaticSessionConsumption) {
+        try {
+          await onEvolutionRecorded({
+            professionalUserId: dbUser.id,
+            patientId: patient.id,
+            evolutionDate: evolution.date,
+            evolutionId: evolution.id,
+            appointmentId: appointmentIdTrimmed,
+          });
+        } catch (err) {
+          console.error("[saveEvolution] consumo de sessão (financeiro):", err);
+        }
+      }
+    } else if (!data.deferAutomaticSessionConsumption) {
+      try {
+        await onEvolutionRecorded({
+          professionalUserId: dbUser.id,
+          patientId: patient.id,
+          evolutionDate: evolution.date,
+          evolutionId: evolution.id,
+          appointmentId: appointmentIdTrimmed,
+        });
+      } catch (err) {
+        console.error("[saveEvolution] consumo de sessão (financeiro):", err);
+      }
     }
-
-    void onEvolutionRecorded({
-      professionalUserId: dbUser.id,
-      patientId: patient.id,
-      evolutionDate: evolution.date,
-      evolutionId: evolution.id,
-      appointmentId: appointmentIdTrimmed,
-    }).catch((err) => console.error("[saveEvolution] consumo de sessão (financeiro):", err));
 
     if (data.professionalActions) {
       void notifyNewProfessionalActionsFromEvolution({
@@ -799,6 +825,74 @@ export async function saveEvolution(
         error instanceof Error
           ? error.message
           : "Erro desconhecido ao salvar evolução",
+    };
+  }
+}
+
+/**
+ * Fallback quando a Nova Evolução adiou o consumo automático e a venda do plano
+ * falhou / não consumiu — tenta debitar FIFO (idempotente por evolutionId).
+ */
+export async function resumeDeferredEvolutionSessionConsumption(input: {
+  patientId: string;
+  evolutionId: string;
+  attendanceDate?: string;
+}): Promise<{ success: boolean; consumed?: boolean; error?: string }> {
+  try {
+    const dbUserId = await getAuthenticatedDbUserId();
+    if (!dbUserId) {
+      return { success: false, error: "Não autenticado." };
+    }
+
+    const patientId = input.patientId.trim();
+    const evolutionId = input.evolutionId.trim();
+    if (!patientId || !evolutionId) {
+      return { success: false, error: "Dados incompletos." };
+    }
+
+    const evolution = await prisma.evolution.findFirst({
+      where: {
+        id: evolutionId,
+        patientId,
+        patient: { userId: dbUserId },
+      },
+      select: { id: true, date: true, appointmentId: true },
+    });
+    if (!evolution) {
+      return { success: false, error: "Evolução não encontrada." };
+    }
+
+    const parseAttendanceDate = (raw?: string): Date | null => {
+      if (!raw?.trim()) return null;
+      const br = raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (br) {
+        const d = new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1]), 12, 0, 0, 0);
+        return Number.isNaN(d.getTime()) ? null : d;
+      }
+      const iso = raw.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      if (iso) {
+        const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), 12, 0, 0, 0);
+        return Number.isNaN(d.getTime()) ? null : d;
+      }
+      return null;
+    };
+
+    const result = await onEvolutionRecorded({
+      professionalUserId: dbUserId,
+      patientId,
+      evolutionDate: parseAttendanceDate(input.attendanceDate) ?? evolution.date,
+      evolutionId: evolution.id,
+      appointmentId: evolution.appointmentId,
+    });
+
+    revalidatePath("/dashboard/finances");
+    revalidatePath(`/dashboard/patients/${patientId}`);
+    return { success: true, consumed: result.consumed };
+  } catch (error) {
+    console.error("[resumeDeferredEvolutionSessionConsumption]", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao retomar consumo de sessão.",
     };
   }
 }

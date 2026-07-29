@@ -17,7 +17,9 @@ import {
 import {
   scheduleEvolutionJobProcessing,
 } from "@/lib/evolution-job-worker";
-import { detectEvolutionServiceSuggestion } from "@/lib/evolution-service-suggestion";
+import {
+  buildEnrichedFinancialServiceSuggestion,
+} from "@/lib/evolution-commercial-plan";
 import {
   downloadDirectUpload,
   inferMimeFromStoragePath,
@@ -176,7 +178,7 @@ export async function processEvolutionFormData(
       kind: "revision",
       body: {
         ...result,
-        financialServiceSuggestion: detectEvolutionServiceSuggestion(
+        financialServiceSuggestion: buildEnrichedFinancialServiceSuggestion(
           [
             result.technicalTranscription,
             result.transcricao_corrigida,
@@ -186,6 +188,7 @@ export async function processEvolutionFormData(
             .filter((value): value is string => typeof value === "string")
             .join("\n"),
           services,
+          result.commercialCarePlan,
         ),
       } as unknown as Record<string, unknown>,
     };

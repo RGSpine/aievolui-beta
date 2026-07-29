@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { registerAppointmentCashIncome } from "@/lib/finance/appointment-income";
 import { linkFirstPendingSessionFromPurchaseToAppointment } from "@/lib/appointment-package-link";
 import { createPatientPurchase } from "@/app/actions/clinic-finances";
+import { assertPatientAccessible } from "@/lib/intra-user/patient-access";
 
 const registerAgendaFinanceSchema = z.object({
   appointmentId: z.string().min(1),
@@ -78,6 +79,18 @@ export async function registerAgendaAppointmentFinanceForUser(
       return {
         success: false,
         error: "Sessões de pacote usam o financeiro da venda do pacote, não entrada avulsa.",
+      };
+    }
+
+    if (!appt.patientId) {
+      return { success: false, error: "Marcação sem paciente vinculado." };
+    }
+    // Escopo MEMBER: não registrar receita em paciente fora do owner/shared.
+    const patientAccess = await assertPatientAccessible(appt.patientId);
+    if (!patientAccess.ok) {
+      return {
+        success: false,
+        error: patientAccess.error ?? "Paciente não encontrado ou sem permissão.",
       };
     }
 

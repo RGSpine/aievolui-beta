@@ -24,6 +24,8 @@ import {
   getPlanLimits,
 } from "@/lib/plan-limits";
 import { OFFICE_FINANCE_PLAN_ERROR } from "@/lib/office-finance-access";
+import { canAccessFinanceAdminAreas } from "@/lib/finance/finance-rbac";
+import { getIntraUserContext } from "@/lib/intra-user/context";
 import { logger } from "@/lib/logger";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { runFinanceAgentRequest } from "@/lib/finance/run-finance-agent-request";
@@ -84,6 +86,13 @@ export async function POST(request: NextRequest) {
         { status: 403 },
       );
     }
+
+    const allowPeriodReport = await canAccessFinanceAdminAreas();
+    const intraCtx = await getIntraUserContext();
+    const patientScope = {
+      isClinica: intraCtx?.isClinica ?? false,
+      activeIntraUser: intraCtx?.activeIntraUser ?? null,
+    };
 
     const effectivePlan = effectivePlanForFeatures(dbUser.plan, dbUser.isInfluencer);
     const planAllowsAttachments = effectivePlan !== "BASICO";
@@ -196,6 +205,8 @@ export async function POST(request: NextRequest) {
             audioMimeForModel: audio!.mimeType,
             audioDurationSec: audioDurationSec ?? null,
             images: imagePayloads,
+            allowPeriodReport,
+            patientScope,
           },
         },
         select: { id: true, status: true, createdAt: true },
@@ -236,6 +247,8 @@ export async function POST(request: NextRequest) {
         base64: p.base64,
         fileName: p.fileName,
       })),
+      allowPeriodReport,
+      patientScope,
     });
 
     if (!runResult.ok) {
