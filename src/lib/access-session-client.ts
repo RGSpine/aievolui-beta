@@ -1,6 +1,6 @@
 import { getOrCreateDeviceId } from "@/lib/device-id-client";
 
-const ACCESS_SESSION_FETCH_MS = 8_000;
+const ACCESS_SESSION_FETCH_MS = 30_000;
 
 function fetchWithTimeout(
   input: RequestInfo | URL,

@@ -326,6 +326,7 @@ export default function AgendaPage() {
         canUseAgendaFinanceProjection={canUseAgendaFinanceProjection}
         financeProjection={financeProjection}
         financeLoading={loading}
+        weekStartIso={weekStart.toISODate()}
       >
       <AgendaCalendarProvider
         appointments={appointments}

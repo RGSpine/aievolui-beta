@@ -144,14 +144,64 @@ export function sanitizeTechnicalNarrative(
   return out.trim();
 }
 
+/**
+ * Remove menções de preço, pagamento e valores monetários do corpo clínico.
+ * Sessões/plano de tratamento podem permanecer; dinheiro só vai para Serviços/Fiscal.
+ * Cirúrgico: não apaga a frase clínica inteira só porque o final cita pagamento.
+ */
+export function stripFinancialMentionsFromClinicalText(raw: string): string {
+  if (!raw?.trim()) return raw;
+
+  let out = raw;
+
+  // Cláusulas de pagamento no meio/fim da frase clínica.
+  out = out.replace(
+    /,?\s*(?:com\s+)?(?:a\s+)?(?:o\s+)?valor\s+(?:ja\s+|já\s+)?pago\.?/gi,
+    "",
+  );
+  out = out.replace(
+    /,?\s*(?:e\s+)?(?:o\s+)?pagamento\s+(?:foi\s+)?(?:realizado|efetuado|confirmado)\.?/gi,
+    "",
+  );
+  out = out.replace(/,?\s*pago\s+via\s+\w+\.?/gi, "");
+  out = out.replace(/,?\s*via\s+(?:pix|cartao|cartão|ted|boleto)\b\.?/gi, "");
+
+  // Frases cujo conteúdo é só financeiro (ex.: "Valor pago via Pix.").
+  out = out.replace(
+    /(?:^|\n)\s*(?:valor\s+pago|pagamento\s+(?:realizado|efetuado|confirmado))[^.!?\n]*[.!]?\s*/gi,
+    "\n",
+  );
+
+  // Montantes e rótulos monetários (mantém EVA 2/10 etc.).
+  out = out.replace(/\bR\$\s*[\d.,]+(?:\s*(?:reais?))?/gi, "");
+  out = out.replace(
+    /\b(?:no\s+)?valor\s+(?:de\s+)?(?:R\$\s*)?[\d.,]+(?:\s*(?:reais?))?/gi,
+    "",
+  );
+  out = out.replace(
+    /\b(?:preco|preço|custo|tarifa)\s+(?:de\s+)?(?:R\$\s*)?[\d.,]+/gi,
+    "",
+  );
+
+  out = out.replace(/\s+(?:e|com)\s*([.!?])/gi, "$1");
+  out = out.replace(/\s{2,}/g, " ");
+  out = out.replace(/\s+([,.;])/g, "$1");
+  out = out.replace(/([,;]){2,}/g, "$1");
+  out = out.replace(/\n{3,}/g, "\n\n");
+
+  return out.trim();
+}
+
 /** Garante que technicalTranscription e transcricao_corrigida ficam alinhados após sanitização. */
 export function postProcessEvolutionTranscriptionFields<T extends EvolutionExtractedFields>(
   data: T,
 ): T {
-  const cleaned = sanitizeTechnicalNarrative(
-    data.technicalTranscription || data.transcricao_corrigida,
-    data.nome,
-    data.idade,
+  const cleaned = stripFinancialMentionsFromClinicalText(
+    sanitizeTechnicalNarrative(
+      data.technicalTranscription || data.transcricao_corrigida,
+      data.nome,
+      data.idade,
+    ),
   );
   if (!cleaned) return data;
   return {

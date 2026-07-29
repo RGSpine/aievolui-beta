@@ -65,6 +65,8 @@ type ShellProps = {
   canUseAgendaFinanceProjection: boolean | null;
   financeProjection: AgendaFinanceProjection;
   financeLoading: boolean;
+  /** yyyy-MM-dd — deep-link Agenda → financeiro da semana */
+  weekStartIso?: string | null;
 };
 
 function ToolButton({
@@ -118,6 +120,7 @@ export function AgendaToolsShell({
   canUseAgendaFinanceProjection,
   financeProjection,
   financeLoading,
+  weekStartIso = null,
 }: ShellProps) {
   const [openToolId, setOpenToolId] = useState<ToolId | null>(null);
 
@@ -216,7 +219,13 @@ export function AgendaToolsShell({
             <Loader2 className="h-5 w-5 animate-spin" />
           </div>
         ) : canUseAgendaFinanceProjection ? (
-          <AgendaFinanceProjectionSummary projection={financeProjection} compact embedded hideHeader />
+          <AgendaFinanceProjectionSummary
+            projection={financeProjection}
+            weekStartIso={weekStartIso}
+            compact
+            embedded
+            hideHeader
+          />
         ) : (
           <p className="text-sm text-muted-foreground">
             Disponível nos planos Profissional e Premium.{" "}

@@ -751,6 +751,23 @@ model EvolutionAudioDailyRun {
   @@map("EvolutionAudioDailyRun")
 }
 
+/** Histórico da suite diária — Consultório Financeiro (QA caixa + smoke staging). */
+model FinanceDailyRun {
+  id         String    @id @default(cuid())
+  startedAt  DateTime  @default(now()) @map("started_at")
+  finishedAt DateTime? @map("finished_at")
+  passed     Boolean   @default(false)
+  skipped    Boolean   @default(false)
+  skipReason String?   @map("skip_reason") @db.Text
+  source     String    @default("cron")
+  results    Json      @default("[]")
+  envReport  Json?     @map("env_report")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([startedAt(sort: Desc)])
+  @@map("FinanceDailyRun")
+}
+
 /**
  * Job assíncrono quando o áudio de extração financeira excede o limiar (vide `shouldUseAsyncAudioMode`).
  */
@@ -1077,6 +1094,12 @@ model FinancialTransaction {
   fiscalExportStatus      FiscalExportStatus         @default(NOT_APPLICABLE) @map("fiscal_export_status")
   fiscalExportedAt        DateTime?                  @map("fiscal_exported_at") @db.Timestamptz(6)
   fiscalExportContentHash String?                    @map("fiscal_export_content_hash") @db.VarChar(64)
+  /**
+   * Estorno controlado (ADMIN). Lançamentos estornados saem do relatório/extrato
+   * e liberam o índice único parcial INCOME+purchase_id.
+   */
+  voidedAt                DateTime?                  @map("voided_at") @db.Timestamptz(6)
+  voidReason              String?                    @map("void_reason") @db.Text
 
   professional          User                    @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
   patient               Patient?                @relation(fields: [patientId], references: [id], onDelete: SetNull)

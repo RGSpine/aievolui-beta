@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, TrendingDown, TrendingUp } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight, Loader2, TrendingDown, TrendingUp, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +13,10 @@ import { cn } from "@/lib/utils";
 import {
   getFinancePeriodReport,
   listFinancialTransactions,
+  listPendingPaymentPurchases,
   summarizeFinancialPeriod,
+  voidFinancialTransaction,
+  updateFinancialTransactionMeta,
 } from "@/app/actions/clinic-finances";
 import type { FinancePeriodReport as ReportData } from "@/app/actions/clinic-finances";
 import { FINANCE_PERIOD_PRESETS, type FinancePeriodPreset } from "@/lib/finance/period";
@@ -42,6 +46,18 @@ type TxRow = {
   occurredAt: Date;
   method: FinancialTransactionMethod;
   description: string | null;
+  category: string | null;
+  canVoid: boolean;
+};
+
+type PendingRow = {
+  purchaseId: string;
+  patientId: string;
+  patientName: string;
+  serviceName: string;
+  agreedPriceCents: number;
+  purchasedAt: Date;
+  collectHref: string;
 };
 
 type SimpleSummary = {
@@ -72,24 +88,42 @@ function DeltaBadge({ pct }: { pct: number | null }) {
 export function FinanceAnalyzePanel({
   reloadKey = 0,
   onPeriodBoundsChange,
+  initialPreset,
+  initialAnchorIso,
+  initialFrom,
+  initialTo,
+  highlightPending = false,
 }: {
   reloadKey?: number;
   onPeriodBoundsChange?: (start: Date, endInclusive: Date) => void;
+  initialPreset?: FinancePeriodPreset | null;
+  initialAnchorIso?: string | null;
+  initialFrom?: string | null;
+  initialTo?: string | null;
+  highlightPending?: boolean;
 }) {
-  const [viewMode, setViewMode] = useState<"preset" | "custom">("preset");
-  const [preset, setPreset] = useState<FinancePeriodPreset>("MONTH");
+  const [viewMode, setViewMode] = useState<"preset" | "custom">(
+    initialFrom && initialTo ? "custom" : "preset",
+  );
+  const [preset, setPreset] = useState<FinancePeriodPreset>(initialPreset ?? "MONTH");
   const [offset, setOffset] = useState(0);
+  const [anchorIso] = useState<string | null>(initialAnchorIso ?? null);
   const [customStartStr, setCustomStartStr] = useState(() => {
+    if (initialFrom) return initialFrom;
     const d = new Date();
     return toDateInputLocal(new Date(d.getFullYear(), d.getMonth(), 1));
   });
-  const [customEndStr, setCustomEndStr] = useState(() => toDateInputLocal(new Date()));
+  const [customEndStr, setCustomEndStr] = useState(() =>
+    initialTo ? initialTo : toDateInputLocal(new Date()),
+  );
 
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<ReportData | null>(null);
   const [simpleSummary, setSimpleSummary] = useState<SimpleSummary | null>(null);
   const [txRows, setTxRows] = useState<TxRow[]>([]);
+  const [pendingRows, setPendingRows] = useState<PendingRow[]>([]);
   const [periodLabel, setPeriodLabel] = useState("—");
+  const [voidingId, setVoidingId] = useState<string | null>(null);
 
   const notifyBounds = useCallback(
     (start: Date, endInclusive: Date) => {
@@ -101,7 +135,11 @@ export function FinanceAnalyzePanel({
   const loadPreset = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await getFinancePeriodReport({ preset, offset });
+      const res = await getFinancePeriodReport({
+        preset,
+        offset,
+        ...(anchorIso && offset === 0 ? { anchorIso } : {}),
+      });
       if (!res.success || !res.data) {
         toast.error(res.success ? "Relatório indisponível." : res.error);
         return;
@@ -114,14 +152,20 @@ export function FinanceAnalyzePanel({
       const endInclusive = inclusiveEndFromExclusiveUtc(res.data.endIso);
       notifyBounds(start, endInclusive);
 
-      const list = await listFinancialTransactions({ start, end: endInclusive });
+      const [list, pending] = await Promise.all([
+        listFinancialTransactions({ start, end: endInclusive }),
+        listPendingPaymentPurchases({ limit: 12 }),
+      ]);
       if (list.success && list.data) {
         setTxRows(list.data);
+      }
+      if (pending.success && pending.data) {
+        setPendingRows(pending.data);
       }
     } finally {
       setLoading(false);
     }
-  }, [notifyBounds, offset, preset]);
+  }, [anchorIso, notifyBounds, offset, preset]);
 
   const loadCustom = useCallback(async () => {
     const start = new Date(customStartStr + "T00:00:00");
@@ -133,9 +177,10 @@ export function FinanceAnalyzePanel({
     setLoading(true);
     try {
       setReport(null);
-      const [sum, list] = await Promise.all([
+      const [sum, list, pending] = await Promise.all([
         summarizeFinancialPeriod({ start, end }),
         listFinancialTransactions({ start, end }),
+        listPendingPaymentPurchases({ limit: 12 }),
       ]);
       if (!sum.success || !sum.data) {
         toast.error(sum.success ? "Resumo indisponível." : sum.error);
@@ -148,6 +193,9 @@ export function FinanceAnalyzePanel({
       } else {
         setTxRows(list.data);
       }
+      if (pending.success && pending.data) {
+        setPendingRows(pending.data);
+      }
       const label = `${start.toLocaleDateString("pt-BR")} – ${end.toLocaleDateString("pt-BR")}`;
       setPeriodLabel(label);
       notifyBounds(start, end);
@@ -159,8 +207,48 @@ export function FinanceAnalyzePanel({
   useEffect(() => {
     if (viewMode === "preset") {
       void loadPreset();
+    } else if (initialFrom && initialTo) {
+      void loadCustom();
     }
-  }, [loadPreset, reloadKey, viewMode]);
+  }, [loadPreset, loadCustom, reloadKey, viewMode, initialFrom, initialTo]);
+
+  async function handleVoid(id: string) {
+    const reason = window.prompt("Motivo do estorno (obrigatório):");
+    if (!reason || reason.trim().length < 3) {
+      toast.error("Informe um motivo com pelo menos 3 caracteres.");
+      return;
+    }
+    if (!window.confirm("Estornar este lançamento? Ele sai do relatório e do extrato.")) return;
+    setVoidingId(id);
+    try {
+      const res = await voidFinancialTransaction({ transactionId: id, reason: reason.trim() });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Lançamento estornado.");
+      if (viewMode === "preset") await loadPreset();
+      else await loadCustom();
+    } finally {
+      setVoidingId(null);
+    }
+  }
+
+  async function handleQuickEditDescription(id: string, current: string | null) {
+    const next = window.prompt("Nova descrição:", current ?? "");
+    if (next === null) return;
+    const res = await updateFinancialTransactionMeta({
+      transactionId: id,
+      description: next.trim(),
+    });
+    if (!res.success) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Descrição atualizada.");
+    if (viewMode === "preset") await loadPreset();
+    else await loadCustom();
+  }
 
   const totals = report?.totals;
   const maxBar = report
@@ -179,6 +267,46 @@ export function FinanceAnalyzePanel({
 
   return (
     <div className="space-y-6">
+      {(highlightPending || pendingRows.length > 0) && (
+        <Card
+          className={cn(
+            "border-warning/40 bg-warning/10 shadow-sm dark:border-warning/30 dark:bg-warning/15",
+            highlightPending && "ring-2 ring-warning/40",
+          )}
+        >
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Pagamentos pendentes</CardTitle>
+            <CardDescription>
+              Vendas sem entrada no caixa. Cobrar reabre o fluxo na ficha / registrar.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {pendingRows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nenhuma compra pendente.</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {pendingRows.map((p) => (
+                  <li
+                    key={p.purchaseId}
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2"
+                  >
+                    <span className="font-medium">{p.patientName}</span>
+                    <span className="text-muted-foreground">{p.serviceName}</span>
+                    <span className="font-medium">{formatBrlFromCents(p.agreedPriceCents)}</span>
+                    <Link
+                      href={p.collectHref}
+                      className="ml-auto text-xs font-medium text-primary underline-offset-2 hover:underline"
+                    >
+                      Registrar pagamento
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
         <CardHeader>
           <CardTitle>Resumo financeiro</CardTitle>
@@ -433,7 +561,40 @@ export function FinanceAnalyzePanel({
                       {new Date(t.occurredAt).toLocaleDateString("pt-BR")}
                     </span>
                     {t.description && (
-                      <span className="w-full text-muted-foreground">{t.description}</span>
+                      <button
+                        type="button"
+                        className="w-full text-left text-muted-foreground hover:underline"
+                        onClick={() => void handleQuickEditDescription(t.id, t.description)}
+                        title="Editar descrição"
+                      >
+                        {t.description}
+                      </button>
+                    )}
+                    {!t.description && (
+                      <button
+                        type="button"
+                        className="text-xs text-muted-foreground hover:underline"
+                        onClick={() => void handleQuickEditDescription(t.id, null)}
+                      >
+                        + descrição
+                      </button>
+                    )}
+                    {t.canVoid && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="ml-auto h-7 gap-1 px-2 text-destructive"
+                        disabled={voidingId === t.id}
+                        onClick={() => void handleVoid(t.id)}
+                      >
+                        {voidingId === t.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Undo2 className="h-3 w-3" />
+                        )}
+                        Estornar
+                      </Button>
                     )}
                   </li>
                 ))}

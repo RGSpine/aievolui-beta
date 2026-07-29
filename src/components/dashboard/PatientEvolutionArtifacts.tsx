@@ -23,6 +23,10 @@ import type {
   PatientHandoutStored,
   ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
+import {
+  formatProfessionalActionTypeLabel,
+  professionalActionPriorityDisplay,
+} from "@/lib/evolution-artifacts";
 
 function buildPatientHandoutText(
   patientName: string,
@@ -226,16 +230,25 @@ export function PatientEvolutionArtifacts({
                     >
                       {item.label}
                     </span>
-                    {item.priority && (
-                      <Badge variant="secondary" className="text-[10px]">
-                        {item.priority}
-                      </Badge>
-                    )}
-                    {item.type && (
-                      <span className="text-[10px] uppercase text-muted-foreground">
-                        {item.type}
-                      </span>
-                    )}
+                    {(() => {
+                      const priorityUi = professionalActionPriorityDisplay(item.priority);
+                      if (!priorityUi) return null;
+                      return (
+                        <Badge
+                          variant="outline"
+                          className={cn("text-[10px] font-medium capitalize", priorityUi.className)}
+                        >
+                          {priorityUi.label}
+                        </Badge>
+                      );
+                    })()}
+                    {(() => {
+                      const typeLabel = formatProfessionalActionTypeLabel(item.type);
+                      if (!typeLabel) return null;
+                      return (
+                        <span className="text-[10px] text-muted-foreground">{typeLabel}</span>
+                      );
+                    })()}
                   </div>
                   {item.rationale && (
                     <p className="text-xs text-muted-foreground">

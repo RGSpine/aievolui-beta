@@ -71,6 +71,18 @@ export type MedicationsAndSupplementsStored = z.infer<
   typeof medicationsAndSupplementsStoredSchema
 >;
 
+/** Plano/pacote comercial mencionado (venda ou sessão de plano) — não é action item clínico. */
+export const commercialCarePlanLlmSchema = z
+  .object({
+    contracted: z.boolean().optional(),
+    purchaseType: z.enum(["SINGLE", "PACKAGE"]).optional(),
+    sessionCount: z.coerce.number().int().min(1).max(200).optional(),
+    serviceNameHint: z.string().max(200).optional(),
+    thisVisitIsPlanSession: z.boolean().optional(),
+    evidence: z.string().max(500).optional(),
+  })
+  .optional();
+
 /** Campos opcionais devolvidos pela LLM no mesmo JSON da evolução. */
 export const llmEvolutionArtifactsSchema = z.object({
   hasProfessionalActions: z.boolean().optional(),
@@ -81,6 +93,7 @@ export const llmEvolutionArtifactsSchema = z.object({
   patientHandoutSummary: z.string().optional(),
   medicationsAndSupplements: z.array(medicationSupplementItemSchema).optional(),
   medicationsAndSupplementsSummary: z.string().optional(),
+  commercialCarePlan: commercialCarePlanLlmSchema,
 });
 
 export type LlmEvolutionArtifacts = z.infer<typeof llmEvolutionArtifactsSchema>;
@@ -125,6 +138,7 @@ export function parseAndSanitizeEvolutionArtifacts(
   professionalActions: ProfessionalActionsStored | undefined;
   patientHandout: PatientHandoutStored | undefined;
   medicationsAndSupplements: MedicationsAndSupplementsStored | undefined;
+  commercialCarePlan: z.infer<typeof commercialCarePlanLlmSchema>;
 } {
   const parsed = llmEvolutionArtifactsSchema.safeParse(raw);
   if (!parsed.success) {
@@ -132,6 +146,7 @@ export function parseAndSanitizeEvolutionArtifacts(
       professionalActions: undefined,
       patientHandout: undefined,
       medicationsAndSupplements: undefined,
+      commercialCarePlan: undefined,
     };
   }
 
@@ -199,7 +214,27 @@ export function parseAndSanitizeEvolutionArtifacts(
     }
   }
 
-  return { professionalActions, patientHandout, medicationsAndSupplements };
+  const commercialCarePlan = d.commercialCarePlan
+    ? {
+        contracted: d.commercialCarePlan.contracted,
+        purchaseType: d.commercialCarePlan.purchaseType,
+        sessionCount: d.commercialCarePlan.sessionCount,
+        serviceNameHint: d.commercialCarePlan.serviceNameHint
+          ? sanitizeText(d.commercialCarePlan.serviceNameHint).slice(0, 200)
+          : undefined,
+        thisVisitIsPlanSession: d.commercialCarePlan.thisVisitIsPlanSession,
+        evidence: d.commercialCarePlan.evidence
+          ? sanitizeText(d.commercialCarePlan.evidence).slice(0, 500)
+          : undefined,
+      }
+    : undefined;
+
+  return {
+    professionalActions,
+    patientHandout,
+    medicationsAndSupplements,
+    commercialCarePlan,
+  };
 }
 
 /** Garante shape mínimo para UI de revisão (evita crash se a IA devolver JSON parcial). */
@@ -276,6 +311,65 @@ export function countProfessionalActionItems(stored: unknown): number {
   const parsed = professionalActionsStoredSchema.safeParse(stored);
   if (!parsed.success) return 0;
   return parsed.data.items.filter((i) => i.completed !== true).length;
+}
+
+/** Rótulos amigáveis para `type` dos pontos de ação (nunca exibir snake_case cru). */
+export const PROFESSIONAL_ACTION_TYPE_LABELS: Record<string, string> = {
+  schedule_exam: "Agendar exame",
+  message: "Mensagem / contato",
+  spreadsheet: "Planilha / registro",
+  referral: "Encaminhamento",
+  nutrition_plan: "Plano alimentar",
+  custom: "Outro",
+};
+
+export function formatProfessionalActionTypeLabel(
+  type: string | undefined | null,
+): string | null {
+  if (!type?.trim()) return null;
+  const key = type.trim().toLowerCase();
+  return PROFESSIONAL_ACTION_TYPE_LABELS[key] ?? null;
+}
+
+export type ProfessionalActionPriority = "low" | "medium" | "high";
+
+export function normalizeProfessionalActionPriority(
+  priority: string | undefined | null,
+): ProfessionalActionPriority | null {
+  if (!priority) return null;
+  const key = priority.trim().toLowerCase();
+  if (key === "low" || key === "medium" || key === "high") return key;
+  return null;
+}
+
+/** Prioridade na UI: low = sem pressa (verde), medium = rápida (amarelo), high = urgente (vermelho). */
+export function professionalActionPriorityDisplay(
+  priority: string | undefined | null,
+): { key: ProfessionalActionPriority; label: string; className: string } | null {
+  const key = normalizeProfessionalActionPriority(priority);
+  if (!key) return null;
+  if (key === "low") {
+    return {
+      key,
+      label: "sem pressa",
+      className:
+        "border-success/40 bg-success/15 text-success dark:border-success/50 dark:bg-success/20 dark:text-success",
+    };
+  }
+  if (key === "medium") {
+    return {
+      key,
+      label: "rápida",
+      className:
+        "border-warning/40 bg-warning/15 text-warning dark:border-warning/50 dark:bg-warning/20 dark:text-warning",
+    };
+  }
+  return {
+    key,
+    label: "urgente",
+    className:
+      "border-destructive/40 bg-destructive/15 text-destructive dark:border-destructive/50 dark:bg-destructive/20 dark:text-destructive",
+  };
 }
 
 export function professionalActionsHasContent(

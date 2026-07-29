@@ -32,6 +32,8 @@ import {
   type FinanceTabId,
 } from "@/components/dashboard/finances/finance-tab-types";
 import { toDateInputLocal } from "@/components/dashboard/finances/finance-period-bounds";
+import { parseFinanceDeepLink } from "@/lib/finance/finance-deep-link";
+import type { FinancePeriodPreset } from "@/lib/finance/period";
 
 /** Abas liberadas para MEMBER (clínica): só visualizar catálogo e registrar entradas. */
 const MEMBER_FINANCE_TABS: readonly FinanceTabId[] = ["catalogo", "registrar"];
@@ -97,6 +99,11 @@ export default function FinancesPage() {
     setActiveTab(tab);
   }
   const [periodBounds, setPeriodBounds] = useState(initialPeriodBounds);
+  const [deepLink, setDeepLink] = useState(() =>
+    typeof window !== "undefined"
+      ? parseFinanceDeepLink(window.location.search)
+      : parseFinanceDeepLink(""),
+  );
   const [intakeIntent, setIntakeIntent] = useState<OfficeFinanceExtractTarget>("auto");
 
   const [loadingPatients, setLoadingPatients] = useState(true);
@@ -247,7 +254,9 @@ export default function FinancesPage() {
       }
       setFinanceAccessError(null);
       setFinanceRole(r.data.role);
-      const requestedTab = new URLSearchParams(window.location.search).get("tab");
+      const deep = parseFinanceDeepLink(window.location.search);
+      setDeepLink(deep);
+      const requestedTab = deep.tab;
       const validRequestedTab = FINANCE_TABS.some((tab) => tab.id === requestedTab)
         ? (requestedTab as FinanceTabId)
         : null;
@@ -259,8 +268,19 @@ export default function FinancesPage() {
           ? validRequestedTab
           : r.data.role === "MEMBER"
             ? "registrar"
-            : "analisar",
+            : deep.action === "pending"
+              ? "analisar"
+              : "analisar",
       );
+      if (deep.patientId) {
+        setPurchasePatientId(deep.patientId);
+        setTxPatientId(deep.patientId);
+      }
+      if (deep.action === "collect" && deep.purchaseId) {
+        toast.info("Abra a ficha do paciente ou use «Registrar pagamento» na venda pendente.", {
+          duration: 8000,
+        });
+      }
     });
   }, [planAllowed]);
 
@@ -270,6 +290,12 @@ export default function FinancesPage() {
       setActiveTab("registrar");
     }
   }, [financeRole, activeTab]);
+
+  useEffect(() => {
+    if (financeRole !== "MEMBER") return;
+    setTxKind("INCOME");
+    setIntakeIntent("standalone");
+  }, [financeRole]);
 
   const activeServices = services.filter((s) => s.active);
 
@@ -335,6 +361,12 @@ export default function FinancesPage() {
     goToTab("registrar");
 
     if (m.recordType === "patient_sale") {
+      if (isFinanceMember) {
+        toast.info("Venda identificada — peça a um administrador para registrá-la.", {
+          duration: 7000,
+        });
+        return;
+      }
       const pid = env.resolvedPatientId ?? patientIdFallback;
       if (pid) setPurchasePatientId(pid);
       const sid = env.resolvedProfessionalServiceId;
@@ -369,7 +401,15 @@ export default function FinancesPage() {
       if (cents !== null && cents > 0) {
         setTxAmountRaw((cents / 100).toFixed(2).replace(".", ","));
       }
-      if (m.transactionKindGuess === "EXPENSE") {
+      if (isFinanceMember) {
+        if (m.transactionKindGuess === "EXPENSE") {
+          toast.info("Despesa identificada — peça a um administrador para registrá-la.", {
+            duration: 7000,
+          });
+          return;
+        }
+        setTxKind("INCOME");
+      } else if (m.transactionKindGuess === "EXPENSE") {
         setTxKind("EXPENSE");
       } else {
         setTxKind("INCOME");
@@ -379,7 +419,11 @@ export default function FinancesPage() {
       if (m.narrativeSummaryPt) {
         setTxDescription((m.narrativeSummaryPt ?? "").slice(0, 2000));
       }
-      toast.success("Lançamento avulso sugerido — confira antes de guardar.");
+      toast.success(
+        isFinanceMember
+          ? "Entrada sugerida — confira paciente e valor antes de guardar."
+          : "Lançamento avulso sugerido — confira antes de guardar.",
+      );
     } else if (m.recordType === "unclear") {
       toast.info(
         "A IA não teve informação suficiente. Grave com mais contexto ou anexe foto/PDF do comprovante.",
@@ -703,6 +747,11 @@ export default function FinancesPage() {
           <FinanceAnalyzePanel
             reloadKey={reportReloadKey}
             onPeriodBoundsChange={(start, end) => setPeriodBounds({ start, end })}
+            initialPreset={(deepLink.preset as FinancePeriodPreset | null) ?? null}
+            initialAnchorIso={deepLink.anchorIso}
+            initialFrom={deepLink.from}
+            initialTo={deepLink.to}
+            highlightPending={deepLink.action === "pending"}
           />
         )}
 
@@ -751,6 +800,7 @@ export default function FinancesPage() {
           <FinanceRegisterPanel
             busy={busy}
             financePlan={financePlan}
+            financeRole={financeRole ?? "ADMIN"}
             intakeIntent={intakeIntent}
             onIntakeIntentChange={setIntakeIntent}
             patients={patients}

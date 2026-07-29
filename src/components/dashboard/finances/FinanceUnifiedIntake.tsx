@@ -9,10 +9,14 @@ import { PremiumFeatureTeaserCard } from "@/components/premium/PremiumFeatureTea
 import { financeOutlineBtnClass } from "./finance-outline-btn";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 
-const INTENT_OPTIONS: Array<{ value: OfficeFinanceExtractTarget; label: string }> = [
+const ADMIN_INTENT_OPTIONS: Array<{ value: OfficeFinanceExtractTarget; label: string }> = [
   { value: "auto", label: "Deixar a IA decidir" },
   { value: "purchase", label: "Venda ao paciente (consulta ou pacote)" },
   { value: "standalone", label: "Receita ou despesa avulsa" },
+];
+
+const MEMBER_INTENT_OPTIONS: Array<{ value: OfficeFinanceExtractTarget; label: string }> = [
+  { value: "standalone", label: "Entrada (receita) de paciente" },
 ];
 
 export function FinanceUnifiedIntake({
@@ -24,6 +28,7 @@ export function FinanceUnifiedIntake({
   disabled,
   patients,
   services,
+  financeRole = "ADMIN",
   onEnvelope,
   onAgentChanged,
   onPatientCreated,
@@ -36,17 +41,26 @@ export function FinanceUnifiedIntake({
   disabled?: boolean;
   patients: Array<{ id: string; name: string }>;
   services: Array<{ id: string; name: string; defaultPriceCents: number; active: boolean }>;
+  financeRole?: "ADMIN" | "MEMBER";
   onEnvelope: (env: OfficeFinanceExtractionEnvelope) => void;
   onAgentChanged: () => void;
   onPatientCreated: () => void;
 }) {
+  const isMember = financeRole === "MEMBER";
+  const intentOptions = isMember ? MEMBER_INTENT_OPTIONS : ADMIN_INTENT_OPTIONS;
+
   return (
     <Card className="border-clinical/30 bg-gradient-to-b from-clinical/10 to-card shadow-sm dark:border-clinical/30 dark:from-clinical/15 dark:to-card">
       <CardHeader>
-        <CardTitle>Registrar com áudio, texto ou comprovante</CardTitle>
+        <CardTitle>
+          {isMember
+            ? "Registrar entrada com áudio, texto ou comprovante"
+            : "Registrar com áudio, texto ou comprovante"}
+        </CardTitle>
         <CardDescription>
-          Um único ponto de entrada: descreva a venda ou despesa e a IA preenche o formulário abaixo
-          para revisão. Com o assistente Profissional+, pode confirmar e gravar directamente.
+          {isMember
+            ? "Descreva a receita do paciente; a IA preenche o formulário para revisão. Vendas e despesas ficam com o administrador."
+            : "Um único ponto de entrada: descreva a venda ou despesa e a IA preenche o formulário abaixo para revisão. Com o assistente Profissional+, pode confirmar e gravar directamente."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -55,10 +69,11 @@ export function FinanceUnifiedIntake({
           <select
             id="fin-intent"
             className="mt-1 flex h-10 w-full max-w-md rounded-md border border-border bg-white px-3 text-sm shadow-sm dark:border-border dark:bg-card"
-            value={intent}
+            value={isMember ? "standalone" : intent}
             onChange={(e) => onIntentChange(e.target.value as OfficeFinanceExtractTarget)}
+            disabled={isMember}
           >
-            {INTENT_OPTIONS.map((o) => (
+            {intentOptions.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
@@ -73,6 +88,7 @@ export function FinanceUnifiedIntake({
               services={services}
               allowImageUpload={allowImageUpload}
               maxAudioMinutes={maxAudioMinutes}
+              financeRole={financeRole}
               onChanged={onAgentChanged}
               onPatientCreated={onPatientCreated}
             />
@@ -80,7 +96,7 @@ export function FinanceUnifiedIntake({
         ) : (
           <>
             <FinanceFormIntakeToolbar
-              target={intent}
+              target={isMember ? "standalone" : intent}
               allowImageUpload={allowImageUpload}
               maxAudioMinutes={maxAudioMinutes}
               disabled={disabled}

@@ -11,6 +11,8 @@ export async function register() {
       "./lib/evolution-audio-daily/scheduler"
     );
     startEvolutionAudioDailyScheduler();
+    const { startFinanceDailyScheduler } = await import("./lib/finance-daily/scheduler");
+    startFinanceDailyScheduler();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("./sentry.edge.config");

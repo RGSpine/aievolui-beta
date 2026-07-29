@@ -13,7 +13,22 @@ export type FiscalIssuerReadiness = {
   certificateValidUntil: Date | null;
   certificateDaysUntilExp: number | null;
   lastError: string | null;
+  /** Consultório com conta Notaas própria (API key colada). */
+  isByok: boolean;
 };
+
+/** Prefixo do `externalProjectId` para emitentes BYOK (sem projeto Org). */
+export const BYOK_PROJECT_ID_PREFIX = "byok_";
+
+export function isByokIssuer(
+  issuer: Pick<FiscalIssuerProfile, "externalProjectId"> | null | undefined,
+): boolean {
+  return Boolean(issuer?.externalProjectId?.startsWith(BYOK_PROJECT_ID_PREFIX));
+}
+
+export function byokExternalProjectId(userId: string): string {
+  return `${BYOK_PROJECT_ID_PREFIX}${userId}`;
+}
 
 export function listIssuerMissingSteps(
   issuer: Pick<
@@ -34,6 +49,15 @@ export function listIssuerMissingSteps(
     missing.push("Ativar emitente NFS-e no perfil");
     return missing;
   }
+
+  if (isByokIssuer(issuer)) {
+    if (!issuer.encryptedProjectApiKey) missing.push("API key da conta Notaas (BYOK)");
+    if (issuer.certificateStatus !== "ACTIVE") {
+      missing.push("Confirmar certificado A1 ativo no painel Notaas");
+    }
+    return missing;
+  }
+
   if (!issuer.razaoSocial?.trim()) missing.push("Razão social do consultório");
   if (!issuer.addressCidade?.trim() || !issuer.addressUf?.trim()) {
     missing.push("Endereço do consultório (cidade/UF)");
@@ -51,12 +75,18 @@ export function resolveIssuerReadiness(
   issuer: FiscalIssuerProfile | null,
 ): FiscalIssuerReadiness {
   const missingSteps = listIssuerMissingSteps(issuer);
-  const canEmit =
-    issuer != null &&
-    issuer.status === "CERTIFICATE_ACTIVE" &&
-    issuer.certificateStatus === "ACTIVE" &&
-    Boolean(issuer.encryptedProjectApiKey) &&
-    Boolean(issuer.externalProjectId);
+  const byok = isByokIssuer(issuer);
+
+  const canEmit = byok
+    ? issuer != null &&
+      issuer.status === "CERTIFICATE_ACTIVE" &&
+      issuer.certificateStatus === "ACTIVE" &&
+      Boolean(issuer.encryptedProjectApiKey)
+    : issuer != null &&
+      issuer.status === "CERTIFICATE_ACTIVE" &&
+      issuer.certificateStatus === "ACTIVE" &&
+      Boolean(issuer.encryptedProjectApiKey) &&
+      Boolean(issuer.externalProjectId);
 
   return {
     status: issuer?.status ?? "PENDING_SETUP",
@@ -67,7 +97,26 @@ export function resolveIssuerReadiness(
     certificateValidUntil: issuer?.certificateValidUntil ?? null,
     certificateDaysUntilExp: issuer?.certificateDaysUntilExp ?? null,
     lastError: issuer?.lastError ?? null,
+    isByok: byok,
   };
+}
+
+/** Limiares de alerta de renovação do certificado A1 (dias). */
+export const CERTIFICATE_WARN_DAYS = 30;
+export const CERTIFICATE_URGENT_DAYS = 7;
+
+export type CertificateExpiryAlertLevel = "ok" | "warn" | "urgent" | "expired" | "unknown";
+
+export function resolveCertificateExpiryAlert(
+  daysUntilExp: number | null | undefined,
+  certificateStatus: FiscalCertificateStatus | null | undefined,
+): CertificateExpiryAlertLevel {
+  if (certificateStatus === "EXPIRED") return "expired";
+  if (daysUntilExp == null) return certificateStatus === "ACTIVE" ? "unknown" : "unknown";
+  if (daysUntilExp < 0) return "expired";
+  if (daysUntilExp <= CERTIFICATE_URGENT_DAYS) return "urgent";
+  if (daysUntilExp <= CERTIFICATE_WARN_DAYS) return "warn";
+  return "ok";
 }
 
 export const ISSUER_STATUS_LABEL: Record<FiscalIssuerStatus, string> = {

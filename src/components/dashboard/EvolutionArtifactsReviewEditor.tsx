@@ -27,9 +27,9 @@ const ACTION_TYPES = [
 
 const PRIORITIES = [
   { value: "", label: "Prioridade" },
-  { value: "low", label: "Baixa" },
-  { value: "medium", label: "Média" },
-  { value: "high", label: "Alta" },
+  { value: "low", label: "Sem pressa" },
+  { value: "medium", label: "Rápida" },
+  { value: "high", label: "Urgente" },
 ] as const;
 
 function normalizeProfessionalActions(stored: ProfessionalActionsStored): ProfessionalActionsStored {

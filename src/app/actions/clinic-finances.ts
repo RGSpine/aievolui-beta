@@ -36,6 +36,13 @@ import {
 } from "@/lib/intra-user/patient-access";
 import { buildPatientScopeWhere } from "@/lib/intra-user/patient-scope";
 import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
+import {
+  createPurchaseSchema,
+  evolutionBlocksStandalonePurchase,
+  originAppointmentBlocksNewPurchase,
+  P2_GATE_MESSAGES,
+} from "@/lib/finance/purchase-schema";
+import { buildFinanceDeepLink } from "@/lib/finance/finance-deep-link";
 
 export type { FinancePeriodReport, FinancePeriodTotals } from "@/lib/finance/period-report";
 
@@ -325,72 +332,6 @@ export async function listProfessionalServices(): Promise<
   return { success: true, data: rows };
 }
 
-const createPurchaseSchema = z
-  .object({
-    patientId: z.string().min(1),
-    professionalServiceId: z.string().min(1),
-    type: z.enum(["SINGLE", "PACKAGE"]),
-    agreedPriceCents: z.coerce.number().int().min(0).max(500_000_000),
-    sessionCountTotal: z.coerce.number().int().optional(),
-    notes: z.string().max(4000).optional(),
-    registerIncomePayment: z.boolean().optional(),
-    paymentMethod: z.enum(["PIX", "CASH", "CARD", "TRANSFER", "OTHER"]).optional(),
-    paymentOccurredAt: z.coerce.date().optional(),
-    paymentDescription: z.string().max(500).optional(),
-    idempotencyKey: z.string().trim().min(8).max(200).optional(),
-    originAppointmentId: z.string().trim().min(1).optional(),
-    /**
-     * Quando a evolução afirma que esta consulta é sessão do plano,
-     * baixa a 1ª sessão pendente na data do atendimento.
-     */
-    consumeFirstSessionAt: z.coerce.date().optional(),
-    /** Liga o consumo à evolução (idempotente via SessionConsumptionEvent.evolutionId). */
-    evolutionId: z.string().trim().min(1).optional(),
-  })
-  .superRefine((data, ctx) => {
-    if (data.type === "SINGLE" && data.sessionCountTotal !== undefined && data.sessionCountTotal !== 1) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Consulta única usa 1 sessão.",
-      });
-    }
-    if (
-      data.type === "PACKAGE" &&
-      (!data.sessionCountTotal || data.sessionCountTotal < 2)
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Pacote precisa de ao menos 2 sessões.",
-      });
-    }
-    if (data.registerIncomePayment === true && data.agreedPriceCents < 1) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Informe um valor maior que zero para registrar o pagamento no caixa.",
-        path: ["agreedPriceCents"],
-      });
-    }
-    if (
-      data.consumeFirstSessionAt &&
-      data.consumeFirstSessionAt.getTime() > Date.now() + 24 * 60 * 60 * 1000
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "A data da sessão realizada não pode estar no futuro.",
-        path: ["consumeFirstSessionAt"],
-      });
-    }
-    // Baixa de 1ª sessão exige vínculo explícito (evolução ou marcação) — evita P2 bypass.
-    if (data.consumeFirstSessionAt && !data.evolutionId && !data.originAppointmentId) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message:
-          "Para baixar a 1ª sessão, informe a evolução (evolutionId) ou a marcação de origem.",
-        path: ["consumeFirstSessionAt"],
-      });
-    }
-  });
-
 async function consumeFirstPurchaseSessionInTx(
   tx: Prisma.TransactionClient,
   params: {
@@ -506,11 +447,10 @@ async function assertEvolutionAllowsStandalonePurchase(params: {
   if (!evo) {
     return { ok: false, error: "Evolução não encontrada para este paciente." };
   }
-  if (evo.appointmentId) {
+  if (evolutionBlocksStandalonePurchase(evo)) {
     return {
       ok: false,
-      error:
-        "Esta evolução veio da Agenda. O serviço, a receita e a baixa de sessão são tratados pela marcação vinculada — não é permitido criar outra venda aqui.",
+      error: P2_GATE_MESSAGES.evolutionAgendaOwned,
     };
   }
   return { ok: true };
@@ -541,8 +481,7 @@ async function assertNoAgendaOwnedVisitBlocksStandalonePurchase(params: {
   if (agendaLinkedEvo) {
     return {
       ok: false,
-      error:
-        "Há evolução de hoje vinculada à Agenda. O serviço e a receita ficam com a marcação — não crie venda paralela.",
+      error: P2_GATE_MESSAGES.dayAgendaOwned,
     };
   }
 
@@ -571,6 +510,9 @@ async function assertOriginAppointmentAllowsNewPurchase(params: {
       originatedPurchase: {
         select: { id: true, idempotencyKey: true },
       },
+      financialTransaction: {
+        select: { id: true, kind: true, voidedAt: true },
+      },
     },
   });
   if (!appt) {
@@ -580,28 +522,22 @@ async function assertOriginAppointmentAllowsNewPurchase(params: {
     };
   }
 
-  const existing = appt.originatedPurchase;
-  if (existing) {
-    // Replay da mesma operação (idempotencyKey) é permitido — createPatientPurchase resolve.
-    if (
-      params.idempotencyKey &&
-      existing.idempotencyKey &&
-      existing.idempotencyKey === params.idempotencyKey
-    ) {
-      return { ok: true };
-    }
-    return {
-      ok: false,
-      error: "Já existe uma venda vinculada a esta marcação. Não crie outra.",
-    };
-  }
-
-  if (appt.patientServiceSessionId) {
-    return {
-      ok: false,
-      error:
-        "Esta marcação já está vinculada a uma sessão de pacote. Não crie outra venda aqui.",
-    };
+  const gate = originAppointmentBlocksNewPurchase(
+    {
+      patientServiceSessionId: appt.patientServiceSessionId,
+      originatedPurchase: appt.originatedPurchase,
+      financialTransaction:
+        appt.financialTransaction && !appt.financialTransaction.voidedAt
+          ? {
+              id: appt.financialTransaction.id,
+              kind: appt.financialTransaction.kind,
+            }
+          : null,
+    },
+    params.idempotencyKey,
+  );
+  if (gate.blocked) {
+    return { ok: false, error: gate.reason ?? "Venda não permitida para esta marcação." };
   }
 
   return { ok: true };
@@ -1055,6 +991,7 @@ export async function createFinancialTransaction(
             purchaseId,
             kind: FinancialTransactionKind.INCOME,
             professionalUserId: userId,
+            voidedAt: null,
           },
           select: { id: true },
         });
@@ -1126,6 +1063,8 @@ export async function listFinancialTransactions(
       description: string | null;
       patientId: string | null;
       purchaseId: string | null;
+      category: string | null;
+      canVoid: boolean;
     }>
   >
 > {
@@ -1162,6 +1101,7 @@ export async function listFinancialTransactions(
   const where: Prisma.FinancialTransactionWhereInput = {
     professionalUserId: userId,
     occurredAt: { gte: start, lte: end },
+    voidedAt: null,
   };
 
   if (role === "MEMBER") {
@@ -1205,9 +1145,32 @@ export async function listFinancialTransactions(
       description: true,
       patientId: true,
       purchaseId: true,
+      category: true,
+      fiscalExportStatus: true,
+      fiscalDocument: { select: { status: true } },
     },
   });
-  return { success: true, data: rows };
+
+  const canVoidAsAdmin = role === "ADMIN";
+  return {
+    success: true,
+    data: rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      amountCents: r.amountCents,
+      occurredAt: r.occurredAt,
+      method: r.method,
+      description: r.description,
+      patientId: r.patientId,
+      purchaseId: r.purchaseId,
+      category: r.category,
+      canVoid:
+        canVoidAsAdmin &&
+        r.fiscalDocument?.status !== "ISSUED" &&
+        r.fiscalDocument?.status !== "QUEUED" &&
+        r.fiscalDocument?.status !== "PROCESSING",
+    })),
+  };
 }
 
 export async function summarizeFinancialPeriod(input: unknown): Promise<
@@ -1296,7 +1259,7 @@ export async function listPatientPurchases(
         orderBy: { sequence: "asc" },
       },
       transactions: {
-        where: { kind: FinancialTransactionKind.INCOME },
+        where: { kind: FinancialTransactionKind.INCOME, voidedAt: null },
         select: { id: true },
         take: 1,
       },
@@ -1554,4 +1517,231 @@ export async function consumeServiceSessionManual(
   }
   revalidatePath("/dashboard/finances");
   return { success: true };
+}
+
+// ============================================================
+// Estorno / edição controlada + pagamentos pendentes
+// ============================================================
+
+const voidTxSchema = z.object({
+  transactionId: z.string().min(1),
+  reason: z.string().trim().min(3).max(500),
+});
+
+/**
+ * Estorna um lançamento (soft void). ADMIN only.
+ * Bloqueia se houver NFS-e emitida/em fila. Libera nova cobrança da compra.
+ */
+export async function voidFinancialTransaction(
+  input: unknown,
+): Promise<ClinicFinanceActionResult<{ id: string }>> {
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  const userId = admin.userId;
+
+  const parsed = voidTxSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" ") || "Dados inválidos.",
+    };
+  }
+
+  // Transação: revalida NFS-e + limpa appointmentId (único) no mesmo write.
+  try {
+    const voided = await prisma.$transaction(async (db) => {
+      const tx = await db.financialTransaction.findFirst({
+        where: { id: parsed.data.transactionId, professionalUserId: userId },
+        select: {
+          id: true,
+          voidedAt: true,
+          patientId: true,
+          appointmentId: true,
+          fiscalDocument: { select: { status: true } },
+        },
+      });
+      if (!tx) throw new Error("NOT_FOUND");
+      if (tx.voidedAt) throw new Error("ALREADY_VOIDED");
+
+      const nfse = tx.fiscalDocument?.status;
+      if (nfse === "ISSUED" || nfse === "QUEUED" || nfse === "PROCESSING") {
+        throw new Error("NFSE_BLOCK");
+      }
+
+      await db.financialTransaction.update({
+        where: { id: tx.id },
+        data: {
+          voidedAt: new Date(),
+          voidReason: sanitizeText(parsed.data.reason),
+          // Libera o @unique appointmentId para nova receita na mesma marcação.
+          appointmentId: null,
+        },
+      });
+      return { id: tx.id, patientId: tx.patientId };
+    });
+
+    revalidatePath("/dashboard/finances");
+    if (voided.patientId) revalidatePath(`/dashboard/patients/${voided.patientId}`);
+    return { success: true, data: { id: voided.id } };
+  } catch (e) {
+    const code = e instanceof Error ? e.message : "";
+    if (code === "NOT_FOUND") return { success: false, error: "Lançamento não encontrado." };
+    if (code === "ALREADY_VOIDED") return { success: false, error: "Lançamento já estornado." };
+    if (code === "NFSE_BLOCK") {
+      return {
+        success: false,
+        error:
+          "Há NFS-e ligada a esta receita. Cancele a nota fiscal antes de estornar o lançamento.",
+      };
+    }
+    throw e;
+  }
+}
+
+const updateTxMetaSchema = z.object({
+  transactionId: z.string().min(1),
+  description: z.string().max(2000).optional(),
+  method: z.enum(["PIX", "CASH", "CARD", "TRANSFER", "OTHER"]).optional(),
+  category: z.string().trim().max(120).optional(),
+});
+
+/**
+ * Edição controlada: só metadados (descrição, método, categoria). Sem alterar valor.
+ */
+export async function updateFinancialTransactionMeta(
+  input: unknown,
+): Promise<ClinicFinanceActionResult<{ id: string }>> {
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  const userId = admin.userId;
+
+  const parsed = updateTxMetaSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "Dados inválidos." };
+  }
+  if (
+    parsed.data.description === undefined &&
+    parsed.data.method === undefined &&
+    parsed.data.category === undefined
+  ) {
+    return { success: false, error: "Nada para atualizar." };
+  }
+
+  const tx = await prisma.financialTransaction.findFirst({
+    where: { id: parsed.data.transactionId, professionalUserId: userId, voidedAt: null },
+    select: { id: true, patientId: true },
+  });
+  if (!tx) return { success: false, error: "Lançamento não encontrado." };
+
+  await prisma.financialTransaction.update({
+    where: { id: tx.id },
+    data: {
+      ...(parsed.data.description !== undefined
+        ? { description: parsed.data.description ? sanitizeText(parsed.data.description) : null }
+        : {}),
+      ...(parsed.data.method ? { method: parsed.data.method as FinancialTransactionMethod } : {}),
+      ...(parsed.data.category !== undefined
+        ? { category: parsed.data.category ? sanitizeText(parsed.data.category) : null }
+        : {}),
+    },
+  });
+
+  revalidatePath("/dashboard/finances");
+  if (tx.patientId) revalidatePath(`/dashboard/patients/${tx.patientId}`);
+  return { success: true, data: { id: tx.id } };
+}
+
+const pendingPaymentsSchema = z.object({
+  patientId: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+/**
+ * Compras sem entrada INCOME activa (pagamento pendente).
+ * ADMIN: todos; MEMBER: só pacientes no escopo.
+ */
+export async function listPendingPaymentPurchases(
+  input: unknown = {},
+): Promise<
+  ClinicFinanceActionResult<
+    Array<{
+      purchaseId: string;
+      patientId: string;
+      patientName: string;
+      serviceName: string;
+      agreedPriceCents: number;
+      purchasedAt: Date;
+      collectHref: string;
+    }>
+  >
+> {
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) return { success: false, error: access.error };
+  const userId = access.userId;
+  const role = await getFinanceAccessRole();
+  if (role === "DENIED") {
+    return { success: false, error: PROFILE_REQUIRED_ERROR };
+  }
+
+  const parsed = pendingPaymentsSchema.safeParse(input ?? {});
+  if (!parsed.success) return { success: false, error: "Filtro inválido." };
+  const limit = parsed.data.limit ?? 40;
+
+  let patientFilter: Prisma.PatientServicePurchaseWhereInput["patientId"] = undefined;
+  if (parsed.data.patientId) {
+    const own = await assertPatientOwnedByProfessional(parsed.data.patientId, userId);
+    if (!own.ok) return { success: false, error: own.error };
+    patientFilter = parsed.data.patientId;
+  } else if (role === "MEMBER") {
+    const scope = await getPatientAccessScope();
+    if (!scope || scope.denied || !scope.activeIntraUser) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+    const scoped = await prisma.patient.findMany({
+      where: buildPatientScopeWhere({
+        tenantId: scope.tenantId,
+        activeIntraUser: scope.activeIntraUser,
+      }),
+      select: { id: true },
+    });
+    patientFilter = { in: scoped.map((p) => p.id) };
+  }
+
+  const purchases = await prisma.patientServicePurchase.findMany({
+    where: {
+      professionalUserId: userId,
+      ...(patientFilter ? { patientId: patientFilter } : {}),
+      transactions: {
+        none: { kind: FinancialTransactionKind.INCOME, voidedAt: null },
+      },
+    },
+    orderBy: { purchasedAt: "desc" },
+    take: limit,
+    select: {
+      id: true,
+      agreedPriceCents: true,
+      purchasedAt: true,
+      patientId: true,
+      patient: { select: { name: true } },
+      service: { select: { name: true } },
+    },
+  });
+
+  return {
+    success: true,
+    data: purchases.map((p) => ({
+      purchaseId: p.id,
+      patientId: p.patientId,
+      patientName: p.patient.name,
+      serviceName: p.service.name,
+      agreedPriceCents: p.agreedPriceCents,
+      purchasedAt: p.purchasedAt,
+      collectHref: buildFinanceDeepLink({
+        tab: "registrar",
+        patientId: p.patientId,
+        purchaseId: p.id,
+        action: "collect",
+      }),
+    })),
+  };
 }

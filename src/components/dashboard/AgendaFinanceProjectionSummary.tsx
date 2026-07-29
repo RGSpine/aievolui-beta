@@ -4,17 +4,17 @@ import Link from "next/link";
 import { Wallet } from "lucide-react";
 import { formatBrlFromCents } from "@/components/dashboard/finances/finance-format";
 import type { AgendaFinanceProjection } from "@/lib/agenda-finance-projection";
+import { buildAgendaWeekFinanceLink } from "@/lib/finance/finance-deep-link";
 import { cn } from "@/lib/utils";
 
 type Props = {
   projection: AgendaFinanceProjection;
   className?: string;
-  /** Coluna única e tipografia menor — card estreito no topo da agenda */
   compact?: boolean;
-  /** Oculta título/link quando o card pai já tem cabeçalho */
   hideHeader?: boolean;
-  /** Sem borda/fundo próprios — conteúdo dentro de outro Card */
   embedded?: boolean;
+  /** yyyy-MM-dd do início da semana (segunda) — deep-link para o extrato */
+  weekStartIso?: string | null;
 };
 
 export function AgendaFinanceProjectionSummary({
@@ -23,7 +23,12 @@ export function AgendaFinanceProjectionSummary({
   compact = false,
   hideHeader = false,
   embedded = false,
+  weekStartIso = null,
 }: Props) {
+  const financesHref = weekStartIso
+    ? buildAgendaWeekFinanceLink(weekStartIso)
+    : "/dashboard/finances?tab=analisar";
+
   const hasCash =
     projection.scheduledCashCents > 0 ||
     projection.completedCashCents > 0 ||
@@ -43,7 +48,7 @@ export function AgendaFinanceProjectionSummary({
         )}
       >
         Sem valores nas marcações desta semana. Defina preço ao criar consultas ou vincule sessões de{" "}
-        <Link href="/dashboard/finances" className="underline underline-offset-2">
+        <Link href={financesHref} className="underline underline-offset-2">
           tratamento/plano
         </Link>
         .
@@ -67,10 +72,10 @@ export function AgendaFinanceProjectionSummary({
             Projeção financeira da semana
           </p>
           <Link
-            href="/dashboard/finances"
+            href={financesHref}
             className="text-xs text-primary hover:underline dark:text-primary"
           >
-            Financeiro
+            Ver no financeiro
           </Link>
         </div>
       )}
@@ -135,11 +140,15 @@ export function AgendaFinanceProjectionSummary({
       )}
 
       {hasCash && (
-        <p className="mt-2 text-[11px] text-muted-foreground border-t border-border pt-2">
+        <p className="mt-2 border-t border-border pt-2 text-[11px] text-muted-foreground">
           Total previsto da semana (consultas + retornos):{" "}
           <span className="font-semibold text-foreground">
             {formatBrlFromCents(projection.weekTotalCashCents)}
           </span>
+          {" · "}
+          <Link href={financesHref} className="text-primary underline-offset-2 hover:underline">
+            abrir extrato desta semana
+          </Link>
         </p>
       )}
     </div>

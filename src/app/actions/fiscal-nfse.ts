@@ -2,12 +2,17 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { enforceRateLimit, FISCAL_EMIT_RATE_LIMIT } from "@/lib/rate-limit";
+import { enforceRateLimit, FISCAL_EMIT_RATE_LIMIT, FISCAL_CANCEL_RATE_LIMIT } from "@/lib/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { buildNfseEmitPayload } from "@/lib/fiscal/build-nfse-payload";
 import { resolveFiscalProvider, isNotaasConfigured, isNotaasOrgConfigured } from "@/lib/fiscal/providers";
 import { getIssuerApiKeyForUser } from "@/lib/fiscal/issuer-api-key";
-import { listIssuerMissingSteps, resolveIssuerReadiness } from "@/lib/fiscal/issuer-readiness";
+import {
+  isByokIssuer,
+  listIssuerMissingSteps,
+  resolveIssuerReadiness,
+} from "@/lib/fiscal/issuer-readiness";
+import { sanitizeText } from "@/lib/sanitize";
 import {
   listMissingFiscalFields,
   type FiscalProfessionalContext,
@@ -80,7 +85,7 @@ export async function emitNfseForTransaction(
     if (existing.status === "ISSUED" && existing.externalInvoiceId) {
       return {
         success: false,
-        error: "NFS-e já emitida para esta receita.",
+        error: "NFS-e já emitida para esta receita. Cancele-a antes de emitir outra.",
       };
     }
     if (existing.status === "QUEUED" || existing.status === "PROCESSING") {
@@ -92,7 +97,12 @@ export async function emitNfseForTransaction(
   }
 
   const tx = await prisma.financialTransaction.findFirst({
-    where: { id: transactionId, professionalUserId: userId, kind: "INCOME" },
+    where: {
+      id: transactionId,
+      professionalUserId: userId,
+      kind: "INCOME",
+      voidedAt: null,
+    },
     select: {
       id: true,
       amountCents: true,
@@ -143,8 +153,9 @@ export async function emitNfseForTransaction(
   const issuer = await prisma.fiscalIssuerProfile.findUnique({ where: { userId } });
   const issuerReadiness = resolveIssuerReadiness(issuer);
   const orgMode = isNotaasOrgConfigured() && isNfsePublicEnabled();
+  const byok = isByokIssuer(issuer);
 
-  if (orgMode) {
+  if (orgMode && !byok) {
     const issuerMissing = listIssuerMissingSteps(issuer);
     if (issuerMissing.length > 0) {
       return {
@@ -160,11 +171,21 @@ export async function emitNfseForTransaction(
     }
   }
 
-  const projectApiKey = orgMode ? await getIssuerApiKeyForUser(userId) : null;
-  if (orgMode && !projectApiKey) {
+  if (byok && !issuerReadiness.canEmit) {
     return {
       success: false,
-      error: "Chave de emissão do consultório indisponível. Reenvie o certificado no perfil.",
+      error: "Conta Notaas própria (BYOK) incompleta. Guarde a API key no perfil fiscal.",
+    };
+  }
+
+  const projectApiKey =
+    orgMode || byok ? await getIssuerApiKeyForUser(userId) : null;
+  if ((orgMode || byok) && !projectApiKey) {
+    return {
+      success: false,
+      error: byok
+        ? "API key Notaas indisponível. Reconfigure BYOK no perfil."
+        : "Chave de emissão do consultório indisponível. Reenvie o certificado no perfil.",
     };
   }
 
@@ -190,7 +211,11 @@ export async function emitNfseForTransaction(
     };
   }
 
-  const idempotencyKey = `tx_${transactionId}`;
+  // Após CANCELLED/ERROR, nova Idempotency-Key (a Notaas reutiliza a anterior).
+  const idempotencyKey =
+    existing && (existing.status === "CANCELLED" || existing.status === "ERROR")
+      ? `tx_${transactionId}_r${Date.now()}`
+      : `tx_${transactionId}`;
 
   let emitResult;
   try {
@@ -204,43 +229,177 @@ export async function emitNfseForTransaction(
     };
   }
 
-  const doc = await prisma.fiscalDocument.upsert({
-    where: { transactionId },
-    create: {
-      professionalUserId: userId,
-      transactionId,
-      provider: "NOTAAS",
-      status: emitResult.status === "processing" ? "PROCESSING" : "QUEUED",
-      externalInvoiceId: emitResult.externalInvoiceId,
-      idempotencyKey,
-    },
-    update: {
-      status: emitResult.status === "processing" ? "PROCESSING" : "QUEUED",
-      externalInvoiceId: emitResult.externalInvoiceId,
-      errorCode: null,
-      errorMessage: null,
-    },
+  // Revalida voidedAt após a chamada externa (fecha TOCTOU com estorno paralelo).
+  try {
+    const doc = await prisma.$transaction(async (db) => {
+      const stillActive = await db.financialTransaction.findFirst({
+        where: {
+          id: transactionId,
+          professionalUserId: userId,
+          kind: "INCOME",
+          voidedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!stillActive) {
+        throw new Error("VOIDED");
+      }
+
+      const created = await db.fiscalDocument.upsert({
+        where: { transactionId },
+        create: {
+          professionalUserId: userId,
+          transactionId,
+          provider: "NOTAAS",
+          status: emitResult.status === "processing" ? "PROCESSING" : "QUEUED",
+          externalInvoiceId: emitResult.externalInvoiceId,
+          idempotencyKey,
+        },
+        update: {
+          status: emitResult.status === "processing" ? "PROCESSING" : "QUEUED",
+          externalInvoiceId: emitResult.externalInvoiceId,
+          idempotencyKey,
+          errorCode: null,
+          errorMessage: null,
+          nfseNumber: null,
+          nfseAccessKey: null,
+          pdfUrl: null,
+          xmlUrl: null,
+          issuedAt: null,
+        },
+      });
+
+      await db.financialTransaction.update({
+        where: { id: transactionId },
+        data: { fiscalExportStatus: "READY", fiscalExportedAt: null },
+      });
+
+      return created;
+    });
+
+    revalidatePath("/dashboard/finances");
+
+    return {
+      success: true,
+      data: { documentId: doc.id, externalInvoiceId: emitResult.externalInvoiceId },
+    };
+  } catch (e) {
+    if (e instanceof Error && e.message === "VOIDED") {
+      return {
+        success: false,
+        error:
+          "Lançamento foi estornado durante a emissão. A fila externa pode ter recebido o pedido — verifique no painel Notaas antes de reemitir.",
+      };
+    }
+    throw e;
+  }
+}
+
+const cancelSchema = z.object({
+  transactionId: z.string().min(1),
+  motivo: z.string().max(255).optional(),
+});
+
+/**
+ * Solicita cancelamento assíncrono de NFS-e já emitida (POST Notaas /cancelar).
+ * Confirmação via webhook `nfse.cancelled` ou poll `refreshNfseDocumentStatus`.
+ */
+export async function cancelNfseForTransaction(
+  input: unknown,
+): Promise<ActionResult<{ status: "queued" | "processing" }>> {
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
+
+  if (!isNfseServerEmitAllowed()) {
+    return { success: false, error: NFSE_COMING_SOON_MESSAGE };
+  }
+
+  const parsed = cancelSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "Dados inválidos." };
+  }
+
+  const provider = resolveFiscalProvider();
+  if (!provider) {
+    return { success: false, error: "Provedor fiscal indisponível." };
+  }
+
+  const rl = await enforceRateLimit(`fiscal-cancel:${userId}`, FISCAL_CANCEL_RATE_LIMIT);
+  if (!rl.allowed) {
+    return { success: false, error: `Limite de cancelamentos. Tente em ${rl.resetIn}s.` };
+  }
+
+  const { transactionId } = parsed.data;
+  const motivoRaw = parsed.data.motivo?.trim();
+  const motivo = motivoRaw ? sanitizeText(motivoRaw).slice(0, 255) : undefined;
+
+  const doc = await prisma.fiscalDocument.findFirst({
+    where: { transactionId, professionalUserId: userId },
   });
+  if (!doc?.externalInvoiceId) {
+    return { success: false, error: "Documento fiscal não encontrado." };
+  }
+  if (doc.status === "CANCELLED") {
+    return { success: false, error: "NFS-e já cancelada." };
+  }
+  if (doc.status !== "ISSUED") {
+    return {
+      success: false,
+      error: "Só é possível cancelar NFS-e já emitida (autorizada).",
+    };
+  }
+  if (doc.errorCode === "CANCEL_REQUESTED") {
+    return {
+      success: false,
+      error: "Cancelamento já solicitado. Aguarde confirmação ou atualize o status.",
+    };
+  }
 
-  await prisma.financialTransaction.update({
-    where: { id: transactionId },
-    data: { fiscalExportStatus: "READY" },
-  });
+  const apiKey = (await getIssuerApiKeyForUser(userId)) ?? undefined;
 
-  revalidatePath("/dashboard/finances");
+  try {
+    const result = await provider.cancelNfse(doc.externalInvoiceId, {
+      apiKey,
+      motivo,
+    });
 
-  return {
-    success: true,
-    data: { documentId: doc.id, externalInvoiceId: emitResult.externalInvoiceId },
-  };
+    // Mantém ISSUED até webhook/poll; grava pedido para a UI.
+    await prisma.fiscalDocument.update({
+      where: { id: doc.id },
+      data: {
+        errorCode: "CANCEL_REQUESTED",
+        errorMessage: motivo
+          ? `Cancelamento solicitado: ${motivo}`
+          : "Cancelamento solicitado. Aguardando confirmação.",
+      },
+    });
+
+    revalidatePath("/dashboard/finances");
+
+    return { success: true, data: { status: result.status } };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Falha ao solicitar cancelamento.",
+    };
+  }
 }
 
 export async function refreshNfseDocumentStatus(
-  transactionId: string,
+  input: unknown,
 ): Promise<ActionResult<{ status: string; nfseNumber: string | null }>> {
   const auth = await requireFiscalUser();
   if (!auth.success) return auth;
   const userId = auth.data.userId;
+
+  const parsed = z.object({ transactionId: z.string().min(1) }).safeParse(
+    typeof input === "string" ? { transactionId: input } : input,
+  );
+  if (!parsed.success) {
+    return { success: false, error: "Identificador da receita inválido." };
+  }
+  const { transactionId } = parsed.data;
 
   if (!isNfseServerEmitAllowed()) {
     return { success: false, error: NFSE_COMING_SOON_MESSAGE };
@@ -288,6 +447,19 @@ export async function refreshNfseDocumentStatus(
     await prisma.financialTransaction.update({
       where: { id: transactionId },
       data: { fiscalExportStatus: "EXPORTED", fiscalExportedAt: new Date() },
+    });
+    // Não limpar CANCEL_REQUESTED enquanto a Notaas ainda devolve issued —
+    // o cancelamento assíncrono pode estar em fila; a UI precisa manter o estado.
+  }
+
+  if (statusResult.status === "cancelled") {
+    await prisma.financialTransaction.update({
+      where: { id: transactionId },
+      data: { fiscalExportStatus: "READY", fiscalExportedAt: null },
+    });
+    await prisma.fiscalDocument.update({
+      where: { id: doc.id },
+      data: { errorCode: null, errorMessage: null },
     });
   }
 

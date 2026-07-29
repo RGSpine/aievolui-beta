@@ -88,6 +88,18 @@ export async function runFinanceAgentRequest(
       })
     : { id: { in: [] as string[] } };
 
+  // Despesas fixas só no prompt de ADMIN (relatório / visão completa do caixa).
+  const recurringPromise = allowPeriodReport
+    ? prisma.recurringExpense.findMany({
+        where: { professionalUserId, active: true },
+        select: { name: true, amountCents: true, category: true },
+        orderBy: { name: "asc" },
+        take: 100,
+      })
+    : Promise.resolve(
+        [] as Array<{ name: string; amountCents: number; category: string | null }>,
+      );
+
   const [patients, services, recurring] = await Promise.all([
     prisma.patient.findMany({
       where: patientWhere,
@@ -101,12 +113,7 @@ export async function runFinanceAgentRequest(
       orderBy: { name: "asc" },
       take: 200,
     }),
-    prisma.recurringExpense.findMany({
-      where: { professionalUserId, active: true },
-      select: { name: true, amountCents: true, category: true },
-      orderBy: { name: "asc" },
-      take: 100,
-    }),
+    recurringPromise,
   ]);
 
   const result = await runFinanceAgent(combinedText, {

@@ -80,7 +80,7 @@ export async function registerAppointmentCashIncome(
         select: {
           id: true,
           transactions: {
-            where: { kind: FinancialTransactionKind.INCOME },
+            where: { kind: FinancialTransactionKind.INCOME, voidedAt: null },
             select: { id: true },
             take: 1,
           },
@@ -108,15 +108,17 @@ export async function registerAppointmentCashIncome(
     return { registered: false, reason: "Marcação sem valor definido." };
   }
 
-  if (appt.originatedPurchase?.transactions.length) {
+  if (appt.originatedPurchase) {
     return {
       registered: false,
-      reason: "Receita já registrada pela venda vinculada a esta marcação.",
+      reason: appt.originatedPurchase.transactions.length
+        ? "Receita já registrada pela venda vinculada a esta marcação."
+        : "Esta marcação já tem venda vinculada. Registre o pagamento da compra, não uma entrada avulsa.",
     };
   }
 
-  const existing = await prisma.financialTransaction.findUnique({
-    where: { appointmentId: appt.id },
+  const existing = await prisma.financialTransaction.findFirst({
+    where: { appointmentId: appt.id, voidedAt: null },
     select: { id: true },
   });
   if (existing) {

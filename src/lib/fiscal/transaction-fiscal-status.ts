@@ -34,6 +34,10 @@ export interface ResolvedFiscalStatus {
   canExportReceitaSaude: boolean;
   canPreviewNfse: boolean;
   canEmitNfse: boolean;
+  /** NFS-e emitida (ISSUED) — pode solicitar cancelamento na UI. */
+  canCancelNfse: boolean;
+  /** Cancelamento já solicitado; aguarda webhook/poll. */
+  nfseCancelRequested: boolean;
   nfseDocumentStatus: string | null;
 }
 
@@ -90,6 +94,7 @@ export function resolveTransactionFiscalStatus(
   nfseDocumentStatus: string | null = null,
   issuerMissing: string[] = [],
   issuerCanEmit = false,
+  nfseCancelRequested = false,
 ): ResolvedFiscalStatus {
   if (tx.kind !== "INCOME") {
     return {
@@ -99,6 +104,8 @@ export function resolveTransactionFiscalStatus(
       canExportReceitaSaude: false,
       canPreviewNfse: false,
       canEmitNfse: false,
+      canCancelNfse: false,
+      nfseCancelRequested: false,
       nfseDocumentStatus: null,
     };
   }
@@ -115,16 +122,19 @@ export function resolveTransactionFiscalStatus(
     );
     const ready = missingFields.length === 0 && Boolean(tx.patientId) && issuerCanEmit;
     const alreadyIssued = nfseDocumentStatus === "ISSUED";
+    const cancelled = nfseDocumentStatus === "CANCELLED";
     const inFlight =
       nfseDocumentStatus === "QUEUED" ||
       nfseDocumentStatus === "PROCESSING";
     return {
-      status: alreadyIssued ? "EXPORTED" : ready ? "READY" : "PENDING",
+      status: alreadyIssued ? "EXPORTED" : ready || cancelled ? "READY" : "PENDING",
       missingFields,
       needsReexport: false,
       canExportReceitaSaude: false,
       canPreviewNfse: Boolean(tx.patientId),
       canEmitNfse: ready && !alreadyIssued && !inFlight,
+      canCancelNfse: alreadyIssued && issuerCanEmit && !nfseCancelRequested,
+      nfseCancelRequested: alreadyIssued && nfseCancelRequested,
       nfseDocumentStatus,
     };
   }
@@ -137,6 +147,8 @@ export function resolveTransactionFiscalStatus(
       canExportReceitaSaude: false,
       canPreviewNfse: false,
       canEmitNfse: false,
+      canCancelNfse: false,
+      nfseCancelRequested: false,
       nfseDocumentStatus: null,
     };
   }
@@ -166,6 +178,8 @@ export function resolveTransactionFiscalStatus(
     canExportReceitaSaude: ready,
     canPreviewNfse: false,
     canEmitNfse: false,
+    canCancelNfse: false,
+    nfseCancelRequested: false,
     nfseDocumentStatus: null,
   };
 }
@@ -183,4 +197,5 @@ export const NFSE_DOCUMENT_STATUS_LABEL: Record<string, string> = {
   ISSUED: "NFS-e emitida",
   ERROR: "Erro NFS-e",
   CANCELLED: "NFS-e cancelada",
+  CANCEL_REQUESTED: "Cancelamento pendente",
 };

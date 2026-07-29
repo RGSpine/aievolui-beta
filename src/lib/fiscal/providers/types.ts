@@ -61,6 +61,17 @@ export type EmitNfseOptions = {
   apiKey?: string;
 };
 
+export type CancelNfseResult = {
+  accepted: true;
+  status: "queued" | "processing";
+};
+
+export type CancelNfseOptions = {
+  apiKey?: string;
+  /** Motivo do cancelamento (máx. 255 chars na API Notaas). */
+  motivo?: string;
+};
+
 export interface FiscalProvider {
   readonly name: "notaas" | "focus";
   emitNfse(
@@ -72,5 +83,9 @@ export interface FiscalProvider {
     externalInvoiceId: string,
     options?: EmitNfseOptions,
   ): Promise<InvoiceStatusResult>;
+  cancelNfse(
+    externalInvoiceId: string,
+    options?: CancelNfseOptions,
+  ): Promise<CancelNfseResult>;
   parseWebhook(rawBody: string, headers: Record<string, string | null>): NotaasWebhookEvent | null;
 }

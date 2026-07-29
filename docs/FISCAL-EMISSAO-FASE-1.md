@@ -129,9 +129,9 @@ npm run typecheck:all
 
 ## 8. Fora de escopo (Fase 1)
 
-- Adapter Focus NFe (→ Fase 1.1)
-- Cancelamento de NFS-e pela UI
-- Certificado A1 no servidor
+- Adapter Focus NFe (→ Fase 1.1+)
+- Cancelamento de NFS-e pela UI → **Fase 1.2**
+- Certificado A1 no servidor (só via Notaas Org / BYOK)
 - NFS-e Nacional vs municipal (Notaas abstrai; validar com contador)
 - Emissão em lote
 

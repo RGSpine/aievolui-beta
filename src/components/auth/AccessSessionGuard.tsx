@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,6 +17,10 @@ type AccessSessionErrorCode =
   | "ACCESS_LIMIT_EXCEEDED"
   | "ACCESS_SESSION_INVALID"
   | "CHECKOUT_REQUIRED";
+
+/** Prisma local/WSL frequentemente >8s; timeout curto deixava o dashboard em spinner eterno. */
+const ACCESS_SESSION_FETCH_MS = 30_000;
+const FOREGROUND_DEBOUNCE_MS = 2_500;
 
 async function parseAccessSessionError(
   res: Response,
@@ -42,12 +46,34 @@ async function parseAccessSessionError(
   };
 }
 
+async function fetchAccessSession(
+  method: "POST" | "PATCH",
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ACCESS_SESSION_FETCH_MS);
+  try {
+    return await fetch("/api/access-session", {
+      method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function AccessSessionGuard({ children }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const onPlanos =
     pathname === "/dashboard/planos" || pathname?.startsWith("/dashboard/planos/");
   const [ready, setReady] = useState(onPlanos);
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
+  const lastForegroundAtRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,21 +94,32 @@ export function AccessSessionGuard({ children }: Props) {
       if (!deviceId) return onPlanos;
 
       const claim = Boolean(onPlanos);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8_000);
       let res: Response;
       try {
-        res = await fetch("/api/access-session", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deviceId, platform: "web", claim }),
-          signal: controller.signal,
+        res = await fetchAccessSession("POST", {
+          deviceId,
+          platform: "web",
+          claim,
         });
       } catch {
-        return onPlanos;
-      } finally {
-        clearTimeout(timer);
+        // 1ª falha de rede: tenta mais uma vez antes de degradar.
+        try {
+          res = await fetchAccessSession("POST", {
+            deviceId,
+            platform: "web",
+            claim,
+          });
+        } catch {
+          if (onPlanos) return true;
+          console.warn(
+            "[AccessSessionGuard] Timeout/rede ao registrar sessão (2×) — liberando UI; heartbeat revalida.",
+          );
+          toast.warning(
+            "Não foi possível validar o dispositivo agora. Tentaremos de novo em segundo plano.",
+            { duration: 6000 },
+          );
+          return true;
+        }
       }
 
       if (res.ok) return true;
@@ -108,6 +145,30 @@ export function AccessSessionGuard({ children }: Props) {
         return false;
       }
 
+      // 429 / 5xx: retry único; se persistir, libera UI mas o heartbeat força re-claim.
+      if (res.status === 429 || res.status >= 500) {
+        try {
+          const retry = await fetchAccessSession("POST", {
+            deviceId,
+            platform: "web",
+            claim,
+          });
+          if (retry.ok) return true;
+          const retryParsed = await parseAccessSessionError(retry);
+          if (retry.status === 409 && retryParsed.errorCode === "ACCESS_LIMIT_EXCEEDED") {
+            await signOutAndRedirect(retryParsed.message);
+            return false;
+          }
+        } catch {
+          /* segue para degradar */
+        }
+        console.warn("[AccessSessionGuard] Erro temporário ao registrar sessão:", message);
+        toast.warning("Validação de acesso demorou — o menu foi liberado; tentaremos de novo.", {
+          duration: 6000,
+        });
+        return true;
+      }
+
       console.warn("[AccessSessionGuard] Falha ao registrar sessão:", message);
       toast.error(message, { duration: 8000 });
       router.replace("/login?reason=access_limit");
@@ -119,24 +180,23 @@ export function AccessSessionGuard({ children }: Props) {
       const deviceId = getOrCreateDeviceId();
       if (!deviceId) return;
 
-      const res = await fetch("/api/access-session", {
-        method: "PATCH",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deviceId }),
-      });
+      let res: Response;
+      try {
+        res = await fetchAccessSession("PATCH", { deviceId });
+      } catch {
+        return;
+      }
 
       if (res.ok) return;
 
       if (res.status === 401) {
         await refreshAuthSessionClient();
-        const retry = await fetch("/api/access-session", {
-          method: "PATCH",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deviceId }),
-        });
-        if (retry.ok) return;
+        try {
+          const retry = await fetchAccessSession("PATCH", { deviceId });
+          if (retry.ok) return;
+        } catch {
+          return;
+        }
       }
 
       const { message, errorCode } = await parseAccessSessionError(res);
@@ -145,6 +205,12 @@ export function AccessSessionGuard({ children }: Props) {
           message ||
             "Sua sessão foi encerrada porque outro dispositivo assumiu o acesso desta conta.",
         );
+        return;
+      }
+      // Sessão nunca claimou (fail-open) ou expirou: tenta POST de novo.
+      if (res.status === 409 && errorCode === "ACCESS_SESSION_INVALID") {
+        const ok = await registerSession();
+        if (!ok) return;
       }
     }
 
@@ -157,10 +223,21 @@ export function AccessSessionGuard({ children }: Props) {
       };
     }
 
-    setReady(false);
-
-    async function onForeground(): Promise<void> {
+    async function onForeground(force = false): Promise<void> {
       if (cancelled) return;
+      const now = Date.now();
+      if (!force && now - lastForegroundAtRef.current < FOREGROUND_DEBOUNCE_MS) {
+        return;
+      }
+      lastForegroundAtRef.current = now;
+
+      // Já no dashboard: só renova auth + heartbeat (evita storm de POST claim).
+      if (readyRef.current) {
+        await refreshAuthSessionClient();
+        await heartbeat();
+        return;
+      }
+
       await refreshAuthSessionClient();
       await registerSession();
       await heartbeat();
@@ -168,15 +245,28 @@ export function AccessSessionGuard({ children }: Props) {
 
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        void onForeground();
+        void onForeground(false);
       }
     };
 
+    const onWindowFocus = () => {
+      void onForeground(false);
+    };
+
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("focus", onForeground);
+    // focus dispara demais (DevTools, toasts); visibility cobre retorno à aba.
+    // Mantemos focus com debounce só como fallback desktop.
+    window.addEventListener("focus", onWindowFocus);
+
+    // Só mostra spinner no boot — não volte a `false` se já estávamos ready
+    // (evita flash/loop ao remontar em Strict Mode após sucesso).
+    if (!readyRef.current) {
+      setReady(false);
+    }
 
     void (async () => {
       await refreshAuthSessionClient();
+      if (cancelled) return;
       const ok = await registerSession();
       if (cancelled) return;
       if (!ok) return;
@@ -192,7 +282,7 @@ export function AccessSessionGuard({ children }: Props) {
       cancelled = true;
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("focus", onForeground);
+      window.removeEventListener("focus", onWindowFocus);
     };
   }, [router, onPlanos]);
 

@@ -1,7 +1,9 @@
 import { generateEvolution } from "@/app/actions/ai";
 import { prisma } from "@/lib/prisma";
 import { canAnalyzeImages, canUseVisionInDocumentMerge } from "@/lib/plan-limits";
-import { detectEvolutionServiceSuggestion } from "@/lib/evolution-service-suggestion";
+import {
+  buildEnrichedFinancialServiceSuggestion,
+} from "@/lib/evolution-commercial-plan";
 import {
   downloadDirectUpload,
   inferMimeFromStoragePath,
@@ -232,6 +234,10 @@ export async function runEvolutionFromPayload(
 
   return {
     ...generated,
-    financialServiceSuggestion: detectEvolutionServiceSuggestion(generatedText, services),
+    financialServiceSuggestion: buildEnrichedFinancialServiceSuggestion(
+      generatedText,
+      services,
+      generated.commercialCarePlan,
+    ),
   };
 }

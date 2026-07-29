@@ -109,6 +109,7 @@ export function FinanceAgentBox({
   services,
   allowImageUpload,
   maxAudioMinutes,
+  financeRole = "ADMIN",
   onChanged,
   onPatientCreated,
 }: {
@@ -116,6 +117,8 @@ export function FinanceAgentBox({
   services: Array<{ id: string; name: string; defaultPriceCents: number; active: boolean }>;
   allowImageUpload: boolean;
   maxAudioMinutes: number;
+  /** MEMBER: só confirma entradas (INCOME); bloqueia venda/despesa/fixo/relatório. */
+  financeRole?: "ADMIN" | "MEMBER";
   onChanged: () => void;
   onPatientCreated: () => void;
 }) {
@@ -382,6 +385,18 @@ export function FinanceAgentBox({
 
   async function confirmDraft() {
     if (!draft) return;
+    if (financeRole === "MEMBER") {
+      if (draft.kind !== "income") {
+        toast.error(
+          "Membros da equipe só podem confirmar entradas (receitas). Peça a um administrador as demais operações.",
+        );
+        return;
+      }
+      if (!draft.patientId || draft.patientId === "__new__") {
+        toast.error("Informe o paciente para registrar a entrada.");
+        return;
+      }
+    }
     const cents = rawMoneyToCents(draft.amountRaw);
     if (cents === null || cents <= 0) {
       toast.error("Informe um valor válido.");

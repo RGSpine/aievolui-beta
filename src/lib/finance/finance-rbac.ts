@@ -2,18 +2,28 @@ import "server-only";
 
 import { getIntraUserContext } from "@/lib/intra-user/context";
 import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
+import {
+  resolveFinanceAccessRole,
+  type FinanceAccessRole,
+} from "@/lib/finance/finance-access-role";
+
+export type { FinanceAccessRole };
 
 /**
  * Papel financeiro do perfil ativo. Planos individuais e o dono operam como ADMIN.
  * MEMBER (clínica) tem acesso restrito: só Catálogo (visualização) e Adicionar Entradas.
  * Sem perfil ativo em plano de equipe → DENIED (fail-closed; nunca promover a ADMIN).
  */
-export async function getFinanceAccessRole(): Promise<"ADMIN" | "MEMBER" | "DENIED"> {
+export async function getFinanceAccessRole(): Promise<FinanceAccessRole> {
   const ctx = await getIntraUserContext();
-  if (!ctx) return "DENIED";
-  if (!ctx.isClinica) return "ADMIN";
-  if (ctx.requiresProfileSelection || !ctx.activeIntraUser) return "DENIED";
-  return ctx.activeIntraUser.role;
+  if (!ctx) return resolveFinanceAccessRole(null);
+  return resolveFinanceAccessRole({
+    isClinica: ctx.isClinica,
+    requiresProfileSelection: ctx.requiresProfileSelection,
+    activeIntraUser: ctx.activeIntraUser
+      ? { role: ctx.activeIntraUser.role }
+      : null,
+  });
 }
 
 /** True quando o perfil ativo pode ver relatório completo / fiscal / despesas. */

@@ -186,6 +186,12 @@ export const FISCAL_EMIT_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 3600,
 };
 
+/** Cancelamento NFS-e (Fase 1.2) — por utilizador. */
+export const FISCAL_CANCEL_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 20,
+  windowSeconds: 3600,
+};
+
 /** Upload certificado A1 (Fase 1.1) — por utilizador. */
 export const FISCAL_CERTIFICATE_UPLOAD_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 5,

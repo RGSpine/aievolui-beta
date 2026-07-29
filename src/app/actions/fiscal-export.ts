@@ -17,6 +17,7 @@ import { buildNfseEmitPayload } from "@/lib/fiscal/build-nfse-payload";
 import { isNotaasOrgConfigured, isNotaasConfigured } from "@/lib/fiscal/providers";
 import { isNfsePublicEnabled, NFSE_COMING_SOON_MESSAGE, isNfseServerEmitAllowed } from "@/lib/fiscal/nfse-feature-flags";
 import {
+  isByokIssuer,
   listIssuerMissingSteps,
   resolveIssuerReadiness,
 } from "@/lib/fiscal/issuer-readiness";
@@ -89,6 +90,7 @@ export async function listFiscalTransactions(
       where: {
         professionalUserId: userId,
         occurredAt: { gte: start, lte: end },
+        voidedAt: null,
       },
       orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
       select: {
@@ -114,6 +116,7 @@ export async function listFiscalTransactions(
             status: true,
             nfseNumber: true,
             pdfUrl: true,
+            errorCode: true,
             errorMessage: true,
           },
         },
@@ -124,9 +127,14 @@ export async function listFiscalTransactions(
   if (!professional) return { success: false, error: "Usuário não encontrado." };
 
   const orgMode = isNotaasOrgConfigured() && isNfsePublicEnabled();
+  const byok = isByokIssuer(issuer);
   const issuerReadiness = resolveIssuerReadiness(issuer);
-  const issuerMissing = orgMode ? listIssuerMissingSteps(issuer) : [];
-  const issuerCanEmit = orgMode ? issuerReadiness.canEmit : isNotaasConfigured();
+  const issuerMissing = orgMode || byok ? listIssuerMissingSteps(issuer) : [];
+  const issuerCanEmit = byok
+    ? issuerReadiness.canEmit
+    : orgMode
+      ? issuerReadiness.canEmit
+      : isNotaasConfigured();
 
   const data: FiscalTransactionRow[] = rows.map((tx) => {
     let currentContentHash: string | null = null;
@@ -165,6 +173,7 @@ export async function listFiscalTransactions(
       tx.fiscalDocument?.status ?? null,
       issuerMissing,
       issuerCanEmit,
+      tx.fiscalDocument?.errorCode === "CANCEL_REQUESTED",
     );
 
     return {
@@ -236,6 +245,7 @@ export async function exportReceitaSaudeCsv(input: unknown): Promise<
       id: { in: transactionIds },
       professionalUserId: userId,
       kind: "INCOME",
+      voidedAt: null,
     },
     select: {
       id: true,
@@ -364,11 +374,19 @@ export interface NfsePreviewPayload {
 }
 
 export async function previewNfseForTransaction(
-  transactionId: string,
+  input: unknown,
 ): Promise<ActionResult<NfsePreviewPayload>> {
   const auth = await requireFiscalUser();
   if (!auth.success) return auth;
   const userId = auth.data.userId;
+
+  const parsed = z.object({ transactionId: z.string().min(1) }).safeParse(
+    typeof input === "string" ? { transactionId: input } : input,
+  );
+  if (!parsed.success) {
+    return { success: false, error: "Identificador da receita inválido." };
+  }
+  const { transactionId } = parsed.data;
 
   if (!isNfseServerEmitAllowed()) {
     return { success: false, error: NFSE_COMING_SOON_MESSAGE };

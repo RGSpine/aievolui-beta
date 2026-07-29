@@ -169,6 +169,7 @@ async function loadPeriodRows(
     where: {
       professionalUserId,
       occurredAt: { gte: period.startUtc, lt: period.endUtc },
+      voidedAt: null,
     },
     select: {
       kind: true,

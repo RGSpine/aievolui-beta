@@ -28,6 +28,7 @@ import {
   readCommercialPlanReminder,
   type CommercialPlanReminderPayload,
 } from "@/lib/evolution-commercial-plan";
+import { buildFinanceDeepLink } from "@/lib/finance/finance-deep-link";
 
 const METHOD_LABELS: Record<FinancialTransactionMethod, string> = {
   PIX: "PIX",
@@ -394,6 +395,31 @@ export function PatientServicesPanel({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
+        {purchases.filter((r) => !r.hasIncomePayment).length > 0 && (
+          <div
+            className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground"
+            role="status"
+          >
+            <p className="font-medium">
+              {purchases.filter((r) => !r.hasIncomePayment).length} compra(s) com pagamento
+              pendente
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Registre o recebimento abaixo ou veja o lembrete no{" "}
+              <Link
+                href={buildFinanceDeepLink({
+                  tab: "analisar",
+                  action: "pending",
+                  patientId,
+                })}
+                className="font-medium text-primary underline-offset-2 hover:underline"
+              >
+                Consultório Financeiro
+              </Link>
+              .
+            </p>
+          </div>
+        )}
         {planReminder ? (
           <div
             className="relative rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 pr-10 text-sm text-foreground"

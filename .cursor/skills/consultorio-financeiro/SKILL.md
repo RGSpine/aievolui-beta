@@ -38,6 +38,12 @@ Regras server-side (não confiar só na UI):
 - `createPatientPurchase` → `requireFinanceAdmin()`
 - Relatório `getFinancePeriodReport` → `requireFinanceAdmin()`
 - Fiscal (`fiscal-export`, `fiscal-nfse`, `fiscal-issuer`, `fiscal-profile`) → `requireFinanceAdmin()`
+- NFS-e: emissão + **cancelamento** (`cancelNfseForTransaction`, Fase 1.2) + BYOK (`saveMyNotaasByokApiKey`)
+- Docs fiscais: `docs/FISCAL-EMISSAO-FASE-1.md` … `FASE-1.2.md`
+- Testes RBAC/P2: `npm run test:finance-rbac` (`finance-rbac-p2.test.ts`)
+- Estorno: `voidFinancialTransaction` (ADMIN; bloqueia se NFS-e ISSUED/fila); edição meta: `updateFinancialTransactionMeta`
+- Pendências: `listPendingPaymentPurchases` + deep-link `?action=pending|collect`
+- Agenda → financeiro: `buildAgendaWeekFinanceLink(weekStartIso)`
 - Agente: `allowPeriodReport` só se `canAccessFinanceAdminAreas()` (fail-closed no job se omitido)
 - Agenda `register_income` → `assertPatientAccessible` no paciente da marcação
 - `registerAppointmentCashIncome` → exige `canUseOfficeFinance` no tenant
@@ -205,6 +211,29 @@ Caixa:
 | Match plano comercial (evolução) | `src/lib/evolution-commercial-plan.ts` |
 | Schema/migration | `prisma/schema.prisma`, `20260728190000_finance_purchase_income_unique/` |
 | QA caixa↔agenda | `npm run qa:finance` / `npm run test:finance` |
+| Suite diária (qualidade contínua) | `npm run test:finance-daily` — ver secção abaixo |
+| Smoke staging | `npm run smoke:finance-staging` |
+
+## Qualidade contínua (suite diária)
+
+Espelha a suite de áudio longo (`evolucao-audio-testes-diarios`).
+
+| Canal | Como |
+|-------|------|
+| **Vercel** | Cron `GET /api/cron/finance-daily-tests` às **04:30 UTC** (`vercel.json`; após áudio às 04:00) |
+| **Self-hosted** | `startFinanceDailyScheduler()` em `instrumentation.ts` (`FINANCE_DAILY_AUTO=0` desliga) |
+| **Manual** | `FINANCE_DAILY_FORCE=1 npm run test:finance-daily` |
+
+Checks (ordem):
+
+1. Unitários finance (RBAC + P2 + security + sim manual)
+2. `qa-finance-caixa-vinculo` (caixa↔agenda)
+3. `test-finance-patient-agenda-flow` (paciente↔agenda)
+4. Smoke staging: venda → agenda → COMPLETED → caixa → NFS-e opcional (`FINANCE_SMOKE_NFSE=1`; live `FINANCE_SMOKE_NFSE_LIVE=1`)
+
+Código: `src/lib/finance-daily/*`, histórico `FinanceDailyRun`, docs `docs/FINANCE-DAILY-SUITE.md`.
+
+Env úteis: `FINANCE_DAILY_FORCE`, `FINANCE_DAILY_AUTO=0`, `FINANCE_SMOKE_STAGING=0`, `CRON_SECRET`.
 
 ## Modelo de dados (novidades)
 
@@ -246,9 +275,24 @@ Caixa:
 - `/api/finance-agent` está em `SENSITIVE_API_PREFIXES` (`proxy.ts`) e usa rate limit de IA / billing.
 - Anexos (foto/PDF) no extrator: Profissional+ **quando** o usuário já tem Premium+ (módulo liberado).
 
-### Pendências Low (auditoria)
+### Pendências Low / Info (auditoria)
 
-Resolvidas: escopo de pacientes no agente (`patientScope` + `buildPatientScopeWhere`); Zod em `listFiscalTransactions`; `agreedPriceCents.min(1)` com `registerIncomePayment`.
+Resolvidas:
+- Webhook Notaas fail-closed em produção sem `NOTAAS_WEBHOOK_SECRET`
+- Zod nos IDs de `previewNfseForTransaction`, `refreshNfseDocumentStatus`, `getPatientFiscalSummary`
+- UI MEMBER: sem venda/despesa; agente só confirma INCOME; intake restrito a entradas
+
+Anteriormente: escopo de pacientes no agente; Zod em `listFiscalTransactions`; `agreedPriceCents.min(1)` com `registerIncomePayment`.
+
+### Anti-duplicação Agenda (M1/M2)
+
+- `registerAppointmentCashIncome`: bloqueia se já existe `originatedPurchase` (com ou sem INCOME).
+- `assertOriginAppointmentAllowsNewPurchase`: bloqueia nova venda se a marcação já tem `FinancialTransaction` INCOME (`appointmentId`).
+
+### Agente (M3/M4)
+
+- `recurringExpense` no prompt só quando `allowPeriodReport` (ADMIN).
+- `POST /api/finance-agent` exige perfil Intra User (`getPatientAccessScope` + `PROFILE_REQUIRED_ERROR`), igual ao extract.
 
 ## Checklist ao alterar esta feature
 
@@ -260,6 +304,7 @@ Resolvidas: escopo de pacientes no agente (`patientScope` + `buildPatientScopeWh
 6. Mudou RBAC → `finance-rbac.ts` + actions fiscais/caixa + `allowPeriodReport` no agente.
 7. Atualizar **esta skill** se o diagrama/ficheiros mudarem.
 8. Rodar `npm run test:finance` e `npm run qa:finance` após mudanças de caixa/sessões.
+9. Mudanças no vínculo caixa/agenda → validar com `FINANCE_DAILY_FORCE=1 npm run test:finance-daily` (ou smoke isolado).
 
 ## Skills relacionadas
 

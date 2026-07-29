@@ -11,6 +11,7 @@ import {
   FileCheck2,
   RefreshCw,
   Clock,
+  Ban,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,10 +28,12 @@ import {
 import { getMyFiscalProfile } from "@/app/actions/fiscal-profile";
 import {
   emitNfseForTransaction,
+  cancelNfseForTransaction,
   getFiscalNfseClientConfig,
   refreshNfseDocumentStatus,
   type FiscalNfseClientConfig,
 } from "@/app/actions/fiscal-nfse";
+import { Textarea } from "@/components/ui/textarea";
 import { FISCAL_EXTERNAL_LINKS } from "@/lib/fiscal/receita-saude-csv";
 import { formatCnpjInput } from "@/lib/fiscal/validation";
 import { FISCAL_STATUS_LABEL, NFSE_DOCUMENT_STATUS_LABEL } from "@/lib/fiscal/transaction-fiscal-status";
@@ -85,6 +88,9 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
   const [nfseConfig, setNfseConfig] = useState<FiscalNfseClientConfig | null>(null);
   const [emittingId, setEmittingId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
+  const [cancelMotivo, setCancelMotivo] = useState("");
   const [cnpj, setCnpj] = useState("");
 
   const load = useCallback(async () => {
@@ -190,6 +196,26 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
       await load();
     } finally {
       setRefreshingId(null);
+    }
+  }
+
+  async function handleCancelNfse(id: string) {
+    setCancellingId(id);
+    try {
+      const res = await cancelNfseForTransaction({
+        transactionId: id,
+        motivo: cancelMotivo.trim() || undefined,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Cancelamento solicitado. Aguarde confirmação (webhook) ou atualize o status.");
+      setCancelTargetId(null);
+      setCancelMotivo("");
+      await load();
+    } finally {
+      setCancellingId(null);
     }
   }
 
@@ -402,7 +428,8 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                         </Button>
                       )}
                       {(t.fiscal.nfseDocumentStatus === "QUEUED" ||
-                        t.fiscal.nfseDocumentStatus === "PROCESSING") && (
+                        t.fiscal.nfseDocumentStatus === "PROCESSING" ||
+                        t.fiscal.nfseDocumentStatus === "ISSUED") && (
                         <Button
                           type="button"
                           variant="outline"
@@ -419,6 +446,27 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                           Atualizar
                         </Button>
                       )}
+                      {t.fiscal.canCancelNfse && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 gap-1 px-2 text-destructive hover:text-destructive"
+                          disabled={cancellingId === t.id}
+                          onClick={() => {
+                            setCancelTargetId(cancelTargetId === t.id ? null : t.id);
+                            setCancelMotivo("");
+                          }}
+                        >
+                          <Ban className="h-3 w-3" />
+                          Cancelar NFS-e
+                        </Button>
+                      )}
+                      {t.fiscal.nfseCancelRequested && (
+                        <span className="text-xs text-muted-foreground">
+                          Cancelamento pendente…
+                        </span>
+                      )}
                       {t.fiscal.canPreviewNfse && (
                         <Button
                           type="button"
@@ -430,6 +478,47 @@ export function FiscalExportPanel({ periodStart, periodEnd, reloadKey = 0 }: Fis
                           <FileJson className="h-3 w-3" /> Ver JSON
                         </Button>
                       )}
+                    </div>
+                  )}
+                  {cancelTargetId === t.id && (
+                    <div className="mt-2 w-full space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+                      <Label htmlFor={`cancel-motivo-${t.id}`}>Motivo (opcional, máx. 255)</Label>
+                      <Textarea
+                        id={`cancel-motivo-${t.id}`}
+                        value={cancelMotivo}
+                        onChange={(e) => setCancelMotivo(e.target.value.slice(0, 255))}
+                        rows={2}
+                        placeholder="Ex.: erro de valor / dados do tomador"
+                        className="text-sm"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={cancellingId === t.id}
+                          onClick={() => void handleCancelNfse(t.id)}
+                          className="gap-1"
+                        >
+                          {cancellingId === t.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Ban className="h-3 w-3" />
+                          )}
+                          Confirmar cancelamento
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setCancelTargetId(null);
+                            setCancelMotivo("");
+                          }}
+                        >
+                          Fechar
+                        </Button>
+                      </div>
                     </div>
                   )}
                 </li>

@@ -45,6 +45,7 @@ type PatientPurchasesPayload = Array<{
 export function FinanceRegisterPanel({
   busy,
   financePlan,
+  financeRole = "ADMIN",
   intakeIntent,
   onIntakeIntentChange,
   patients,
@@ -93,6 +94,8 @@ export function FinanceRegisterPanel({
     officeFinanceAllowsImageUpload: boolean;
     canUseFinanceAssistant: boolean;
   } | null;
+  /** MEMBER: só entradas (sem venda/despesa na UI). */
+  financeRole?: "ADMIN" | "MEMBER";
   intakeIntent: OfficeFinanceExtractTarget;
   onIntakeIntentChange: (v: OfficeFinanceExtractTarget) => void;
   patients: Array<{ id: string; name: string }>;
@@ -135,6 +138,8 @@ export function FinanceRegisterPanel({
   onConsumeSession: (sessionId: string) => void;
   formatBrl: (cents: number) => string;
 }) {
+  const isMember = financeRole === "MEMBER";
+
   return (
     <div className="space-y-6">
       {financePlan && (
@@ -147,13 +152,15 @@ export function FinanceRegisterPanel({
           disabled={busy}
           patients={patients}
           services={services}
+          financeRole={financeRole}
           onEnvelope={onEnvelope}
           onAgentChanged={onAgentChanged}
           onPatientCreated={onPatientCreated}
         />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className={`grid gap-6 ${isMember ? "" : "lg:grid-cols-2"}`}>
+        {!isMember && (
         <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
           <CardHeader>
             <CardTitle>Venda ao paciente</CardTitle>
@@ -289,16 +296,20 @@ export function FinanceRegisterPanel({
             </form>
           </CardContent>
         </Card>
+        )}
 
         <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
           <CardHeader>
-            <CardTitle>Lançamento avulso</CardTitle>
+            <CardTitle>{isMember ? "Registrar entrada" : "Lançamento avulso"}</CardTitle>
             <CardDescription>
-              Receitas ou despesas fora da venda de pacote (materiais, aluguel pontual, etc.)
+              {isMember
+                ? "Receitas vinculadas a um paciente do seu escopo."
+                : "Receitas ou despesas fora da venda de pacote (materiais, aluguel pontual, etc.)"}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={onTxSubmit} className="space-y-3">
+              {!isMember && (
               <div>
                 <Label htmlFor="tv-kind">Tipo</Label>
                 <select
@@ -311,6 +322,7 @@ export function FinanceRegisterPanel({
                   <option value="EXPENSE">{KIND_PT.EXPENSE}</option>
                 </select>
               </div>
+              )}
               <div>
                 <Label htmlFor="tv-val">Valor (R$)</Label>
                 <Input
@@ -347,14 +359,16 @@ export function FinanceRegisterPanel({
                 </select>
               </div>
               <div>
-                <Label htmlFor="tv-patient">Paciente (opcional)</Label>
+                <Label htmlFor="tv-patient">{isMember ? "Paciente" : "Paciente (opcional)"}</Label>
                 <select
                   id="tv-patient"
                   className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                   value={txPatientId}
                   onChange={(e) => onTxPatientId(e.target.value)}
+                  required={isMember}
                 >
-                  <option value="">— Não aplicável —</option>
+                  {!isMember && <option value="">— Não aplicável —</option>}
+                  {isMember && <option value="">Selecione o paciente</option>}
                   {patients.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -372,7 +386,7 @@ export function FinanceRegisterPanel({
                 />
               </div>
               <Button type="submit" variant="outline" className={financeOutlineBtnClass} disabled={busy}>
-                Adicionar lançamento
+                {isMember ? "Registrar entrada" : "Adicionar lançamento"}
               </Button>
             </form>
           </CardContent>

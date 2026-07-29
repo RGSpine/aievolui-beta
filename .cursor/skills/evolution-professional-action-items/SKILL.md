@@ -34,12 +34,22 @@ Cada item deve ser **uma ação verificável ou rastreável** (não um resumo ge
 
 Se a mesma ação aparece em mais de uma fonte, **deduplicar** num único `professionalAction` com `label` claro.
 
-## O que NÃO entra em `professionalActions`
+NAO INCLUIR em `professionalActions`:
 
 - Texto pensado **para o paciente ler** (cuidados domiciliares, sinais de alerta, adesão em linguagem leiga) → usar `patientHandoutBullets` / `patientHandoutSummary`.
 - **Relato só de história** ou achados passados **sem** próximo passo para o profissional.
 - **Diagnóstico ou impressão clínica** isolados sem ação associada.
 - Inventar tarefas **sem base** no material fornecido (LGPD / segurança clínica).
+- **Cadastrar/registrar plano ou pacote comercial** no financeiro → usar `commercialCarePlan` (venda/sessões). Não criar action item «lembrar de cadastrar o plano».
+
+## Plano comercial (`commercialCarePlan`)
+
+Quando o áudio/texto **afirma** que o paciente contratou um plano/pacote de N sessões (ou que a consulta atual é sessão de um plano):
+
+1. Preencher `commercialCarePlan` no JSON da LLM (ver `EVOLUTION_ARTEFACTOS_PROMPT_BLOCK` em `ai.ts`).
+2. `buildEnrichedFinancialServiceSuggestion` cruza com o catálogo → prefill PACKAGE + sessões na Nova Evolução.
+3. Sem match no catálogo → lembrete dismissível em Serviços/Fiscal (`evolution-commercial-plan.ts` localStorage).
+4. Com compra criada → Agenda auto-seleciona `TREATMENT_PLAN` se houver sessões `PENDING`.
 
 ## Formato de saída (contrato com o código)
 

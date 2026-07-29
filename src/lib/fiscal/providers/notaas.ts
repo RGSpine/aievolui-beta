@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import type {
+  CancelNfseResult,
   EmitNfseResult,
   FiscalProvider,
   InvoiceStatusResult,
@@ -151,6 +152,30 @@ export const notaasProvider: FiscalProvider = {
       errorMessage: data.errorMessage ?? null,
       pdfUrl: data.pdfUrl ?? null,
       xmlUrl: data.xmlUrl ?? null,
+    };
+  },
+
+  async cancelNfse(
+    externalInvoiceId: string,
+    options?: { apiKey?: string; motivo?: string },
+  ): Promise<CancelNfseResult> {
+    const body: { invoiceId: string; motivo?: string } = {
+      invoiceId: externalInvoiceId,
+    };
+    const motivo = options?.motivo?.trim();
+    if (motivo) {
+      body.motivo = motivo.slice(0, 255);
+    }
+
+    const data = await notaasFetch<{ status?: string }>("/cancelar", {
+      method: "POST",
+      body: JSON.stringify(body),
+      apiKey: options?.apiKey,
+    });
+
+    return {
+      accepted: true,
+      status: data.status === "processing" ? "processing" : "queued",
     };
   },
 

@@ -26,6 +26,7 @@ import {
 import { OFFICE_FINANCE_PLAN_ERROR } from "@/lib/office-finance-access";
 import { canAccessFinanceAdminAreas } from "@/lib/finance/finance-rbac";
 import { getIntraUserContext } from "@/lib/intra-user/context";
+import { getPatientAccessScope, PROFILE_REQUIRED_ERROR } from "@/lib/intra-user/patient-access";
 import { logger } from "@/lib/logger";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { runFinanceAgentRequest } from "@/lib/finance/run-finance-agent-request";
@@ -88,10 +89,21 @@ export async function POST(request: NextRequest) {
     }
 
     const allowPeriodReport = await canAccessFinanceAdminAreas();
+    const patientAccessScope = await getPatientAccessScope();
+    if (
+      !patientAccessScope ||
+      patientAccessScope.denied ||
+      !patientAccessScope.activeIntraUser
+    ) {
+      return NextResponse.json(
+        { success: false, error: PROFILE_REQUIRED_ERROR },
+        { status: 403 },
+      );
+    }
     const intraCtx = await getIntraUserContext();
     const patientScope = {
       isClinica: intraCtx?.isClinica ?? false,
-      activeIntraUser: intraCtx?.activeIntraUser ?? null,
+      activeIntraUser: patientAccessScope.activeIntraUser,
     };
 
     const effectivePlan = effectivePlanForFeatures(dbUser.plan, dbUser.isInfluencer);

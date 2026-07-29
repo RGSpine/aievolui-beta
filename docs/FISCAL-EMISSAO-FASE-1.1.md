@@ -92,6 +92,6 @@ npm run test:appointment-libs   # inclui fiscal-issuer.test.ts
 ## Limitações / próximos passos
 
 - Renovação de certificado (re-upload) — suportado via mesmo endpoint
-- Alerta de expiração &lt; 30 dias — UI mostra dias restantes
-- Cancelamento NFS-e na UI — Fase 1.2
-- BYOK (consultório traz própria conta Notaas) — futuro
+- Alerta de expiração &lt; 30 dias — UI reforçada (banner warn/urgent/expired)
+- Cancelamento NFS-e na UI — **Fase 1.2** (`docs/FISCAL-EMISSAO-FASE-1.2.md`)
+- BYOK (consultório traz própria conta Notaas) — **Fase 1.2**

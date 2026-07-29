@@ -2,8 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { enforceRateLimit } from "@/lib/rate-limit";
-import { FISCAL_CERTIFICATE_UPLOAD_RATE_LIMIT } from "@/lib/rate-limit";
+import { enforceRateLimit, FISCAL_CERTIFICATE_UPLOAD_RATE_LIMIT } from "@/lib/rate-limit";
 import {
   buildNotaasProjectPayload,
   ALLOWED_CERTIFICATE_EXTENSIONS,
@@ -29,9 +28,15 @@ import {
   type FiscalIssuerReadiness,
   ISSUER_STATUS_LABEL,
   CERTIFICATE_STATUS_LABEL,
+  byokExternalProjectId,
+  isByokIssuer,
+  resolveCertificateExpiryAlert,
+  type CertificateExpiryAlertLevel,
 } from "@/lib/fiscal/issuer-readiness";
 import { fiscalIssuerCertificateSchema } from "@/lib/fiscal/validation";
 import { requireFinanceAdmin } from "@/lib/finance/finance-rbac";
+import { z } from "zod";
+import { sanitizeText } from "@/lib/sanitize";
 
 type ActionResult<T = void> = { success: true; data: T } | { success: false; error: string };
 
@@ -45,6 +50,7 @@ export type FiscalIssuerStatusPayload = FiscalIssuerReadiness & {
   orgApiEnabled: boolean;
   statusLabel: string;
   certificateLabel: string;
+  certificateAlert: CertificateExpiryAlertLevel;
 };
 
 export async function getMyFiscalIssuerStatus(): Promise<
@@ -66,6 +72,10 @@ export async function getMyFiscalIssuerStatus(): Promise<
       orgApiEnabled: isNotaasOrgConfigured(),
       statusLabel: ISSUER_STATUS_LABEL[readiness.status],
       certificateLabel: CERTIFICATE_STATUS_LABEL[readiness.certificateStatus],
+      certificateAlert: resolveCertificateExpiryAlert(
+        readiness.certificateDaysUntilExp,
+        readiness.certificateStatus,
+      ),
     },
   };
 }
@@ -85,6 +95,14 @@ export async function syncMyFiscalIssuerWithNotaas(): Promise<
     return {
       success: false,
       error: "Função será ativada em breve.",
+    };
+  }
+
+  const existingIssuer = await prisma.fiscalIssuerProfile.findUnique({ where: { userId } });
+  if (isByokIssuer(existingIssuer)) {
+    return {
+      success: false,
+      error: "Emitente em modo BYOK. Remova a API key própria antes de registar via plataforma.",
     };
   }
 
@@ -230,6 +248,14 @@ export async function uploadMyFiscalIssuerCertificate(
     return {
       success: false,
       error: "Função será ativada em breve.",
+    };
+  }
+
+  const issuerCheck = await prisma.fiscalIssuerProfile.findUnique({ where: { userId } });
+  if (isByokIssuer(issuerCheck)) {
+    return {
+      success: false,
+      error: "Em modo BYOK o certificado é gerido no painel Notaas, não no AI.Evolui.",
     };
   }
 
@@ -392,6 +418,119 @@ export async function refreshMyFiscalIssuerFromNotaas(): Promise<
   } catch {
     // ignore refresh errors
   }
+
+  return getMyFiscalIssuerStatus();
+}
+
+const byokApiKeySchema = z.object({
+  apiKey: z
+    .string()
+    .trim()
+    .min(20)
+    .max(200)
+    .regex(/^ntaas_[A-Za-z0-9_-]+$/, "API key Notaas inválida (deve começar com ntaas_)."),
+  /** Confirmação de que o certificado A1 está activo no painel Notaas do consultório. */
+  certificateConfirmed: z.literal(true),
+});
+
+/**
+ * BYOK: consultório cola a própria API key Notaas (sem projeto Org da plataforma).
+ * Certificado A1 fica no painel Notaas do consultório — não é enviado ao AI.Evolui.
+ */
+export async function saveMyNotaasByokApiKey(
+  input: unknown,
+): Promise<ActionResult<FiscalIssuerStatusPayload>> {
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
+
+  if (!isNfsePublicEnabled()) {
+    return { success: false, error: "Emissão NFS-e ainda não está disponível." };
+  }
+
+  const rl = await enforceRateLimit(`fiscal-byok:${userId}`, FISCAL_CERTIFICATE_UPLOAD_RATE_LIMIT);
+  if (!rl.allowed) {
+    return { success: false, error: `Limite atingido. Tente em ${rl.resetIn}s.` };
+  }
+
+  const parsed = byokApiKeySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+    };
+  }
+
+  const apiKey = sanitizeText(parsed.data.apiKey).trim();
+  const prefix = maskApiKeyPrefix(apiKey);
+  const encrypted = encryptFiscalSecret(apiKey);
+  const externalProjectId = byokExternalProjectId(userId);
+
+  await prisma.fiscalIssuerProfile.upsert({
+    where: { userId },
+    create: {
+      userId,
+      provider: "NOTAAS",
+      status: "CERTIFICATE_ACTIVE",
+      externalProjectId,
+      encryptedProjectApiKey: encrypted,
+      apiKeyPrefix: prefix,
+      certificateStatus: "ACTIVE",
+      lastError: null,
+      registeredAt: new Date(),
+      certificateUploadedAt: new Date(),
+    },
+    update: {
+      status: "CERTIFICATE_ACTIVE",
+      externalProjectId,
+      encryptedProjectApiKey: encrypted,
+      apiKeyPrefix: prefix,
+      certificateStatus: "ACTIVE",
+      lastError: null,
+      certificateUploadedAt: new Date(),
+    },
+  });
+
+  revalidatePath("/dashboard/profile");
+  revalidatePath("/dashboard/finances");
+
+  return getMyFiscalIssuerStatus();
+}
+
+/**
+ * Remove configuração BYOK (volta a poder usar fluxo Org + certificado).
+ */
+export async function clearMyNotaasByokApiKey(): Promise<
+  ActionResult<FiscalIssuerStatusPayload>
+> {
+  const auth = await requireFiscalUser();
+  if (!auth.success) return auth;
+  const userId = auth.data.userId;
+
+  const issuer = await prisma.fiscalIssuerProfile.findUnique({ where: { userId } });
+  if (!issuer || !isByokIssuer(issuer)) {
+    return { success: false, error: "Nenhuma configuração BYOK activa." };
+  }
+
+  await prisma.fiscalIssuerProfile.update({
+    where: { userId },
+    data: {
+      status: "PENDING_SETUP",
+      externalProjectId: null,
+      encryptedProjectApiKey: null,
+      apiKeyPrefix: null,
+      externalApiKeyId: null,
+      certificateStatus: "NONE",
+      certificateValidUntil: null,
+      certificateDaysUntilExp: null,
+      certificateSubjectCn: null,
+      certificateUploadedAt: null,
+      lastError: null,
+    },
+  });
+
+  revalidatePath("/dashboard/profile");
+  revalidatePath("/dashboard/finances");
 
   return getMyFiscalIssuerStatus();
 }

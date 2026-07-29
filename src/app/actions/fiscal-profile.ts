@@ -10,6 +10,7 @@ import {
   maskCpf,
 } from "@/lib/fiscal/validation";
 import type { FiscalRegime } from "@prisma/client";
+import { z } from "zod";
 import { requireFinanceAdmin } from "@/lib/finance/finance-rbac";
 
 export interface FiscalProfileData {
@@ -255,11 +256,19 @@ export interface PatientFiscalSummary {
 }
 
 export async function getPatientFiscalSummary(
-  patientId: string,
+  input: unknown,
 ): Promise<ActionResult<PatientFiscalSummary>> {
   const auth = await requireFiscalUser();
   if (!auth.success) return auth;
   const userId = auth.data.userId;
+
+  const parsed = z.object({ patientId: z.string().min(1) }).safeParse(
+    typeof input === "string" ? { patientId: input } : input,
+  );
+  if (!parsed.success) {
+    return { success: false, error: "Identificador do paciente inválido." };
+  }
+  const { patientId } = parsed.data;
 
   const patient = await prisma.patient.findFirst({
     where: { id: patientId, userId },
