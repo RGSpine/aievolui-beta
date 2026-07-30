@@ -12,6 +12,7 @@ export type PendingTreatmentPlanSession = {
   professionalServiceId: string;
   allocatedPriceCents: number;
   purchaseId: string;
+  serviceSpaceId: string | null;
 };
 
 export async function listPendingTreatmentPlanSessionsForPatient(
@@ -47,6 +48,7 @@ export async function listPendingTreatmentPlanSessionsForPatient(
         select: {
           sessionCountTotal: true,
           professionalServiceId: true,
+          serviceSpaceId: true,
           service: { select: { name: true } },
         },
       },
@@ -61,6 +63,7 @@ export async function listPendingTreatmentPlanSessionsForPatient(
     professionalServiceId: r.purchase.professionalServiceId,
     allocatedPriceCents: r.allocatedPriceCents,
     purchaseId: r.purchaseId,
+    serviceSpaceId: r.purchase.serviceSpaceId,
   }));
 }
 

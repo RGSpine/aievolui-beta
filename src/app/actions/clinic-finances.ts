@@ -24,6 +24,11 @@ import {
   getFinanceAccessRole,
   requireFinanceAdmin,
 } from "@/lib/finance/finance-rbac";
+import { assertServiceSpaceOwned } from "@/app/actions/service-spaces";
+import {
+  parseServiceSpaceViewParam,
+  serviceSpaceWhere,
+} from "@/lib/service-spaces/access";
 import {
   getFinancePeriodReportForUser,
   type FinancePeriodReport,
@@ -90,6 +95,7 @@ const upsertServiceSchema = z.object({
   description: z.string().trim().max(4000).optional(),
   defaultPriceCents: z.coerce.number().int().min(0).max(100_000_000),
   active: z.boolean().optional(),
+  serviceSpaceId: z.string().min(1).nullable().optional(),
 });
 
 export async function upsertProfessionalService(
@@ -111,17 +117,27 @@ export async function upsertProfessionalService(
       error: parsed.error.issues.map((i) => i.message).join(" "),
     };
   }
-  const { id, name, description, defaultPriceCents, active } = parsed.data;
+  const { id, name, description, defaultPriceCents, active, serviceSpaceId } = parsed.data;
   const normalized = normalizeCatalogServiceFields(name, description ?? null);
 
   if (id) {
     const existing = await prisma.professionalService.findFirst({
       where: { id, userId },
-      select: { id: true },
+      select: { id: true, serviceSpaceId: true },
     });
     if (!existing) {
       return { success: false, error: "Serviço não encontrado." };
     }
+    const spaceCheck = await assertServiceSpaceOwned(
+      serviceSpaceId === undefined ? undefined : serviceSpaceId,
+      userId,
+      {
+        allowInactive:
+          serviceSpaceId != null && existing.serviceSpaceId === serviceSpaceId,
+      },
+    );
+    if (!spaceCheck.ok) return { success: false, error: spaceCheck.error };
+
     await prisma.professionalService.update({
       where: { id },
       data: {
@@ -129,11 +145,18 @@ export async function upsertProfessionalService(
         description: normalized.description ? sanitizeText(normalized.description) : null,
         defaultPriceCents,
         ...(active !== undefined ? { active } : {}),
+        ...(serviceSpaceId !== undefined ? { serviceSpaceId: spaceCheck.spaceId } : {}),
       },
     });
     revalidatePath("/dashboard/finances");
     return { success: true, data: { id } };
   }
+
+  const spaceCheck = await assertServiceSpaceOwned(
+    serviceSpaceId === undefined ? undefined : serviceSpaceId,
+    userId,
+  );
+  if (!spaceCheck.ok) return { success: false, error: spaceCheck.error };
 
   const row = await prisma.professionalService.create({
     data: {
@@ -142,6 +165,7 @@ export async function upsertProfessionalService(
       description: normalized.description ? sanitizeText(normalized.description) : null,
       defaultPriceCents,
       active: active ?? true,
+      serviceSpaceId: spaceCheck.spaceId,
     },
     select: { id: true },
   });
@@ -310,6 +334,7 @@ export async function listProfessionalServices(): Promise<
       description: string | null;
       defaultPriceCents: number;
       active: boolean;
+      serviceSpaceId: string | null;
     }>
   >
 > {
@@ -327,6 +352,7 @@ export async function listProfessionalServices(): Promise<
       description: true,
       defaultPriceCents: true,
       active: true,
+      serviceSpaceId: true,
     },
   });
   return { success: true, data: rows };
@@ -622,11 +648,30 @@ export async function createPatientPurchase(
 
   const svc = await prisma.professionalService.findFirst({
     where: { id: professionalServiceId, userId, active: true },
-    select: { id: true },
+    select: { id: true, serviceSpaceId: true },
   });
   if (!svc) {
     return { success: false, error: "Serviço ativo não encontrado no seu catálogo." };
   }
+
+  // Id explícito sobrescreve; senão: espaço da marcação de origem → catálogo.
+  let spaceInput: string | null = null;
+  if (parsed.data.serviceSpaceId != null && parsed.data.serviceSpaceId.length > 0) {
+    spaceInput = parsed.data.serviceSpaceId;
+  } else {
+    let apptSpace: string | null = null;
+    if (originAppointmentId) {
+      const originAppt = await prisma.appointment.findFirst({
+        where: { id: originAppointmentId, professionalUserId: userId },
+        select: { serviceSpaceId: true },
+      });
+      apptSpace = originAppt?.serviceSpaceId ?? null;
+    }
+    spaceInput = apptSpace ?? svc.serviceSpaceId;
+  }
+  const spaceCheck = await assertServiceSpaceOwned(spaceInput, userId);
+  if (!spaceCheck.ok) return { success: false, error: spaceCheck.error };
+  const resolvedSpaceId = spaceCheck.spaceId;
 
   const purchaseType =
     type === "SINGLE" ? PatientServicePurchaseType.SINGLE : PatientServicePurchaseType.PACKAGE;
@@ -710,6 +755,7 @@ export async function createPatientPurchase(
           professionalUserId: userId,
           patientId,
           professionalServiceId,
+          serviceSpaceId: resolvedSpaceId,
           idempotencyKey: idempotencyKey ?? null,
           originAppointmentId: originAppointmentId ?? null,
           type: purchaseType,
@@ -740,6 +786,7 @@ export async function createPatientPurchase(
             professionalUserId: userId,
             patientId,
             purchaseId: purchase.id,
+            serviceSpaceId: resolvedSpaceId,
             kind: FinancialTransactionKind.INCOME,
             amountCents: agreedPriceCents,
             occurredAt: paymentOccurredAt,
@@ -853,6 +900,7 @@ const createTxSchema = z.object({
   expenseNature: z.enum(["FIXED", "VARIABLE"]).optional(),
   category: z.string().trim().max(120).optional(),
   source: z.enum(["MANUAL", "AUDIO", "PHOTO", "AGENT", "RECURRING"]).optional(),
+  serviceSpaceId: z.string().min(1).nullable().optional(),
 });
 
 export async function createFinancialTransaction(
@@ -887,7 +935,14 @@ export async function createFinancialTransaction(
     expenseNature,
     category,
     source,
+    serviceSpaceId,
   } = parsed.data;
+
+  const spaceCheck = await assertServiceSpaceOwned(
+    serviceSpaceId === undefined ? undefined : serviceSpaceId,
+    userId,
+  );
+  if (!spaceCheck.ok) return { success: false, error: spaceCheck.error };
 
   // MEMBER: só entradas (INCOME) vinculadas a paciente no escopo; nunca despesas globais.
   if (role === "MEMBER") {
@@ -914,6 +969,7 @@ export async function createFinancialTransaction(
 
   let resolvedPatientId = patientId ?? null;
   let resolvedAmountCents = amountCents;
+  let resolvedSpaceId = spaceCheck.spaceId;
 
   if (purchaseId) {
     // Isolamento por tenant: professionalUserId = User (tenant) pagante.
@@ -923,10 +979,15 @@ export async function createFinancialTransaction(
         id: true,
         patientId: true,
         agreedPriceCents: true,
+        serviceSpaceId: true,
       },
     });
     if (!purchase) {
       return { success: false, error: "Compra não encontrada." };
+    }
+    // Compra manda no espaço da entrada (evita divergência cliente × compra).
+    if (purchase.serviceSpaceId) {
+      resolvedSpaceId = purchase.serviceSpaceId;
     }
     // MEMBER só referencia compras de pacientes no seu escopo; sem paciente → negar.
     if (role === "MEMBER") {
@@ -1010,6 +1071,7 @@ export async function createFinancialTransaction(
           description: description ? sanitizeText(description) : null,
           patientId: resolvedPatientId,
           purchaseId: purchaseId ?? null,
+          serviceSpaceId: resolvedSpaceId,
           expenseNature: resolvedNature,
           category: category ? sanitizeText(category) : null,
           source: (source ?? "MANUAL") as FinancialEntrySource,
@@ -1048,6 +1110,8 @@ const listTxSchema = z.object({
   start: z.coerce.date(),
   end: z.coerce.date(),
   patientId: z.string().min(1).optional(),
+  /** "all" ou id do espaço — visão consolidada vs filtrada. */
+  serviceSpaceId: z.string().min(1).optional(),
 });
 
 export async function listFinancialTransactions(
@@ -1085,7 +1149,7 @@ export async function listFinancialTransactions(
       error: parsed.error.issues.map((i) => i.message).join(" "),
     };
   }
-  const { start, end, patientId } = parsed.data;
+  const { start, end, patientId, serviceSpaceId } = parsed.data;
   if (end.getTime() <= start.getTime()) {
     return { success: false, error: "Intervalo de datas inválido." };
   }
@@ -1097,11 +1161,15 @@ export async function listFinancialTransactions(
     }
   }
 
+  const spaceFilter = parseServiceSpaceViewParam(serviceSpaceId);
+  const spaceClause = serviceSpaceWhere(spaceFilter);
+
   // ADMIN: extrato completo. MEMBER: só INCOME de pacientes no seu escopo (não relatório global).
   const where: Prisma.FinancialTransactionWhereInput = {
     professionalUserId: userId,
     occurredAt: { gte: start, lte: end },
     voidedAt: null,
+    ...(spaceClause ?? {}),
   };
 
   if (role === "MEMBER") {
@@ -1305,6 +1373,7 @@ const upsertRecurringExpenseSchema = z.object({
   anchorDay: z.coerce.number().int().min(1).max(31).optional(),
   notes: z.string().trim().max(2000).optional(),
   active: z.boolean().optional(),
+  serviceSpaceId: z.string().min(1).nullable().optional(),
 });
 
 export async function upsertRecurringExpense(
@@ -1326,35 +1395,74 @@ export async function upsertRecurringExpense(
       error: parsed.error.issues.map((i) => i.message).join(" "),
     };
   }
-  const { id, name, amountCents, category, method, frequency, anchorDay, notes, active } =
-    parsed.data;
-
-  const data = {
-    name: sanitizeText(name),
+  const {
+    id,
+    name,
     amountCents,
-    category: category ? sanitizeText(category) : null,
-    method: (method ?? "OTHER") as FinancialTransactionMethod,
-    frequency: (frequency ?? "MONTHLY") as RecurringExpenseFrequency,
-    anchorDay: anchorDay ?? 1,
-    notes: notes ? sanitizeText(notes) : null,
-    ...(active !== undefined ? { active } : {}),
-  };
+    category,
+    method,
+    frequency,
+    anchorDay,
+    notes,
+    active,
+    serviceSpaceId,
+  } = parsed.data;
 
   if (id) {
     const existing = await prisma.recurringExpense.findFirst({
       where: { id, professionalUserId: userId },
-      select: { id: true },
+      select: { id: true, serviceSpaceId: true },
     });
     if (!existing) {
       return { success: false, error: "Despesa fixa não encontrada." };
     }
-    await prisma.recurringExpense.update({ where: { id }, data });
+    const spaceCheck = await assertServiceSpaceOwned(
+      serviceSpaceId === undefined ? undefined : serviceSpaceId,
+      userId,
+      {
+        allowInactive:
+          serviceSpaceId != null && existing.serviceSpaceId === serviceSpaceId,
+      },
+    );
+    if (!spaceCheck.ok) return { success: false, error: spaceCheck.error };
+
+    await prisma.recurringExpense.update({
+      where: { id },
+      data: {
+        name: sanitizeText(name),
+        amountCents,
+        category: category ? sanitizeText(category) : null,
+        method: (method ?? "OTHER") as FinancialTransactionMethod,
+        frequency: (frequency ?? "MONTHLY") as RecurringExpenseFrequency,
+        anchorDay: anchorDay ?? 1,
+        notes: notes ? sanitizeText(notes) : null,
+        ...(active !== undefined ? { active } : {}),
+        ...(serviceSpaceId !== undefined ? { serviceSpaceId: spaceCheck.spaceId } : {}),
+      },
+    });
     revalidatePath("/dashboard/finances");
     return { success: true, data: { id } };
   }
 
+  const spaceCheck = await assertServiceSpaceOwned(
+    serviceSpaceId === undefined ? undefined : serviceSpaceId,
+    userId,
+  );
+  if (!spaceCheck.ok) return { success: false, error: spaceCheck.error };
+
   const row = await prisma.recurringExpense.create({
-    data: { professionalUserId: userId, ...data, active: active ?? true },
+    data: {
+      professionalUserId: userId,
+      name: sanitizeText(name),
+      amountCents,
+      category: category ? sanitizeText(category) : null,
+      method: (method ?? "OTHER") as FinancialTransactionMethod,
+      frequency: (frequency ?? "MONTHLY") as RecurringExpenseFrequency,
+      anchorDay: anchorDay ?? 1,
+      notes: notes ? sanitizeText(notes) : null,
+      active: active ?? true,
+      serviceSpaceId: spaceCheck.spaceId,
+    },
     select: { id: true },
   });
   revalidatePath("/dashboard/finances");
@@ -1373,6 +1481,7 @@ export async function listRecurringExpenses(): Promise<
       anchorDay: number;
       active: boolean;
       notes: string | null;
+      serviceSpaceId: string | null;
     }>
   >
 > {
@@ -1398,6 +1507,7 @@ export async function listRecurringExpenses(): Promise<
       anchorDay: true,
       active: true,
       notes: true,
+      serviceSpaceId: true,
     },
   });
   return { success: true, data: rows };
@@ -1654,6 +1764,7 @@ export async function updateFinancialTransactionMeta(
 const pendingPaymentsSchema = z.object({
   patientId: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
+  serviceSpaceId: z.string().min(1).optional(),
 });
 
 /**
@@ -1707,10 +1818,14 @@ export async function listPendingPaymentPurchases(
     patientFilter = { in: scoped.map((p) => p.id) };
   }
 
+  const spaceFilter = parseServiceSpaceViewParam(parsed.data.serviceSpaceId);
+  const spaceClause = serviceSpaceWhere(spaceFilter, { includeGeneral: false });
+
   const purchases = await prisma.patientServicePurchase.findMany({
     where: {
       professionalUserId: userId,
       ...(patientFilter ? { patientId: patientFilter } : {}),
+      ...(spaceClause ?? {}),
       transactions: {
         none: { kind: FinancialTransactionKind.INCOME, voidedAt: null },
       },

@@ -325,6 +325,10 @@ model User {
    */
   professionalServices        ProfessionalService[]
   /**
+   * Espaços de Serviços (Consultório/Clínica): salas/unidades com caixa e agenda próprios.
+   */
+  serviceSpaces               ServiceSpace[]
+  /**
    * Pacotes/avulsos vendidos aos pacientes.
    */
   patientServicePurchases     PatientServicePurchase[]
@@ -895,6 +899,10 @@ model Appointment {
    */
   professionalServiceId   String?                @map("professional_service_id")
   /**
+   * Espaço de Serviços (sala/unidade). Só relevante em Consultório/Clínica.
+   */
+  serviceSpaceId          String?                @map("service_space_id")
+  /**
    * Confirmação do paciente (amarelo = falta confirmar, verde = confirmado). Starter+ na UI.
    */
   confirmationStatus      AppointmentConfirmationStatus @default(PENDING_CONFIRMATION) @map("confirmation_status")
@@ -914,6 +922,7 @@ model Appointment {
   patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
   patientServiceSession    PatientServiceSession?    @relation(fields: [patientServiceSessionId], references: [id], onDelete: SetNull)
   professionalService      ProfessionalService?      @relation(fields: [professionalServiceId], references: [id], onDelete: SetNull)
+  serviceSpace             ServiceSpace?             @relation(fields: [serviceSpaceId], references: [id], onDelete: SetNull)
   evolution                Evolution?
   sessionConsumptionEvents SessionConsumptionEvent[]
   financialTransaction     FinancialTransaction?
@@ -922,7 +931,34 @@ model Appointment {
   @@index([professionalUserId, startAt])
   @@index([intraUserId])
   @@index([patientId])
+  @@index([serviceSpaceId])
   @@map("Appointment")
+}
+
+/**
+ * Espaço de Serviços (sala/unidade) — Consultório e Clínica.
+ * Catálogo, caixa e agenda podem ser filtrados por espaço; visão «Todos» agrega.
+ */
+model ServiceSpace {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  name      String
+  color     String   @default("#0F766E") @db.VarChar(7)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user                 User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  professionalServices ProfessionalService[]
+  appointments         Appointment[]
+  purchases            PatientServicePurchase[]
+  transactions         FinancialTransaction[]
+  recurringExpenses    RecurringExpense[]
+
+  @@index([userId, active])
+  @@index([userId, sortOrder])
+  @@map("ServiceSpace")
 }
 
 /**
@@ -931,6 +967,10 @@ model Appointment {
 model ProfessionalService {
   id                String   @id @default(cuid())
   userId            String   @map("user_id")
+  /**
+   * Espaço dono do serviço. Null = catálogo geral (visível em todos os espaços).
+   */
+  serviceSpaceId    String?  @map("service_space_id")
   name              String
   description       String?  @db.Text
   /**
@@ -941,12 +981,14 @@ model ProfessionalService {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  user      User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  purchases PatientServicePurchase[]
+  user         User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceSpace ServiceSpace?            @relation(fields: [serviceSpaceId], references: [id], onDelete: SetNull)
+  purchases    PatientServicePurchase[]
   appointments Appointment[]
 
   @@index([userId])
   @@index([userId, active])
+  @@index([serviceSpaceId])
   @@map("ProfessionalService")
 }
 
@@ -958,6 +1000,10 @@ model PatientServicePurchase {
   professionalUserId    String                     @map("professional_user_id")
   patientId             String                     @map("patient_id")
   professionalServiceId String                     @map("professional_service_id")
+  /**
+   * Espaço da venda (herdado do serviço ou escolhido na ficha).
+   */
+  serviceSpaceId        String?                    @map("service_space_id")
   /**
    * Chave fornecida pelo canal de origem para tornar retries da mesma venda idempotentes.
    */
@@ -980,6 +1026,7 @@ model PatientServicePurchase {
   professional User                @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
   patient      Patient             @relation(fields: [patientId], references: [id], onDelete: Cascade)
   service      ProfessionalService @relation(fields: [professionalServiceId], references: [id], onDelete: Restrict)
+  serviceSpace ServiceSpace?       @relation(fields: [serviceSpaceId], references: [id], onDelete: SetNull)
   originAppointment Appointment?   @relation("PurchaseOriginAppointment", fields: [originAppointmentId], references: [id], onDelete: SetNull)
 
   sessions     PatientServiceSession[]
@@ -987,6 +1034,7 @@ model PatientServicePurchase {
 
   @@index([professionalUserId, purchasedAt])
   @@index([patientId])
+  @@index([serviceSpaceId])
   @@unique([professionalUserId, idempotencyKey])
   @@map("PatientServicePurchase")
 }
@@ -1071,6 +1119,10 @@ model FinancialTransaction {
    */
   appointmentId           String?                    @unique @map("appointment_id")
   /**
+   * Espaço de Serviços (sala/unidade). Null = lançamento geral / planos sem espaços.
+   */
+  serviceSpaceId          String?                    @map("service_space_id")
+  /**
    * Natureza (só EXPENSE): FIXED para despesa fixa recorrente, VARIABLE para flutuante.
    */
   expenseNature           ExpenseNature?             @map("expense_nature")
@@ -1106,6 +1158,7 @@ model FinancialTransaction {
   purchase              PatientServicePurchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
   patientServiceSession PatientServiceSession?  @relation(fields: [patientServiceSessionId], references: [id], onDelete: SetNull)
   appointment           Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  serviceSpace          ServiceSpace?           @relation(fields: [serviceSpaceId], references: [id], onDelete: SetNull)
   recurringExpense      RecurringExpense?       @relation(fields: [recurringExpenseId], references: [id], onDelete: SetNull)
   fiscalDocument        FiscalDocument?
 
@@ -1113,6 +1166,7 @@ model FinancialTransaction {
   @@index([professionalUserId, occurredAt])
   @@index([patientId, occurredAt])
   @@index([professionalUserId, kind, occurredAt])
+  @@index([serviceSpaceId, occurredAt])
   // Unicidade parcial INCOME+purchaseId: migration 20260728190000 (SQL).
   @@map("FinancialTransaction")
 }
@@ -1137,13 +1191,19 @@ model RecurringExpense {
   startedAt          DateTime                   @default(now()) @map("started_at") @db.Timestamptz(6)
   endedAt            DateTime?                  @map("ended_at") @db.Timestamptz(6)
   notes              String?                    @db.Text
+  /**
+   * Espaço dono do gasto fixo. Null = geral (entra em todas as visões).
+   */
+  serviceSpaceId     String?                    @map("service_space_id")
   createdAt          DateTime                   @default(now()) @map("created_at")
   updatedAt          DateTime                   @updatedAt @map("updated_at")
 
   professional User                   @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  serviceSpace ServiceSpace?          @relation(fields: [serviceSpaceId], references: [id], onDelete: SetNull)
   transactions FinancialTransaction[]
 
   @@index([professionalUserId, active])
+  @@index([serviceSpaceId])
   @@map("RecurringExpense")
 }
 

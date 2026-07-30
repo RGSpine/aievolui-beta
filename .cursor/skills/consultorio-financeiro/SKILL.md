@@ -213,6 +213,16 @@ Caixa:
 | QA caixa↔agenda | `npm run qa:finance` / `npm run test:finance` |
 | Suite diária (qualidade contínua) | `npm run test:finance-daily` — ver secção abaixo |
 | Smoke staging | `npm run smoke:finance-staging` |
+| Espaços de Serviços | **Consultório/Clínica only** — `docs/SERVICE-SPACES.md`, `canUseServiceSpaces`, `ServiceSpace` |
+
+## Espaços de Serviços (Consultório / Clínica)
+
+Salas/unidades com catálogo e caixa próprios; visão **Todos** agrega.
+
+- Gate: `canUseServiceSpaces` (≠ `canUseOfficeFinance` — Premium individual **não** tem)
+- Actions: `src/app/actions/service-spaces.ts`
+- UI: `FinanceSpaceSwitcher`, `ServiceSpacesConfigPanel` (aba Configurar)
+- FKs: `Appointment`, `ProfessionalService`, `PatientServicePurchase`, `FinancialTransaction`, `RecurringExpense`
 
 ## Qualidade contínua (suite diária)
 

@@ -48,6 +48,7 @@ const DEFAULT_APPOINTMENT_META: AppointmentMetaFormState = {
   priceReais: "",
   patientServiceSessionId: "",
   professionalServiceId: "",
+  serviceSpaceId: "",
 };
 
 const TZ = DEFAULT_SCHEDULE_TIMEZONE;
@@ -272,6 +273,7 @@ export default function AgendaPage() {
         notes: appointmentMeta.notes.trim() || null,
         priceCents,
         professionalServiceId: appointmentMeta.professionalServiceId.trim() || null,
+        serviceSpaceId: appointmentMeta.serviceSpaceId.trim() || null,
         patientServiceSessionId:
           appointmentMeta.visitKind === "TREATMENT_PLAN" && appointmentMeta.patientServiceSessionId
             ? appointmentMeta.patientServiceSessionId

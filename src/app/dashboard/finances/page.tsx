@@ -116,6 +116,7 @@ export default function FinancesPage() {
       description: string | null;
       defaultPriceCents: number;
       active: boolean;
+      serviceSpaceId: string | null;
     }>
   >([]);
 
@@ -139,6 +140,7 @@ export default function FinancesPage() {
   const [svcName, setSvcName] = useState("");
   const [svcDesc, setSvcDesc] = useState("");
   const [svcPriceRaw, setSvcPriceRaw] = useState("");
+  const [svcSpaceId, setSvcSpaceId] = useState("");
   const [editingSvcId, setEditingSvcId] = useState<string | null>(null);
   const [catalogEditorOpen, setCatalogEditorOpen] = useState(false);
 
@@ -152,6 +154,7 @@ export default function FinancesPage() {
     maxAudioMinutes: number;
     officeFinanceAllowsImageUpload: boolean;
     canUseFinanceAssistant: boolean;
+    canUseServiceSpaces: boolean;
   } | null>(null);
 
   const [purchaseHistory, setPurchaseHistory] = useState<PatientPurchasesPayload | null>(null);
@@ -239,6 +242,7 @@ export default function FinancesPage() {
         maxAudioMinutes: r.limits.maxAudioMinutes,
         officeFinanceAllowsImageUpload: r.officeFinanceAllowsImageUpload ?? false,
         canUseFinanceAssistant: r.canUseFinanceAssistant === true,
+        canUseServiceSpaces: r.canUseServiceSpaces === true,
       });
     });
   }, []);
@@ -514,6 +518,7 @@ export default function FinancesPage() {
         name: svcName,
         description: svcDesc || undefined,
         defaultPriceCents: cents,
+        serviceSpaceId: svcSpaceId.trim() || null,
       });
       if (!res.success) toast.error(res.error);
       else {
@@ -521,6 +526,7 @@ export default function FinancesPage() {
         setSvcName("");
         setSvcDesc("");
         setSvcPriceRaw("");
+        setSvcSpaceId("");
         setEditingSvcId(null);
         await loadCatalog();
         setCatalogEditorOpen(false);
@@ -536,6 +542,7 @@ export default function FinancesPage() {
     setSvcName(svc.name);
     setSvcDesc(svc.description ?? "");
     setSvcPriceRaw((svc.defaultPriceCents / 100).toFixed(2).replace(".", ","));
+    setSvcSpaceId(svc.serviceSpaceId ?? "");
   }
 
   async function toggleSvcActive(svc: (typeof services)[number]) {
@@ -547,6 +554,7 @@ export default function FinancesPage() {
         description: svc.description ?? undefined,
         defaultPriceCents: svc.defaultPriceCents,
         active: !svc.active,
+        // Não reenviar espaço: evita falhar se o espaço foi desactivado.
       });
       if (!res.success) toast.error(res.error);
       else {
@@ -759,6 +767,7 @@ export default function FinancesPage() {
           <FinanceConfigurePanel
             financePlan={financePlan}
             onRecurringChanged={bumpReports}
+            canUseServiceSpaces={financePlan?.canUseServiceSpaces === true}
           />
         )}
 
@@ -780,16 +789,19 @@ export default function FinancesPage() {
             svcName={svcName}
             svcDesc={svcDesc}
             svcPriceRaw={svcPriceRaw}
+            svcSpaceId={svcSpaceId}
             editingSvcId={editingSvcId}
             onSvcName={setSvcName}
             onSvcDesc={setSvcDesc}
             onSvcPriceRaw={setSvcPriceRaw}
+            onSvcSpaceId={setSvcSpaceId}
             onSaveService={handleSaveService}
             onCancelEditSvc={() => {
               setEditingSvcId(null);
               setSvcName("");
               setSvcDesc("");
               setSvcPriceRaw("");
+              setSvcSpaceId("");
             }}
             onCatalogEnvelope={applyCatalogEnvelope}
             readOnly={isFinanceMember}

@@ -15,6 +15,7 @@ import type {
   AppointmentCareSettingValue,
   AppointmentVisitKindValue,
 } from "@/lib/appointment-fields-schema";
+import { ServiceSpaceSelect } from "@/components/dashboard/finances/ServiceSpaceSelect";
 
 export type AppointmentMetaFormState = {
   visitKind: AppointmentVisitKindValue;
@@ -25,12 +26,15 @@ export type AppointmentMetaFormState = {
   patientServiceSessionId: string;
   /** Serviço do catálogo (ProfessionalService). */
   professionalServiceId: string;
+  /** Espaço de Serviços (Consultório/Clínica). Vazio = geral. */
+  serviceSpaceId: string;
 };
 
 type CatalogService = {
   id: string;
   name: string;
   defaultPriceCents: number;
+  serviceSpaceId: string | null;
 };
 
 type PendingSession = {
@@ -40,6 +44,7 @@ type PendingSession = {
   serviceName: string;
   professionalServiceId: string;
   allocatedPriceCents: number;
+  serviceSpaceId: string | null;
 };
 
 type Props = {
@@ -93,6 +98,7 @@ export function AgendaAppointmentMetaFields({
             id: s.id,
             name: s.name,
             defaultPriceCents: s.defaultPriceCents,
+            serviceSpaceId: s.serviceSpaceId,
           })),
         );
       } else {
@@ -122,12 +128,17 @@ export function AgendaAppointmentMetaFields({
 
       const first = pending[0]!;
       // Memória do plano: com sessões pendentes, prefere TREATMENT_PLAN + 1.ª sessão FIFO.
+      const spacePatch = first.serviceSpaceId
+        ? { serviceSpaceId: first.serviceSpaceId }
+        : {};
+
       if (state.visitKind !== "TREATMENT_PLAN") {
         onChange({
           visitKind: "TREATMENT_PLAN",
           patientServiceSessionId: first.id,
           professionalServiceId: first.professionalServiceId,
           priceReais: formatCentsToPriceReais(first.allocatedPriceCents),
+          ...spacePatch,
         });
         return;
       }
@@ -137,6 +148,7 @@ export function AgendaAppointmentMetaFields({
           patientServiceSessionId: first.id,
           professionalServiceId: first.professionalServiceId,
           priceReais: formatCentsToPriceReais(first.allocatedPriceCents),
+          ...spacePatch,
         });
       }
     });
@@ -149,10 +161,32 @@ export function AgendaAppointmentMetaFields({
 
   const notesPlaceholder = CARE_SETTING_NOTES_PLACEHOLDER[state.careSetting];
 
+  const filteredServices = state.serviceSpaceId
+    ? services.filter(
+        (s) => s.serviceSpaceId === state.serviceSpaceId || s.serviceSpaceId == null,
+      )
+    : services;
+
+  function handleSpaceChange(spaceId: string) {
+    const selected = services.find((s) => s.id === state.professionalServiceId);
+    const stillValid =
+      !selected ||
+      !spaceId ||
+      selected.serviceSpaceId == null ||
+      selected.serviceSpaceId === spaceId;
+    onChange({
+      serviceSpaceId: spaceId,
+      ...(!stillValid ? { professionalServiceId: "" } : {}),
+    });
+  }
+
   function handleServiceChange(serviceId: string) {
     const service = services.find((s) => s.id === serviceId);
     onChange({
       professionalServiceId: serviceId,
+      ...(service?.serviceSpaceId
+        ? { serviceSpaceId: service.serviceSpaceId }
+        : {}),
       ...(service && service.defaultPriceCents > 0
         ? { priceReais: formatCentsToPriceReais(service.defaultPriceCents) }
         : {}),
@@ -169,11 +203,21 @@ export function AgendaAppointmentMetaFields({
       patientServiceSessionId: sessionId,
       professionalServiceId: session.professionalServiceId,
       priceReais: formatCentsToPriceReais(session.allocatedPriceCents),
+      ...(session.serviceSpaceId
+        ? { serviceSpaceId: session.serviceSpaceId }
+        : {}),
     });
   }
 
   return (
     <div className="space-y-4">
+      <ServiceSpaceSelect
+        id="appointment-service-space"
+        value={state.serviceSpaceId}
+        onChange={handleSpaceChange}
+        allowGeneral
+      />
+
       <div className="space-y-2">
         <Label htmlFor="professionalService">Serviço</Label>
         {loadingServices ? (
@@ -181,12 +225,13 @@ export function AgendaAppointmentMetaFields({
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             Carregando catálogo…
           </p>
-        ) : services.length === 0 ? (
+        ) : filteredServices.length === 0 ? (
           <p className="text-sm text-warning">
             Nenhum serviço ativo no{" "}
             <a href="/dashboard/finances" className="underline underline-offset-2">
               financeiro
             </a>
+            {state.serviceSpaceId ? " para este espaço" : ""}
             . Cadastre um serviço para vincular à marcação.
           </p>
         ) : (
@@ -197,7 +242,7 @@ export function AgendaAppointmentMetaFields({
             className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm"
           >
             <option value="">Selecione o serviço</option>
-            {services.map((s) => (
+            {filteredServices.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>

@@ -24,6 +24,7 @@ import type { FinancialTransactionKind, FinancialTransactionMethod } from "@pris
 import { formatBrlFromCents, METHOD_PT } from "./finance-format";
 import { financeOutlineBtnClass } from "./finance-outline-btn";
 import { inclusiveEndFromExclusiveUtc, toDateInputLocal } from "./finance-period-bounds";
+import { FinanceSpaceSwitcher, type SpaceViewValue } from "./FinanceSpaceSwitcher";
 
 const PRESET_LABEL: Record<FinancePeriodPreset, string> = {
   DAY: "Dia",
@@ -102,6 +103,7 @@ export function FinanceAnalyzePanel({
   initialTo?: string | null;
   highlightPending?: boolean;
 }) {
+  const [spaceView, setSpaceView] = useState<SpaceViewValue>("all");
   const [viewMode, setViewMode] = useState<"preset" | "custom">(
     initialFrom && initialTo ? "custom" : "preset",
   );
@@ -135,10 +137,12 @@ export function FinanceAnalyzePanel({
   const loadPreset = useCallback(async () => {
     setLoading(true);
     try {
+      const spaceParam = spaceView === "all" ? undefined : spaceView;
       const res = await getFinancePeriodReport({
         preset,
         offset,
         ...(anchorIso && offset === 0 ? { anchorIso } : {}),
+        ...(spaceParam ? { serviceSpaceId: spaceParam } : {}),
       });
       if (!res.success || !res.data) {
         toast.error(res.success ? "Relatório indisponível." : res.error);
@@ -153,8 +157,15 @@ export function FinanceAnalyzePanel({
       notifyBounds(start, endInclusive);
 
       const [list, pending] = await Promise.all([
-        listFinancialTransactions({ start, end: endInclusive }),
-        listPendingPaymentPurchases({ limit: 12 }),
+        listFinancialTransactions({
+          start,
+          end: endInclusive,
+          ...(spaceParam ? { serviceSpaceId: spaceParam } : {}),
+        }),
+        listPendingPaymentPurchases({
+          limit: 12,
+          ...(spaceParam ? { serviceSpaceId: spaceParam } : {}),
+        }),
       ]);
       if (list.success && list.data) {
         setTxRows(list.data);
@@ -165,7 +176,7 @@ export function FinanceAnalyzePanel({
     } finally {
       setLoading(false);
     }
-  }, [anchorIso, notifyBounds, offset, preset]);
+  }, [anchorIso, notifyBounds, offset, preset, spaceView]);
 
   const loadCustom = useCallback(async () => {
     const start = new Date(customStartStr + "T00:00:00");
@@ -176,11 +187,20 @@ export function FinanceAnalyzePanel({
     }
     setLoading(true);
     try {
+      const spaceParam = spaceView === "all" ? undefined : spaceView;
+      const spaceFilter = spaceParam ? { serviceSpaceId: spaceParam } : {};
       setReport(null);
       const [sum, list, pending] = await Promise.all([
-        summarizeFinancialPeriod({ start, end }),
-        listFinancialTransactions({ start, end }),
-        listPendingPaymentPurchases({ limit: 12 }),
+        summarizeFinancialPeriod({ start, end, ...spaceFilter }),
+        listFinancialTransactions({
+          start,
+          end,
+          ...spaceFilter,
+        }),
+        listPendingPaymentPurchases({
+          limit: 12,
+          ...spaceFilter,
+        }),
       ]);
       if (!sum.success || !sum.data) {
         toast.error(sum.success ? "Resumo indisponível." : sum.error);
@@ -202,7 +222,7 @@ export function FinanceAnalyzePanel({
     } finally {
       setLoading(false);
     }
-  }, [customEndStr, customStartStr, notifyBounds]);
+  }, [customEndStr, customStartStr, notifyBounds, spaceView]);
 
   useEffect(() => {
     if (viewMode === "preset") {
@@ -267,6 +287,8 @@ export function FinanceAnalyzePanel({
 
   return (
     <div className="space-y-6">
+      <FinanceSpaceSwitcher onChange={setSpaceView} />
+
       {(highlightPending || pendingRows.length > 0) && (
         <Card
           className={cn(

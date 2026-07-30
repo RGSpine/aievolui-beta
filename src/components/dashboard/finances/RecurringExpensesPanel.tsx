@@ -18,6 +18,7 @@ import { FinanceFormIntakeToolbar } from "@/components/dashboard/finances/Financ
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 import { formatBrlFromCents, rawMoneyToCents, METHOD_PT } from "./finance-format";
 import { financeOutlineBtnClass } from "./finance-outline-btn";
+import { ServiceSpaceSelect } from "./ServiceSpaceSelect";
 
 type RecurringRow = {
   id: string;
@@ -29,6 +30,7 @@ type RecurringRow = {
   anchorDay: number;
   active: boolean;
   notes: string | null;
+  serviceSpaceId: string | null;
 };
 
 const FREQUENCY_PT: Record<RecurringExpenseFrequency, string> = {
@@ -57,6 +59,7 @@ export function RecurringExpensesPanel({
   const [frequency, setFrequency] = useState<RecurringExpenseFrequency>("MONTHLY");
   const [anchorDay, setAnchorDay] = useState("1");
   const [method, setMethod] = useState<FinancialTransactionMethod>("OTHER");
+  const [spaceId, setSpaceId] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -76,6 +79,7 @@ export function RecurringExpensesPanel({
     setFrequency("MONTHLY");
     setAnchorDay("1");
     setMethod("OTHER");
+    setSpaceId("");
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -95,6 +99,7 @@ export function RecurringExpensesPanel({
         frequency,
         anchorDay: Number(anchorDay) || 1,
         method,
+        serviceSpaceId: spaceId.trim() || null,
       });
       if (!res.success) {
         toast.error(res.error);
@@ -117,6 +122,7 @@ export function RecurringExpensesPanel({
     setFrequency(row.frequency);
     setAnchorDay(String(row.anchorDay));
     setMethod(row.method);
+    setSpaceId(row.serviceSpaceId ?? "");
   }
 
   async function toggleActive(row: RecurringRow) {
@@ -174,6 +180,13 @@ export function RecurringExpensesPanel({
           onEnvelope={applyRecurringEnvelope}
         />
         <form onSubmit={handleSubmit} className="space-y-3">
+          <ServiceSpaceSelect
+            id="rec-space"
+            value={spaceId}
+            onChange={setSpaceId}
+            label="Espaço desta despesa"
+            disabled={busy}
+          />
           <div>
             <Label htmlFor="rec-name">Nome</Label>
             <Input id="rec-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Aluguel da sala" />

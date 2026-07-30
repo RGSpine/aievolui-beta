@@ -20,6 +20,10 @@ import {
   type ResolvedFinancePeriod,
 } from "@/lib/finance/period";
 import { materializeRecurringExpensesForRange } from "@/lib/finance/recurring-expense";
+import {
+  parseServiceSpaceViewParam,
+  serviceSpaceWhere,
+} from "@/lib/service-spaces/access";
 
 export type FinancePeriodTotals = {
   grossIncomeCents: number;
@@ -71,6 +75,7 @@ const periodReportSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
   offset: z.coerce.number().int().min(-1200).max(1200).optional(),
+  serviceSpaceId: z.string().min(1).optional(),
 });
 
 type TxRow = {
@@ -164,12 +169,15 @@ function buildTimeseries(
 async function loadPeriodRows(
   professionalUserId: string,
   period: ResolvedFinancePeriod,
+  serviceSpaceId?: string,
 ): Promise<TxRow[]> {
+  const spaceClause = serviceSpaceWhere(parseServiceSpaceViewParam(serviceSpaceId));
   return prisma.financialTransaction.findMany({
     where: {
       professionalUserId,
       occurredAt: { gte: period.startUtc, lt: period.endUtc },
       voidedAt: null,
+      ...(spaceClause ?? {}),
     },
     select: {
       kind: true,
@@ -222,8 +230,8 @@ export async function getFinancePeriodReportForUser(
   ]);
 
   const [rows, prevRows] = await Promise.all([
-    loadPeriodRows(professionalUserId, period),
-    loadPeriodRows(professionalUserId, prev),
+    loadPeriodRows(professionalUserId, period, parsed.data.serviceSpaceId),
+    loadPeriodRows(professionalUserId, prev, parsed.data.serviceSpaceId),
   ]);
 
   const totals = accumulateTotals(rows);

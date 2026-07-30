@@ -47,6 +47,8 @@ export function appointmentToCalendarEvent(
     calendarId: "appointment",
     _patientAgendaColor: appointment.patientAgendaColor,
     _professionalColor: appointment.professionalColor ?? undefined,
+    _serviceSpaceColor: appointment.serviceSpaceColor ?? undefined,
+    _serviceSpaceName: appointment.serviceSpaceName ?? undefined,
     _status: appointment.status,
     _confirmationStatus: appointment.confirmationStatus,
   };

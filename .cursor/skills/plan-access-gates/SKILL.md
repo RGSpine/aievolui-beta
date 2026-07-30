@@ -71,6 +71,7 @@ Telas = dispositivos com **heartbeat recente** (~10 min), não registros antigos
 | Flag | Rota / área |
 |------|-------------|
 | `canUseOfficeFinance` | `/dashboard/finances`, `clinic-finances.ts`, fiscal-*, `/api/finance-agent`, `/api/office-finance/*` |
+| `canUseServiceSpaces` | Espaços de Serviços (salas/unidades) — **só** Consultório e Clínica; ver `docs/SERVICE-SPACES.md` |
 | `canUseFinanceAssistant` | Agente IA dentro do financeiro (alias de `canUseOfficeFinance`) |
 | `canUsePatientClinicalChat` | `/dashboard/clinical-chat`, Ester |
 | `canUsePatientExamFolder` | Upload manual pasta de exames |

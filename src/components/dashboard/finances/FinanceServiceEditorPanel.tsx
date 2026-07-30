@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { FinanceFormIntakeToolbar } from "@/components/dashboard/finances/FinanceFormIntakeToolbar";
+import { ServiceSpaceSelect } from "./ServiceSpaceSelect";
 import { financeOutlineBtnClass } from "./finance-outline-btn";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 
@@ -16,10 +17,12 @@ export function FinanceServiceEditorPanel({
   svcName,
   svcDesc,
   svcPriceRaw,
+  svcSpaceId,
   editingSvcId,
   onSvcName,
   onSvcDesc,
   onSvcPriceRaw,
+  onSvcSpaceId,
   onSaveService,
   onCancelEditSvc,
   onCatalogEnvelope,
@@ -33,10 +36,12 @@ export function FinanceServiceEditorPanel({
   svcName: string;
   svcDesc: string;
   svcPriceRaw: string;
+  svcSpaceId: string;
   editingSvcId: string | null;
   onSvcName: (value: string) => void;
   onSvcDesc: (value: string) => void;
   onSvcPriceRaw: (value: string) => void;
+  onSvcSpaceId: (value: string) => void;
   onSaveService: (event: React.FormEvent) => void;
   onCancelEditSvc: () => void;
   onCatalogEnvelope: (envelope: OfficeFinanceExtractionEnvelope) => void;
@@ -78,6 +83,13 @@ export function FinanceServiceEditorPanel({
         )}
 
         <form onSubmit={onSaveService} className="space-y-3">
+          <ServiceSpaceSelect
+            id="svc-space"
+            value={svcSpaceId}
+            onChange={onSvcSpaceId}
+            label="Espaço deste serviço"
+            disabled={busy}
+          />
           <div>
             <Label htmlFor="svc-name">Nome do serviço</Label>
             <Input id="svc-name" value={svcName} onChange={(event) => onSvcName(event.target.value)} />

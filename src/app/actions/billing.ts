@@ -6,6 +6,7 @@ import {
   canAnalyzeImages,
   canUseFinanceAssistant,
   canUseOfficeFinance,
+  canUseServiceSpaces,
   canUsePatientClinicalChat,
   canUsePrioritySupport,
   canUseVisionInDocumentMerge,
@@ -166,6 +167,8 @@ export interface GetMyPlanLimitsResult {
   canUseFinanceAssistant?: boolean;
   /** Premium+ — módulo Consultório financeiro (/dashboard/finances). */
   canUseOfficeFinance?: boolean;
+  /** Consultório/Clínica — Espaços de Serviços (salas/unidades). */
+  canUseServiceSpaces?: boolean;
   /** PRO — chat clínico por paciente com contexto das evoluções. */
   canUsePatientClinicalChat?: boolean;
   /** PRO — suporte prioritário via WhatsApp. */
@@ -346,6 +349,11 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
         dbUser.isInfluencer,
       ),
       canUseOfficeFinance: canUseOfficeFinance(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer,
+      ),
+      canUseServiceSpaces: canUseServiceSpaces(
         dbUser.plan,
         dbUser.email,
         dbUser.isInfluencer,

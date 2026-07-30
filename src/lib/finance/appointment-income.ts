@@ -86,6 +86,7 @@ export async function registerAppointmentCashIncome(
           },
         },
       },
+      serviceSpaceId: true,
     },
   });
 
@@ -146,6 +147,7 @@ export async function registerAppointmentCashIncome(
           patientDisplayName,
         }),
         source: FinancialEntrySource.AGENDA,
+        serviceSpaceId: appt.serviceSpaceId,
       },
       select: { id: true },
     });

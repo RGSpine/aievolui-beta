@@ -128,6 +128,7 @@ export async function materializeRecurringExpensesForRange(params: {
     source: FinancialEntrySource;
     recurringExpenseId: string;
     periodKey: string;
+    serviceSpaceId: string | null;
   }> = [];
 
   for (const exp of expenses) {
@@ -145,6 +146,7 @@ export async function materializeRecurringExpensesForRange(params: {
         source: FinancialEntrySource.RECURRING,
         recurringExpenseId: exp.id,
         periodKey: occ.periodKey,
+        serviceSpaceId: exp.serviceSpaceId,
       });
     }
   }

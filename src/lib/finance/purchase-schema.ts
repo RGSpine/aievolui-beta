@@ -25,6 +25,7 @@ export const createPurchaseSchema = z
     consumeFirstSessionAt: z.coerce.date().optional(),
     /** Liga o consumo à evolução (idempotente via SessionConsumptionEvent.evolutionId). */
     evolutionId: z.string().trim().min(1).optional(),
+    serviceSpaceId: z.string().trim().min(1).nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.type === "SINGLE" && data.sessionCountTotal !== undefined && data.sessionCountTotal !== 1) {

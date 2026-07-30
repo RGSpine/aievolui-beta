@@ -5,6 +5,7 @@
 
 import { PENDING_CHECKOUT_LIMITS, isPendingCheckoutPlan } from "@/lib/basico-plan";
 import { normalizePlanTier } from "@/lib/plan-tier";
+import { planSupportsIntraUsers } from "@/lib/intra-user/constants";
 
 export type PlanType = "BASICO" | "PROFISSIONAL" | "PREMIUM";
 
@@ -301,6 +302,21 @@ export function canUseOfficeFinance(
   isInfluencer?: boolean,
 ): boolean {
   return isPremiumFeatureTier(userPlan, email, isInfluencer);
+}
+
+/**
+ * Espaços de Serviços (salas/unidades): **somente** Consultório e Clínica.
+ * Não confundir com `canUseOfficeFinance` (Premium individual também passa).
+ */
+export function canUseServiceSpaces(
+  userPlan: string | null | undefined,
+  _email?: string | null,
+  isInfluencer?: boolean,
+): boolean {
+  if (isInfluencer) return false;
+  const tier = normalizePlanTier(userPlan);
+  if (!tier) return false;
+  return planSupportsIntraUsers(tier);
 }
 
 /**

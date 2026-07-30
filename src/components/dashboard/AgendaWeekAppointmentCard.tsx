@@ -74,6 +74,10 @@ export type AgendaWeekAppointmentItem = {
   confirmationStatus: AppointmentConfirmationStatusValue;
   evolutionId: string | null;
   hasEvolution: boolean;
+  /** Espaço de Serviços (Consultório/Clínica). */
+  serviceSpaceId?: string | null;
+  serviceSpaceName?: string | null;
+  serviceSpaceColor?: string | null;
 };
 
 type Props = {
@@ -248,7 +252,7 @@ export function AgendaWeekAppointmentCard({
         eligibleForPrompt && "cursor-pointer",
       )}
       style={{
-        boxShadow: `inset 4px 0 0 0 ${item.professionalColor ?? item.patientAgendaColor}`,
+        boxShadow: `inset 4px 0 0 0 ${item.serviceSpaceColor ?? item.professionalColor ?? item.patientAgendaColor}`,
       }}
       onMouseEnter={() => openPrompt("confirm")}
       onMouseLeave={closePrompt}
@@ -307,6 +311,16 @@ export function AgendaWeekAppointmentCard({
           serviceName: item.serviceName,
         })}
       </p>
+      {item.serviceSpaceName && (
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground/80">
+          <span
+            className="inline-block h-2 w-2 rounded-full ring-1 ring-black/10"
+            style={{ backgroundColor: item.serviceSpaceColor ?? "#0F766E" }}
+            aria-hidden
+          />
+          {item.serviceSpaceName}
+        </span>
+      )}
       {item.title && <p className="text-xs text-muted-foreground">{item.title}</p>}
 
       {showPrompt && (

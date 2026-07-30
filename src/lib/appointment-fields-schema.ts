@@ -34,6 +34,7 @@ export const appointmentMetaFieldsSchema = z.object({
   notes: appointmentNotesSchema,
   patientServiceSessionId: z.string().min(1).nullable().optional(),
   professionalServiceId: z.string().min(1).nullable().optional(),
+  serviceSpaceId: z.string().min(1).nullable().optional(),
 });
 
 export type AppointmentVisitKindValue = z.infer<typeof appointmentVisitKindSchema>;

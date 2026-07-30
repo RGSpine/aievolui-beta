@@ -15,6 +15,7 @@ export type FinanceCatalogServiceRow = {
   description: string | null;
   defaultPriceCents: number;
   active: boolean;
+  serviceSpaceId: string | null;
 };
 
 export function FinanceCatalogPanel({
@@ -30,10 +31,12 @@ export function FinanceCatalogPanel({
   svcName,
   svcDesc,
   svcPriceRaw,
+  svcSpaceId,
   editingSvcId,
   onSvcName,
   onSvcDesc,
   onSvcPriceRaw,
+  onSvcSpaceId,
   onSaveService,
   onCancelEditSvc,
   onCatalogEnvelope,
@@ -54,10 +57,12 @@ export function FinanceCatalogPanel({
   svcName: string;
   svcDesc: string;
   svcPriceRaw: string;
+  svcSpaceId: string;
   editingSvcId: string | null;
   onSvcName: (value: string) => void;
   onSvcDesc: (value: string) => void;
   onSvcPriceRaw: (value: string) => void;
+  onSvcSpaceId: (value: string) => void;
   onSaveService: (event: React.FormEvent) => void;
   onCancelEditSvc: () => void;
   onCatalogEnvelope: (envelope: OfficeFinanceExtractionEnvelope) => void;
@@ -76,10 +81,12 @@ export function FinanceCatalogPanel({
           svcName={svcName}
           svcDesc={svcDesc}
           svcPriceRaw={svcPriceRaw}
+          svcSpaceId={svcSpaceId}
           editingSvcId={editingSvcId}
           onSvcName={onSvcName}
           onSvcDesc={onSvcDesc}
           onSvcPriceRaw={onSvcPriceRaw}
+          onSvcSpaceId={onSvcSpaceId}
           onSaveService={onSaveService}
           onCancelEditSvc={onCancelEditSvc}
           onCatalogEnvelope={onCatalogEnvelope}
@@ -175,7 +182,14 @@ export function FinanceCatalogPanel({
                     )}
                   >
                     <td className="px-4 py-3 font-medium text-foreground">
-                      {svc.name}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{svc.name}</span>
+                        {svc.serviceSpaceId ? (
+                          <Badge variant="secondary" className="font-normal">
+                            Espaço
+                          </Badge>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="hidden max-w-xs truncate px-4 py-3 text-muted-foreground md:table-cell">
                       {svc.description?.trim() || "—"}

@@ -34,6 +34,7 @@ import {
   type ActiveIntraUser,
 } from "@/lib/intra-user/patient-scope";
 import { assertPatientAccessibleWithScope } from "@/lib/intra-user/patient-access";
+import { assertServiceSpaceOwned } from "@/app/actions/service-spaces";
 
 const appointmentSourceSchema = z.enum(["MANUAL", "VOICE", "OCR", "GOOGLE_SYNC"]);
 const appointmentStatusSchema = z.enum(["SCHEDULED", "COMPLETED", "CANCELLED"]);
@@ -53,6 +54,7 @@ export const createAppointmentInputSchema = z
     notes: appointmentMetaFieldsSchema.shape.notes,
     patientServiceSessionId: appointmentMetaFieldsSchema.shape.patientServiceSessionId,
     professionalServiceId: appointmentMetaFieldsSchema.shape.professionalServiceId,
+    serviceSpaceId: appointmentMetaFieldsSchema.shape.serviceSpaceId,
     confirmationStatus: appointmentConfirmationStatusSchema.optional(),
   })
   .refine((d) => d.endAt.getTime() > d.startAt.getTime(), {
@@ -87,6 +89,7 @@ export const updateAppointmentInputSchema = z
     notes: appointmentMetaFieldsSchema.shape.notes,
     patientServiceSessionId: appointmentMetaFieldsSchema.shape.patientServiceSessionId,
     professionalServiceId: appointmentMetaFieldsSchema.shape.professionalServiceId,
+    serviceSpaceId: appointmentMetaFieldsSchema.shape.serviceSpaceId,
     confirmationStatus: appointmentConfirmationStatusSchema.optional(),
   })
   .refine(
@@ -142,6 +145,9 @@ export type AppointmentListItem = {
   patientServiceSessionId: string | null;
   professionalServiceId: string | null;
   serviceName: string | null;
+  serviceSpaceId: string | null;
+  serviceSpaceName: string | null;
+  serviceSpaceColor: string | null;
   hasFinanceIncome: boolean;
   confirmationStatus: AppointmentConfirmationStatus;
   evolutionId: string | null;
@@ -155,6 +161,7 @@ type ResolvedAppointmentMeta = {
   notes: string | null;
   patientServiceSessionId: string | null;
   professionalServiceId: string | null;
+  serviceSpaceId: string | null;
 };
 
 async function assertProfessionalServiceOwnedByUser(
@@ -180,6 +187,7 @@ async function resolveAppointmentMetaForWrite(params: {
   notes?: string | null;
   patientServiceSessionId?: string | null;
   professionalServiceId?: string | null;
+  serviceSpaceId?: string | null;
   currentAppointmentId?: string;
   existing?: Partial<ResolvedAppointmentMeta>;
 }): Promise<{ ok: true; data: ResolvedAppointmentMeta } | { ok: false; error: string }> {
@@ -244,6 +252,68 @@ async function resolveAppointmentMetaForWrite(params: {
     priceCents = params.existing?.priceCents ?? null;
   }
 
+  let serviceSpaceId: string | null;
+  if (params.serviceSpaceId !== undefined) {
+    const raw = params.serviceSpaceId?.trim();
+    if (!raw) {
+      // null/"" = opção «Geral» explícita (não herdar do catálogo).
+      serviceSpaceId = null;
+    } else {
+      const allowInactive = params.existing?.serviceSpaceId === raw;
+      const spaceCheck = await assertServiceSpaceOwned(raw, params.professionalUserId, {
+        allowInactive,
+      });
+      if (!spaceCheck.ok) return { ok: false, error: spaceCheck.error };
+      serviceSpaceId = spaceCheck.spaceId;
+    }
+  } else {
+    // Campo omitido: herdar serviço → marcação existente.
+    let inherited: string | null = null;
+    if (professionalServiceId) {
+      const svcSpace = await prisma.professionalService.findFirst({
+        where: { id: professionalServiceId, userId: params.professionalUserId },
+        select: { serviceSpaceId: true },
+      });
+      inherited = svcSpace?.serviceSpaceId ?? null;
+    }
+    serviceSpaceId = inherited ?? params.existing?.serviceSpaceId ?? null;
+  }
+
+  // Plano de tratamento: a compra manda no espaço (alinha agenda ↔ financeiro).
+  if (visitKind === AppointmentVisitKind.TREATMENT_PLAN && planRes.sessionId) {
+    const sess = await prisma.patientServiceSession.findFirst({
+      where: { id: planRes.sessionId },
+      select: { purchase: { select: { serviceSpaceId: true } } },
+    });
+    const purchaseSpace = sess?.purchase.serviceSpaceId ?? null;
+    if (purchaseSpace) {
+      if (serviceSpaceId && serviceSpaceId !== purchaseSpace) {
+        return {
+          ok: false,
+          error: "O espaço da marcação deve coincidir com o da compra do plano.",
+        };
+      }
+      serviceSpaceId = purchaseSpace;
+    }
+  }
+
+  // Serviço exclusivo de outra sala não pode ficar associado ao espaço escolhido.
+  if (professionalServiceId && serviceSpaceId) {
+    const svcSpace = await prisma.professionalService.findFirst({
+      where: { id: professionalServiceId, userId: params.professionalUserId },
+      select: { serviceSpaceId: true },
+    });
+    if (
+      svcSpace?.serviceSpaceId &&
+      svcSpace.serviceSpaceId !== serviceSpaceId
+    ) {
+      return {
+        ok: false,
+        error: "O serviço selecionado não pertence a este Espaço de Serviços.",
+      };
+    }
+  }
+
   return {
     ok: true,
     data: {
@@ -256,6 +326,7 @@ async function resolveAppointmentMetaForWrite(params: {
           ? planRes.sessionId
           : null,
       professionalServiceId,
+      serviceSpaceId,
     },
   };
 }
@@ -331,6 +402,7 @@ export async function createAppointmentForUser(
     notes,
     patientServiceSessionId,
     professionalServiceId,
+    serviceSpaceId,
     confirmationStatus,
   } = parsed.data;
   const tz = timezoneAtBooking ?? DEFAULT_SCHEDULE_TIMEZONE;
@@ -467,6 +539,7 @@ export async function createAppointmentForUser(
     notes,
     patientServiceSessionId,
     professionalServiceId,
+    serviceSpaceId,
   });
   if (!metaRes.ok) {
     return { success: false, error: metaRes.error };
@@ -488,6 +561,7 @@ export async function createAppointmentForUser(
       notes: metaRes.data.notes,
       patientServiceSessionId: metaRes.data.patientServiceSessionId,
       professionalServiceId: metaRes.data.professionalServiceId,
+      serviceSpaceId: metaRes.data.serviceSpaceId,
       confirmationStatus: resolveConfirmationStatusFromGuess(confirmationStatus),
     },
     select: { id: true },
@@ -536,6 +610,7 @@ export async function updateAppointmentForUser(
     notes,
     patientServiceSessionId,
     professionalServiceId,
+    serviceSpaceId,
     confirmationStatus,
   } = parsed.data;
 
@@ -627,6 +702,7 @@ export async function updateAppointmentForUser(
     notes !== undefined ||
     patientServiceSessionId !== undefined ||
     professionalServiceId !== undefined ||
+    serviceSpaceId !== undefined ||
     patientId !== undefined;
 
   let resolvedMeta: ResolvedAppointmentMeta | null = null;
@@ -640,6 +716,7 @@ export async function updateAppointmentForUser(
       notes,
       patientServiceSessionId,
       professionalServiceId,
+      serviceSpaceId,
       currentAppointmentId: appointmentId,
       existing: {
         visitKind: existing.visitKind,
@@ -648,6 +725,7 @@ export async function updateAppointmentForUser(
         notes: existing.notes,
         patientServiceSessionId: existing.patientServiceSessionId,
         professionalServiceId: existing.professionalServiceId,
+        serviceSpaceId: existing.serviceSpaceId,
       },
     });
     if (!metaRes.ok) {
@@ -675,6 +753,7 @@ export async function updateAppointmentForUser(
             notes: resolvedMeta.notes,
             patientServiceSessionId: resolvedMeta.patientServiceSessionId,
             professionalServiceId: resolvedMeta.professionalServiceId,
+            serviceSpaceId: resolvedMeta.serviceSpaceId,
           }
         : {}),
       ...(confirmationStatus !== undefined
@@ -823,6 +902,8 @@ export async function listAppointmentsInRangeForUser(
       patientServiceSessionId: true,
       professionalServiceId: true,
       professionalService: { select: { name: true } },
+      serviceSpaceId: true,
+      serviceSpace: { select: { name: true, color: true } },
       patientServiceSession: {
         select: {
           purchase: { select: { service: { select: { name: true } } } },
@@ -873,6 +954,9 @@ export async function listAppointmentsInRangeForUser(
         r.professionalService?.name ??
         r.patientServiceSession?.purchase.service.name ??
         null,
+      serviceSpaceId: r.serviceSpaceId,
+      serviceSpaceName: r.serviceSpace?.name ?? null,
+      serviceSpaceColor: r.serviceSpace?.color ?? null,
       hasFinanceIncome:
         Boolean(r.financialTransaction) ||
         Boolean(r.originatedPurchase?.transactions.length),

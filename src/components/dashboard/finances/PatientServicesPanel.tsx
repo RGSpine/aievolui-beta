@@ -29,6 +29,7 @@ import {
   type CommercialPlanReminderPayload,
 } from "@/lib/evolution-commercial-plan";
 import { buildFinanceDeepLink } from "@/lib/finance/finance-deep-link";
+import { ServiceSpaceSelect } from "./ServiceSpaceSelect";
 
 const METHOD_LABELS: Record<FinancialTransactionMethod, string> = {
   PIX: "PIX",
@@ -88,10 +89,18 @@ export function PatientServicesPanel({
     canUseOfficeFinance: boolean;
   } | null>(null);
   const [planReminder, setPlanReminder] = useState<CommercialPlanReminderPayload | null>(null);
+  const [saleSpaceId, setSaleSpaceId] = useState("");
 
   const activeServices = useMemo(
-    () => (services ?? []).filter((service) => service.active),
-    [services],
+    () =>
+      (services ?? []).filter((service) => {
+        if (!service.active) return false;
+        if (!saleSpaceId) return true;
+        return (
+          service.serviceSpaceId === saleSpaceId || service.serviceSpaceId == null
+        );
+      }),
+    [services, saleSpaceId],
   );
 
   const load = useCallback(async () => {
@@ -282,6 +291,8 @@ export function PatientServicesPanel({
             ? new Date(`${paymentDate}T12:00:00`)
             : undefined,
           idempotencyKey: draft.key,
+          // Omitir = herdar do serviço no server; id explícito sobrescreve.
+          ...(saleSpaceId.trim() ? { serviceSpaceId: saleSpaceId.trim() } : {}),
         });
         if (!result.success) {
           const serviceName =
@@ -471,6 +482,15 @@ export function PatientServicesPanel({
         )}
 
         <form onSubmit={submitPurchase} className="space-y-5">
+          <ServiceSpaceSelect
+            id="patient-sale-space"
+            value={saleSpaceId}
+            onChange={(id) => {
+              setSaleSpaceId(id);
+              setServiceToAddId("");
+            }}
+            label="Espaço desta venda"
+          />
           <div>
             <Label htmlFor="patient-service">Serviços disponíveis no catálogo</Label>
             <div className="mt-1 flex flex-col gap-2 sm:flex-row">
@@ -479,16 +499,16 @@ export function PatientServicesPanel({
                 className="flex h-10 min-w-0 flex-1 rounded-md border border-border bg-white px-3 text-sm dark:bg-card"
                 value={serviceToAddId}
                 onChange={(event) => setServiceToAddId(event.target.value)}
-                disabled={loading || services.length === 0}
+                disabled={loading || activeServices.length === 0}
               >
                 <option value="">
                   {loading
                     ? "Carregando catálogo…"
-                    : services.length === 0
-                      ? "Nenhum serviço cadastrado"
+                    : activeServices.length === 0
+                      ? "Nenhum serviço neste espaço"
                       : "Selecione um serviço"}
                 </option>
-                {services.map((service) => {
+                {activeServices.map((service) => {
                   const alreadySelected = drafts.some(
                     (draft) => draft.serviceId === service.id,
                   );
@@ -496,14 +516,10 @@ export function PatientServicesPanel({
                     <option
                       key={service.id}
                       value={service.id}
-                      disabled={!service.active || alreadySelected}
+                      disabled={alreadySelected}
                     >
                       {service.name} · {formatBrlFromCents(service.defaultPriceCents)}
-                      {!service.active
-                        ? " (inativo)"
-                        : alreadySelected
-                          ? " (já selecionado)"
-                          : ""}
+                      {alreadySelected ? " (já selecionado)" : ""}
                     </option>
                   );
                 })}

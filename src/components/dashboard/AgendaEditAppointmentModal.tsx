@@ -49,6 +49,7 @@ const DEFAULT_META: AppointmentMetaFormState = {
   priceReais: "",
   patientServiceSessionId: "",
   professionalServiceId: "",
+  serviceSpaceId: "",
 };
 
 function toDateInputValue(dt: DateTime): string {
@@ -100,6 +101,7 @@ export function AgendaEditAppointmentModal({
       priceReais: formatCentsToPriceReais(appointment.priceCents),
       patientServiceSessionId: appointment.patientServiceSessionId ?? "",
       professionalServiceId: appointment.professionalServiceId ?? "",
+      serviceSpaceId: appointment.serviceSpaceId ?? "",
     });
   }, [open, appointment]);
 
@@ -137,6 +139,7 @@ export function AgendaEditAppointmentModal({
         notes: meta.notes.trim() || null,
         priceCents,
         professionalServiceId: meta.professionalServiceId.trim() || null,
+        serviceSpaceId: meta.serviceSpaceId.trim() || null,
         patientServiceSessionId:
           meta.visitKind === "TREATMENT_PLAN" && meta.patientServiceSessionId
             ? meta.patientServiceSessionId
