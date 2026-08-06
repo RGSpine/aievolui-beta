@@ -20,6 +20,7 @@ import {
   clearPostSignupLogin,
   readPostSignupLogin,
 } from "@/lib/auth/post-signup-login";
+import { isGoogleAuthAllowlistedEmail } from "@/lib/auth/google-auth-allowlist";
 
 const STORAGE_KEY = "ai_evolui_remember_me";
 
@@ -39,10 +40,14 @@ export default function LoginPage() {
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
   });
+
+  const emailValue = watch("email");
+  const showGoogleAuth = isGoogleAuthAllowlistedEmail(emailValue);
 
   // Carregar dados salvos do localStorage / pós-checkout Stripe
   useEffect(() => {
@@ -107,7 +112,13 @@ export default function LoginPage() {
     }
     if (p.get("error") === "oauth") {
       toast.error(
-        "Não foi possível entrar com Google. Verifique se o provedor está ativo no Supabase e tente novamente.",
+        "Não foi possível entrar com Google. Tente novamente ou use e-mail e senha.",
+        { duration: 9000 },
+      );
+    }
+    if (p.get("error") === "oauth_restricted") {
+      toast.error(
+        "Login com Google está disponível apenas para contas de teste internas.",
         { duration: 9000 },
       );
     }
@@ -193,9 +204,6 @@ export default function LoginPage() {
         </p>
       </div>
 
-      <GoogleSignInButton intent="login" />
-      <AuthDivider />
-
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
         <div className="space-y-2">
           <Label htmlFor="email" className="text-foreground/90">
@@ -212,6 +220,13 @@ export default function LoginPage() {
             <p className="text-xs text-destructive">{errors.email.message}</p>
           )}
         </div>
+
+        {showGoogleAuth ? (
+          <div className="space-y-4">
+            <GoogleSignInButton intent="login" />
+            <AuthDivider />
+          </div>
+        ) : null}
 
         <div className="space-y-2">
           <Label htmlFor="password" className="text-foreground/90">

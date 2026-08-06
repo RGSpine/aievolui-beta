@@ -254,6 +254,67 @@ function isGoogleNotFoundError(err: unknown): boolean {
 }
 
 /**
+ * Remove o evento Google ligado à marcação, sem exigir status CANCELLED.
+ * Usado na exclusão hard: limpa o Calendar antes de apagar a linha no Prisma,
+ * para a marcação não ficar presa como CANCELLED se o sync falhar.
+ */
+export async function unlinkGoogleCalendarEventForAppointment(
+  userId: string,
+  appointmentId: string,
+): Promise<GoogleCalendarSyncResult> {
+  const appointment = await prisma.appointment.findFirst({
+    where: { id: appointmentId, professionalUserId: userId },
+    select: { id: true, googleCalendarEventId: true },
+  });
+  if (!appointment) {
+    return { synced: false, reason: "Marcação não encontrada." };
+  }
+  if (!appointment.googleCalendarEventId) {
+    return { synced: true, action: "skip", reason: "Sem evento Google." };
+  }
+
+  if (!(await isGoogleCalendarIntegrationEnabledForUser(userId))) {
+    return {
+      synced: false,
+      reason: "Integração Google Agenda indisponível para esta conta.",
+    };
+  }
+
+  const status = await getGoogleCalendarConnectionStatus(userId);
+  if (!status.connected || !status.hasCalendarScope) {
+    return { synced: false, reason: status.message };
+  }
+
+  const calendar = await getAuthorizedGoogleCalendarClient(userId);
+  if (!calendar) {
+    return { synced: false, reason: GOOGLE_OAUTH_REVOKED_MESSAGE };
+  }
+
+  try {
+    try {
+      await calendar.events.delete({
+        calendarId: PRIMARY_CALENDAR_ID,
+        eventId: appointment.googleCalendarEventId,
+      });
+    } catch (err) {
+      if (!isGoogleNotFoundError(err)) {
+        throw err;
+      }
+    }
+    await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { googleCalendarEventId: null, googleCalendarUpdatedAt: null },
+    });
+    return { synced: true, action: "delete" };
+  } catch (err) {
+    if (await handleGoogleOAuthRevoked(userId, err)) {
+      return { synced: false, reason: GOOGLE_OAUTH_REVOKED_MESSAGE };
+    }
+    throw err;
+  }
+}
+
+/**
  * Sincroniza uma marcação com o Google Calendar (criar, atualizar ou apagar).
  */
 export async function syncAppointmentWithGoogleCalendar(

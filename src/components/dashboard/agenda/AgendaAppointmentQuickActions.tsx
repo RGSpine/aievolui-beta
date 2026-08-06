@@ -128,7 +128,11 @@ export function AgendaAppointmentQuickActions({
         toast.error(result.error);
         return;
       }
-      toast.success("Marcação removida.");
+      toast.success(
+        result.data?.removal === "agenda"
+          ? "Marcação retirada da agenda. Sessão e financeiro permanecem."
+          : "Marcação apagada da agenda e do sistema.",
+      );
       setDeleteConfirmOpen(false);
       await onChanged();
       onDeleted?.();
@@ -180,7 +184,7 @@ export function AgendaAppointmentQuickActions({
         </p>
       </div>
 
-      {(eligibleForConfirm || liveItem.status === "SCHEDULED") && (
+      {liveItem.status !== "CANCELLED" && (
         <div className="relative rounded-md border border-border/80 bg-muted/40 p-3">
           {eligibleForConfirm && (
             <p className="mb-2 text-xs font-medium leading-snug">
@@ -221,7 +225,7 @@ export function AgendaAppointmentQuickActions({
               disabled={busy}
               onClick={() => setDeleteConfirmOpen(true)}
             >
-              Excluir
+              Excluir marcação
             </Button>
           </div>
 
@@ -231,7 +235,11 @@ export function AgendaAppointmentQuickActions({
               role="alertdialog"
               aria-label="Confirmar exclusão"
             >
-              <p className="mb-2 text-center text-xs font-medium">Tem certeza?</p>
+              <p className="mb-2 text-center text-xs font-medium leading-snug">
+                {liveItem.status === "COMPLETED"
+                  ? "Retirar só da agenda? A sessão realizada e o financeiro ficam no sistema."
+                  : "Apagar esta marcação da agenda e do sistema?"}
+              </p>
               <div className="flex gap-2">
                 <Button
                   type="button"

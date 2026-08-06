@@ -5,7 +5,7 @@ import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 export const maxDuration = 300;
 
-/** Agendar por áudio ou foto (intake IA). */
+/** Marcar, remarcar ou desmarcar por áudio ou foto (intake IA). */
 export async function POST(request: NextRequest) {
   const auth = await requireApiV1AiAuth(request, "api/v1/agenda:intake");
   if (!auth.ok) return auth.response;
@@ -51,7 +51,10 @@ export async function POST(request: NextRequest) {
   }
 
   return apiV1Ok({
+    action: result.action,
     created: result.created,
+    rescheduled: result.rescheduled,
+    cancelled: result.cancelled,
     errors: result.errors,
     newPatientNames: result.newPatientNames,
     issues: result.issues,

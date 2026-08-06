@@ -45,7 +45,7 @@ function buildPrompt(
       : "(nenhum serviço no catálogo)";
 
   return `
-Extrais intenções de AGENDAMENTO a partir do áudio ou imagem (anotações, agenda em papel, pedidos de exame com data).
+Extrais intenções de AGENDA a partir do áudio ou imagem (anotações, agenda em papel, pedidos de exame com data).
 Todo atendimento é um SERVIÇO do catálogo (consulta avulsa, retorno ou sessão de pacote são formas de cobrar o mesmo serviço).
 
 Pacientes já cadastrados (referência; o nome no áudio pode NÃO estar nesta lista):
@@ -54,13 +54,26 @@ ${patientList}
 Serviços do catálogo financeiro (associe quando o profissional disser nome ou valor compatível):
 ${serviceList}
 
+## Três operações possíveis
+
+**CRIAR** (action "create") — verbos: marcar, marque, marca, marcação, agendar, agende, agenda, agendamento, "faça/faz o agendamento", encaixar, encaixe, reservar, reserve, colocar, coloque, incluir, inclua, botar, ponha, "põe na agenda", "nova consulta".
+
+**REMARCAR** (action "reschedule") — mover um paciente JÁ marcado para outro dia/hora. Verbos: remarcar, remarque, reagendar, reagende, transferir, transfira, mudar, mude, "mudar o horário", "mudar o dia", trocar, troque, alterar, altere, adiar, adie, antecipar, antecipe, passar, passe, mover, mova, empurrar, realocar.
+
+**DESMARCAR** (action "cancel") — retirar da agenda um paciente JÁ marcado. Verbos: desmarcar, desmarque, cancelar, cancele, cancelamento, anular, anule, excluir, exclua, apagar, apague, remover, remova, "tirar da agenda", suspender, "não vem", "não vai vir", "não pode vir", desistiu.
+
+Atenção aos radicais parecidos: "desmarque" e "remarque" NUNCA são "create"; "reagende" NUNCA é "create". O prefixo (des-, re-) muda a operação.
+
 Regras:
-- action "create" só se houver pedido claro de marcar consulta/sessão/retorno.
-- action "none" se for só exame clínico sem agendamento.
-- action "ambiguous" só se faltar data, nome do paciente OU horário no pedido.
-- patientNameGuess: transcreve o nome ouvido (primeira consulta / paciente novo é permitido — não precisa estar na lista).
+- action global = operação dominante do áudio. Se o mesmo áudio misturar operações, preenche itemAction em CADA item ("create" | "reschedule" | "cancel") e usa a dominante no action global.
+- action "none" se for só exame clínico ou conversa sem pedido de agenda.
+- action "ambiguous" só se faltar dado essencial: criar exige nome + data + horário; remarcar exige nome + destino (nova data e/ou nova hora); desmarcar exige nome.
+- patientNameGuess: transcreve o nome ouvido (paciente novo é permitido em "create"; em "reschedule"/"cancel" o paciente já existe na agenda).
 - dateExpression em pt-BR: copie a expressão ouvida quando possível — "hoje", "amanhã", "essa terça", "esta quinta", "próxima segunda", "26/05", "dia 26", "30 de abril". O servidor resolve no timezone America/Sao_Paulo ("essa terça" = terça ainda por vir na semana civil).
-- timeExpression: OBRIGATÓRIO quando houver agendamento — transcreva a hora dita ("16h", "16:00", "às 16"). Nunca omita se o utilizador disse a hora. Não uses horários de interface ou suposições.
+- timeExpression: transcreva a hora dita ("16h", "16:00", "às 16"). Nunca omita se o utilizador disse a hora. Não uses horários de interface ou suposições. OBRIGATÓRIO em "create".
+- Em "reschedule" e "cancel", dateExpression/timeExpression descrevem a marcação ATUAL (a que já está na agenda) e são OPCIONAIS — omite-as se o profissional não disser de quando é. O servidor localiza a próxima marcação do paciente.
+- newDateExpression / newTimeExpression: SÓ em "reschedule" — o destino. "Remarque a Ana para sexta às 16h" → newDateExpression "sexta", newTimeExpression "16h". Se ele só mudar a hora ("mude a Ana para as 15h"), preenche apenas newTimeExpression; se só mudar o dia ("passe a Ana para sexta"), apenas newDateExpression.
+- Nunca uses newDateExpression/newTimeExpression em "create" ou "cancel".
 - durationMinutes: padrão 60 se não disser.
 - visitKind (opcional): "UNIQUE_CONSULTATION" (avulso/1 sessão), "RETURN" (retorno), "TREATMENT_PLAN" (sessão de pacote já vendido). Inferir do áudio.
 - serviceNameGuess (opcional): nome do serviço/produto mencionado (ex.: "fisioterapia", "nutrição", "avaliação"). Casar com o catálogo acima quando possível.
@@ -68,14 +81,13 @@ Regras:
 - notes (opcional): observações — endereço domiciliar, link online, orientações. Sanitize mentalmente; não inventar.
 - priceCents (opcional): valor em centavos só se o profissional disser valor explícito (ex.: "duzentos reais" → 20000). Não inventar.
 - confirmationStatus (opcional): "PENDING_CONFIRMATION" se disser que esse(s) paciente(s) falta/faltam confirmar; "CONFIRMED" se disser que já está/estão confirmado(s); omitir se não mencionar (o sistema assume falta confirmar).
-- appointments: lista com UMA entrada por paciente/horário (várias marcações no mesmo áudio = vários objetos no array).
+- appointments: lista com UMA entrada por paciente/horário (várias operações no mesmo áudio = vários objetos no array).
 - Vários pacientes na mesma frase: repete dateExpression em cada entrada (ex.: todos "amanhã") mas timeExpression e patientNameGuess distintos por slot.
 - NUNCA juntes dois pacientes num único objeto; NUNCA inventes horário que não foi dito.
 - NUNCA afirmes que o horário está livre.
 - confidenceOverall entre 0 e 1.
 
-Exemplo (áudio): "Marque para amanhã às 08:30 o Caio, às 09:30 o Victor e às 10:30 a Viviane"
-Resposta esperada (action "create", 3 itens):
+Exemplo 1 — criar, áudio: "Marque para amanhã às 08:30 o Caio, às 09:30 o Victor e às 10:30 a Viviane"
 {
   "action": "create",
   "appointments": [
@@ -87,14 +99,69 @@ Resposta esperada (action "create", 3 itens):
   "confidenceOverall": 0.9
 }
 
-JSON EXACTO (schema final — segue o exemplo acima quando houver múltiplos horários):
+Exemplo 2 — criar com sinónimo, áudio: "Faça o agendamento do Michel para a próxima segunda às 14h"
 {
-  "action": "create" | "none" | "ambiguous",
+  "action": "create",
+  "appointments": [
+    { "patientNameGuess": "Michel", "dateExpression": "próxima segunda", "timeExpression": "14h", "durationMinutes": 60 }
+  ],
+  "transcriptOrSummary": "Michel na próxima segunda às 14h.",
+  "confidenceOverall": 0.9
+}
+
+Exemplo 3 — remarcar, áudio: "Reagende a Karina de amanhã às 14h para quinta às 16h"
+{
+  "action": "reschedule",
+  "appointments": [
+    { "patientNameGuess": "Karina", "dateExpression": "amanhã", "timeExpression": "14h", "newDateExpression": "quinta", "newTimeExpression": "16h" }
+  ],
+  "transcriptOrSummary": "Karina muda de amanhã 14h para quinta 16h.",
+  "confidenceOverall": 0.9
+}
+
+Exemplo 4 — remarcar só a hora, áudio: "Mude o horário do Pedro para as 15h"
+{
+  "action": "reschedule",
+  "appointments": [
+    { "patientNameGuess": "Pedro", "dateExpression": null, "timeExpression": null, "newDateExpression": null, "newTimeExpression": "15h" }
+  ],
+  "transcriptOrSummary": "Pedro passa para as 15h.",
+  "confidenceOverall": 0.85
+}
+
+Exemplo 5 — desmarcar vários, áudio: "Desmarque a Ana e cancele o João de amanhã"
+{
+  "action": "cancel",
+  "appointments": [
+    { "patientNameGuess": "Ana", "dateExpression": "amanhã", "timeExpression": null },
+    { "patientNameGuess": "João", "dateExpression": "amanhã", "timeExpression": null }
+  ],
+  "transcriptOrSummary": "Desmarcar Ana e João de amanhã.",
+  "confidenceOverall": 0.9
+}
+
+Exemplo 6 — operações mistas, áudio: "Desmarque a Ana de amanhã e agende o Bruno para sexta às 9h"
+{
+  "action": "cancel",
+  "appointments": [
+    { "itemAction": "cancel", "patientNameGuess": "Ana", "dateExpression": "amanhã" },
+    { "itemAction": "create", "patientNameGuess": "Bruno", "dateExpression": "sexta", "timeExpression": "9h", "durationMinutes": 60 }
+  ],
+  "transcriptOrSummary": "Ana desmarcada de amanhã; Bruno marcado sexta 9h.",
+  "confidenceOverall": 0.85
+}
+
+JSON EXACTO (schema final — segue os exemplos acima):
+{
+  "action": "create" | "reschedule" | "cancel" | "none" | "ambiguous",
   "appointments": [
     {
+      "itemAction": "create" | "reschedule" | "cancel" | null,
       "patientNameGuess": string | null,
       "dateExpression": string | null,
       "timeExpression": string | null,
+      "newDateExpression": string | null,
+      "newTimeExpression": string | null,
       "durationMinutes": number | null,
       "title": string | null,
       "visitKind": "UNIQUE_CONSULTATION" | "RETURN" | "TREATMENT_PLAN" | null,
@@ -146,10 +213,13 @@ export async function extractSchedulingIntent(params: {
         systemInstruction: `
 És assistente de agenda clínica no Brasil (timezone America/Sao_Paulo).
 Respondes apenas JSON válido, sem markdown.
-Pacientes novos (ainda sem ficha) são permitidos: extrai o nome dito no áudio em patientNameGuess.
+Classificas a operação em três: criar ("create"), remarcar ("reschedule") ou desmarcar ("cancel").
+Presta atenção ao prefixo do verbo: "marque/agende" = create; "remarque/reagende" = reschedule; "desmarque/cancele" = cancel. Errar o prefixo altera a agenda do profissional de forma errada.
+Pacientes novos (ainda sem ficha) são permitidos apenas em "create": extrai o nome dito no áudio em patientNameGuess.
 A lista de cadastrados serve só como referência de grafia.
 Se o profissional pedir vários horários no mesmo áudio (ex.: Caio 08:30, Victor 09:30, Viviane 10:30 amanhã), devolve um objeto em appointments por cada par nome+hora; não colapses num único item.
-Cada agendamento exige timeExpression próprio — nunca omitas a hora dita para cada paciente.
+Em "create" cada agendamento exige timeExpression próprio — nunca omitas a hora dita para cada paciente.
+Em "reschedule" o destino vai em newDateExpression/newTimeExpression; em "cancel" nunca preenchas esses campos.
 `.trim(),
         generationConfig: {
           temperature: 0.12,

@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -26,6 +34,7 @@ import {
   agendaTopOutlineBtnClass,
   AgendaMotionButton,
 } from "@/components/dashboard/agenda-card-actions";
+import { getAgendaGoogleCalendarStatus } from "@/app/actions/google-calendar";
 import type { PlanType } from "@/lib/plan-limits";
 import type { AgendaFinanceProjection } from "@/lib/agenda-finance-projection";
 import type { PatientOption } from "@/components/dashboard/agenda/AgendaManualBookingForm";
@@ -39,6 +48,7 @@ type AgendaToolsContextValue = {
   openTool: (id: ToolId) => void;
   onNewManual: () => void;
   outlineBtnClass: string;
+  canUseGoogleCalendar: boolean;
 };
 
 const AgendaToolsContext = createContext<AgendaToolsContextValue | null>(null);
@@ -123,50 +133,68 @@ export function AgendaToolsShell({
   weekStartIso = null,
 }: ShellProps) {
   const [openToolId, setOpenToolId] = useState<ToolId | null>(null);
+  const [canUseGoogleCalendar, setCanUseGoogleCalendar] = useState(false);
+
+  useEffect(() => {
+    void getAgendaGoogleCalendarStatus().then((res) => {
+      setCanUseGoogleCalendar(res.success === true && res.integrationEnabled === true);
+    });
+  }, []);
 
   const close = () => setOpenToolId(null);
 
+  const openTool = useCallback(
+    (id: ToolId) => {
+      if (id === "google" && !canUseGoogleCalendar) return;
+      setOpenToolId(id);
+    },
+    [canUseGoogleCalendar],
+  );
+
   const ctx = useMemo<AgendaToolsContextValue>(
     () => ({
-      openTool: setOpenToolId,
+      openTool,
       onNewManual,
       outlineBtnClass,
+      canUseGoogleCalendar,
     }),
-    [onNewManual, outlineBtnClass],
+    [openTool, onNewManual, outlineBtnClass, canUseGoogleCalendar],
   );
 
   return (
     <AgendaToolsContext.Provider value={ctx}>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
 
-      <ClinicalCalmModal
-        open={openToolId === "google"}
-        onClose={close}
-        className="max-w-2xl"
-        ariaLabel="Integrar com o Google Agenda"
-        zIndexClass={AGENDA_MODAL_Z_INDEX_CLASS}
-      >
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <CalendarDays className="h-5 w-5" />
-            Integrar com o Google Agenda
-          </h2>
-          <Button type="button" variant="ghost" size="icon" onClick={close} aria-label="Fechar">
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        <AgendaGoogleCalendarPanel outlineBtnClass={outlineBtnClass} onSynced={onGoogleSynced} />
-      </ClinicalCalmModal>
+      {canUseGoogleCalendar ? (
+        <ClinicalCalmModal
+          open={openToolId === "google"}
+          onClose={close}
+          className="max-w-2xl"
+          ariaLabel="Integrar com o Google Agenda"
+          zIndexClass={AGENDA_MODAL_Z_INDEX_CLASS}
+        >
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <CalendarDays className="h-5 w-5" />
+              Integrar com o Google Agenda
+            </h2>
+            <Button type="button" variant="ghost" size="icon" onClick={close} aria-label="Fechar">
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          <AgendaGoogleCalendarPanel outlineBtnClass={outlineBtnClass} onSynced={onGoogleSynced} />
+        </ClinicalCalmModal>
+      ) : null}
 
       <ClinicalCalmModal
         open={openToolId === "intake"}
         onClose={close}
         className="max-w-lg"
-        ariaLabel="Marque por áudio/foto"
+        ariaLabel="Agenda por áudio/foto"
         zIndexClass={AGENDA_MODAL_Z_INDEX_CLASS}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Marque por áudio/foto</h2>
+          <h2 className="text-lg font-semibold">Agenda por áudio/foto</h2>
           <Button type="button" variant="ghost" size="icon" onClick={close} aria-label="Fechar">
             <X className="h-4 w-4" />
           </Button>
@@ -272,7 +300,7 @@ export function AgendaToolsColumn({
   side: "left" | "right";
   compact?: boolean;
 }) {
-  const { openTool, onNewManual, outlineBtnClass } = useAgendaTools();
+  const { openTool, onNewManual, outlineBtnClass, canUseGoogleCalendar } = useAgendaTools();
 
   return (
     <div
@@ -283,17 +311,19 @@ export function AgendaToolsColumn({
     >
       {side === "left" ? (
         <>
-          <ToolButton
-            label={compact ? "Google" : "Integrar com o Google Agenda"}
-            onClick={() => openTool("google")}
-            className={outlineBtnClass}
-            compact={compact}
-          >
-            <GoogleMarkIcon className={cn("shrink-0", compact ? "h-3.5 w-3.5" : "h-4 w-4")} />
-          </ToolButton>
+          {canUseGoogleCalendar ? (
+            <ToolButton
+              label={compact ? "Google" : "Integrar com o Google Agenda"}
+              onClick={() => openTool("google")}
+              className={outlineBtnClass}
+              compact={compact}
+            >
+              <GoogleMarkIcon className={cn("shrink-0", compact ? "h-3.5 w-3.5" : "h-4 w-4")} />
+            </ToolButton>
+          ) : null}
 
           <ToolButton
-            label={compact ? "Áudio/foto" : "Marque por áudio/foto"}
+            label={compact ? "Áudio/foto" : "Agenda por áudio/foto"}
             onClick={() => openTool("intake")}
             className={outlineBtnClass}
             compact={compact}
@@ -347,7 +377,7 @@ export function AgendaToolsColumn({
 /** FAB — abre painel com as 6 funções da agenda (mobile e desktop). */
 export function AgendaToolsMobileFab() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const { openTool, onNewManual, outlineBtnClass } = useAgendaTools();
+  const { openTool, onNewManual, outlineBtnClass, canUseGoogleCalendar } = useAgendaTools();
 
   const pick = (action: () => void) => {
     setMenuOpen(false);
@@ -360,11 +390,15 @@ export function AgendaToolsMobileFab() {
     action: () => void;
     primary?: boolean;
   }> = [
-    {
-      label: "Google Agenda",
-      icon: <GoogleMarkIcon className="h-4 w-4 shrink-0" />,
-      action: () => openTool("google"),
-    },
+    ...(canUseGoogleCalendar
+      ? [
+          {
+            label: "Google Agenda",
+            icon: <GoogleMarkIcon className="h-4 w-4 shrink-0" />,
+            action: () => openTool("google"),
+          },
+        ]
+      : []),
     {
       label: "Áudio/foto",
       icon: <Mic className="h-4 w-4 shrink-0" />,

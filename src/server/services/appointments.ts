@@ -16,6 +16,8 @@ import { runAppointmentCompletionFinanceEffects } from "@/lib/finance/appointmen
 import type { AppointmentCompletionEffects } from "@/lib/finance/appointment-income";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
 import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
+import { unlinkGoogleCalendarEventForAppointment } from "@/lib/google-calendar-sync";
+import { logger } from "@/lib/logger";
 import { resolveTreatmentPlanSessionForAppointment } from "@/lib/appointment-plan-session";
 import { resolveConfirmationStatusFromGuess } from "@/lib/appointment-confirmation";
 import {
@@ -791,11 +793,19 @@ export async function updateAppointmentForUser(
   };
 }
 
+export type AppointmentRemovalMode = "agenda" | "system";
+
+/**
+ * Remove a marcação da agenda.
+ * - Realizada (COMPLETED): só some da grade (status CANCELLED). Sessão financeira,
+ *   evolução e consumo de pacote permanecem.
+ * - Não realizada (SCHEDULED / CANCELLED): apaga o registro da marcação no sistema.
+ */
 export async function cancelAppointmentForUser(
   userId: string,
   input: unknown,
   activeIntraUser: ActiveIntraUser | null = null,
-): Promise<AppointmentServiceResult<{ id: string }>> {
+): Promise<AppointmentServiceResult<{ id: string; removal: AppointmentRemovalMode }>> {
   const parsed = cancelAppointmentInputSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((i) => i.message).join(" ") };
@@ -828,20 +838,68 @@ export async function cancelAppointmentForUser(
       professionalUserId: userId,
       ...memberScope,
     },
-    select: { id: true },
+    select: { id: true, status: true, googleCalendarEventId: true },
   });
   if (!existing) {
     return { success: false, error: "Marcação não encontrada." };
   }
 
-  await prisma.appointment.update({
+  // Realizada: tira da agenda sem apagar sessão/financeiro/evolução.
+  // Fault-tolerant: marca CANCELLED já (objetivo é sair da grade) e delega a
+  // limpeza do Google ao push assíncrono — com status CANCELLED o sync apaga o
+  // evento e zera o ID. Diferente do hard-delete, a linha persiste, então uma
+  // falha no Google não gera órfão: fica retryável, sem travar o utilizador.
+  if (existing.status === AppointmentStatus.COMPLETED) {
+    await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status: AppointmentStatus.CANCELLED },
+    });
+    if (existing.googleCalendarEventId) {
+      scheduleGoogleCalendarPush(userId, appointmentId);
+    }
+    return { success: true, data: { id: appointmentId, removal: "agenda" } };
+  }
+
+  // Não realizada: limpa o Google (sem mudar status) e só então apaga o registro.
+  // Evita CANCELLED órfão — se o sync falhar, a marcação continua SCHEDULED na grade
+  // para o utilizador poder tentar de novo.
+  if (existing.googleCalendarEventId) {
+    try {
+      const unlink = await unlinkGoogleCalendarEventForAppointment(userId, appointmentId);
+      if (!unlink.synced) {
+        logger.warn("Exclusão bloqueada: evento Google ainda vinculado", {
+          feature: "appointment-delete",
+          userId,
+          appointmentId,
+          reason: unlink.reason,
+        });
+        return {
+          success: false,
+          error:
+            unlink.reason ??
+            "Não foi possível remover o evento no Google Calendar. Reconecte a Agenda Google e tente excluir de novo.",
+        };
+      }
+    } catch (err) {
+      logger.warn("Falha ao remover evento Google ao apagar marcação", {
+        feature: "appointment-delete",
+        userId,
+        appointmentId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return {
+        success: false,
+        error:
+          "Falha ao sincronizar a exclusão com o Google Calendar. A marcação permanece na agenda; tente de novo.",
+      };
+    }
+  }
+
+  await prisma.appointment.delete({
     where: { id: appointmentId },
-    data: { status: AppointmentStatus.CANCELLED },
   });
 
-  scheduleGoogleCalendarPush(userId, appointmentId);
-
-  return { success: true, data: { id: appointmentId } };
+  return { success: true, data: { id: appointmentId, removal: "system" } };
 }
 
 export async function listAppointmentsInRangeForUser(

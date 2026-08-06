@@ -10,12 +10,12 @@ import {
   resolveAudioMime,
 } from "@/lib/evolution-hybrid";
 import { extractSchedulingIntent } from "@/lib/scheduling-ai-extract";
-import { bookAppointmentsFromItems } from "@/lib/scheduling-booking";
+import { describeMissingCommandData } from "@/lib/scheduling-command-plan";
+import { applySchedulingIntent } from "@/server/services/agenda-voice-commands";
 import { canUseAgendaIntake } from "@/lib/plan-limits";
 import type { DocumentsUserContext } from "@/server/services/clinical-documents";
 import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
 import {
-  scopedPatientWhereOrEmpty,
   type ActiveIntraUser,
   buildPatientScopeWhere,
 } from "@/lib/intra-user/patient-scope";
@@ -32,7 +32,17 @@ export type AgendaIntakeUser = Pick<
 export type AgendaIntakeResult =
   | {
       ok: true;
+      /** Operação reconhecida no áudio/imagem: criar, remarcar ou desmarcar. */
+      action: "create" | "reschedule" | "cancel" | null;
       created: Array<{ id: string; patientName: string; startAt: string; endAt: string }>;
+      rescheduled: Array<{
+        id: string;
+        patientName: string;
+        previousStartAt: string;
+        startAt: string;
+        endAt: string;
+      }>;
+      cancelled: Array<{ id: string; patientName: string; startAt: string }>;
       errors: string[];
       newPatientNames: string[];
       issues: Array<{
@@ -110,13 +120,25 @@ export async function processAgendaIntakeForUser(
     images.push({ base64: buf.toString("base64"), mimeType: mime });
   }
 
-  const patientScopeWhere =
-    options?.activeIntraUser !== undefined
-      ? buildPatientScopeWhere({
-          tenantId: user.id,
-          activeIntraUser: options.activeIntraUser,
-        })
-      : scopedPatientWhereOrEmpty(user.id, await getPatientAccessScope());
+  let activeIntraUser: ActiveIntraUser | null;
+  if (options?.activeIntraUser !== undefined) {
+    activeIntraUser = options.activeIntraUser;
+  } else {
+    const scope = await getPatientAccessScope();
+    if (!scope || scope.denied) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Selecione o perfil profissional para continuar.",
+      };
+    }
+    activeIntraUser = scope.activeIntraUser;
+  }
+
+  const patientScopeWhere = buildPatientScopeWhere({
+    tenantId: user.id,
+    activeIntraUser,
+  });
 
   const patients = await prisma.patient.findMany({
     where: { ...patientScopeWhere, ...clinicalPatientWhere },
@@ -144,7 +166,10 @@ export async function processAgendaIntakeForUser(
   if (model.action === "none") {
     return {
       ok: true,
+      action: null,
       created: [],
+      rescheduled: [],
+      cancelled: [],
       errors: [],
       newPatientNames: [],
       issues: [],
@@ -153,45 +178,51 @@ export async function processAgendaIntakeForUser(
     };
   }
 
-  const bookable = model.appointments.filter(
-    (a) =>
-      Boolean(a.patientNameGuess?.trim()) &&
-      Boolean(a.dateExpression?.trim()) &&
-      Boolean(a.timeExpression?.trim()),
-  );
+  const source = mode === "audio" ? AppointmentSource.VOICE : AppointmentSource.OCR;
 
-  if (model.action === "ambiguous" || bookable.length === 0) {
+  const outcome = await applySchedulingIntent({
+    professionalUserId: user.id,
+    patients,
+    model,
+    source,
+    catalogServices,
+    activeIntraUser,
+  });
+
+  if (!outcome.plan.hasWork) {
     return {
       ok: false,
       status: 422,
-      error:
-        "Não foi possível identificar marcação com paciente, data e horário. Ex.: agendar Karina hoje às 16h.",
+      error: describeMissingCommandData(outcome.plan.action),
       summary: model.transcriptOrSummary,
       confidenceOverall: model.confidenceOverall,
     };
   }
 
-  const source = mode === "audio" ? AppointmentSource.VOICE : AppointmentSource.OCR;
-
-  const booked = await bookAppointmentsFromItems({
-    professionalUserId: user.id,
-    patients,
-    items: bookable,
-    source,
-    catalogServices,
-  });
-
   return {
     ok: true,
-    created: booked.created.map((c) => ({
+    action: outcome.plan.action,
+    created: outcome.created.map((c) => ({
       id: c.id,
       patientName: c.patientName,
       startAt: c.startAt.toISOString(),
       endAt: c.endAt.toISOString(),
     })),
-    errors: booked.errors,
-    newPatientNames: booked.newPatientNames,
-    issues: booked.issues.map((issue) => ({
+    rescheduled: outcome.rescheduled.map((r) => ({
+      id: r.id,
+      patientName: r.patientName,
+      previousStartAt: r.previousStartAt.toISOString(),
+      startAt: r.startAt.toISOString(),
+      endAt: r.endAt.toISOString(),
+    })),
+    cancelled: outcome.cancelled.map((c) => ({
+      id: c.id,
+      patientName: c.patientName,
+      startAt: c.startAt.toISOString(),
+    })),
+    errors: outcome.errors,
+    newPatientNames: outcome.newPatientNames,
+    issues: outcome.issues.map((issue) => ({
       message: issue.message,
       suggestedSlots: issue.suggestedSlots?.map((s) => ({
         startAt: s.startUtc.toISOString(),

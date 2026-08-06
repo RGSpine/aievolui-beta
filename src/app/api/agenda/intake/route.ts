@@ -18,7 +18,8 @@ import {
   resolveAudioMime,
 } from "@/lib/evolution-hybrid";
 import { extractSchedulingIntent } from "@/lib/scheduling-ai-extract";
-import { bookAppointmentsFromItems } from "@/lib/scheduling-booking";
+import { describeMissingCommandData } from "@/lib/scheduling-command-plan";
+import { applySchedulingIntent } from "@/server/services/agenda-voice-commands";
 import { canUseAgendaIntake } from "@/lib/plan-limits";
 import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
 import { scopedPatientWhereOrEmpty } from "@/lib/intra-user/patient-scope";
@@ -120,9 +121,17 @@ export async function POST(request: NextRequest) {
       images.push({ base64: buf.toString("base64"), mimeType: mime });
     }
 
+    const scope = await getPatientAccessScope();
+    if (!scope || scope.denied) {
+      return NextResponse.json(
+        { error: "Selecione o perfil profissional para continuar." },
+        { status: 403 },
+      );
+    }
+
     const patients = await prisma.patient.findMany({
       where: {
-        ...scopedPatientWhereOrEmpty(dbUser.id, await getPatientAccessScope()),
+        ...scopedPatientWhereOrEmpty(dbUser.id, scope),
         ...clinicalPatientWhere,
       },
       orderBy: { name: "asc" },
@@ -149,26 +158,35 @@ export async function POST(request: NextRequest) {
     if (model.action === "none") {
       return NextResponse.json({
         ok: true,
+        action: null,
         created: [],
+        rescheduled: [],
+        cancelled: [],
         errors: [],
+        newPatientNames: [],
+        issues: [],
         summary: model.transcriptOrSummary ?? "Nenhum agendamento identificado.",
         confidenceOverall: model.confidenceOverall,
       });
     }
 
-    const bookable = model.appointments.filter(
-      (a) =>
-        Boolean(a.patientNameGuess?.trim()) &&
-        Boolean(a.dateExpression?.trim()) &&
-        Boolean(a.timeExpression?.trim()),
-    );
+    const source =
+      mode === "audio" ? AppointmentSource.VOICE : AppointmentSource.OCR;
 
-    if (model.action === "ambiguous" || bookable.length === 0) {
+    const outcome = await applySchedulingIntent({
+      professionalUserId: dbUser.id,
+      patients,
+      model,
+      source,
+      catalogServices,
+      activeIntraUser: scope.activeIntraUser,
+    });
+
+    if (!outcome.plan.hasWork) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            "Não foi possível identificar marcação com paciente, data e horário. Ex.: agendar Karina hoje às 16h.",
+          error: describeMissingCommandData(outcome.plan.action),
           summary: model.transcriptOrSummary,
           confidenceOverall: model.confidenceOverall,
         },
@@ -176,23 +194,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const source =
-      mode === "audio" ? AppointmentSource.VOICE : AppointmentSource.OCR;
-
-    const booked = await bookAppointmentsFromItems({
-      professionalUserId: dbUser.id,
-      patients,
-      items: bookable,
-      source,
-      catalogServices,
-    });
+    const touched =
+      outcome.created.length + outcome.rescheduled.length + outcome.cancelled.length;
 
     return NextResponse.json({
-      ok: booked.created.length > 0 || booked.errors.length === 0,
-      created: booked.created,
-      errors: booked.errors,
-      newPatientNames: booked.newPatientNames,
-      issues: booked.issues.map((issue) => ({
+      ok: touched > 0 || outcome.errors.length === 0,
+      action: outcome.plan.action,
+      created: outcome.created,
+      rescheduled: outcome.rescheduled,
+      cancelled: outcome.cancelled,
+      errors: outcome.errors,
+      newPatientNames: outcome.newPatientNames,
+      issues: outcome.issues.map((issue) => ({
         message: issue.message,
         suggestedSlots: issue.suggestedSlots?.map((s) => ({
           startUtc: s.startUtc.toISOString(),

@@ -7,10 +7,20 @@ import {
   appointmentVisitKindSchema,
 } from "@/lib/appointment-fields-schema";
 
+/** Operação pedida por item. Ausente → herda a ação global do áudio/imagem. */
+export const schedulingItemActionSchema = z.enum(["create", "reschedule", "cancel"]);
+
 export const schedulingIntentItemSchema = z.object({
+  itemAction: schedulingItemActionSchema.nullable().optional(),
   patientNameGuess: z.string().max(200).nullable().optional(),
+  /** Data da marcação existente (remarcar/desmarcar) ou da nova marcação (criar). */
   dateExpression: z.string().max(200).nullable().optional(),
+  /** Hora da marcação existente (remarcar/desmarcar) ou da nova marcação (criar). */
   timeExpression: z.string().max(64).nullable().optional(),
+  /** Só remarcar: data de destino. */
+  newDateExpression: z.string().max(200).nullable().optional(),
+  /** Só remarcar: hora de destino. */
+  newTimeExpression: z.string().max(64).nullable().optional(),
   durationMinutes: z.number().int().min(15).max(480).nullable().optional(),
   title: z.string().max(500).nullable().optional(),
   visitKind: appointmentVisitKindSchema.nullable().optional(),
@@ -22,7 +32,9 @@ export const schedulingIntentItemSchema = z.object({
 });
 
 export const schedulingModelOutputSchema = z.object({
-  action: z.enum(["create", "none", "ambiguous"]).default("ambiguous"),
+  action: z
+    .enum(["create", "reschedule", "cancel", "none", "ambiguous"])
+    .default("ambiguous"),
   appointments: z.array(schedulingIntentItemSchema).max(8).default([]),
   transcriptOrSummary: z.string().max(2000).nullable().optional(),
   confidenceOverall: z.number().min(0).max(1).default(0),
@@ -30,3 +42,4 @@ export const schedulingModelOutputSchema = z.object({
 
 export type SchedulingModelOutput = z.infer<typeof schedulingModelOutputSchema>;
 export type SchedulingIntentItem = z.infer<typeof schedulingIntentItemSchema>;
+export type SchedulingItemAction = z.infer<typeof schedulingItemActionSchema>;

@@ -146,6 +146,9 @@ export async function cancelAppointment(
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/agenda");
+  if (result.data?.removal === "agenda") {
+    revalidatePath("/dashboard/finances");
+  }
 
   return { success: true, data: result.data };
 }

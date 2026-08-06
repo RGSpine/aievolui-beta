@@ -21,7 +21,10 @@ import {
   DEFAULT_SCHEDULE_TIMEZONE,
   resolveAppointmentWindow,
 } from "@/lib/schedule-temporal-parse";
+import { resolveTimeOnDay } from "@/lib/schedule-time-expression";
 import type { SchedulingIntentItem } from "@/lib/scheduling-intent-schema";
+
+export { resolveTimeOnDay };
 
 export type PatientRef = { id: string; name: string };
 
@@ -136,64 +139,6 @@ export function resolvePatientFromGuess(
     }
   }
   return best ? { id: best.id, name: best.name } : null;
-}
-
-function normalizeTimeExpression(expr: string): string {
-  return expr
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\s+/g, "");
-}
-
-/**
- * Interpreta hora falada/escrita (16h, às 16, 16:30). Sem fallback silencioso para 09:00.
- */
-export function resolveTimeOnDay(
-  dayStart: DateTime,
-  timeExpression?: string | null,
-): { ok: true; at: DateTime } | { ok: false; error: string } {
-  if (!timeExpression?.trim()) {
-    return { ok: false, error: "Horário não informado (ex.: 16h, 16:00, às 15)." };
-  }
-
-  let t = normalizeTimeExpression(timeExpression);
-  t = t.replace(/horas?$/g, "").replace(/^as/, "");
-
-  const hm = /^(\d{1,2}):(\d{2})$/.exec(t);
-  if (hm) {
-    const h = Math.min(23, parseInt(hm[1]!, 10));
-    const m = Math.min(59, parseInt(hm[2]!, 10));
-    return {
-      ok: true,
-      at: dayStart.set({ hour: h, minute: m, second: 0, millisecond: 0 }),
-    };
-  }
-
-  const hmAlt = /^(\d{1,2})h(\d{2})$/.exec(t);
-  if (hmAlt) {
-    const h = Math.min(23, parseInt(hmAlt[1]!, 10));
-    const m = Math.min(59, parseInt(hmAlt[2]!, 10));
-    return {
-      ok: true,
-      at: dayStart.set({ hour: h, minute: m, second: 0, millisecond: 0 }),
-    };
-  }
-
-  const hOnly = /^(\d{1,2})h?$/.exec(t);
-  if (hOnly) {
-    const h = Math.min(23, parseInt(hOnly[1]!, 10));
-    return {
-      ok: true,
-      at: dayStart.set({ hour: h, minute: 0, second: 0, millisecond: 0 }),
-    };
-  }
-
-  return {
-    ok: false,
-    error: `Horário não reconhecido: "${timeExpression.trim()}". Use ex.: 16h ou 16:00.`,
-  };
 }
 
 export type ResolvedSlot = {

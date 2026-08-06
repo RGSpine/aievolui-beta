@@ -1,0 +1,378 @@
+import { AppointmentSource, AppointmentStatus } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { logger } from "@/lib/logger";
+import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
+import {
+  DEFAULT_SCHEDULE_TIMEZONE,
+  resolveAppointmentWindow,
+} from "@/lib/schedule-temporal-parse";
+import { resolveTimeOfDayMinutes } from "@/lib/schedule-time-expression";
+import {
+  formatSlotLabel,
+  resolveRescheduleTarget,
+  selectAppointmentForCommand,
+  type DayWindow,
+} from "@/lib/scheduling-appointment-match";
+import { planSchedulingCommands, type SchedulingPlan } from "@/lib/scheduling-command-plan";
+import {
+  bookAppointmentsFromItems,
+  resolvePatientFromGuess,
+  type BookedAppointment,
+  type BookingIssue,
+  type PatientRef,
+} from "@/lib/scheduling-booking";
+import type { CatalogServiceRef } from "@/lib/appointment-service-resolve";
+import type { SchedulingIntentItem, SchedulingModelOutput } from "@/lib/scheduling-intent-schema";
+import {
+  cancelAppointmentForUser,
+  updateAppointmentForUser,
+} from "@/server/services/appointments";
+
+/** Janela consultada para localizar marcações existentes referidas por voz. */
+const LOOKBACK_DAYS = 90;
+const LOOKAHEAD_DAYS = 365;
+
+export type RescheduledAppointment = {
+  id: string;
+  patientName: string;
+  previousStartAt: Date;
+  startAt: Date;
+  endAt: Date;
+};
+
+export type CancelledAppointment = {
+  id: string;
+  patientName: string;
+  startAt: Date;
+};
+
+export type SchedulingIntentOutcome = {
+  plan: SchedulingPlan;
+  created: BookedAppointment[];
+  rescheduled: RescheduledAppointment[];
+  cancelled: CancelledAppointment[];
+  errors: string[];
+  issues: BookingIssue[];
+  newPatientNames: string[];
+};
+
+type ActiveAppointmentRow = {
+  id: string;
+  startAt: Date;
+  endAt: Date;
+  timezoneAtBooking: string;
+  patientId: string;
+  patientName: string;
+};
+
+/**
+ * Mesma segregação de `cancelAppointmentForUser`: MEMBER só alcança marcações
+ * em que atende ou de pacientes próprios/compartilhados.
+ */
+function memberScopeWhere(activeIntraUser: ActiveIntraUser | null) {
+  if (!activeIntraUser || activeIntraUser.role !== "MEMBER") return {};
+  return {
+    OR: [
+      { intraUserId: activeIntraUser.id },
+      { patient: { OR: [{ ownerId: activeIntraUser.id }, { isShared: true }] } },
+    ],
+  };
+}
+
+/**
+ * Marcações elegíveis a remarcar/desmarcar por voz na janela útil.
+ * Inclui SCHEDULED e COMPLETED (ex.: "desmarque a Ana de segunda" após
+ * realizada — só sai da agenda; sessão/financeiro ficam). CANCELLED fica fora.
+ * Inclui pacientes `agendaOnly`, que não aparecem na lista clínica.
+ */
+async function loadActiveAppointments(
+  professionalUserId: string,
+  activeIntraUser: ActiveIntraUser | null,
+  now: Date,
+): Promise<ActiveAppointmentRow[]> {
+  const from = new Date(now.getTime() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+  const to = new Date(now.getTime() + LOOKAHEAD_DAYS * 24 * 60 * 60 * 1000);
+
+  const rows = await prisma.appointment.findMany({
+    where: {
+      professionalUserId,
+      status: {
+        in: [AppointmentStatus.SCHEDULED, AppointmentStatus.COMPLETED],
+      },
+      startAt: { gte: from, lte: to },
+      ...memberScopeWhere(activeIntraUser),
+    },
+    orderBy: { startAt: "asc" },
+    select: {
+      id: true,
+      startAt: true,
+      endAt: true,
+      timezoneAtBooking: true,
+      patientId: true,
+      patient: { select: { name: true } },
+    },
+  });
+
+  return rows.map((r) => ({
+    id: r.id,
+    startAt: r.startAt,
+    endAt: r.endAt,
+    timezoneAtBooking: r.timezoneAtBooking,
+    patientId: r.patientId,
+    patientName: r.patient.name,
+  }));
+}
+
+function distinctPatients(rows: ActiveAppointmentRow[]): PatientRef[] {
+  const byId = new Map<string, PatientRef>();
+  for (const row of rows) {
+    if (!byId.has(row.patientId)) {
+      byId.set(row.patientId, { id: row.patientId, name: row.patientName });
+    }
+  }
+  return [...byId.values()];
+}
+
+type TargetResolution =
+  | {
+      ok: true;
+      row: ActiveAppointmentRow;
+      patientName: string;
+      timezone: string;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Localiza a marcação existente visada pelo item. Nunca cria paciente:
+ * remarcar/desmarcar só operam sobre quem já está na agenda.
+ */
+function resolveTargetAppointment(params: {
+  item: SchedulingIntentItem;
+  rows: ActiveAppointmentRow[];
+  patients: PatientRef[];
+  now: Date;
+  fallbackTimezone: string;
+}): TargetResolution {
+  const { item, rows, patients, now, fallbackTimezone } = params;
+  const nameGuess = item.patientNameGuess?.trim() ?? "";
+
+  const patient = resolvePatientFromGuess(nameGuess, patients);
+  if (!patient) {
+    return {
+      ok: false,
+      error: `Não encontrei "${nameGuess}" com marcação ativa na agenda.`,
+    };
+  }
+
+  const patientRows = rows.filter((r) => r.patientId === patient.id);
+  const timezone = patientRows[0]?.timezoneAtBooking || fallbackTimezone;
+
+  let dayWindow: DayWindow | null = null;
+  let dayLabel: string | null = null;
+  const dateExpr = item.dateExpression?.trim();
+  if (dateExpr) {
+    const window = resolveAppointmentWindow(dateExpr, now, timezone);
+    if (!window.ok) {
+      return { ok: false, error: `${patient.name}: ${window.message}` };
+    }
+    dayWindow = { startUtc: window.startUtc, endUtc: window.endUtc };
+    dayLabel = window.label;
+  }
+
+  // A hora dita desempata mesmo sem dia ("desmarque a Ana das 14h").
+  const targetTimeOfDayMinutes = resolveTimeOfDayMinutes(item.timeExpression);
+
+  const selection = selectAppointmentForCommand({
+    patientName: patient.name,
+    appointments: patientRows,
+    dayWindow,
+    dayLabel,
+    targetTimeOfDayMinutes,
+    now,
+    timezone,
+  });
+
+  if (!selection.ok) {
+    return { ok: false, error: selection.error };
+  }
+
+  const row = patientRows.find((r) => r.id === selection.appointment.id)!;
+  return { ok: true, row, patientName: patient.name, timezone };
+}
+
+/**
+ * Aplica um plano de comandos de agenda (criar / remarcar / desmarcar).
+ * Conflito de horário, push para o Google e efeitos financeiros continuam
+ * a cargo dos serviços de marcação — aqui só se resolve o alvo.
+ */
+export async function applySchedulingIntent(params: {
+  professionalUserId: string;
+  /** Lista clínica, usada apenas na criação (pode criar placeholder `agendaOnly`). */
+  patients: PatientRef[];
+  model: SchedulingModelOutput;
+  source: AppointmentSource;
+  catalogServices?: CatalogServiceRef[];
+  activeIntraUser: ActiveIntraUser | null;
+  timezone?: string;
+  now?: Date;
+}): Promise<SchedulingIntentOutcome> {
+  const {
+    professionalUserId,
+    patients,
+    model,
+    source,
+    catalogServices = [],
+    activeIntraUser,
+  } = params;
+  const tz = params.timezone ?? DEFAULT_SCHEDULE_TIMEZONE;
+  const now = params.now ?? new Date();
+
+  const plan = planSchedulingCommands(model);
+  const outcome: SchedulingIntentOutcome = {
+    plan,
+    created: [],
+    rescheduled: [],
+    cancelled: [],
+    errors: [],
+    issues: [],
+    newPatientNames: [],
+  };
+
+  if (plan.create.length > 0) {
+    const booked = await bookAppointmentsFromItems({
+      professionalUserId,
+      patients,
+      items: plan.create,
+      source,
+      timezoneAtBooking: tz,
+      catalogServices,
+    });
+    outcome.created.push(...booked.created);
+    outcome.errors.push(...booked.errors);
+    outcome.issues.push(...booked.issues);
+    outcome.newPatientNames.push(...booked.newPatientNames);
+  }
+
+  const needsExisting = plan.reschedule.length > 0 || plan.cancel.length > 0;
+  if (!needsExisting) return outcome;
+
+  let rows = await loadActiveAppointments(professionalUserId, activeIntraUser, now);
+  const knownPatients = distinctPatients(rows);
+
+  for (const item of plan.reschedule) {
+    const target = resolveTargetAppointment({
+      item,
+      rows,
+      patients: knownPatients,
+      now,
+      fallbackTimezone: tz,
+    });
+    if (!target.ok) {
+      outcome.errors.push(target.error);
+      continue;
+    }
+
+    let newDayWindow: DayWindow | null = null;
+    const newDateExpr = item.newDateExpression?.trim();
+    if (newDateExpr) {
+      const window = resolveAppointmentWindow(newDateExpr, now, target.timezone);
+      if (!window.ok) {
+        outcome.errors.push(`${target.patientName}: ${window.message}`);
+        continue;
+      }
+      newDayWindow = { startUtc: window.startUtc, endUtc: window.endUtc };
+    }
+
+    const destination = resolveRescheduleTarget({
+      current: target.row,
+      newDayWindow,
+      newTimeExpression: item.newTimeExpression,
+      timezone: target.timezone,
+    });
+    if (!destination.ok) {
+      outcome.errors.push(`${target.patientName}: ${destination.error}`);
+      continue;
+    }
+
+    const res = await updateAppointmentForUser(
+      professionalUserId,
+      {
+        appointmentId: target.row.id,
+        startAt: destination.startUtc,
+        endAt: destination.endUtc,
+      },
+      { activeIntraUser },
+    );
+
+    if (!res.success) {
+      outcome.errors.push(
+        `${target.patientName} (${formatSlotLabel(target.row.startAt, target.timezone)}): ${res.error}`,
+      );
+      if (res.suggestedSlots?.length) {
+        outcome.issues.push({
+          message: `Horário indisponível para ${target.patientName} em ${destination.label}.`,
+          suggestedSlots: res.suggestedSlots,
+        });
+      }
+      continue;
+    }
+
+    outcome.rescheduled.push({
+      id: target.row.id,
+      patientName: target.patientName,
+      previousStartAt: target.row.startAt,
+      startAt: destination.startUtc,
+      endAt: destination.endUtc,
+    });
+
+    // O slot mudou: reflete em memória para o próximo item do mesmo áudio.
+    rows = rows.map((r) =>
+      r.id === target.row.id
+        ? { ...r, startAt: destination.startUtc, endAt: destination.endUtc }
+        : r,
+    );
+  }
+
+  for (const item of plan.cancel) {
+    const target = resolveTargetAppointment({
+      item,
+      rows,
+      patients: knownPatients,
+      now,
+      fallbackTimezone: tz,
+    });
+    if (!target.ok) {
+      outcome.errors.push(target.error);
+      continue;
+    }
+
+    const res = await cancelAppointmentForUser(
+      professionalUserId,
+      { appointmentId: target.row.id },
+      activeIntraUser,
+    );
+    if (!res.success) {
+      outcome.errors.push(`${target.patientName}: ${res.error}`);
+      continue;
+    }
+
+    outcome.cancelled.push({
+      id: target.row.id,
+      patientName: target.patientName,
+      startAt: target.row.startAt,
+    });
+
+    // Já desmarcada: sai da lista para não ser alvo de outro item do mesmo áudio.
+    rows = rows.filter((r) => r.id !== target.row.id);
+  }
+
+  if (outcome.errors.length > 0) {
+    logger.info("Comandos de agenda por voz com erros", {
+      professionalUserId,
+      action: plan.action,
+      errorCount: outcome.errors.length,
+    });
+  }
+
+  return outcome;
+}

@@ -6,7 +6,11 @@ import { requireApiV1IntraUser } from "@/lib/intra-user/patient-access";
 
 type RouteParams = { params: Promise<{ appointmentId: string }> };
 
-/** Cancela marcação (status CANCELLED). */
+/**
+ * Remove marcação da agenda.
+ * Realizada → só some da grade (sessão/financeiro ficam).
+ * Não realizada → apaga o registro no sistema.
+ */
 export async function POST(_request: NextRequest, { params }: RouteParams) {
   const auth = await requireApiV1Auth(
     _request,
@@ -35,5 +39,5 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
     return apiV1Error("AGENDA_CANCEL_FAILED", result.error, 400);
   }
 
-  return apiV1Ok({ id: result.data?.id });
+  return apiV1Ok({ id: result.data?.id, removal: result.data?.removal });
 }

@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
 import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
@@ -17,7 +16,16 @@ type SuggestedSlotDto = { startUtc: string; endUtc: string; label: string };
 
 type IntakeResponse = {
   ok?: boolean;
+  action?: "create" | "reschedule" | "cancel" | null;
   created?: Array<{ id: string; patientName: string; startAt: string; endAt: string }>;
+  rescheduled?: Array<{
+    id: string;
+    patientName: string;
+    previousStartAt: string;
+    startAt: string;
+    endAt: string;
+  }>;
+  cancelled?: Array<{ id: string; patientName: string; startAt: string }>;
   errors?: string[];
   issues?: Array<{ message: string; suggestedSlots?: SuggestedSlotDto[] }>;
   newPatientNames?: string[];
@@ -25,6 +33,18 @@ type IntakeResponse = {
   confidenceOverall?: number;
   error?: string;
 };
+
+const slotFormatter = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "America/Sao_Paulo",
+});
+
+function formatSlot(iso: string): string {
+  return slotFormatter.format(new Date(iso)).replace(", ", " às ");
+}
 
 type Props = {
   onBooked: () => void;
@@ -65,14 +85,18 @@ export function AgendaIntakePanel({
         if (data.summary) toast.message(data.summary);
         return;
       }
-      const n = data.created?.length ?? 0;
-      if (n > 0) {
-        const newNames = data.newPatientNames?.filter(Boolean) ?? [];
+      const created = data.created ?? [];
+      const rescheduled = data.rescheduled ?? [];
+      const cancelled = data.cancelled ?? [];
+      const touched = created.length + rescheduled.length + cancelled.length;
+
+      if (created.length > 0) {
         toast.success(
-          n === 1
-            ? `Marcação criada: ${data.created![0]!.patientName}`
-            : `${n} marcações criadas.`,
+          created.length === 1
+            ? `Marcação criada: ${created[0]!.patientName} — ${formatSlot(created[0]!.startAt)}`
+            : `${created.length} marcações criadas.`,
         );
+        const newNames = data.newPatientNames?.filter(Boolean) ?? [];
         if (newNames.length > 0) {
           toast.message(
             newNames.length === 1
@@ -80,8 +104,30 @@ export function AgendaIntakePanel({
               : `Nomes novos na agenda (sem ficha clínica): ${newNames.join(", ")}.`,
           );
         }
+      }
+
+      if (rescheduled.length > 0) {
+        for (const item of rescheduled) {
+          toast.success(
+            `${item.patientName} remarcado: ${formatSlot(item.previousStartAt)} → ${formatSlot(item.startAt)}`,
+            { duration: 10_000 },
+          );
+        }
+      }
+
+      if (cancelled.length > 0) {
+        for (const item of cancelled) {
+          toast.success(
+            `${item.patientName} desmarcado (${formatSlot(item.startAt)})`,
+            { duration: 10_000 },
+          );
+        }
+      }
+
+      if (touched > 0) {
         onBooked();
       }
+
       if (data.errors?.length) {
         for (const err of data.errors) toast.error(err, { duration: 10_000 });
       }
@@ -93,7 +139,7 @@ export function AgendaIntakePanel({
           duration: 12_000,
         });
       }
-      if (data.summary && n === 0 && !data.errors?.length) {
+      if (data.summary && touched === 0 && !data.errors?.length) {
         toast.message(data.summary);
       }
     } catch (error) {
@@ -141,9 +187,11 @@ export function AgendaIntakePanel({
         )}
       >
         <CardHeader className="shrink-0">
-          <CardTitle>Agendar por áudio ou foto</CardTitle>
+          <CardTitle>Agenda por áudio ou foto</CardTitle>
           <CardDescription>
-            Grave e pare — o agendamento é processado automaticamente. Conflitos são validados no servidor.
+            Grave e pare — o comando é processado automaticamente. Dá para marcar
+            («agende a Ana amanhã às 9h»), remarcar («remarque a Ana para sexta às 16h») e
+            desmarcar («desmarque a Ana de amanhã»). Conflitos são validados no servidor.
           </CardDescription>
         </CardHeader>
         <CardContent className={cn("space-y-5 flex-1 overflow-y-auto min-h-0", contentClassName)}>
@@ -156,7 +204,7 @@ export function AgendaIntakePanel({
               processing={processing}
               processingLabel="A processar agendamento…"
               onProcessingCancel={cancelProcessing}
-              exampleText='Ex.: "Agende o Michel para a próxima segunda às 14h"'
+              exampleText='Ex.: "Agende o Michel na próxima segunda às 14h" ou "Remarque a Ana para sexta às 16h"'
               onAudioReady={handleAudioReady}
             />
           </div>

@@ -6,7 +6,8 @@ description: >-
   curtos e cruzamento com evoluções; fase posterior sync opcional Google Calendar
   sobre OAuth já existente. Usar ao modelar Prisma/Appointment, prompts de IA para
   agendamento por voz, UI de calendário, feriados BR, rate limit, ou integração
-  Calendar API. Gatilhos: agenda profissional, agendar por áudio, conflito de horário,
+  Calendar API. Gatilhos: agenda profissional, agendar por áudio, marcar remarcar
+  desmarcar por voz, cancelar consulta por voz, conflito de horário,
   amanhã próxima semana feriado nacional, quantos pacientes amanhã, Google Calendar sync.
 ---
 
@@ -74,6 +75,55 @@ A LLM pode **pre-parse** para JSON; o servidor **re-parse** com biblioteca e rej
 ```
 
 Persistir **áudio bruto** só se política de retenção o permitir; preferir **metadata** + transcript sanitizado.
+
+## Comandos de voz: criar, remarcar, desmarcar (implementado)
+
+O intake reconhece **três operações**. A classificação do verbo **não depende só do prompt**: existe um léxico determinístico e testado que corrige a LLM quando ela devolve `create` para uma frase que pede remarcação/cancelamento.
+
+| Operação | `action` | Termos reconhecidos |
+|----------|----------|---------------------|
+| Criar | `create` | marcar, marque, marcação, agendar, agende, agendamento, "faça o agendamento", encaixar, encaixe, reservar, reserve, colocar, incluir |
+| Remarcar | `reschedule` | remarcar, remarque, reagendar, reagende, transferir, transfira, mudar, mude, trocar, troque, alterar, altere, adiar, adie, antecipar, passar, passe, mover, mova, realocar |
+| Desmarcar | `cancel` | desmarcar, desmarque, cancelar, cancele, anular, anule, excluir, apagar, remover, "tirar da agenda", suspender, "não vem", desistiu |
+
+**Armadilha ortográfica (não remover os radicais duplicados):**
+
+- `desmarcar` contém `marcar` e `reagendar` contém `agendar`. A fronteira `\b` à esquerda do radical é o que impede a colisão — sem ela, "desmarque" cai em `create` e apaga a agenda errada.
+- Verbos em `-car` mudam no imperativo: `marcar`→`marque`, `trocar`→`troque`, `realocar`→`realoque`. Cada família precisa dos **dois** radicais (`marc` + `marqu`, `troc` + `troqu`).
+
+**Prioridade de classificação** (em `detectSchedulingCommandKind`): cancelar → remarcar → verbo de criar → verbos genéricos com contexto de agenda → substantivo de marcação. Cancelar/remarcar vêm primeiro para que "desmarque a consulta que agendei" não vire criação; os genéricos vêm antes do substantivo para que "exclua a marcação" seja cancelamento.
+
+**Campos por operação:**
+
+- `create` — exige `patientNameGuess` + `dateExpression` + `timeExpression`. Pode criar placeholder `agendaOnly` (nunca ficha clínica).
+- `reschedule` — exige `patientNameGuess` + destino em `newDateExpression` e/ou `newTimeExpression`. `dateExpression`/`timeExpression` descrevem a marcação **atual** e são opcionais. Sem nova data mantém o dia; sem nova hora mantém a hora; a **duração original é preservada**.
+- `cancel` — exige só `patientNameGuess`; data/hora apenas refinam qual marcação.
+- `itemAction` por item permite áudio misto ("desmarque a Ana e agende o Bruno").
+
+**Resolução do alvo** (`selectAppointmentForCommand`): monta o conjunto de candidatas (dia dito, ou só as **futuras** quando não houver dia) → casa a hora dita → cai na única candidata → sem pista nenhuma, usa a **próxima marcação futura**.
+
+A hora desempata **com ou sem dia informado**: "desmarque a Ana das 14h" filtra as futuras dela pela hora local, não pega só a próxima. Hora cheia ("14h") também alcança slots dentro daquela hora (14:30); hora com minutos ("14:15") casa só o minuto exato. Repetida em dias diferentes, ganha a próxima ocorrência.
+
+Quando a hora dita não existe entre as candidatas, ou sobram várias no mesmo dia sem hora, devolve erro **listando os horários reais** em vez de adivinhar — remarcar e desmarcar são destrutivos. Sem dia explícito, marcações passadas ficam fora do alcance mesmo que batam na hora.
+
+**Remarcar/desmarcar nunca criam paciente.** O alvo é resolvido contra quem já tem marcação ativa (incluindo placeholders `agendaOnly`, que não aparecem na lista clínica), via `resolvePatientFromGuess`.
+
+Conflito de horário, push para o Google e efeitos financeiros continuam em `updateAppointmentForUser` / `cancelAppointmentForUser` — o executor só resolve o alvo.
+
+### Mapa do código (existe hoje)
+
+| Papel | Caminho |
+|-------|---------|
+| Léxico pt-BR + reconciliação | `src/lib/scheduling-command-terms.ts` |
+| Agrupamento por operação | `src/lib/scheduling-command-plan.ts` |
+| Resolução do alvo / destino | `src/lib/scheduling-appointment-match.ts` |
+| Parser de hora (puro) | `src/lib/schedule-time-expression.ts` |
+| Prompt + schema | `src/lib/scheduling-ai-extract.ts`, `src/lib/scheduling-intent-schema.ts` |
+| Execução (3 operações) | `src/server/services/agenda-voice-commands.ts` |
+| Entradas | `src/app/api/agenda/intake/route.ts` (web), `src/server/services/agenda-intake.ts` (API v1/mobile) |
+| Testes | `npm run test:appointment-libs` |
+
+Ao adicionar sinónimos, **adicionar caso no teste** correspondente — é o que impede regressão de prefixo/ortografia.
 
 ## Relatórios curtos e notificações
 

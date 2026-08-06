@@ -16,6 +16,7 @@ import { professionOptions } from "@/lib/profession-options";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { AuthDivider } from "@/components/auth/AuthDivider";
 import { stashPostSignupLogin } from "@/lib/auth/post-signup-login";
+import { isGoogleAuthAllowlistedEmail } from "@/lib/auth/google-auth-allowlist";
 
 const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
@@ -86,7 +87,9 @@ export default function RegisterPage() {
   });
 
   const profession = watch("profession");
+  const emailValue = watch("email");
   const isStudent = profession === "Estudante";
+  const showGoogleAuth = isGoogleAuthAllowlistedEmail(emailValue);
 
   // Carregar dados salvos do sessionStorage ao montar
   useEffect(() => {
@@ -183,12 +186,6 @@ export default function RegisterPage() {
         </p>
       </div>
 
-      <GoogleSignInButton intent="signup" label="Cadastrar com Google" />
-      <p className="text-center text-xs text-muted-foreground">
-        Nome e e-mail vêm do Google; profissão, conselho e logo você preenche na próxima etapa.
-      </p>
-      <AuthDivider />
-
       <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
@@ -223,6 +220,16 @@ export default function RegisterPage() {
             )}
           </div>
         </div>
+
+        {showGoogleAuth ? (
+          <div className="space-y-3">
+            <GoogleSignInButton intent="signup" label="Cadastrar com Google" />
+            <p className="text-center text-xs text-muted-foreground">
+              Nome e e-mail vêm do Google; profissão, conselho e logo você preenche na próxima etapa.
+            </p>
+            <AuthDivider />
+          </div>
+        ) : null}
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">

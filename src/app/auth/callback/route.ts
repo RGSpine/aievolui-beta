@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { syncGoogleAuthUser } from "@/lib/auth/sync-google-auth-user";
+import { isGoogleAuthAllowlistedEmail } from "@/lib/auth/google-auth-allowlist";
 
 function safeNextPath(raw: string | null): string {
   if (raw?.startsWith("/") && !raw.startsWith("//")) return raw;
@@ -9,6 +10,7 @@ function safeNextPath(raw: string | null): string {
 
 /**
  * Callback OAuth Supabase (Google). Troca `code` por sessão e roteia cadastro parcial ou login.
+ * Contas fora da allowlist de teste são encerradas imediatamente.
  */
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
@@ -30,6 +32,13 @@ export async function GET(request: NextRequest) {
       console.error("[auth/callback] exchangeCodeForSession:", error?.message);
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("error", "oauth");
+      return NextResponse.redirect(loginUrl);
+    }
+
+    if (!isGoogleAuthAllowlistedEmail(data.user.email)) {
+      await supabase.auth.signOut();
+      const loginUrl = new URL("/login", request.url);
+      loginUrl.searchParams.set("error", "oauth_restricted");
       return NextResponse.redirect(loginUrl);
     }
 

@@ -206,7 +206,11 @@ export function AgendaWeekAppointmentCard({
         toast.error(result.error);
         return;
       }
-      toast.success("Marcação removida.");
+      toast.success(
+        result.data?.removal === "agenda"
+          ? "Marcação retirada da agenda. Sessão e financeiro permanecem."
+          : "Marcação apagada da agenda e do sistema.",
+      );
       forceClosePrompt();
       await onChanged();
     } finally {

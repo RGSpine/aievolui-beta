@@ -9,6 +9,7 @@ import {
 import { Audio, InterruptionModeIOS } from "expo-av";
 import * as DocumentPicker from "expo-document-picker";
 import { ApiClientError, submitAgendaIntake } from "@/lib/api-client";
+import type { AgendaIntakeResult } from "@/lib/api-client";
 import { clinicalCalmTouch } from "@/lib/design-tokens";
 import { useMobileTheme } from "@/lib/use-mobile-theme";
 import { useThemedStyles } from "@/lib/use-themed-styles";
@@ -17,6 +18,30 @@ import type { MobileTheme } from "@/lib/use-mobile-theme";
 type Props = {
   onBooked: () => void;
 };
+
+function countIntakeChanges(result: AgendaIntakeResult): number {
+  const created = result.created?.length ?? 0;
+  const rescheduled = result.rescheduled?.length ?? 0;
+  const cancelled = result.cancelled?.length ?? 0;
+  return created + rescheduled + cancelled;
+}
+
+function describeIntakeChanges(result: AgendaIntakeResult): string[] {
+  const created = result.created?.length ?? 0;
+  const rescheduled = result.rescheduled?.length ?? 0;
+  const cancelled = result.cancelled?.length ?? 0;
+  const lines: string[] = [];
+  if (created > 0) {
+    lines.push(`${created} marcação(ões) criada(s).`);
+  }
+  if (rescheduled > 0) {
+    lines.push(`${rescheduled} remarcada(s).`);
+  }
+  if (cancelled > 0) {
+    lines.push(`${cancelled} desmarcada(s).`);
+  }
+  return lines;
+}
 
 export function AgendaIntakePanel({ onBooked }: Props) {
   const theme = useMobileTheme();
@@ -37,19 +62,18 @@ export function AgendaIntakePanel({ onBooked }: Props) {
       } as unknown as Blob);
 
       const result = await submitAgendaIntake(fd);
-      const createdCount = result.created.length;
       const errCount = result.errors.length + result.issues.length;
       Alert.alert(
         "Agenda por áudio",
         [
           result.summary,
-          createdCount > 0 ? `${createdCount} marcação(ões) criada(s).` : null,
+          ...describeIntakeChanges(result),
           errCount > 0 ? `${errCount} aviso(s)/erro(s).` : null,
         ]
           .filter(Boolean)
           .join("\n"),
       );
-      if (createdCount > 0) onBooked();
+      if (countIntakeChanges(result) > 0) onBooked();
     } catch (e) {
       Alert.alert(
         "Agenda por áudio",
@@ -120,9 +144,10 @@ export function AgendaIntakePanel({ onBooked }: Props) {
       const result = await submitAgendaIntake(fd);
       Alert.alert(
         "Agenda por foto",
-        result.summary ?? (result.created.length > 0 ? "Marcações criadas." : "Processado."),
+        [result.summary, ...describeIntakeChanges(result)].filter(Boolean).join("\n") ||
+          "Processado.",
       );
-      if (result.created.length > 0) onBooked();
+      if (countIntakeChanges(result) > 0) onBooked();
     } catch (e) {
       Alert.alert(
         "Agenda por foto",
@@ -135,8 +160,11 @@ export function AgendaIntakePanel({ onBooked }: Props) {
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.title}>Agendar por voz ou foto</Text>
-      <Text style={styles.help}>Ex.: “Marcar João amanhã às 14h”</Text>
+      <Text style={styles.title}>Agenda por voz ou foto</Text>
+      <Text style={styles.help}>
+        Ex.: “Agende o João amanhã às 14h”, “Remarque a Ana para sexta às 16h”,
+        “Desmarque o Pedro de amanhã”
+      </Text>
       <View style={styles.actions}>
         {recording ? (
           <Pressable style={[styles.btn, styles.danger]} onPress={() => void stopRecording()}>

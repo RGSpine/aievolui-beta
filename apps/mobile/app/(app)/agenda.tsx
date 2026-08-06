@@ -145,20 +145,24 @@ export default function AgendaScreen() {
   }
 
   async function handleCancel(id: string) {
-    Alert.alert("Cancelar", "Deseja cancelar esta marcação?", [
-      { text: "Não", style: "cancel" },
-      {
-        text: "Sim",
-        style: "destructive",
-        onPress: () => {
-          void cancelAppointment(id)
-            .then(() => load())
-            .catch((e) =>
-              Alert.alert("Erro", e instanceof Error ? e.message : "Falha ao cancelar."),
-            );
+    Alert.alert(
+      "Excluir marcação",
+      "Se ainda não foi realizada, a marcação some da agenda e do sistema. Se já foi realizada, só sai da agenda — sessão e financeiro permanecem.",
+      [
+        { text: "Não", style: "cancel" },
+        {
+          text: "Sim",
+          style: "destructive",
+          onPress: () => {
+            void cancelAppointment(id)
+              .then(() => load())
+              .catch((e) =>
+                Alert.alert("Erro", e instanceof Error ? e.message : "Falha ao excluir."),
+              );
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
   if (loading) {
