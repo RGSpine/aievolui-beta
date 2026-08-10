@@ -204,7 +204,7 @@ export function AgendaIntakePanel({
               processing={processing}
               processingLabel="A processar agendamento…"
               onProcessingCancel={cancelProcessing}
-              exampleText='Ex.: "Agende o Michel na próxima segunda às 14h" ou "Remarque a Ana para sexta às 16h"'
+              exampleText='Ex.: "Marque terça e quinta às 19:30 o Eric", "próximas 8 segundas às 10h a Marina" ou "Remarque a Ana para sexta às 16h"'
               onAudioReady={handleAudioReady}
             />
           </div>

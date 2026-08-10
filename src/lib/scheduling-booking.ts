@@ -22,6 +22,7 @@ import {
   resolveAppointmentWindow,
 } from "@/lib/schedule-temporal-parse";
 import { resolveTimeOnDay } from "@/lib/schedule-time-expression";
+import { expandCreateItemsMultiDay } from "@/lib/scheduling-command-plan";
 import type { SchedulingIntentItem } from "@/lib/scheduling-intent-schema";
 
 export { resolveTimeOnDay };
@@ -221,8 +222,11 @@ export async function bookAppointmentsFromItems(params: {
   const errors: string[] = [];
   const issues: BookingIssue[] = [];
   const newPatientNames: string[] = [];
+  // Rede de segurança: create com "terça e quinta" / "próximas N segundas"
+  // ainda cria N slots se o planner não tiver expandido antes.
+  const items = expandCreateItemsMultiDay(params.items, now, tz);
 
-  for (const item of params.items) {
+  for (const item of items) {
     const patientRes = await resolveOrCreatePatientForBooking({
       professionalUserId: params.professionalUserId,
       nameGuess: item.patientNameGuess,

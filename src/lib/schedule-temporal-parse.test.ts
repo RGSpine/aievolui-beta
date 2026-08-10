@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_SCHEDULE_TIMEZONE,
+  expandMultiDayDateExpressions,
   essaWeekdayOccurrence,
   nextCalendarWeekRange,
   normalizePtExpression,
   resolveAppointmentWindow,
+  stripTrailingTimeFromDateExpression,
 } from "./schedule-temporal-parse";
 import { DateTime } from "luxon";
 
@@ -153,4 +155,97 @@ test("essaWeekdayOccurrence domingo→terça = +2 dias", () => {
   );
   const tue = essaWeekdayOccurrence(sun, 2);
   assert.equal(tue.toISODate(), "2026-05-26");
+});
+
+test("stripTrailingTimeFromDateExpression remove hora colada", () => {
+  assert.equal(
+    stripTrailingTimeFromDateExpression("terça e quinta às 19:30"),
+    "terca e quinta",
+  );
+  assert.equal(stripTrailingTimeFromDateExpression("amanhã"), "amanha");
+});
+
+test("stripTrailingTimeFromDateExpression cobre hMM (14h30) com às/as", () => {
+  assert.equal(
+    stripTrailingTimeFromDateExpression("terça e quinta às 14h30"),
+    "terca e quinta",
+  );
+  assert.equal(
+    stripTrailingTimeFromDateExpression("terça e quinta as 14h30"),
+    "terca e quinta",
+  );
+  assert.equal(
+    stripTrailingTimeFromDateExpression("terça e quinta às 14 h30"),
+    "terca e quinta",
+  );
+  assert.equal(
+    stripTrailingTimeFromDateExpression("terça e quinta 14h30"),
+    "terca e quinta",
+  );
+  // Não deve comer "dia 14" sem marcador de hora.
+  assert.equal(stripTrailingTimeFromDateExpression("dia 14"), "dia 14");
+});
+
+test("expandMultiDayDateExpressions: terça e quinta", () => {
+  const dates = expandMultiDayDateExpressions("terça e quinta", REF, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.deepEqual(dates, ["terca", "quinta"]);
+});
+
+test("expandMultiDayDateExpressions: terça e quinta às 19:30 (hora colada)", () => {
+  const dates = expandMultiDayDateExpressions(
+    "terça e quinta às 19:30",
+    REF,
+    DEFAULT_SCHEDULE_TIMEZONE,
+  );
+  assert.deepEqual(dates, ["terca", "quinta"]);
+});
+
+test("expandMultiDayDateExpressions: segunda, quarta e sexta", () => {
+  const dates = expandMultiDayDateExpressions(
+    "segunda, quarta e sexta",
+    REF,
+    DEFAULT_SCHEDULE_TIMEZONE,
+  );
+  assert.deepEqual(dates, ["segunda", "quarta", "sexta"]);
+});
+
+test("expandMultiDayDateExpressions: próximas 3 segundas (após quarta 29/04)", () => {
+  // REF = 2026-04-29 (quarta) → próximas segundas: 04/05, 11/05, 18/05
+  const dates = expandMultiDayDateExpressions(
+    "próximas 3 segundas",
+    REF,
+    DEFAULT_SCHEDULE_TIMEZONE,
+  );
+  assert.deepEqual(dates, ["04/05/2026", "11/05/2026", "18/05/2026"]);
+});
+
+test("expandMultiDayDateExpressions: as próximas oito terças", () => {
+  const dates = expandMultiDayDateExpressions(
+    "as próximas oito terças",
+    REF,
+    DEFAULT_SCHEDULE_TIMEZONE,
+  );
+  assert.equal(dates.length, 8);
+  assert.equal(dates[0], "05/05/2026");
+  assert.equal(dates[7], "23/06/2026");
+});
+
+test("expandMultiDayDateExpressions: expressão simples permanece única", () => {
+  const dates = expandMultiDayDateExpressions("amanhã", REF, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.deepEqual(dates, ["amanhã"]);
+});
+
+test("expandMultiDayDateExpressions: tz inválido devolve a expressão original", () => {
+  const dates = expandMultiDayDateExpressions("próximas 3 segundas", REF, "Invalid/Zone");
+  assert.deepEqual(dates, ["próximas 3 segundas"]);
+});
+
+test("expandMultiDayDateExpressions: usa o now fornecido (não o relógio do sistema)", () => {
+  // REF = quarta 29/04/2026 → 3 segundas a partir daí; independente de Date.now().
+  const dates = expandMultiDayDateExpressions(
+    "próximas 3 segundas",
+    REF,
+    DEFAULT_SCHEDULE_TIMEZONE,
+  );
+  assert.deepEqual(dates, ["04/05/2026", "11/05/2026", "18/05/2026"]);
 });

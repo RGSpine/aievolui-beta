@@ -138,11 +138,11 @@ export function resolveAppointmentWindow(
   now: Date,
   tz: string = DEFAULT_SCHEDULE_TIMEZONE
 ): TemporalResolveResult {
-  if (!DateTime.now().setZone(tz).isValid) {
+  const nowLux = DateTime.fromJSDate(now, { zone: tz });
+  if (!nowLux.isValid) {
     return { ok: false, code: "INVALID_TZ", message: `Timezone inválido: ${tz}` };
   }
 
-  const nowLux = DateTime.fromJSDate(now, { zone: tz });
   const n = normalizePtExpression(expression);
 
   if (!n) {
@@ -331,4 +331,158 @@ export function resolveAppointmentWindow(
     code: "UNKNOWN",
     message: "Expressão temporal não suportada nesta versão.",
   };
+}
+
+/** Teto por expressão composta (ex.: "próximas 8 segundas"). */
+export const MAX_SCHEDULE_MULTI_DAY = 16;
+
+const PT_COUNT_WORDS: Record<string, number> = {
+  uma: 1,
+  um: 1,
+  duas: 2,
+  dois: 2,
+  tres: 3,
+  quatro: 4,
+  cinco: 5,
+  seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+  onze: 11,
+  doze: 12,
+  treze: 13,
+  quatorze: 14,
+  catorze: 14,
+  quinze: 15,
+  dezesseis: 16,
+};
+
+const PT_COUNT_ALT = Object.keys(PT_COUNT_WORDS).join("|");
+
+function parseOccurrenceCount(raw: string): number | null {
+  if (/^\d+$/.test(raw)) {
+    const n = parseInt(raw, 10);
+    return n >= 1 && n <= MAX_SCHEDULE_MULTI_DAY ? n : null;
+  }
+  return PT_COUNT_WORDS[raw] ?? null;
+}
+
+/**
+ * Remove horário colado na expressão de data ("terça e quinta às 19:30" → "terça e quinta").
+ * O horário continua a vir de `timeExpression` no item da intenção.
+ *
+ * Formatos cobertos (com ou sem "às/as/à"):
+ * - 14 / 14h / 14h30 / 14:30 / 14 h30 / 14hs
+ */
+const TRAILING_TIME_WITH_AS =
+  /\s+(?:as|a)\s+\d{1,2}(?:\s*[h:]\s*\d{1,2}|\s*h(?:oras?)?)?\s*$/i;
+const TRAILING_TIME_BARE = /\s+\d{1,2}(?:\s*[h:]\s*\d{2}|\s*h(?:oras?)?)\s*$/i;
+
+export function stripTrailingTimeFromDateExpression(expression: string): string {
+  return normalizePtExpression(expression)
+    .replace(TRAILING_TIME_WITH_AS, "")
+    .replace(TRAILING_TIME_BARE, "")
+    .trim();
+}
+
+function formatSlashDate(day: DateTime): string {
+  return day.toFormat("dd/LL/yyyy");
+}
+
+/**
+ * "próximas 8 segundas" / "as próximas oito terças-feiras" → N datas dd/MM/yyyy.
+ * Usa a semântica de "próxima X" na 1.ª ocorrência e +7 dias nas seguintes.
+ */
+function expandRepeatedWeekday(
+  normalized: string,
+  nowLux: DateTime,
+): string[] | null {
+  const m = normalized.match(
+    new RegExp(
+      `^(?:(?:as?|nas?)\\s+)?proximas?\\s+(${PT_COUNT_ALT}|\\d{1,2})\\s+(segunda|terca|quarta|quinta|sexta|sabado|domingo)s?(?:\\s*feiras?)?$`,
+    ),
+  );
+  if (!m) return null;
+  const count = parseOccurrenceCount(m[1]);
+  const wd = WEEKDAY_TO_NUM[m[2]];
+  if (!count || !wd) return null;
+
+  let cursor = nextWeekdayOccurrence(nowLux, wd);
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push(formatSlashDate(cursor));
+    cursor = cursor.plus({ weeks: 1 });
+  }
+  return out;
+}
+
+/**
+ * "terça e quinta" / "segunda, quarta e sexta" / "essa terça e quinta".
+ * Cada token mantém o prefixo próprio (essa/esta/nesta/proxima) ou fica bare.
+ */
+function expandWeekdayList(normalized: string): string[] | null {
+  if (!/(?:,|\be\b)/.test(normalized)) return null;
+
+  const parts = normalized
+    .split(/\s*,\s*|\s+e\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+
+  const expressions: string[] = [];
+  for (const part of parts) {
+    const m = part.match(
+      new RegExp(`^(?:(essa|esta|nesta|proxima)\\s+)?${WEEKDAY_NAME_PATTERN}$`),
+    );
+    if (!m) return null;
+    const prefix = m[1];
+    const wdName = m[2];
+    expressions.push(prefix ? `${prefix} ${wdName}` : wdName);
+  }
+  return expressions;
+}
+
+/**
+ * Expande uma expressão de data composta em várias expressões simples
+ * que `resolveAppointmentWindow` já entende.
+ *
+ * - Expressão simples → `[expressão]` (com horário colado removido, se houver)
+ * - Lista de weekdays → um token por dia
+ * - "próximas N weekdays" → N datas `dd/MM/yyyy`
+ */
+export function expandMultiDayDateExpressions(
+  expression: string,
+  now: Date,
+  tz: string = DEFAULT_SCHEDULE_TIMEZONE,
+): string[] {
+  const raw = expression?.trim();
+  if (!raw) return [];
+
+  // Valida tz + instante de referência com o `now` fornecido (determinístico
+  // para testes; não usar DateTime.now() aqui).
+  const nowLux = DateTime.fromJSDate(now, { zone: tz });
+  if (!nowLux.isValid) {
+    return [raw];
+  }
+
+  const normalized = stripTrailingTimeFromDateExpression(raw);
+  if (!normalized) return [raw];
+
+  const repeated = expandRepeatedWeekday(normalized, nowLux);
+  if (repeated && repeated.length > 0) {
+    return repeated.slice(0, MAX_SCHEDULE_MULTI_DAY);
+  }
+
+  const list = expandWeekdayList(normalized);
+  if (list && list.length > 1) {
+    return list.slice(0, MAX_SCHEDULE_MULTI_DAY);
+  }
+
+  // Mantém a forma original quando não há expansão (labels amigáveis).
+  // Se só removemos horário colado, devolve a versão limpa.
+  if (normalized !== normalizePtExpression(raw)) {
+    return [normalized];
+  }
+  return [raw];
 }

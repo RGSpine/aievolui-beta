@@ -1,7 +1,7 @@
 "use client";
 
 import "temporal-polyfill/global";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DateTime } from "luxon";
 // `.../global` instala o Temporal em runtime mas não declara o namespace de tipo,
 // por isso importamos o tipo explicitamente aqui.
@@ -200,11 +200,13 @@ export default function AgendaPage() {
   const handleRangeUpdate = useCallback((range: ScheduleXDateRange) => {
     const start = rangeStartToDateTime(range);
     const monday = startOfWeekMonday(start);
-    setWeekStart(monday);
-    setRangeEnd(rangeEndToDate(range));
+    const nextEnd = rangeEndToDate(range);
+    // Evita ping-pong range→load→range quando o Schedule-X reemite a mesma janela.
+    setWeekStart((prev) => (prev.hasSame(monday, "day") ? prev : monday));
+    setRangeEnd((prev) => (prev.getTime() === nextEnd.getTime() ? prev : nextEnd));
   }, []);
 
-  function openCreateModal(slot?: { dateValue: string; timeValue: string }) {
+  const openCreateModal = useCallback((slot?: { dateValue: string; timeValue: string }) => {
     if (slot) {
       setDateValue(slot.dateValue);
       setTimeValue(slot.timeValue);
@@ -218,7 +220,26 @@ export default function AgendaPage() {
       setSlotHint(null);
     }
     setCreateOpen(true);
-  }
+  }, []);
+
+  const appointmentsRef = useRef(appointments);
+  appointmentsRef.current = appointments;
+
+  const handleSlotClick = useCallback(
+    (slot: { dateValue: string; timeValue: string }) => {
+      openCreateModal(slot);
+    },
+    [openCreateModal],
+  );
+
+  const handleEventClick = useCallback((id: string) => {
+    const item = appointmentsRef.current.find((a) => a.id === id);
+    if (item) setEditingAppointment(item);
+  }, []);
+
+  const reloadCurrentRange = useCallback(() => {
+    void loadRangeData(weekStart, rangeEnd);
+  }, [loadRangeData, weekStart, rangeEnd]);
 
   function handleResolveExpression() {
     const text = dateExpression.trim();
@@ -233,9 +254,9 @@ export default function AgendaPage() {
     toast.success(`Expressão resolvida para ${localDay.toFormat("dd/LL/yyyy")}.`);
   }
 
-  async function handleAppointmentChanged() {
+  const handleAppointmentChanged = useCallback(async () => {
     await loadRangeData(weekStart, rangeEnd);
-  }
+  }, [loadRangeData, weekStart, rangeEnd]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -315,10 +336,10 @@ export default function AgendaPage() {
     <div className="flex h-[calc(100dvh-3.5rem-env(safe-area-inset-top,0px))] min-h-0 flex-col overflow-hidden bg-background lg:h-[calc(100dvh-4rem)]">
       <AgendaToolsShell
         outlineBtnClass={agendaTopOutlineBtnClass}
-        onGoogleSynced={() => void loadRangeData(weekStart, rangeEnd)}
-        onBooked={() => void loadRangeData(weekStart, rangeEnd)}
+        onGoogleSynced={reloadCurrentRange}
+        onBooked={reloadCurrentRange}
         onBatchGenerated={handleAppointmentChanged}
-        onNewManual={() => openCreateModal()}
+        onNewManual={openCreateModal}
         patients={patients}
         timezone={TZ}
         currentPlan={currentPlan}
@@ -336,6 +357,7 @@ export default function AgendaPage() {
       >
         <div className="flex h-full min-h-0 flex-1 flex-col px-2 py-2 lg:px-4 lg:py-3">
           <div className="relative flex min-h-0 flex-1 flex-col">
+              {/* Overlay — NÃO desmontar AgendaScheduleXView no loading (recria calendário). */}
               {loading ? (
                 <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl border border-border bg-card/80 backdrop-blur-sm">
                   <Loader2 className="mr-2 h-5 w-5 animate-spin text-muted-foreground" />
@@ -346,11 +368,8 @@ export default function AgendaPage() {
               <AgendaScheduleXView
                 appointments={appointments}
                 timeZone={TZ}
-                onSlotClick={(slot) => openCreateModal(slot)}
-                onEventClick={(id) => {
-                  const item = appointments.find((a) => a.id === id);
-                  if (item) setEditingAppointment(item);
-                }}
+                onSlotClick={handleSlotClick}
+                onEventClick={handleEventClick}
                 onRangeUpdate={handleRangeUpdate}
               />
 

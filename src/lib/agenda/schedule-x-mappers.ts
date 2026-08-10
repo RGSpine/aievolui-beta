@@ -37,6 +37,9 @@ export function appointmentToCalendarEvent(
 ): CalendarEventExternal {
   const start = DateTime.fromJSDate(appointment.startAt, { zone: "utc" }).setZone(timeZone);
   const end = DateTime.fromJSDate(appointment.endAt, { zone: "utc" }).setZone(timeZone);
+  if (!start.isValid || !end.isValid) {
+    throw new Error(`Datas inválidas na marcação ${appointment.id}`);
+  }
   const timeLabel = start.toFormat("HH:mm");
 
   return {

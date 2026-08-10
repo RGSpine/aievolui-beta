@@ -35,7 +35,8 @@ export const schedulingModelOutputSchema = z.object({
   action: z
     .enum(["create", "reschedule", "cancel", "none", "ambiguous"])
     .default("ambiguous"),
-  appointments: z.array(schedulingIntentItemSchema).max(8).default([]),
+  /** Até 16: cobre "próximas 8 segundas" + outros slots no mesmo áudio. */
+  appointments: z.array(schedulingIntentItemSchema).max(16).default([]),
   transcriptOrSummary: z.string().max(2000).nullable().optional(),
   confidenceOverall: z.number().min(0).max(1).default(0),
 });

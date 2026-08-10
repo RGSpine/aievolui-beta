@@ -1,7 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeRescheduleItem, planSchedulingCommands } from "./scheduling-command-plan";
+import { DateTime } from "luxon";
+import {
+  expandCreateItemsMultiDay,
+  normalizeRescheduleItem,
+  planSchedulingCommands,
+} from "./scheduling-command-plan";
+import { DEFAULT_SCHEDULE_TIMEZONE } from "./schedule-temporal-parse";
 import { schedulingModelOutputSchema } from "./scheduling-intent-schema";
+
+const PLAN_NOW = DateTime.fromObject(
+  { year: 2026, month: 4, day: 29, hour: 12, minute: 0 },
+  { zone: DEFAULT_SCHEDULE_TIMEZONE },
+).toJSDate();
 
 function model(input: unknown) {
   return schedulingModelOutputSchema.parse(input);
@@ -145,4 +156,60 @@ test("normalizeRescheduleItem não inventa destino quando não há nada", () => 
   const item = normalizeRescheduleItem({ patientNameGuess: "Ana" });
   assert.equal(item.newDateExpression, undefined);
   assert.equal(item.newTimeExpression, undefined);
+});
+
+test("create com terça e quinta expande em dois itens no plano", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "create",
+      appointments: [
+        {
+          patientNameGuess: "Eric",
+          dateExpression: "terça e quinta",
+          timeExpression: "19:30",
+        },
+      ],
+      transcriptOrSummary: "Marque para terça e quinta às 19:30 Eric",
+      confidenceOverall: 0.9,
+    }),
+    { now: PLAN_NOW, timezone: DEFAULT_SCHEDULE_TIMEZONE },
+  );
+  assert.equal(plan.create.length, 2);
+  assert.equal(plan.create[0]!.patientNameGuess, "Eric");
+  assert.equal(plan.create[0]!.timeExpression, "19:30");
+  assert.equal(plan.create[0]!.dateExpression, "terca");
+  assert.equal(plan.create[1]!.dateExpression, "quinta");
+});
+
+test("create com próximas 3 segundas expande em três datas distintas", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "create",
+      appointments: [
+        {
+          patientNameGuess: "Marina",
+          dateExpression: "próximas 3 segundas",
+          timeExpression: "10h",
+        },
+      ],
+      transcriptOrSummary: "Agende as próximas 3 segundas às 10h a Marina",
+      confidenceOverall: 0.9,
+    }),
+    { now: PLAN_NOW, timezone: DEFAULT_SCHEDULE_TIMEZONE },
+  );
+  assert.deepEqual(
+    plan.create.map((c) => c.dateExpression),
+    ["04/05/2026", "11/05/2026", "18/05/2026"],
+  );
+});
+
+test("expandCreateItemsMultiDay é idempotente para datas simples", () => {
+  const once = expandCreateItemsMultiDay(
+    [{ patientNameGuess: "Ana", dateExpression: "amanhã", timeExpression: "9h" }],
+    PLAN_NOW,
+    DEFAULT_SCHEDULE_TIMEZONE,
+  );
+  const twice = expandCreateItemsMultiDay(once, PLAN_NOW, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(twice.length, 1);
+  assert.equal(twice[0]!.dateExpression, "amanhã");
 });

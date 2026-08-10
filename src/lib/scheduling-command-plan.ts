@@ -2,6 +2,10 @@ import {
   reconcileSchedulingAction,
   type SchedulingCommandKind,
 } from "@/lib/scheduling-command-terms";
+import {
+  DEFAULT_SCHEDULE_TIMEZONE,
+  expandMultiDayDateExpressions,
+} from "@/lib/schedule-temporal-parse";
 import type {
   SchedulingIntentItem,
   SchedulingModelOutput,
@@ -16,6 +20,42 @@ export type SchedulingPlan = {
   /** True quando há ao menos um item executável. */
   hasWork: boolean;
 };
+
+export type PlanSchedulingOptions = {
+  now?: Date;
+  timezone?: string;
+};
+
+/**
+ * Um create com data composta ("terça e quinta", "próximas 8 segundas")
+ * vira N itens com o mesmo paciente/hora e uma data simples cada.
+ * Idempotente para expressões já simples.
+ */
+export function expandCreateItemsMultiDay(
+  items: SchedulingIntentItem[],
+  now: Date = new Date(),
+  timezone: string = DEFAULT_SCHEDULE_TIMEZONE,
+): SchedulingIntentItem[] {
+  const out: SchedulingIntentItem[] = [];
+  for (const item of items) {
+    const expr = item.dateExpression?.trim();
+    if (!expr) {
+      out.push(item);
+      continue;
+    }
+    const dates = expandMultiDayDateExpressions(expr, now, timezone);
+    if (dates.length <= 1) {
+      out.push(
+        dates.length === 1 ? { ...item, dateExpression: dates[0] } : item,
+      );
+      continue;
+    }
+    for (const dateExpression of dates) {
+      out.push({ ...item, dateExpression });
+    }
+  }
+  return out;
+}
 
 function hasText(value: string | null | undefined): boolean {
   return typeof value === "string" && value.trim().length > 0;
@@ -72,7 +112,10 @@ export function isExecutableCancelItem(item: SchedulingIntentItem): boolean {
  * A operação de cada item vem de `itemAction` quando presente (áudio misto);
  * caso contrário herda a ação global já corrigida pelo léxico determinístico.
  */
-export function planSchedulingCommands(model: SchedulingModelOutput): SchedulingPlan {
+export function planSchedulingCommands(
+  model: SchedulingModelOutput,
+  options?: PlanSchedulingOptions,
+): SchedulingPlan {
   const action = reconcileSchedulingAction({
     modelAction: model.action,
     transcript: model.transcriptOrSummary,
@@ -102,6 +145,12 @@ export function planSchedulingCommands(model: SchedulingModelOutput): Scheduling
     }
     if (isExecutableCreateItem(raw)) plan.create.push(raw);
   }
+
+  plan.create = expandCreateItemsMultiDay(
+    plan.create,
+    options?.now ?? new Date(),
+    options?.timezone ?? DEFAULT_SCHEDULE_TIMEZONE,
+  );
 
   plan.hasWork =
     plan.create.length > 0 || plan.reschedule.length > 0 || plan.cancel.length > 0;

@@ -52,6 +52,8 @@ Resolver **no servidor** com relógio de referência = **agora no timezone do pr
 | 26/05, 26/05/2026, dia 26, 30 de abril | Data numérica; ano corrente se ainda futuro |
 | Quinta dia 30 de abril | Validar weekday vs calendário; ambíguo se não bater |
 | “Às 14” | Interpretar como 14:00 local; ambiguidade manhã/tarde → pedir confirmação |
+| **Terça e quinta** / **segunda, quarta e sexta** | Mesmo paciente+hora → **N marcações** (uma por weekday). Semântica de cada dia = "essa X" |
+| **Próximas 8 segundas** / **as próximas oito terças** | Série semanal: 1.ª = `nextWeekdayOccurrence`, depois +7 dias; teto 16 |
 
 A LLM pode **pre-parse** para JSON; o servidor **re-parse** com biblioteca e rejeita ambiguidades críticas.
 
@@ -59,7 +61,9 @@ A LLM pode **pre-parse** para JSON; o servidor **re-parse** com biblioteca e rej
 
 **UX (alinhada à Nova Evolução):** `AgendaAudioRecorder` — botão circular azul para gravar; ao parar (quadrado vermelho) envia automaticamente para a API (sem «Processar áudio»). Durante a gravação: pausar, continuar, interromper/descartar, marcador de tempo (`RecordingDurationMarker`). Foto: `AgendaMediaUploadButton` («Tirar foto / subir arquivo»).
 
-**Vários pacientes no mesmo áudio:** o prompt em `scheduling-ai-extract.ts` inclui exemplo explícito (Caio/Victor/Viviane amanhã 08:30/09:30/10:30) → array `appointments` com um objeto por slot; até 8 itens.
+**Vários pacientes no mesmo áudio:** o prompt em `scheduling-ai-extract.ts` inclui exemplo explícito (Caio/Victor/Viviane amanhã 08:30/09:30/10:30) → array `appointments` com um objeto por slot; até **16** itens.
+
+**Mesmo paciente em vários dias:** "Marque para terça e quinta às 19:30 Eric" ou "agende as próximas 8 segundas às 10h" → uma entrada por dia (ou um `dateExpression` composto que o servidor expande via `expandMultiDayDateExpressions`). Remarcar/desmarcar **não** expandem séries.
 
 ```
 [Cliente] gravação áudio — parar dispara POST automaticamente
@@ -95,7 +99,7 @@ O intake reconhece **três operações**. A classificação do verbo **não depe
 
 **Campos por operação:**
 
-- `create` — exige `patientNameGuess` + `dateExpression` + `timeExpression`. Pode criar placeholder `agendaOnly` (nunca ficha clínica).
+- `create` — exige `patientNameGuess` + `dateExpression` + `timeExpression`. Pode criar placeholder `agendaOnly` (nunca ficha clínica). Datas compostas ("terça e quinta", "próximas N segundas") são **expandidas** em `planSchedulingCommands` / `bookAppointmentsFromItems` para N creates com a mesma hora — o paciente resolve-se uma vez por slot (placeholder reutilizado no lote).
 - `reschedule` — exige `patientNameGuess` + destino em `newDateExpression` e/ou `newTimeExpression`. `dateExpression`/`timeExpression` descrevem a marcação **atual** e são opcionais. Sem nova data mantém o dia; sem nova hora mantém a hora; a **duração original é preservada**.
 - `cancel` — exige só `patientNameGuess`; data/hora apenas refinam qual marcação.
 - `itemAction` por item permite áudio misto ("desmarque a Ana e agende o Bruno").
@@ -115,7 +119,8 @@ Conflito de horário, push para o Google e efeitos financeiros continuam em `upd
 | Papel | Caminho |
 |-------|---------|
 | Léxico pt-BR + reconciliação | `src/lib/scheduling-command-terms.ts` |
-| Agrupamento por operação | `src/lib/scheduling-command-plan.ts` |
+| Agrupamento por operação + expand multi-dia | `src/lib/scheduling-command-plan.ts` (`expandCreateItemsMultiDay`) |
+| Resolução temporal (+ multi-dia) | `src/lib/schedule-temporal-parse.ts` (`expandMultiDayDateExpressions`) |
 | Resolução do alvo / destino | `src/lib/scheduling-appointment-match.ts` |
 | Parser de hora (puro) | `src/lib/schedule-time-expression.ts` |
 | Prompt + schema | `src/lib/scheduling-ai-extract.ts`, `src/lib/scheduling-intent-schema.ts` |
