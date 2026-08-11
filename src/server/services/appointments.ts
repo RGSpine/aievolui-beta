@@ -860,44 +860,48 @@ export async function cancelAppointmentForUser(
     return { success: true, data: { id: appointmentId, removal: "agenda" } };
   }
 
-  // Não realizada: limpa o Google (sem mudar status) e só então apaga o registro.
-  // Evita CANCELLED órfão — se o sync falhar, a marcação continua SCHEDULED na grade
-  // para o utilizador poder tentar de novo.
+  // Não realizada: a agenda interna é a fonte de verdade. Tenta limpar o evento
+  // no Google quando houver ligação + permissão; se não houver Calendar ligado,
+  // faltar escopo ou o sync falhar, a exclusão no sistema segue na mesma.
   if (existing.googleCalendarEventId) {
     try {
       const unlink = await unlinkGoogleCalendarEventForAppointment(userId, appointmentId);
-      if (!unlink.synced) {
-        logger.warn("Exclusão bloqueada: evento Google ainda vinculado", {
+      // synced permanece true no best-effort; action "skip" = evento remoto
+      // não foi apagado (sem permissão/rede/já sumiu) — ainda assim seguimos.
+      if (unlink.action === "skip") {
+        logger.warn("Exclusão local sem sync Google (best-effort)", {
           feature: "appointment-delete",
           userId,
           appointmentId,
           reason: unlink.reason,
         });
-        return {
-          success: false,
-          error:
-            unlink.reason ??
-            "Não foi possível remover o evento no Google Calendar. Reconecte a Agenda Google e tente excluir de novo.",
-        };
       }
     } catch (err) {
-      logger.warn("Falha ao remover evento Google ao apagar marcação", {
+      logger.warn("Falha best-effort ao remover evento Google na exclusão", {
         feature: "appointment-delete",
         userId,
         appointmentId,
         error: err instanceof Error ? err.message : String(err),
       });
-      return {
-        success: false,
-        error:
-          "Falha ao sincronizar a exclusão com o Google Calendar. A marcação permanece na agenda; tente de novo.",
-      };
     }
   }
 
-  await prisma.appointment.delete({
-    where: { id: appointmentId },
+  // deleteMany: se outra request já apagou entre o find e aqui, count=0
+  // (sem P2025) — exclusão idempotente.
+  const deleted = await prisma.appointment.deleteMany({
+    where: {
+      id: appointmentId,
+      professionalUserId: userId,
+      ...memberScope,
+    },
   });
+  if (deleted.count === 0) {
+    logger.info("Exclusão idempotente: marcação já ausente", {
+      feature: "appointment-delete",
+      userId,
+      appointmentId,
+    });
+  }
 
   return { success: true, data: { id: appointmentId, removal: "system" } };
 }

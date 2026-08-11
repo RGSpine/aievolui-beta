@@ -255,8 +255,9 @@ function isGoogleNotFoundError(err: unknown): boolean {
 
 /**
  * Remove o evento Google ligado à marcação, sem exigir status CANCELLED.
- * Usado na exclusão hard: limpa o Calendar antes de apagar a linha no Prisma,
- * para a marcação não ficar presa como CANCELLED se o sync falhar.
+ * Usado na exclusão hard: tenta limpar o Calendar quando há OAuth + escopo;
+ * se a integração estiver ausente/sem permissão, limpa só o vínculo local e
+ * devolve skip — a exclusão no Prisma segue (agenda interna = fonte de verdade).
  */
 export async function unlinkGoogleCalendarEventForAppointment(
   userId: string,
@@ -267,27 +268,55 @@ export async function unlinkGoogleCalendarEventForAppointment(
     select: { id: true, googleCalendarEventId: true },
   });
   if (!appointment) {
-    return { synced: false, reason: "Marcação não encontrada." };
+    // Sem linha no Prisma deste profissional: não há vínculo local a limpar.
+    // clearLocalLink() aqui falharia (P2025) ou, pior, atualizaria por id sem
+    // filtrar professionalUserId. Evento órfão no Google (se houver) fica fora
+    // do nosso DB — aceitável no best-effort.
+    return {
+      synced: true,
+      action: "skip",
+      reason: "Marcação não encontrada (já removida ou inacessível).",
+    };
   }
   if (!appointment.googleCalendarEventId) {
     return { synced: true, action: "skip", reason: "Sem evento Google." };
   }
 
+  const clearLocalLink = async () => {
+    // Mesmo filtro do findFirst: nunca zerar vínculo de outra conta por id só.
+    await prisma.appointment.updateMany({
+      where: { id: appointmentId, professionalUserId: userId },
+      data: { googleCalendarEventId: null, googleCalendarUpdatedAt: null },
+    });
+  };
+
   if (!(await isGoogleCalendarIntegrationEnabledForUser(userId))) {
+    await clearLocalLink();
     return {
-      synced: false,
-      reason: "Integração Google Agenda indisponível para esta conta.",
+      synced: true,
+      action: "skip",
+      reason: "Integração Google Agenda indisponível — vínculo local limpo.",
     };
   }
 
   const status = await getGoogleCalendarConnectionStatus(userId);
   if (!status.connected || !status.hasCalendarScope) {
-    return { synced: false, reason: status.message };
+    await clearLocalLink();
+    return {
+      synced: true,
+      action: "skip",
+      reason: `${status.message} Vínculo local limpo; exclusão no sistema segue.`,
+    };
   }
 
   const calendar = await getAuthorizedGoogleCalendarClient(userId);
   if (!calendar) {
-    return { synced: false, reason: GOOGLE_OAUTH_REVOKED_MESSAGE };
+    await clearLocalLink();
+    return {
+      synced: true,
+      action: "skip",
+      reason: `${GOOGLE_OAUTH_REVOKED_MESSAGE} Vínculo local limpo; exclusão no sistema segue.`,
+    };
   }
 
   try {
@@ -301,16 +330,27 @@ export async function unlinkGoogleCalendarEventForAppointment(
         throw err;
       }
     }
-    await prisma.appointment.update({
-      where: { id: appointmentId },
-      data: { googleCalendarEventId: null, googleCalendarUpdatedAt: null },
-    });
+    await clearLocalLink();
     return { synced: true, action: "delete" };
   } catch (err) {
     if (await handleGoogleOAuthRevoked(userId, err)) {
-      return { synced: false, reason: GOOGLE_OAUTH_REVOKED_MESSAGE };
+      await clearLocalLink();
+      return {
+        synced: true,
+        action: "skip",
+        reason: `${GOOGLE_OAUTH_REVOKED_MESSAGE} Vínculo local limpo; exclusão no sistema segue.`,
+      };
     }
-    throw err;
+    // API Google falhou (rede/quota/etc.): não bloqueia a exclusão local.
+    await clearLocalLink();
+    return {
+      synced: true,
+      action: "skip",
+      reason:
+        err instanceof Error
+          ? `Google Calendar indisponível (${err.message}). Vínculo local limpo.`
+          : "Google Calendar indisponível. Vínculo local limpo.",
+    };
   }
 }
 
@@ -358,8 +398,8 @@ export async function syncAppointmentWithGoogleCalendar(
         throw err;
       }
     }
-    await prisma.appointment.update({
-      where: { id: appointmentId },
+    await prisma.appointment.updateMany({
+      where: { id: appointmentId, professionalUserId: userId },
       data: { googleCalendarEventId: null, googleCalendarUpdatedAt: null },
     });
     return { synced: true, action: "delete" };
@@ -375,8 +415,8 @@ export async function syncAppointmentWithGoogleCalendar(
         requestBody: body,
       });
       const googleUpdated = parseGoogleEventUpdated(res.data.updated);
-      await prisma.appointment.update({
-        where: { id: appointmentId },
+      await prisma.appointment.updateMany({
+        where: { id: appointmentId, professionalUserId: userId },
         data: { googleCalendarUpdatedAt: googleUpdated ?? undefined },
       });
       return {
@@ -388,8 +428,8 @@ export async function syncAppointmentWithGoogleCalendar(
       if (!isGoogleNotFoundError(err)) {
         throw err;
       }
-      await prisma.appointment.update({
-        where: { id: appointmentId },
+      await prisma.appointment.updateMany({
+        where: { id: appointmentId, professionalUserId: userId },
         data: { googleCalendarEventId: null, googleCalendarUpdatedAt: null },
       });
     }
@@ -403,8 +443,8 @@ export async function syncAppointmentWithGoogleCalendar(
   const eventId = res.data.id;
   const googleUpdated = parseGoogleEventUpdated(res.data.updated);
   if (eventId) {
-    await prisma.appointment.update({
-      where: { id: appointmentId },
+    await prisma.appointment.updateMany({
+      where: { id: appointmentId, professionalUserId: userId },
       data: {
         googleCalendarEventId: eventId,
         googleCalendarUpdatedAt: googleUpdated ?? undefined,
