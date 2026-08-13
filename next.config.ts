@@ -35,7 +35,8 @@ const nextConfig: NextConfig = {
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob: https://*.supabase.co https://lh3.googleusercontent.com https://avatars.githubusercontent.com",
               "font-src 'self' data:",
-              "connect-src 'self' https://*.supabase.co https://generativelanguage.googleapis.com https://api.consensus.app https://api.perplexity.ai https://eutils.ncbi.nlm.nih.gov https://vercel.live https://api.stripe.com https://m.stripe.com https://q.stripe.com https://*.sentry.io https://o*.ingest.us.sentry.io",
+              // Sentry: tunnel /monitoring = 'self'; ingest = fallback regional US/EU.
+              "connect-src 'self' https://*.supabase.co https://generativelanguage.googleapis.com https://api.consensus.app https://api.perplexity.ai https://eutils.ncbi.nlm.nih.gov https://vercel.live https://api.stripe.com https://m.stripe.com https://q.stripe.com https://*.sentry.io https://*.ingest.sentry.io https://*.ingest.us.sentry.io",
               "media-src 'self' blob:",
               "worker-src 'self' blob:",
               "object-src 'none'",

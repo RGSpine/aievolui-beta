@@ -23,10 +23,16 @@ export function appointmentPatientDisplayName(input: {
   patientName: string;
 }): string {
   const title = input.title?.trim();
+  const patientName = input.patientName.trim();
   if (input.source === AppointmentSource.GOOGLE_SYNC) {
-    return title || input.patientName;
+    return title || patientName;
   }
-  return title ? `${input.patientName} — ${title}` : input.patientName;
+  if (!title) return patientName;
+  // Evita "Eric — Eric" após "Corrigir nome" sincronizar título e paciente.
+  if (normalizePatientNameForCompare(title) === normalizePatientNameForCompare(patientName)) {
+    return patientName;
+  }
+  return `${patientName} — ${title}`;
 }
 
 function normalizePatientNameForCompare(name: string): string {

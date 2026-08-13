@@ -91,6 +91,18 @@ test("termos genéricos sem contexto de agenda não classificam", () => {
   assert.equal(detectSchedulingCommandKind(""), null);
 });
 
+test("detecta renomeação e não confunde com remarcação", () => {
+  for (const phrase of [
+    "Renomeie FECHADO para Eric",
+    "Mude o nome do FECHADO para Eric",
+    "Troque o nome FECHADO para Eric",
+    "Corrigir o nome de FECHADO para Eric",
+  ]) {
+    assert.equal(detectSchedulingCommandKind(phrase), "rename", phrase);
+  }
+  assert.equal(detectSchedulingCommandKind("Mude o horário do Caio para 15h"), "reschedule");
+});
+
 test("reconcileSchedulingAction corrige create quando o texto pede desmarcar", () => {
   assert.equal(
     reconcileSchedulingAction({

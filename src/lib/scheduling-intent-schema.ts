@@ -8,7 +8,12 @@ import {
 } from "@/lib/appointment-fields-schema";
 
 /** Operação pedida por item. Ausente → herda a ação global do áudio/imagem. */
-export const schedulingItemActionSchema = z.enum(["create", "reschedule", "cancel"]);
+export const schedulingItemActionSchema = z.enum([
+  "create",
+  "reschedule",
+  "cancel",
+  "rename",
+]);
 
 export const schedulingIntentItemSchema = z.object({
   itemAction: schedulingItemActionSchema.nullable().optional(),
@@ -21,6 +26,8 @@ export const schedulingIntentItemSchema = z.object({
   newDateExpression: z.string().max(200).nullable().optional(),
   /** Só remarcar: hora de destino. */
   newTimeExpression: z.string().max(64).nullable().optional(),
+  /** Só renomear: novo nome exibido na agenda (ex.: FECHADO → Eric). */
+  newPatientNameGuess: z.string().max(200).nullable().optional(),
   durationMinutes: z.number().int().min(15).max(480).nullable().optional(),
   title: z.string().max(500).nullable().optional(),
   visitKind: appointmentVisitKindSchema.nullable().optional(),
@@ -33,7 +40,7 @@ export const schedulingIntentItemSchema = z.object({
 
 export const schedulingModelOutputSchema = z.object({
   action: z
-    .enum(["create", "reschedule", "cancel", "none", "ambiguous"])
+    .enum(["create", "reschedule", "cancel", "rename", "none", "ambiguous"])
     .default("ambiguous"),
   /** Até 16: cobre "próximas 8 segundas" + outros slots no mesmo áudio. */
   appointments: z.array(schedulingIntentItemSchema).max(16).default([]),

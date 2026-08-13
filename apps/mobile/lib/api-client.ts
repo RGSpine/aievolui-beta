@@ -201,8 +201,8 @@ export type SuggestedSlotRow = { startAt: string; endAt: string; label: string }
 export type BrazilHolidayRow = { date: string; name: string };
 
 export type AgendaIntakeResult = {
-  /** Operação reconhecida: criar, remarcar ou desmarcar. */
-  action: "create" | "reschedule" | "cancel" | null;
+  /** Operação reconhecida: criar, remarcar, desmarcar ou renomear. */
+  action: "create" | "reschedule" | "cancel" | "rename" | null;
   created: Array<{ id: string; patientName: string; startAt: string; endAt: string }>;
   rescheduled: Array<{
     id: string;
@@ -212,6 +212,12 @@ export type AgendaIntakeResult = {
     endAt: string;
   }>;
   cancelled: Array<{ id: string; patientName: string; startAt: string }>;
+  renamed: Array<{
+    id: string;
+    previousName: string;
+    patientName: string;
+    startAt: string;
+  }>;
   errors: string[];
   newPatientNames: string[];
   issues: Array<{ message: string; suggestedSlots?: SuggestedSlotRow[] }>;

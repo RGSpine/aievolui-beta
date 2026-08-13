@@ -1,7 +1,8 @@
-import { AppointmentSource, AppointmentStatus } from "@prisma/client";
+import { AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
+import { appointmentPatientDisplayName } from "@/lib/patient-clinical-scope";
 import {
   DEFAULT_SCHEDULE_TIMEZONE,
   resolveAppointmentWindow,
@@ -16,6 +17,7 @@ import {
 import { planSchedulingCommands, type SchedulingPlan } from "@/lib/scheduling-command-plan";
 import {
   bookAppointmentsFromItems,
+  normalizePatientName,
   resolvePatientFromGuess,
   type BookedAppointment,
   type BookingIssue,
@@ -46,11 +48,19 @@ export type CancelledAppointment = {
   startAt: Date;
 };
 
+export type RenamedAppointment = {
+  id: string;
+  previousName: string;
+  patientName: string;
+  startAt: Date;
+};
+
 export type SchedulingIntentOutcome = {
   plan: SchedulingPlan;
   created: BookedAppointment[];
   rescheduled: RescheduledAppointment[];
   cancelled: CancelledAppointment[];
+  renamed: RenamedAppointment[];
   errors: string[];
   issues: BookingIssue[];
   newPatientNames: string[];
@@ -109,6 +119,8 @@ async function loadActiveAppointments(
       endAt: true,
       timezoneAtBooking: true,
       patientId: true,
+      title: true,
+      source: true,
       patient: { select: { name: true } },
     },
   });
@@ -119,18 +131,26 @@ async function loadActiveAppointments(
     endAt: r.endAt,
     timezoneAtBooking: r.timezoneAtBooking,
     patientId: r.patientId,
-    patientName: r.patient.name,
+    // GOOGLE_SYNC: o card mostra o título ("FECHADO"), não o placeholder.
+    patientName: appointmentPatientDisplayName({
+      source: r.source,
+      title: r.title,
+      patientName: r.patient.name,
+    }),
   }));
 }
 
 function distinctPatients(rows: ActiveAppointmentRow[]): PatientRef[] {
-  const byId = new Map<string, PatientRef>();
+  // Um placeholder Google pode ter vários títulos → várias entradas com o mesmo id.
+  const seen = new Set<string>();
+  const out: PatientRef[] = [];
   for (const row of rows) {
-    if (!byId.has(row.patientId)) {
-      byId.set(row.patientId, { id: row.patientId, name: row.patientName });
-    }
+    const key = `${row.patientId}::${normalizePatientName(row.patientName)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id: row.patientId, name: row.patientName });
   }
-  return [...byId.values()];
+  return out;
 }
 
 type TargetResolution =
@@ -164,7 +184,15 @@ function resolveTargetAppointment(params: {
     };
   }
 
-  const patientRows = rows.filter((r) => r.patientId === patient.id);
+  const guessNorm = normalizePatientName(nameGuess);
+  let patientRows = rows.filter((r) => r.patientId === patient.id);
+  // Se o chute casou com o título do card (ex.: FECHADO), restringe a esses slots.
+  const namedRows = patientRows.filter(
+    (r) => normalizePatientName(r.patientName) === guessNorm,
+  );
+  if (namedRows.length > 0) {
+    patientRows = namedRows;
+  }
   const timezone = patientRows[0]?.timezoneAtBooking || fallbackTimezone;
 
   let dayWindow: DayWindow | null = null;
@@ -233,6 +261,7 @@ export async function applySchedulingIntent(params: {
     created: [],
     rescheduled: [],
     cancelled: [],
+    renamed: [],
     errors: [],
     issues: [],
     newPatientNames: [],
@@ -253,7 +282,8 @@ export async function applySchedulingIntent(params: {
     outcome.newPatientNames.push(...booked.newPatientNames);
   }
 
-  const needsExisting = plan.reschedule.length > 0 || plan.cancel.length > 0;
+  const needsExisting =
+    plan.reschedule.length > 0 || plan.cancel.length > 0 || plan.rename.length > 0;
   if (!needsExisting) return outcome;
 
   let rows = await loadActiveAppointments(professionalUserId, activeIntraUser, now);
@@ -364,6 +394,66 @@ export async function applySchedulingIntent(params: {
 
     // Já desmarcada: sai da lista para não ser alvo de outro item do mesmo áudio.
     rows = rows.filter((r) => r.id !== target.row.id);
+  }
+
+  for (const item of plan.rename) {
+    const target = resolveTargetAppointment({
+      item,
+      rows,
+      patients: knownPatients,
+      now,
+      fallbackTimezone: tz,
+    });
+    if (!target.ok) {
+      outcome.errors.push(target.error);
+      continue;
+    }
+
+    const nextName =
+      item.newPatientNameGuess?.trim() || item.title?.trim() || "";
+    if (nextName.length < 2) {
+      outcome.errors.push(`${target.patientName}: novo nome não identificado.`);
+      continue;
+    }
+
+    const res = await updateAppointmentForUser(
+      professionalUserId,
+      {
+        appointmentId: target.row.id,
+        newPatientName: nextName,
+      },
+      { activeIntraUser },
+    );
+    if (!res.success) {
+      outcome.errors.push(`${target.patientName}: ${res.error}`);
+      continue;
+    }
+
+    outcome.renamed.push({
+      id: target.row.id,
+      previousName: target.patientName,
+      patientName: nextName,
+      startAt: target.row.startAt,
+    });
+
+    rows = rows.map((r) =>
+      r.id === target.row.id ? { ...r, patientName: nextName } : r,
+    );
+    // Atualiza o rótulo em memória (mesmo patientId) — não duplicar entradas.
+    const oldNorm = normalizePatientName(target.patientName);
+    const nextNorm = normalizePatientName(nextName);
+    const knownIdx = knownPatients.findIndex(
+      (p) => p.id === target.row.patientId && normalizePatientName(p.name) === oldNorm,
+    );
+    if (knownIdx >= 0) {
+      knownPatients[knownIdx] = { id: target.row.patientId, name: nextName };
+    } else if (
+      !knownPatients.some(
+        (p) => p.id === target.row.patientId && normalizePatientName(p.name) === nextNorm,
+      )
+    ) {
+      knownPatients.push({ id: target.row.patientId, name: nextName });
+    }
   }
 
   if (outcome.errors.length > 0) {

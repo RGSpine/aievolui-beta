@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   appointmentCardSurfaceClasses,
+  appointmentGridFillClasses,
   resolveConfirmationStatusFromGuess,
 } from "./appointment-confirmation";
 import { AppointmentConfirmationStatus } from "@prisma/client";
@@ -34,4 +35,16 @@ test("appointmentCardSurfaceClasses usa tokens warning/success só com feature l
     /success/,
   );
   assert.match(appointmentCardSurfaceClasses(AppointmentConfirmationStatus.CONFIRMED, false), /muted/);
+});
+
+test("appointmentGridFillClasses não aplica border/ring (só fundo)", () => {
+  const pending = appointmentGridFillClasses(
+    AppointmentConfirmationStatus.PENDING_CONFIRMATION,
+    true,
+  );
+  assert.match(pending, /warning/);
+  assert.doesNotMatch(pending, /border|ring/);
+  const confirmed = appointmentGridFillClasses(AppointmentConfirmationStatus.CONFIRMED, true);
+  assert.match(confirmed, /success/);
+  assert.doesNotMatch(confirmed, /border|ring/);
 });

@@ -62,7 +62,7 @@ Telas = dispositivos com **heartbeat recente** (~10 min), não registros antigos
 ### Profissional ou superior (`isProfissionalOrAbove`)
 
 - Perfil clínico avançado, metas, homônimos, Evolução Visual
-- Agenda: intake áudio/foto, cores amarelo/verde, **projeção financeira na semana** (≠ Consultório financeiro)
+- Agenda: intake só por áudio (sem foto), cores amarelo/verde, **projeção financeira na semana** (≠ Consultório financeiro)
 - Visão em merge de documentos
 - Anexos imagem/PDF no extrator financeiro **só após ter Premium** (módulo bloqueado abaixo)
 

@@ -55,6 +55,17 @@ test("appointmentPatientDisplayName mantém paciente em marcação manual", () =
   );
 });
 
+test("appointmentPatientDisplayName não duplica nome quando title = paciente", () => {
+  assert.equal(
+    appointmentPatientDisplayName({
+      source: AppointmentSource.MANUAL,
+      title: "Eric",
+      patientName: "Eric",
+    }),
+    "Eric",
+  );
+});
+
 test("appointmentDisplayNameMatchesPatient ignora sufixo de título", () => {
   assert.equal(appointmentDisplayNameMatchesPatient("Bruna — retorno", "Bruna"), true);
   assert.equal(appointmentDisplayNameMatchesPatient("Eduardo", "Bruna"), false);

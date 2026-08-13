@@ -1,4 +1,5 @@
 import {
+  normalizeCommandText,
   reconcileSchedulingAction,
   type SchedulingCommandKind,
 } from "@/lib/scheduling-command-terms";
@@ -17,6 +18,7 @@ export type SchedulingPlan = {
   create: SchedulingIntentItem[];
   reschedule: SchedulingIntentItem[];
   cancel: SchedulingIntentItem[];
+  rename: SchedulingIntentItem[];
   /** True quando há ao menos um item executável. */
   hasWork: boolean;
 };
@@ -53,6 +55,40 @@ export function expandCreateItemsMultiDay(
     for (const dateExpression of dates) {
       out.push({ ...item, dateExpression });
     }
+  }
+  return out;
+}
+
+/**
+ * Quando a LLM emite um item por weekday ("terça" + "quinta") em vez de
+ * "terça e quinta", alinha o cluster do mesmo paciente à mesma semana civil.
+ */
+export function alignSiblingCreateDates(
+  items: SchedulingIntentItem[],
+  now: Date = new Date(),
+  timezone: string = DEFAULT_SCHEDULE_TIMEZONE,
+): SchedulingIntentItem[] {
+  if (items.length < 2) return items;
+
+  const byPatient = new Map<string, number[]>();
+  items.forEach((item, index) => {
+    const key = normalizeCommandText(item.patientNameGuess);
+    if (!key) return;
+    const list = byPatient.get(key) ?? [];
+    list.push(index);
+    byPatient.set(key, list);
+  });
+
+  const out = items.map((item) => ({ ...item }));
+  for (const indices of byPatient.values()) {
+    if (indices.length < 2) continue;
+    const exprs = indices.map((i) => out[i]!.dateExpression?.trim() ?? "");
+    if (exprs.some((e) => !e)) continue;
+    const aligned = expandMultiDayDateExpressions(exprs.join(" e "), now, timezone);
+    if (aligned.length !== exprs.length) continue;
+    indices.forEach((idx, j) => {
+      out[idx] = { ...out[idx]!, dateExpression: aligned[j] };
+    });
   }
   return out;
 }
@@ -107,7 +143,25 @@ export function isExecutableCancelItem(item: SchedulingIntentItem): boolean {
 }
 
 /**
- * Distribui os itens extraídos entre criar/remarcar/desmarcar.
+ * Renomear: nome atual na agenda + novo nome.
+ * Aceita `newPatientNameGuess` ou, em fallback, `title` (alguns modelos colocam o novo nome aí).
+ */
+export function isExecutableRenameItem(item: SchedulingIntentItem): boolean {
+  const next = item.newPatientNameGuess?.trim() || item.title?.trim();
+  return hasText(item.patientNameGuess) && hasText(next);
+}
+
+export function normalizeRenameItem(item: SchedulingIntentItem): SchedulingIntentItem {
+  const next = item.newPatientNameGuess?.trim() || item.title?.trim();
+  if (!next) return item;
+  return {
+    ...item,
+    newPatientNameGuess: next,
+  };
+}
+
+/**
+ * Distribui os itens extraídos entre criar/remarcar/desmarcar/renomear.
  *
  * A operação de cada item vem de `itemAction` quando presente (áudio misto);
  * caso contrário herda a ação global já corrigida pelo léxico determinístico.
@@ -126,16 +180,25 @@ export function planSchedulingCommands(
     create: [],
     reschedule: [],
     cancel: [],
+    rename: [],
     hasWork: false,
   };
 
   if (!action) return plan;
+
+  const now = options?.now ?? new Date();
+  const timezone = options?.timezone ?? DEFAULT_SCHEDULE_TIMEZONE;
 
   for (const raw of model.appointments) {
     const kind: SchedulingCommandKind = raw.itemAction ?? action;
 
     if (kind === "cancel") {
       if (isExecutableCancelItem(raw)) plan.cancel.push(raw);
+      continue;
+    }
+    if (kind === "rename") {
+      const item = normalizeRenameItem(raw);
+      if (isExecutableRenameItem(item)) plan.rename.push(item);
       continue;
     }
     if (kind === "reschedule") {
@@ -146,14 +209,17 @@ export function planSchedulingCommands(
     if (isExecutableCreateItem(raw)) plan.create.push(raw);
   }
 
-  plan.create = expandCreateItemsMultiDay(
-    plan.create,
-    options?.now ?? new Date(),
-    options?.timezone ?? DEFAULT_SCHEDULE_TIMEZONE,
+  plan.create = alignSiblingCreateDates(
+    expandCreateItemsMultiDay(plan.create, now, timezone),
+    now,
+    timezone,
   );
 
   plan.hasWork =
-    plan.create.length > 0 || plan.reschedule.length > 0 || plan.cancel.length > 0;
+    plan.create.length > 0 ||
+    plan.reschedule.length > 0 ||
+    plan.cancel.length > 0 ||
+    plan.rename.length > 0;
 
   return plan;
 }
@@ -165,6 +231,8 @@ export function describeMissingCommandData(action: SchedulingCommandKind | null)
       return "Não foi possível identificar a remarcação. Diga o paciente e o novo dia ou horário. Ex.: remarque a Karina para sexta às 16h.";
     case "cancel":
       return "Não foi possível identificar a desmarcação. Diga o nome do paciente. Ex.: desmarque a Karina de amanhã.";
+    case "rename":
+      return "Não foi possível identificar o novo nome. Ex.: renomeie FECHADO para Eric.";
     default:
       return "Não foi possível identificar marcação com paciente, data e horário. Ex.: agendar Karina hoje às 16h.";
   }

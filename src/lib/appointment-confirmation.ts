@@ -24,6 +24,7 @@ export function resolveConfirmationStatusFromGuess(
   return AppointmentConfirmationStatus.PENDING_CONFIRMATION;
 }
 
+/** Fundo + contorno — cards de lista (semana/lista), não a grade Schedule-X. */
 export function appointmentCardSurfaceClasses(
   status: AppointmentConfirmationStatus | AppointmentConfirmationStatusValue,
   colorsEnabled: boolean,
@@ -35,6 +36,20 @@ export function appointmentCardSurfaceClasses(
     return "bg-success/15 border border-success/30 dark:bg-success/20 dark:border-success";
   }
   return "bg-warning/15 border border-warning/30 dark:bg-warning/20 dark:border-warning";
+}
+
+/** Só preenchimento — eventos da grade (sem anel/borda; só a barra lateral colorida). */
+export function appointmentGridFillClasses(
+  status: AppointmentConfirmationStatus | AppointmentConfirmationStatusValue,
+  colorsEnabled: boolean,
+): string {
+  if (!colorsEnabled) {
+    return "bg-muted";
+  }
+  if (confirmationStatusKey(status) === "CONFIRMED") {
+    return "bg-success/15 dark:bg-success/20";
+  }
+  return "bg-warning/15 dark:bg-warning/20";
 }
 
 export function confirmationBadgeClasses(

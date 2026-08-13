@@ -7,7 +7,7 @@
  * uma frase que na verdade pede remarcação ou cancelamento.
  */
 
-export type SchedulingCommandKind = "create" | "reschedule" | "cancel";
+export type SchedulingCommandKind = "create" | "reschedule" | "cancel" | "rename";
 
 export function normalizeCommandText(input: string | null | undefined): string {
   if (typeof input !== "string") return "";
@@ -62,6 +62,22 @@ const CANCEL_PHRASES = [
   "nao vai poder",
   "deu para tras",
 ];
+
+/**
+ * Renomear o rótulo do evento/paciente na agenda — antes dos fracos "mud/troc",
+ * que senão classificam "mude o nome" como remarcação.
+ */
+const RENAME_PATTERNS = [
+  /\brenome(?:ar|ie|ia|iem|ando)\b/,
+  /\bcorrig(?:ir|a|indo)\s+(?:o\s+)?nome\b/,
+  /\b(?:mudar|mude|trocar|troque|alterar|altere)\s+o\s+nome\b/,
+  /\bcolocar\s+o\s+nome\b/,
+  /\bchamar\s+(?:de|o\s+evento|o\s+compromisso)\b/,
+];
+
+function isRenameCommand(normalized: string): boolean {
+  return RENAME_PATTERNS.some((re) => re.test(normalized));
+}
 
 /** Substantivos que, isolados, já expressam o ato de marcar ("nova marcação"). */
 const BOOKING_NOUNS = [
@@ -143,6 +159,8 @@ export function detectSchedulingCommandKind(
   ) {
     return "cancel";
   }
+  // Antes de remarcar/criar: "mude o nome do FECHADO para Eric".
+  if (isRenameCommand(normalized)) return "rename";
   if (matchesStem(normalized, RESCHEDULE_VERBS)) return "reschedule";
   if (hasCreateVerb(tokens)) return "create";
 
@@ -166,13 +184,26 @@ export function reconcileSchedulingAction(params: {
   transcript: string | null | undefined;
 }): SchedulingCommandKind | null {
   const { modelAction, transcript } = params;
-  if (modelAction === "cancel" || modelAction === "reschedule") {
+  if (
+    modelAction === "cancel" ||
+    modelAction === "reschedule" ||
+    modelAction === "rename"
+  ) {
     return modelAction;
   }
 
   const detected = detectSchedulingCommandKind(transcript);
   if (modelAction === "create") {
-    return detected === "cancel" || detected === "reschedule" ? detected : "create";
+    return detected === "cancel" ||
+      detected === "reschedule" ||
+      detected === "rename"
+      ? detected
+      : "create";
+  }
+
+  // Modelo omitiu ação / ambiguous: léxico pode recuperar rename/cancel/reschedule.
+  if (detected === "rename" || detected === "cancel" || detected === "reschedule") {
+    return detected;
   }
 
   return null;
@@ -186,5 +217,7 @@ export function describeSchedulingCommandKind(kind: SchedulingCommandKind): stri
       return "remarcação";
     case "cancel":
       return "desmarcação";
+    case "rename":
+      return "renomeação";
   }
 }

@@ -37,12 +37,12 @@ describe("limites FREE atualizados", () => {
 });
 
 describe("agenda — gates por plano", () => {
-  it("FREE não usa agendamento por áudio/foto nem relatórios", () => {
+  it("FREE não usa agendamento por áudio nem relatórios", () => {
     assert.equal(canUseAgendaIntake("BASICO"), false);
     assert.equal(canUseAgendaReports("BASICO"), false);
   });
 
-  it("STARTER usa agendamento por áudio/foto, não relatórios", () => {
+  it("STARTER usa agendamento por áudio, não relatórios", () => {
     assert.equal(canUseAgendaIntake("PROFISSIONAL"), true);
     assert.equal(canUseAgendaReports("PROFISSIONAL"), false);
     assert.equal(canUseAgendaConfirmationColors("PROFISSIONAL"), true);

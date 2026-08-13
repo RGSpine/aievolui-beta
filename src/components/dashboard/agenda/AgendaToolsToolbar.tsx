@@ -190,11 +190,11 @@ export function AgendaToolsShell({
         open={openToolId === "intake"}
         onClose={close}
         className="max-w-lg"
-        ariaLabel="Agenda por áudio/foto"
+        ariaLabel="Agenda por áudio"
         zIndexClass={AGENDA_MODAL_Z_INDEX_CLASS}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Agenda por áudio/foto</h2>
+          <h2 className="text-lg font-semibold">Agenda por áudio</h2>
           <Button type="button" variant="ghost" size="icon" onClick={close} aria-label="Fechar">
             <X className="h-4 w-4" />
           </Button>
@@ -323,7 +323,7 @@ export function AgendaToolsColumn({
           ) : null}
 
           <ToolButton
-            label={compact ? "Áudio/foto" : "Agenda por áudio/foto"}
+            label={compact ? "Áudio" : "Agenda por áudio"}
             onClick={() => openTool("intake")}
             className={outlineBtnClass}
             compact={compact}
@@ -400,7 +400,7 @@ export function AgendaToolsMobileFab() {
         ]
       : []),
     {
-      label: "Áudio/foto",
+      label: "Áudio",
       icon: <Mic className="h-4 w-4 shrink-0" />,
       action: () => openTool("intake"),
     },

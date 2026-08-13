@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
 import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
-import { AgendaMediaUploadButton } from "@/components/dashboard/AgendaMediaUploadButton";
 import { UpgradeModal } from "@/components/UpgradeModal";
 import { isPremiumFeaturePlanError } from "@/lib/plan-usage-banner";
 import { PREMIUM_FEATURES, premiumFeatureUpsellMessage } from "@/lib/premium-feature-upsell";
@@ -16,7 +15,7 @@ type SuggestedSlotDto = { startUtc: string; endUtc: string; label: string };
 
 type IntakeResponse = {
   ok?: boolean;
-  action?: "create" | "reschedule" | "cancel" | null;
+  action?: "create" | "reschedule" | "cancel" | "rename" | null;
   created?: Array<{ id: string; patientName: string; startAt: string; endAt: string }>;
   rescheduled?: Array<{
     id: string;
@@ -26,6 +25,12 @@ type IntakeResponse = {
     endAt: string;
   }>;
   cancelled?: Array<{ id: string; patientName: string; startAt: string }>;
+  renamed?: Array<{
+    id: string;
+    previousName: string;
+    patientName: string;
+    startAt: string;
+  }>;
   errors?: string[];
   issues?: Array<{ message: string; suggestedSlots?: SuggestedSlotDto[] }>;
   newPatientNames?: string[];
@@ -88,7 +93,9 @@ export function AgendaIntakePanel({
       const created = data.created ?? [];
       const rescheduled = data.rescheduled ?? [];
       const cancelled = data.cancelled ?? [];
-      const touched = created.length + rescheduled.length + cancelled.length;
+      const renamed = data.renamed ?? [];
+      const touched =
+        created.length + rescheduled.length + cancelled.length + renamed.length;
 
       if (created.length > 0) {
         toast.success(
@@ -119,6 +126,15 @@ export function AgendaIntakePanel({
         for (const item of cancelled) {
           toast.success(
             `${item.patientName} desmarcado (${formatSlot(item.startAt)})`,
+            { duration: 10_000 },
+          );
+        }
+      }
+
+      if (renamed.length > 0) {
+        for (const item of renamed) {
+          toast.success(
+            `Nome atualizado: ${item.previousName} → ${item.patientName} (${formatSlot(item.startAt)})`,
             { duration: 10_000 },
           );
         }
@@ -171,13 +187,6 @@ export function AgendaIntakePanel({
     await submitIntake(fd);
   }
 
-  async function onImageSelected(file: File) {
-    const fd = new FormData();
-    fd.set("mode", "image");
-    fd.set("image", file);
-    await submitIntake(fd);
-  }
-
   return (
     <>
       <Card
@@ -187,7 +196,7 @@ export function AgendaIntakePanel({
         )}
       >
         <CardHeader className="shrink-0">
-          <CardTitle>Agenda por áudio ou foto</CardTitle>
+          <CardTitle>Agenda por áudio</CardTitle>
           <CardDescription>
             Grave e pare — o comando é processado automaticamente. Dá para marcar
             («agende a Ana amanhã às 9h»), remarcar («remarque a Ana para sexta às 16h») e
@@ -195,28 +204,16 @@ export function AgendaIntakePanel({
           </CardDescription>
         </CardHeader>
         <CardContent className={cn("space-y-5 flex-1 overflow-y-auto min-h-0", contentClassName)}>
-          <div className="space-y-3">
-            <p className="text-sm font-medium text-center">Áudio</p>
-            <AgendaAudioRecorder
-              maxSeconds={maxAudioSeconds}
-              currentPlan={currentPlan}
-              disabled={processing}
-              processing={processing}
-              processingLabel="A processar agendamento…"
-              onProcessingCancel={cancelProcessing}
-              exampleText='Ex.: "Marque terça e quinta às 19:30 o Eric", "próximas 8 segundas às 10h a Marina" ou "Remarque a Ana para sexta às 16h"'
-              onAudioReady={handleAudioReady}
-            />
-          </div>
-
-          <div className="space-y-2 border-t border-border pt-4">
-            <p className="text-sm font-medium text-center">Foto de anotação / exame</p>
-            <AgendaMediaUploadButton
-              disabled={processing}
-              processing={processing}
-              onFileSelected={onImageSelected}
-            />
-          </div>
+          <AgendaAudioRecorder
+            maxSeconds={maxAudioSeconds}
+            currentPlan={currentPlan}
+            disabled={processing}
+            processing={processing}
+            processingLabel="A processar agendamento…"
+            onProcessingCancel={cancelProcessing}
+            exampleText='Ex.: "Marque terça e quinta às 19:30 o Eric", "próximas 8 segundas às 10h a Marina" ou "Remarque a Ana para sexta às 16h"'
+            onAudioReady={handleAudioReady}
+          />
         </CardContent>
       </Card>
 

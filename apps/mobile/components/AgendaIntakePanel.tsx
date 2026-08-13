@@ -7,7 +7,6 @@ import {
   View,
 } from "react-native";
 import { Audio, InterruptionModeIOS } from "expo-av";
-import * as DocumentPicker from "expo-document-picker";
 import { ApiClientError, submitAgendaIntake } from "@/lib/api-client";
 import type { AgendaIntakeResult } from "@/lib/api-client";
 import { clinicalCalmTouch } from "@/lib/design-tokens";
@@ -23,13 +22,15 @@ function countIntakeChanges(result: AgendaIntakeResult): number {
   const created = result.created?.length ?? 0;
   const rescheduled = result.rescheduled?.length ?? 0;
   const cancelled = result.cancelled?.length ?? 0;
-  return created + rescheduled + cancelled;
+  const renamed = result.renamed?.length ?? 0;
+  return created + rescheduled + cancelled + renamed;
 }
 
 function describeIntakeChanges(result: AgendaIntakeResult): string[] {
   const created = result.created?.length ?? 0;
   const rescheduled = result.rescheduled?.length ?? 0;
   const cancelled = result.cancelled?.length ?? 0;
+  const renamed = result.renamed?.length ?? 0;
   const lines: string[] = [];
   if (created > 0) {
     lines.push(`${created} marcação(ões) criada(s).`);
@@ -39,6 +40,9 @@ function describeIntakeChanges(result: AgendaIntakeResult): string[] {
   }
   if (cancelled > 0) {
     lines.push(`${cancelled} desmarcada(s).`);
+  }
+  if (renamed > 0) {
+    lines.push(`${renamed} nome(s) atualizado(s).`);
   }
   return lines;
 }
@@ -122,45 +126,9 @@ export function AgendaIntakePanel({ onBooked }: Props) {
     await submitAudioUri(uri);
   }
 
-  async function pickImage() {
-    if (busy) return;
-    const picked = await DocumentPicker.getDocumentAsync({
-      type: ["image/*", "application/pdf"],
-      copyToCacheDirectory: true,
-    });
-    if (picked.canceled || !picked.assets?.[0]) return;
-
-    setBusy(true);
-    try {
-      const asset = picked.assets[0];
-      const fd = new FormData();
-      fd.append("mode", "image");
-      fd.append("image", {
-        uri: asset.uri,
-        name: asset.name ?? "agenda-intake.jpg",
-        type: asset.mimeType ?? "image/jpeg",
-      } as unknown as Blob);
-
-      const result = await submitAgendaIntake(fd);
-      Alert.alert(
-        "Agenda por foto",
-        [result.summary, ...describeIntakeChanges(result)].filter(Boolean).join("\n") ||
-          "Processado.",
-      );
-      if (countIntakeChanges(result) > 0) onBooked();
-    } catch (e) {
-      Alert.alert(
-        "Agenda por foto",
-        e instanceof ApiClientError ? e.message : "Erro ao processar imagem.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <View style={styles.wrap}>
-      <Text style={styles.title}>Agenda por voz ou foto</Text>
+      <Text style={styles.title}>Agenda por áudio</Text>
       <Text style={styles.help}>
         Ex.: “Agende o João amanhã às 14h”, “Remarque a Ana para sexta às 16h”,
         “Desmarque o Pedro de amanhã”
@@ -179,9 +147,6 @@ export function AgendaIntakePanel({ onBooked }: Props) {
             <Text style={styles.btnText}>Gravar áudio</Text>
           </Pressable>
         )}
-        <Pressable style={[styles.btn, styles.secondary]} onPress={() => void pickImage()} disabled={busy}>
-          <Text style={styles.btnText}>Foto / PDF</Text>
-        </Pressable>
       </View>
       {busy ? <ActivityIndicator color={theme.primary} /> : null}
     </View>
@@ -212,7 +177,6 @@ function createStyles(t: MobileTheme) {
       justifyContent: "center" as const,
     },
     primary: { backgroundColor: t.primary },
-    secondary: { backgroundColor: t.clinical },
     danger: { backgroundColor: t.destructive },
     btnText: { color: t.primaryForeground, fontWeight: "700" as const, fontSize: 13 },
   };

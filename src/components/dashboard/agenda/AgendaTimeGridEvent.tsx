@@ -2,7 +2,7 @@
 
 import type { CalendarEventExternal } from "@schedule-x/calendar";
 import {
-  appointmentCardSurfaceClasses,
+  appointmentGridFillClasses,
   formatConfirmationStatusLabel,
   isPendingConfirmation,
 } from "@/lib/appointment-confirmation";
@@ -31,13 +31,21 @@ function appointmentDurationMinutes(
   return ms > 0 ? ms / 60_000 : 60;
 }
 
-/** Evento compacto na grade semanal — estilo Google Calendar / M3. */
+/**
+ * Evento na grade.
+ * Em ≤60 min a altura da célula não cabe 3 linhas — usa 2 linhas:
+ *   Nome
+ *   08:00 · Falta confirmar
+ * Em slots maiores, nome / hora / status em linhas separadas.
+ */
 export function AgendaTimeGridEvent({ calendarEvent }: Props) {
   const { appointmentsById, canUseConfirmationColors } = useAgendaCalendarContext();
   const item = appointmentsById.get(String(calendarEvent.id));
   const title = calendarEvent.title ?? "";
-  const patientColor = (calendarEvent._patientAgendaColor as string | undefined) ?? item?.patientAgendaColor ?? "#1d6fb8";
-  // Espaço (se houver) pinta a barra; Intra User / paciente como fallback.
+  const patientColor =
+    (calendarEvent._patientAgendaColor as string | undefined) ??
+    item?.patientAgendaColor ??
+    "#1d6fb8";
   const spaceColor =
     (calendarEvent._serviceSpaceColor as string | undefined) ?? item?.serviceSpaceColor ?? null;
   const barColor =
@@ -45,17 +53,19 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
     (calendarEvent._professionalColor as string | undefined) ??
     item?.professionalColor ??
     patientColor;
-  const spaceName =
-    (calendarEvent._serviceSpaceName as string | undefined) ?? item?.serviceSpaceName ?? null;
+
   const confirmationStatus =
-    (calendarEvent._confirmationStatus as string | undefined) ?? item?.confirmationStatus ?? "PENDING_CONFIRMATION";
+    (calendarEvent._confirmationStatus as string | undefined) ??
+    item?.confirmationStatus ??
+    "PENDING_CONFIRMATION";
   const patientName = resolvePatientName(title, item?.patientName);
-  const timeText = title.includes("·") ? title.split("·")[0].trim() : null;
+  const timeText = title.includes("·") ? title.split("·")[0]!.trim() : null;
 
   const durationMinutes = appointmentDurationMinutes(item?.startAt, item?.endAt);
-  const isCompactSlot = durationMinutes <= 45;
+  /** 1h (e menores): layout compacto em 2 linhas para não cortar “Falta confirmar”. */
+  const isHourOrShorter = durationMinutes <= 60;
 
-  const surface = appointmentCardSurfaceClasses(
+  const fill = appointmentGridFillClasses(
     confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED",
     canUseConfirmationColors,
   );
@@ -64,76 +74,74 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
     canUseConfirmationColors &&
     isPendingConfirmation(confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED");
 
-  const tooltipParts = [
-    patientName,
-    timeText,
-    spaceName,
-    item?.serviceName,
-    item?.professionalName,
-    isPending ? formatConfirmationStatusLabel(confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED") : null,
-  ].filter(Boolean);
+  const pendingLabel = formatConfirmationStatusLabel(
+    confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED",
+  );
+
+  const metaLine = [timeText, isPending ? pendingLabel : null].filter(Boolean).join(" · ");
+
+  const tooltip = [patientName, timeText, isPending ? pendingLabel : null]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div
       className={cn(
-        "agenda-time-grid-event flex h-full min-h-0 min-w-0 w-full max-w-full overflow-hidden rounded-md border border-l-[2px] text-foreground",
-        "max-lg:items-center max-lg:justify-center max-lg:text-center",
-        "lg:border-l-4 lg:text-left",
-        surface,
+        "agenda-time-grid-event flex h-full min-h-0 min-w-0 w-full max-w-full flex-col justify-start overflow-hidden rounded-sm border-0 text-foreground",
+        fill,
       )}
-      style={{ borderLeftColor: barColor }}
-      title={tooltipParts.join(" · ")}
+      style={{
+        boxShadow: `inset 3px 0 0 0 ${barColor}`,
+      }}
+      title={tooltip}
     >
-      {/* Mobile — nome + horário sempre visíveis */}
-      <div className="flex min-h-0 min-w-0 w-full max-w-full flex-1 flex-col items-center justify-center gap-0 overflow-hidden px-0.5 py-0.5 lg:hidden">
-        <p className="w-full max-w-full truncate text-center text-[9px] font-semibold leading-[1.15]">
-          {patientName}
-        </p>
-        {timeText ? (
-          <span className="max-w-full truncate text-[8px] font-medium leading-none opacity-80">
-            {timeText}
-          </span>
-        ) : null}
-      </div>
-
-      {/* Desktop — nome e horário prioritários; metadados só em slots altos */}
-      <div className="hidden min-h-0 min-w-0 max-w-full flex-1 flex-col justify-center gap-0 overflow-hidden px-1.5 py-0.5 lg:flex">
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 w-full flex-1 flex-col justify-start overflow-hidden py-0.5 pl-2 pr-1",
+          isHourOrShorter ? "gap-0" : "gap-0.5",
+          "max-lg:items-center max-lg:justify-center max-lg:px-0.5 max-lg:text-center",
+          "lg:items-stretch lg:text-left",
+        )}
+      >
         <p
           className={cn(
-            "min-w-0 font-semibold leading-[1.15]",
-            isCompactSlot ? "truncate text-[10px]" : "line-clamp-2 break-words text-[11px]",
+            "min-w-0 shrink-0 truncate font-semibold leading-none max-lg:text-center",
+            isHourOrShorter ? "text-[10px]" : "text-[10px] lg:text-[11px] leading-snug",
           )}
         >
           {patientName}
         </p>
-        {timeText ? (
-          <span className="min-w-0 truncate text-[10px] font-medium leading-none opacity-80">
-            {timeText}
-          </span>
-        ) : null}
-        {!isCompactSlot && spaceName ? (
-          <span className="min-w-0 truncate text-[9px] font-medium leading-tight opacity-75">
-            {spaceName}
-          </span>
-        ) : null}
-        {!isCompactSlot && item?.serviceName ? (
-          <span className="min-w-0 truncate text-[10px] leading-tight opacity-70">
-            {item.serviceName}
-          </span>
-        ) : null}
-        {!isCompactSlot && isPending ? (
-          <span className="min-w-0 truncate text-[9px] font-medium leading-tight text-warning">
-            {formatConfirmationStatusLabel(confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED")}
-          </span>
-        ) : null}
-        {isCompactSlot && isPending ? (
-          <span
-            className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
-            aria-label={formatConfirmationStatusLabel(
-              confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED",
-            )}
-          />
-        ) : null}
+
+        {isHourOrShorter ? (
+          metaLine ? (
+            <span className="flex min-w-0 shrink-0 items-baseline justify-center gap-1 overflow-hidden text-[9px] leading-none max-lg:text-center lg:justify-start">
+              {timeText ? (
+                <span className="shrink-0 font-medium opacity-80">{timeText}</span>
+              ) : null}
+              {timeText && isPending ? (
+                <span className="shrink-0 opacity-40" aria-hidden>
+                  ·
+                </span>
+              ) : null}
+              {isPending ? (
+                <span className="min-w-0 truncate font-medium text-warning">{pendingLabel}</span>
+              ) : null}
+            </span>
+          ) : null
+        ) : (
+          <>
+            {timeText ? (
+              <span className="min-w-0 shrink-0 truncate text-[10px] font-medium leading-snug opacity-80 max-lg:text-center">
+                {timeText}
+              </span>
+            ) : null}
+            {isPending ? (
+              <span className="min-w-0 shrink-0 truncate text-[9px] font-medium leading-snug text-warning max-lg:text-center">
+                {pendingLabel}
+              </span>
+            ) : null}
+          </>
+        )}
       </div>
     </div>
   );

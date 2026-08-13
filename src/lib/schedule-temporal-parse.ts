@@ -191,6 +191,14 @@ export function resolveAppointmentWindow(
     return resolveWeekdayByName(nowLux, bareWeekday[1], "");
   }
 
+  // "terça 18/08" / "terca-feira 18/08/2026" — a data explícita manda.
+  const weekdaySlash = n.match(
+    new RegExp(`^${WEEKDAY_NAME_PATTERN}\\s+(\\d{1,2}/\\d{1,2}(?:/\\d{4})?)$`),
+  );
+  if (weekdaySlash) {
+    return resolveAppointmentWindow(weekdaySlash[2], now, tz);
+  }
+
   const slashDate = n.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/);
   if (slashDate) {
     const dNum = parseInt(slashDate[1], 10);
@@ -417,30 +425,129 @@ function expandRepeatedWeekday(
   return out;
 }
 
+type MultiDayPart = {
+  prefix: "essa" | "esta" | "nesta" | "proxima" | null;
+  weekday: number | null;
+  /** Data explícita dd/MM[/yyyy] quando dita (ex.: terça, 18/08). */
+  slashDate: string | null;
+};
+
+const SLASH_DATE_PATTERN = "(\\d{1,2}/\\d{1,2}(?:/\\d{4})?)";
+
 /**
- * "terça e quinta" / "segunda, quarta e sexta" / "essa terça e quinta".
- * Cada token mantém o prefixo próprio (essa/esta/nesta/proxima) ou fica bare.
+ * Resolve slash date (com ano implícito se omitido) para dia civil no tz.
  */
-function expandWeekdayList(normalized: string): string[] | null {
+function resolveSlashDatePart(
+  slash: string,
+  nowLux: DateTime,
+  tz: string,
+): DateTime | null {
+  const window = resolveAppointmentWindow(slash, nowLux.toJSDate(), tz);
+  if (!window.ok) return null;
+  return DateTime.fromJSDate(window.startUtc, { zone: "utc" }).setZone(tz).startOf("day");
+}
+
+/**
+ * "terca, 18/08" vira um token após split por vírgula — reanexa a data ao weekday.
+ */
+function coalesceWeekdayDateParts(parts: string[]): string[] {
+  const out: string[] = [];
+  const bareWd = new RegExp(`^(?:(essa|esta|nesta|proxima)\\s+)?${WEEKDAY_NAME_PATTERN}$`);
+  const onlySlash = new RegExp(`^${SLASH_DATE_PATTERN}$`);
+  for (const part of parts) {
+    if (onlySlash.test(part) && out.length > 0 && bareWd.test(out[out.length - 1]!)) {
+      out[out.length - 1] = `${out[out.length - 1]} ${part}`;
+      continue;
+    }
+    out.push(part);
+  }
+  return out;
+}
+
+/**
+ * Lista "terça e quinta" / "terça, 18/08, e quinta, 20/08" / "18/08 e 20/08".
+ * Weekdays sem data explícita caem na **mesma semana civil** (seg–dom) da
+ * âncora = max das ocorrências individuais — evita "terça=18 e quinta=amanhã"
+ * quando hoje é quarta.
+ */
+function expandWeekdayOrDateList(
+  normalized: string,
+  nowLux: DateTime,
+  tz: string,
+): string[] | null {
   if (!/(?:,|\be\b)/.test(normalized)) return null;
 
-  const parts = normalized
-    .split(/\s*,\s*|\s+e\s+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  // `, e ` deve consumir o "e" (senão sobra "e quinta" e o weekday falha).
+  const parts = coalesceWeekdayDateParts(
+    normalized
+      .split(/\s*,\s*(?:e\s+)?|\s+e\s+/)
+      .map((p) => p.trim())
+      .filter(Boolean),
+  );
   if (parts.length < 2) return null;
 
-  const expressions: string[] = [];
+  const parsed: MultiDayPart[] = [];
   for (const part of parts) {
-    const m = part.match(
-      new RegExp(`^(?:(essa|esta|nesta|proxima)\\s+)?${WEEKDAY_NAME_PATTERN}$`),
+    // "terca feira 18/08" | "essa terca, 18/08" | "terca"
+    const wdDate = part.match(
+      new RegExp(
+        `^(?:(essa|esta|nesta|proxima)\\s+)?${WEEKDAY_NAME_PATTERN}(?:\\s+${SLASH_DATE_PATTERN})?$`,
+      ),
     );
-    if (!m) return null;
-    const prefix = m[1];
-    const wdName = m[2];
-    expressions.push(prefix ? `${prefix} ${wdName}` : wdName);
+    if (wdDate) {
+      parsed.push({
+        prefix: (wdDate[1] as MultiDayPart["prefix"]) ?? null,
+        weekday: WEEKDAY_TO_NUM[wdDate[2]] ?? null,
+        slashDate: wdDate[3] ?? null,
+      });
+      continue;
+    }
+    // Só data: "18/08" | "18/08/2026"
+    const onlyDate = part.match(new RegExp(`^${SLASH_DATE_PATTERN}$`));
+    if (onlyDate) {
+      parsed.push({ prefix: null, weekday: null, slashDate: onlyDate[1] });
+      continue;
+    }
+    return null;
   }
-  return expressions;
+
+  const resolved: DateTime[] = [];
+  let hasBareWeekday = false;
+
+  for (const p of parsed) {
+    if (p.slashDate) {
+      const day = resolveSlashDatePart(p.slashDate, nowLux, tz);
+      if (!day) return null;
+      if (p.weekday != null && day.weekday !== p.weekday) {
+        // Data dita não bate com o weekday — usa a data (mais específica).
+      }
+      resolved.push(day);
+      continue;
+    }
+    if (p.weekday == null) return null;
+    hasBareWeekday = true;
+    const day =
+      p.prefix === "proxima"
+        ? nextWeekdayOccurrence(nowLux, p.weekday)
+        : essaWeekdayOccurrence(nowLux, p.weekday);
+    resolved.push(day.startOf("day"));
+  }
+
+  // Alinha weekdays bare à semana da âncora (maior data individual).
+  if (hasBareWeekday) {
+    let anchor = resolved[0]!;
+    for (const d of resolved) {
+      if (d.toMillis() > anchor.toMillis()) anchor = d;
+    }
+    const weekMonday = startOfMondayWeek(anchor);
+    for (let i = 0; i < parsed.length; i++) {
+      const p = parsed[i]!;
+      if (p.slashDate || p.weekday == null) continue;
+      resolved[i] = weekMonday.plus({ days: p.weekday - 1 }).startOf("day");
+    }
+  }
+
+  return resolved.map(formatSlashDate);
 }
 
 /**
@@ -448,7 +555,7 @@ function expandWeekdayList(normalized: string): string[] | null {
  * que `resolveAppointmentWindow` já entende.
  *
  * - Expressão simples → `[expressão]` (com horário colado removido, se houver)
- * - Lista de weekdays → um token por dia
+ * - Lista de weekdays/datas → N datas `dd/MM/yyyy` (mesma semana civil)
  * - "próximas N weekdays" → N datas `dd/MM/yyyy`
  */
 export function expandMultiDayDateExpressions(
@@ -474,7 +581,7 @@ export function expandMultiDayDateExpressions(
     return repeated.slice(0, MAX_SCHEDULE_MULTI_DAY);
   }
 
-  const list = expandWeekdayList(normalized);
+  const list = expandWeekdayOrDateList(normalized, nowLux, tz);
   if (list && list.length > 1) {
     return list.slice(0, MAX_SCHEDULE_MULTI_DAY);
   }

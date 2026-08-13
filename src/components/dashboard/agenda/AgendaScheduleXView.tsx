@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useTheme } from "next-themes";
 import {
   createCalendar,
   createViewDay,
@@ -22,20 +21,6 @@ import type {
   ScheduleXDateRange,
 } from "@/lib/agenda/schedule-x-mappers";
 import { logger } from "@/lib/logger";
-
-const PT_BR_CALENDAR: Record<string, string> = {
-  Today: "Hoje",
-  Week: "Semana",
-  Day: "Dia",
-  Month: "Mês",
-  View: "Visualização",
-  Date: "Data",
-  "Select View": "Escolher visualização",
-  "Next period": "Próximo",
-  "Previous period": "Anterior",
-  "No events": "Sem marcações",
-  to: "até",
-};
 
 /**
  * Obrigatório: referência estável de módulo.
@@ -61,14 +46,17 @@ function createPortugueseViews() {
   return [week, day] as const;
 }
 
-/** Altura da grade: um pouco menor no mobile para caber no viewport. */
+/**
+ * Altura da grade: 14h de dia (07–21) → cada hora ≈ height/14.
+ * Precisamos ≥ ~56px/h para caber texto em slots de 1h; floor 800 no desktop.
+ */
 function computeWeekGridHeight(): number {
-  if (typeof window === "undefined") return 760;
+  if (typeof window === "undefined") return 840;
   const isNarrow = window.innerWidth < 700;
-  const chrome = isNarrow ? 220 : 180;
+  const chrome = isNarrow ? 220 : 160;
   const available = window.innerHeight - chrome;
-  if (isNarrow) return Math.min(Math.max(available, 480), 720);
-  return Math.min(Math.max(available, 600), 900);
+  if (isNarrow) return Math.min(Math.max(available, 520), 780);
+  return Math.min(Math.max(available, 800), 980);
 }
 
 function temporalAvailable(): boolean {
@@ -78,6 +66,20 @@ function temporalAvailable(): boolean {
     typeof Temporal.Now?.zonedDateTimeISO === "function" &&
     typeof Temporal.ZonedDateTime?.from === "function"
   );
+}
+
+/** Tema visual real: ClinicalThemeSync / bootstrap controlam a classe `.dark`. */
+function documentIsDark(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    document.documentElement.classList.contains("dark")
+  );
+}
+
+type EventsServicePlugin = ReturnType<typeof createEventsServicePlugin>;
+
+function eventsFacadeReady(plugin: EventsServicePlugin): boolean {
+  return Boolean((plugin as { eventsFacade?: unknown }).eventsFacade);
 }
 
 export type AgendaSlotSelection = {
@@ -97,10 +99,11 @@ type Props = {
  * Grade Schedule-X da agenda.
  *
  * Ciclo de vida (Fase B):
- * - createCalendar só quando themeReady + timeZone + remountKey mudam
+ * - createCalendar só quando client montou + timeZone + remountKey mudam
  * - appointments / loading / plano NÃO recriam o calendário (só eventsService.set)
  * - destroy fica a cargo exclusivo do ScheduleXCalendar (effect cleanup)
- * - tema dark/light via setTheme, sem remount
+ * - tema dark/light via setTheme + classe `.dark` (não depende de resolvedTheme
+ *   light|dark — o app usa também o tema "auto")
  */
 export function AgendaScheduleXView({
   appointments,
@@ -109,18 +112,21 @@ export function AgendaScheduleXView({
   onEventClick,
   onRangeUpdate,
 }: Props) {
-  const { resolvedTheme } = useTheme();
   const [calendar, setCalendar] = useState<CalendarApp | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [remountKey, setRemountKey] = useState(0);
+  /** Evita createCalendar no SSR; não usar resolvedTheme==="light"|"dark" (tema "auto" trava). */
+  const [clientReady, setClientReady] = useState(false);
   const eventsService = useMemo(() => createEventsServicePlugin(), []);
   const onSlotClickRef = useRef(onSlotClick);
   const onEventClickRef = useRef(onEventClick);
   const onRangeUpdateRef = useRef(onRangeUpdate);
   const timeZoneRef = useRef(timeZone);
-  // next-themes começa com undefined no SSR/primeiro paint — só montamos o
-  // calendário quando light|dark estiver resolvido, para isDark nascer certo.
-  const themeReady = resolvedTheme === "light" || resolvedTheme === "dark";
+  const appointmentsRef = useRef(appointments);
+
+  useEffect(() => {
+    setClientReady(true);
+  }, []);
 
   useEffect(() => {
     onSlotClickRef.current = onSlotClick;
@@ -132,10 +138,37 @@ export function AgendaScheduleXView({
     timeZoneRef.current = timeZone;
   }, [timeZone]);
 
+  useEffect(() => {
+    appointmentsRef.current = appointments;
+  }, [appointments]);
+
+  const pushEventsToCalendar = (plugin: EventsServicePlugin) => {
+    if (!eventsFacadeReady(plugin)) return;
+    const events: CalendarEventExternal[] = [];
+    for (const a of appointmentsRef.current) {
+      try {
+        events.push(appointmentToCalendarEvent(a, timeZoneRef.current));
+      } catch (e) {
+        logger.warn("evento ignorado (datas inválidas)", {
+          feature: "agenda-calendar",
+          appointmentId: a.id,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    }
+    try {
+      plugin.set(events);
+    } catch (e) {
+      logger.error("eventsService.set failed", {
+        feature: "agenda-calendar",
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  };
+
   // createCalendar próprio: useNextCalendarApp só monta 1× e engolia novas views.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (!themeReady) return;
+    if (!clientReady) return;
 
     if (!temporalAvailable()) {
       setInitError("O calendário precisa do suporte Temporal neste navegador.");
@@ -144,7 +177,7 @@ export function AgendaScheduleXView({
     }
 
     let app: CalendarApp | null = null;
-    const initialIsDark = resolvedTheme === "dark";
+    const initialIsDark = documentIsDark();
 
     try {
       const views = createPortugueseViews();
@@ -163,7 +196,8 @@ export function AgendaScheduleXView({
             eventOverlap: false,
           },
           isDark: initialIsDark,
-          translations: { "pt-BR": PT_BR_CALENDAR },
+          // locale pt-BR → dicionário nativo `ptBR` (Today/View/Date já em português).
+          // NÃO passar translations com chave "pt-BR": isso apaga o mapa e devolve as keys em inglês.
           calendars: {
             appointment: {
               colorName: "appointment",
@@ -180,6 +214,10 @@ export function AgendaScheduleXView({
             },
           },
           callbacks: {
+            onRender() {
+              // beforeRender do plugin já rodou — seguro chamar set.
+              pushEventsToCalendar(eventsService);
+            },
             onClickDateTime(dateTime) {
               const tz = timeZoneRef.current;
               const dt = dateTime.withTimeZone(tz);
@@ -217,44 +255,35 @@ export function AgendaScheduleXView({
       setCalendar(null);
     };
     // appointments / loading / plano propositalmente fora das deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- isDark inicial; toggles usam setTheme
-  }, [eventsService, timeZone, themeReady, remountKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pushEvents usa refs
+  }, [eventsService, timeZone, clientReady, remountKey]);
 
   useEffect(() => {
-    if (!eventsService) return;
-    const events: CalendarEventExternal[] = [];
-    for (const a of appointments) {
+    if (!eventsService || !calendar) return;
+    pushEventsToCalendar(eventsService);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pushEvents usa refs
+  }, [appointments, eventsService, timeZone, calendar]);
+
+  useEffect(() => {
+    if (!calendar || !clientReady) return;
+
+    const apply = () => {
       try {
-        events.push(appointmentToCalendarEvent(a, timeZone));
+        calendar.setTheme(documentIsDark() ? "dark" : "light");
       } catch (e) {
-        logger.warn("evento ignorado (datas inválidas)", {
+        logger.warn("setTheme failed", {
           feature: "agenda-calendar",
-          appointmentId: a.id,
           error: e instanceof Error ? e.message : String(e),
         });
       }
-    }
-    try {
-      eventsService.set(events);
-    } catch (e) {
-      logger.error("eventsService.set failed", {
-        feature: "agenda-calendar",
-        error: e instanceof Error ? e.message : String(e),
-      });
-    }
-  }, [appointments, eventsService, timeZone]);
+    };
 
-  useEffect(() => {
-    if (!calendar || !themeReady) return;
-    try {
-      calendar.setTheme(resolvedTheme === "dark" ? "dark" : "light");
-    } catch (e) {
-      logger.warn("setTheme failed", {
-        feature: "agenda-calendar",
-        error: e instanceof Error ? e.message : String(e),
-      });
-    }
-  }, [calendar, resolvedTheme, themeReady]);
+    apply();
+    const root = document.documentElement;
+    const observer = new MutationObserver(apply);
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, [calendar, clientReady]);
 
   const retry = () => {
     setInitError(null);

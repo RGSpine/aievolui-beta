@@ -177,8 +177,47 @@ test("create com terça e quinta expande em dois itens no plano", () => {
   assert.equal(plan.create.length, 2);
   assert.equal(plan.create[0]!.patientNameGuess, "Eric");
   assert.equal(plan.create[0]!.timeExpression, "19:30");
-  assert.equal(plan.create[0]!.dateExpression, "terca");
-  assert.equal(plan.create[1]!.dateExpression, "quinta");
+  assert.deepEqual(
+    plan.create.map((c) => c.dateExpression),
+    ["05/05/2026", "07/05/2026"],
+  );
+});
+
+test("create com terça e quinta em itens separados alinha à mesma semana", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "create",
+      appointments: [
+        { patientNameGuess: "Eric", dateExpression: "terça", timeExpression: "19:30" },
+        { patientNameGuess: "Eric", dateExpression: "quinta", timeExpression: "19:30" },
+      ],
+      transcriptOrSummary: "Marque para a terça e quinta feira às 19:30 Eric",
+      confidenceOverall: 0.9,
+    }),
+    { now: PLAN_NOW, timezone: DEFAULT_SCHEDULE_TIMEZONE },
+  );
+  assert.deepEqual(
+    plan.create.map((c) => c.dateExpression),
+    ["05/05/2026", "07/05/2026"],
+  );
+});
+
+test("rename no plano exige nome atual e novo nome", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "rename",
+      appointments: [
+        { patientNameGuess: "FECHADO", newPatientNameGuess: "Eric" },
+      ],
+      transcriptOrSummary: "Renomeie FECHADO para Eric",
+      confidenceOverall: 0.9,
+    }),
+    { now: PLAN_NOW, timezone: DEFAULT_SCHEDULE_TIMEZONE },
+  );
+  assert.equal(plan.action, "rename");
+  assert.equal(plan.rename.length, 1);
+  assert.equal(plan.rename[0]!.newPatientNameGuess, "Eric");
+  assert.equal(plan.hasWork, true);
 });
 
 test("create com próximas 3 segundas expande em três datas distintas", () => {

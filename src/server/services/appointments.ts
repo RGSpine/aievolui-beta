@@ -639,6 +639,8 @@ export async function updateAppointmentForUser(
     return { success: false, error: ownCurrent.error };
   }
 
+  /** Nome após "Corrigir nome" — também atualiza `title` (GOOGLE_SYNC exibe o título). */
+  let renamedDisplayName: string | null = null;
   if (newPatientName?.trim()) {
     const name = sanitizeText(newPatientName.trim());
     if (name.length < 2) {
@@ -659,6 +661,7 @@ export async function updateAppointmentForUser(
         ...(current.agendaOnly ? { agendaOnly: true } : {}),
       },
     });
+    renamedDisplayName = name;
   }
 
   const nextStart = startAt ?? existing.startAt;
@@ -743,9 +746,12 @@ export async function updateAppointmentForUser(
       ...(startAt !== undefined ? { startAt: nextStart } : {}),
       ...(endAt !== undefined ? { endAt: nextEnd } : {}),
       ...(status !== undefined ? { status } : {}),
-      ...(title !== undefined
-        ? { title: title === null ? null : sanitizeText(title) }
-        : {}),
+      // GOOGLE_SYNC e títulos tipo "FECHADO" usam `title` no card — manter alinhado ao nome.
+      ...(renamedDisplayName !== null
+        ? { title: renamedDisplayName }
+        : title !== undefined
+          ? { title: title === null ? null : sanitizeText(title) }
+          : {}),
       ...(timezoneAtBooking !== undefined ? { timezoneAtBooking } : {}),
       ...(resolvedMeta
         ? {

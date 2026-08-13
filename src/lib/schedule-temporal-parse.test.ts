@@ -186,9 +186,10 @@ test("stripTrailingTimeFromDateExpression cobre hMM (14h30) com às/as", () => {
   assert.equal(stripTrailingTimeFromDateExpression("dia 14"), "dia 14");
 });
 
-test("expandMultiDayDateExpressions: terça e quinta", () => {
+test("expandMultiDayDateExpressions: terça e quinta (mesma semana civil após quarta)", () => {
+  // REF = quarta 29/04/2026 → âncora = terça 05/05 → quinta alinhada 07/05 (não 30/04).
   const dates = expandMultiDayDateExpressions("terça e quinta", REF, DEFAULT_SCHEDULE_TIMEZONE);
-  assert.deepEqual(dates, ["terca", "quinta"]);
+  assert.deepEqual(dates, ["05/05/2026", "07/05/2026"]);
 });
 
 test("expandMultiDayDateExpressions: terça e quinta às 19:30 (hora colada)", () => {
@@ -197,7 +198,7 @@ test("expandMultiDayDateExpressions: terça e quinta às 19:30 (hora colada)", (
     REF,
     DEFAULT_SCHEDULE_TIMEZONE,
   );
-  assert.deepEqual(dates, ["terca", "quinta"]);
+  assert.deepEqual(dates, ["05/05/2026", "07/05/2026"]);
 });
 
 test("expandMultiDayDateExpressions: segunda, quarta e sexta", () => {
@@ -206,7 +207,41 @@ test("expandMultiDayDateExpressions: segunda, quarta e sexta", () => {
     REF,
     DEFAULT_SCHEDULE_TIMEZONE,
   );
-  assert.deepEqual(dates, ["segunda", "quarta", "sexta"]);
+  assert.deepEqual(dates, ["04/05/2026", "06/05/2026", "08/05/2026"]);
+});
+
+test("expandMultiDayDateExpressions: terça+quinta a partir de quarta 13/08 → 18 e 20/08", () => {
+  const wed = DateTime.fromObject(
+    { year: 2026, month: 8, day: 13, hour: 12, minute: 0 },
+    { zone: DEFAULT_SCHEDULE_TIMEZONE },
+  ).toJSDate();
+  const dates = expandMultiDayDateExpressions("terça e quinta", wed, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.deepEqual(dates, ["18/08/2026", "20/08/2026"]);
+});
+
+test("expandMultiDayDateExpressions: weekday + datas explícitas com vírgulas", () => {
+  const wed = DateTime.fromObject(
+    { year: 2026, month: 8, day: 13, hour: 12, minute: 0 },
+    { zone: DEFAULT_SCHEDULE_TIMEZONE },
+  ).toJSDate();
+  const dates = expandMultiDayDateExpressions(
+    "terça feira, 18/08, e quinta feira, 20/08",
+    wed,
+    DEFAULT_SCHEDULE_TIMEZONE,
+  );
+  assert.deepEqual(dates, ["18/08/2026", "20/08/2026"]);
+});
+
+test("resolveAppointmentWindow: terça 18/08 usa a data explícita", () => {
+  const wed = DateTime.fromObject(
+    { year: 2026, month: 8, day: 13, hour: 12, minute: 0 },
+    { zone: DEFAULT_SCHEDULE_TIMEZONE },
+  ).toJSDate();
+  const r = resolveAppointmentWindow("terça 18/08", wed, DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const s = DateTime.fromJSDate(r.startUtc, { zone: "utc" }).setZone(DEFAULT_SCHEDULE_TIMEZONE);
+  assert.equal(s.toISODate(), "2026-08-18");
 });
 
 test("expandMultiDayDateExpressions: próximas 3 segundas (após quarta 29/04)", () => {

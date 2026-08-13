@@ -34,8 +34,8 @@ export const PREMIUM_FEATURES: Record<PremiumFeatureId, PremiumFeatureDef> = {
   },
   "voice-agenda": {
     requiredPlan: "PROFISSIONAL",
-    title: "Agenda por voz ou foto",
-    description: "Marque consultas falando ou enviando uma foto — a IA organiza na sua agenda.",
+    title: "Agenda por áudio",
+    description: "Marque, remarque ou desmarque consultas por voz — a IA organiza na sua agenda.",
   },
   "agenda-reports": {
     requiredPlan: "PREMIUM",

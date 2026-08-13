@@ -306,6 +306,15 @@ async function checkManagementApi(): Promise<void> {
     console.log(`${key}:`, key.includes("secret") ? tail(String(value ?? "")) : value);
   }
 
+  const siteUrl = String(cfg.site_url ?? "");
+  if (siteUrl !== siteUrl.trim()) {
+    console.log(
+      "\n⚠ site_url tem espaços no início/fim:",
+      JSON.stringify(siteUrl),
+      "— isso quebra OAuth/redirects. Corrija via --fix-provider ou painel.",
+    );
+  }
+
   const localId = process.env.AUTH_GOOGLE_ID?.trim();
   const localSecret = process.env.AUTH_GOOGLE_SECRET?.trim();
   const remoteId = String(cfg.external_google_client_id ?? "");
@@ -354,6 +363,7 @@ async function checkManagementApi(): Promise<void> {
       external_google_client_id: localId,
       external_google_secret: localSecret,
       uri_allow_list: nextAllowList.join(","),
+      site_url: String(cfg.site_url ?? "https://www.aievolui.com.br").trim() || "https://www.aievolui.com.br",
     }),
   });
   console.log(

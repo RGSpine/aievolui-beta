@@ -2,35 +2,59 @@
 name: agenda-profissional-brasil-google
 description: >-
   Agenda própria do profissional (timezone Brasil, feriados nacionais), resolução
-  temporal em pt-BR, anti-conflito no servidor, áudio para marcações, relatórios
-  curtos e cruzamento com evoluções; fase posterior sync opcional Google Calendar
-  sobre OAuth já existente. Usar ao modelar Prisma/Appointment, prompts de IA para
-  agendamento por voz, UI de calendário, feriados BR, rate limit, ou integração
-  Calendar API. Gatilhos: agenda profissional, agendar por áudio, marcar remarcar
-  desmarcar por voz, cancelar consulta por voz, conflito de horário,
-  amanhã próxima semana feriado nacional, quantos pacientes amanhã, Google Calendar sync.
+  temporal em pt-BR, anti-conflito no servidor, marcações só manuais ou por áudio
+  (sem foto/OCR no intake), relatórios curtos e cruzamento com evoluções; sync
+  opcional Google Calendar sobre OAuth já existente. Usar ao modelar
+  Prisma/Appointment, prompts de IA para agendamento por voz, UI de calendário,
+  feriados BR, rate limit, ou integração Calendar API. Gatilhos: agenda
+  profissional, agendar por áudio, marcar remarcar desmarcar por voz, cancelar
+  consulta por voz, conflito de horário, amanhã próxima semana feriado nacional,
+  quantos pacientes amanhã, Google Calendar sync. NÃO reintroduzir foto/imagem
+  no intake da agenda.
 ---
 
 # Agenda profissional (Brasil) + Google (fase 2)
 
-> 🛣️ **Feature em roadmap — ainda não implementada.**
+> **Canais de marcação (produto — não negociável):** apenas **manual** (UI do calendário / formulário) e **áudio** (comando de voz → intake IA). **Foto, PDF, OCR e upload de imagem foram removidos** do fluxo de agenda. Não recriar `AgendaMediaUploadButton`, `mode=image`, nem `AppointmentSource.OCR` no intake.
 >
-> Esta skill é **prescritiva** (guia arquitetural), não descreve código existente. Os caminhos listados em "Estrutura-alvo (a criar)" abaixo **não existem** no repositório hoje; serão criados conforme a feature avançar pelas Fases A–F.
+> O núcleo de agenda (Prisma `Appointment`, Schedule-X, intake por voz, comandos create/reschedule/cancel/rename) **já existe**. Secções de roadmap abaixo cobrem o que ainda é evolutivo (relatórios avançados, Google sync fino, etc.).
 >
-> **Stack de auth — leitura obrigatória antes da Fase F:** o app é **híbrido** — a **sessão da aplicação** (proteção de rotas via `proxy.ts` / `middleware.ts`) é **Supabase Auth** (`supabase.auth.getUser()`); o **NextAuth v5** em `src/auth.ts` **continua existindo apenas** para guardar tokens OAuth do Google (`session.accessToken`, escopo `calendar.events`). Login/cadastro parcial com Google usa **Supabase** (openid, email, profile). A identidade canônica do profissional vem do Supabase; o NextAuth fornece **apenas** os tokens do Google para a Agenda.
+> **Stack de auth:** sessão da app = **Supabase Auth** (`proxy.ts` / `middleware.ts`); **NextAuth v5** em `src/auth.ts` só para tokens OAuth Google (`calendar.events`). Identidade canónica = Supabase.
 
 ## Objetivo
 
-Orientar implementação de uma **agenda própria** como fonte de verdade — calendário civil **brasileiro** (timezone padrão `America/Sao_Paulo` ou configurável por profissional), **feriados nacionais** visíveis nas vistas e na lógica de disponibilidade — e, depois, **sincronização opcional** com Google Calendar **reutilizando o OAuth Google já presente** no `src/auth.ts` (NextAuth Google Provider) — bastando estender os escopos. Ver bloco "Stack de auth" acima para a divisão exata entre sessão (Supabase) e tokens externos (NextAuth).
+Manter a **agenda própria** como fonte de verdade — calendário civil **brasileiro** (`America/Sao_Paulo`), **feriados nacionais**, anti-conflito no servidor — e **sincronização opcional** com Google Calendar via OAuth já presente.
 
-Complementar: **marcações por áudio** (intenção → dados estruturados → validação servidor), **relatórios** entregues como **notificações de texto curto**, e **métricas** cruzando agenda com **evoluções** já persistidas.
+Complementar: **marcações por áudio** (única via assistida por IA), **relatórios** curtos, e **métricas** cruzando agenda com evoluções.
+
+## Canais de entrada (manual × áudio)
+
+| Canal | Como o profissional marca | `AppointmentSource` | UI |
+|-------|---------------------------|---------------------|-----|
+| **Manual** | Clique no calendário, formulário, pacotes em lote | `MANUAL` (ou equivalente do fluxo) | Schedule-X + painéis de edição |
+| **Áudio** | Grava comando → para → POST automático | `VOICE` | `AgendaIntakePanel` + `AgendaAudioRecorder` |
+| ~~Foto / PDF~~ | **Removido** | ~~`OCR`~~ — não usar no intake | — |
+
+**Porquê só áudio (além do manual):**
+
+1. **Produto** — a agenda por comando é conversacional (marcar/remarcar/desmarcar/renomear em pt-BR). Foto de anotação/exame era OCR paralelo, ambíguo e pouco usado face à voz.
+2. **Segurança / LGPD** — menos superfícies multimodais (MIME, tamanho, OCR de documentos clínicos) no caminho de marcação; áudio já passa por rate limit de billing + Zod + ACL.
+3. **Contrato simples** — API aceita só `mode=audio` + ficheiro `audio`. Pedidos com `mode=image` ou sem áudio → **400** com mensagem explícita.
+4. **Paridade web/mobile** — mesmo contrato; mobile **não** oferece picker de imagem no painel de agenda.
+
+**O que NÃO fazer ao editar esta feature:**
+
+- Não voltar a importar/criar botão «Tirar foto / subir arquivo» na agenda.
+- Não aceitar `images` em `extractSchedulingIntent` para agenda.
+- Não mapear intake → `AppointmentSource.OCR`.
+- Foto/áudio no **Consultório financeiro** ou **Nova Evolução** são features **outras** — não misturar com agenda.
 
 ## Princípios arquiteturais (não negociáveis)
 
-1. **Fonte de verdade**: eventos de consulta vivem no **Prisma** (ou equivalente servidor). A LLM **propõe** `patientId`/`patientHint`, `start`, `end`, `title`; o **servidor** confirma identidade do paciente, timezone e **livre/ocupado** em transação ou query com exclusão mútua.
-2. **Anti-conflito**: nunca confiar na LLM para “estar livre”. Resposta de conflito clara ao utilizador (e ao modelo, se retry): *slot indisponível*, com **sugestão opcional** de horários adjacentes gerada por código (não inventada pela modelo).
-3. **LGPD / segurança**: rotas e Server Actions autenticadas; `body`/FormData com **Zod**; texto longo sanitizado se aplicável (`sanitizeText`); dados clínicos sem **service role** no cliente — alinhar com a regra global `security-gold-standard` do repositório.
-4. **Áudio**: mesmo padrão conceptual da Nova Evolução — áudio na API com rate limit; extração estruturada; **persistência só após validação** de slots e ACL do paciente.
+1. **Fonte de verdade**: eventos vivem no **Prisma**. A LLM **propõe**; o **servidor** confirma paciente, timezone e **livre/ocupado**.
+2. **Anti-conflito**: nunca confiar na LLM para “estar livre”. Sugestões de slots vêm de **código**.
+3. **LGPD / segurança**: rotas autenticadas; FormData com **Zod**; sem service role no cliente — regra `security-gold-standard`.
+4. **Áudio apenas no intake IA**: padrão da Nova Evolução (gravar → parar envia); rate limit; **persistência só após validação** de slots e ACL. Sem fallback para imagem.
 
 ## Calendário brasileiro e feriados nacionais
 
@@ -57,51 +81,63 @@ Resolver **no servidor** com relógio de referência = **agora no timezone do pr
 
 A LLM pode **pre-parse** para JSON; o servidor **re-parse** com biblioteca e rejeita ambiguidades críticas.
 
-## Pipeline áudio → marcação (resumo)
+## Pipeline áudio → marcação (única via IA)
 
-**UX (alinhada à Nova Evolução):** `AgendaAudioRecorder` — botão circular azul para gravar; ao parar (quadrado vermelho) envia automaticamente para a API (sem «Processar áudio»). Durante a gravação: pausar, continuar, interromper/descartar, marcador de tempo (`RecordingDurationMarker`). Foto: `AgendaMediaUploadButton` («Tirar foto / subir arquivo»).
+**UX:** `AgendaIntakePanel` embute só `AgendaAudioRecorder` — botão circular azul para gravar; ao parar (quadrado vermelho) envia automaticamente (sem «Processar áudio»). Durante a gravação: pausar, continuar, interromper/descartar, `RecordingDurationMarker`. Textos de produto: «Agenda por áudio» (toolbar, modal, upsell `voice-agenda`). **Não há** secção de foto.
 
-**Vários pacientes no mesmo áudio:** o prompt em `scheduling-ai-extract.ts` inclui exemplo explícito (Caio/Victor/Viviane amanhã 08:30/09:30/10:30) → array `appointments` com um objeto por slot; até **16** itens.
+**Entrada API (contrato fechado):**
 
-**Mesmo paciente em vários dias:** "Marque para terça e quinta às 19:30 Eric" ou "agende as próximas 8 segundas às 10h" → uma entrada por dia (ou um `dateExpression` composto que o servidor expande via `expandMultiDayDateExpressions`). Remarcar/desmarcar **não** expandem séries.
+| Campo FormData | Obrigatório | Notas |
+|----------------|-------------|--------|
+| `mode` | sim | Literal `"audio"` apenas (`z.literal("audio")`) |
+| `audio` | sim | MIME em `ALLOWED_AUDIO_MIME`, máx. `MAX_AUDIO_BYTES` |
+
+Rotas: `POST /api/agenda/intake` (web) e `processAgendaIntakeForUser` via `POST /api/v1/agenda/intake` (mobile). Ambas rejeitam imagem.
+
+**Extract:** `extractSchedulingIntent({ patients, services, audio })` — exige `audio.base64`; sem parâmetro `images`.
+
+**Source:** sempre `AppointmentSource.VOICE` neste fluxo.
+
+**Vários pacientes no mesmo áudio:** prompt em `scheduling-ai-extract.ts` (Caio/Victor/Viviane…) → array `appointments`; até **16** itens.
+
+**Mesmo paciente em vários dias:** "terça e quinta às 19:30 Eric" / "próximas 8 segundas às 10h" → expansão servidor (`expandMultiDayDateExpressions` / `alignSiblingCreateDates`). Datas explícitas ("18/08", "20/08") têm prioridade. Remarcar/desmarcar/renomear **não** expandem séries.
 
 ```
-[Cliente] gravação áudio — parar dispara POST automaticamente
-    -> POST /api/agenda/intake (Zod, rate limit, MIME/tamanho)
+[Cliente] AgendaAudioRecorder — parar → FormData(mode=audio, audio)
+    -> POST /api/agenda/intake (Zod mode=audio, rate limit, MIME/tamanho)
 
-[Servidor] transcrição / extract intent (Gemini ou ASR existente)
-    -> JSON: { action, patientRef, dateHints, timeHints, durationMinutes? }
-
-[Servidor] resolve paciente (match na lista OU `resolveOrCreatePatientForBooking` cria ficha mínima)
-    -> resolve instantes UTC
-    -> query overlap Appointments
-    -> create OU erro + suggestedSlots (código)
+[Servidor] extractSchedulingIntent(áudio) → JSON estruturado
+    -> planSchedulingCommands + applySchedulingIntent
+    -> overlap Appointments → create/reschedule/cancel/rename
+    -> source = VOICE
 ```
 
 Persistir **áudio bruto** só se política de retenção o permitir; preferir **metadata** + transcript sanitizado.
 
-## Comandos de voz: criar, remarcar, desmarcar (implementado)
+## Comandos de voz: criar, remarcar, desmarcar, renomear (implementado)
 
-O intake reconhece **três operações**. A classificação do verbo **não depende só do prompt**: existe um léxico determinístico e testado que corrige a LLM quando ela devolve `create` para uma frase que pede remarcação/cancelamento.
+O intake reconhece **quatro operações**. A classificação do verbo **não depende só do prompt**: existe um léxico determinístico e testado que corrige a LLM quando ela devolve `create` para uma frase que pede remarcação/cancelamento/renomeação.
 
 | Operação | `action` | Termos reconhecidos |
 |----------|----------|---------------------|
 | Criar | `create` | marcar, marque, marcação, agendar, agende, agendamento, "faça o agendamento", encaixar, encaixe, reservar, reserve, colocar, incluir |
-| Remarcar | `reschedule` | remarcar, remarque, reagendar, reagende, transferir, transfira, mudar, mude, trocar, troque, alterar, altere, adiar, adie, antecipar, passar, passe, mover, mova, realocar |
+| Remarcar | `reschedule` | remarcar, remarque, reagendar, reagende, transferir, transfira, "mudar o horário/dia", trocar, troque, alterar, altere, adiar, adie, antecipar, passar, passe, mover, mova, realocar |
 | Desmarcar | `cancel` | desmarcar, desmarque, cancelar, cancele, anular, anule, excluir, apagar, remover, "tirar da agenda", suspender, "não vem", desistiu |
+| Renomear | `rename` | renomear, renomeie, "corrigir o nome", "mudar o nome", "trocar o nome" (não confundir com remarcar) |
 
 **Armadilha ortográfica (não remover os radicais duplicados):**
 
 - `desmarcar` contém `marcar` e `reagendar` contém `agendar`. A fronteira `\b` à esquerda do radical é o que impede a colisão — sem ela, "desmarque" cai em `create` e apaga a agenda errada.
 - Verbos em `-car` mudam no imperativo: `marcar`→`marque`, `trocar`→`troque`, `realocar`→`realoque`. Cada família precisa dos **dois** radicais (`marc` + `marqu`, `troc` + `troqu`).
 
-**Prioridade de classificação** (em `detectSchedulingCommandKind`): cancelar → remarcar → verbo de criar → verbos genéricos com contexto de agenda → substantivo de marcação. Cancelar/remarcar vêm primeiro para que "desmarque a consulta que agendei" não vire criação; os genéricos vêm antes do substantivo para que "exclua a marcação" seja cancelamento.
+**Prioridade de classificação** (em `detectSchedulingCommandKind`): cancelar → **renomear** → remarcar → verbo de criar → verbos genéricos com contexto de agenda → substantivo de marcação. Renomear vem antes dos fracos `mud`/`troc` para que "mude o nome do FECHADO" não vire remarcação.
 
 **Campos por operação:**
 
-- `create` — exige `patientNameGuess` + `dateExpression` + `timeExpression`. Pode criar placeholder `agendaOnly` (nunca ficha clínica). Datas compostas ("terça e quinta", "próximas N segundas") são **expandidas** em `planSchedulingCommands` / `bookAppointmentsFromItems` para N creates com a mesma hora — o paciente resolve-se uma vez por slot (placeholder reutilizado no lote).
+- `create` — exige `patientNameGuess` + `dateExpression` + `timeExpression`. Pode criar placeholder `agendaOnly` (nunca ficha clínica). Datas compostas ("terça e quinta", "próximas N segundas") são **expandidas** em `planSchedulingCommands` / `bookAppointmentsFromItems` para N creates com a mesma hora — o paciente resolve-se uma vez por slot (placeholder reutilizado no lote). Itens separados do mesmo paciente com weekdays bare são alinhados (`alignSiblingCreateDates`).
 - `reschedule` — exige `patientNameGuess` + destino em `newDateExpression` e/ou `newTimeExpression`. `dateExpression`/`timeExpression` descrevem a marcação **atual** e são opcionais. Sem nova data mantém o dia; sem nova hora mantém a hora; a **duração original é preservada**.
 - `cancel` — exige só `patientNameGuess`; data/hora apenas refinam qual marcação.
+- `rename` — exige `patientNameGuess` (rótulo atual no card, incl. título Google) + `newPatientNameGuess`. Atualiza paciente **e** `title` (GOOGLE_SYNC exibe o título).
 - `itemAction` por item permite áudio misto ("desmarque a Ana e agende o Bruno").
 
 **Resolução do alvo** (`selectAppointmentForCommand`): monta o conjunto de candidatas (dia dito, ou só as **futuras** quando não houver dia) → casa a hora dita → cai na única candidata → sem pista nenhuma, usa a **próxima marcação futura**.
@@ -126,9 +162,12 @@ Conflito de horário, push para o Google e efeitos financeiros continuam em `upd
 | Prompt + schema | `src/lib/scheduling-ai-extract.ts`, `src/lib/scheduling-intent-schema.ts` |
 | Execução (3 operações) | `src/server/services/agenda-voice-commands.ts` |
 | Entradas | `src/app/api/agenda/intake/route.ts` (web), `src/server/services/agenda-intake.ts` (API v1/mobile) |
+| UI intake | `AgendaIntakePanel.tsx`, `AgendaAudioRecorder.tsx`, labels em `AgendaToolsToolbar.tsx` |
 | Testes | `npm run test:appointment-libs` |
 
 Ao adicionar sinónimos, **adicionar caso no teste** correspondente — é o que impede regressão de prefixo/ortografia.
+
+**Histórico (não reabrir sem decisão de produto):** existiu `mode=image` + `AgendaMediaUploadButton` + OCR → `AppointmentSource.OCR`. Removido de propósito; o enum `OCR` pode permanecer no Prisma por dados legados, mas **nenhum caminho de intake novo** o deve escrever.
 
 ## Relatórios curtos e notificações
 
@@ -148,25 +187,24 @@ Ao adicionar sinónimos, **adicionar caso no teste** correspondente — é o que
 - **Modo recomendado** na primeira integração: **push** de eventos criados/alterados na app para um calendário escolhido; política clara para eventos criados **só** no Google (importação é esforço à parte).
 - **Nunca** substituir a validação de conflitos na base interna por leitura só do Google.
 
-## Estrutura-alvo (a criar)
+## Mapa de ficheiros (intake e calendário)
 
-> ⚠️ **Os caminhos abaixo ainda não existem no repositório.** Serão criados conforme a feature evoluir pelas Fases A–F. Antes de assumir qualquer caminho, validar com `Glob`/leitura — quando a feature for implementada, esta tabela vira o "mapa do código".
+| Área | Caminho |
+|------|---------|
+| Schema | `prisma/schema.prisma` — `Appointment`, `AppointmentSource` (`MANUAL` \| `VOICE` \| `GOOGLE_SYNC` \| legado `OCR`) |
+| API web intake | `src/app/api/agenda/intake/route.ts` — só `mode=audio` |
+| Serviço partilhado | `src/server/services/agenda-intake.ts` |
+| API v1 / mobile | `src/app/api/v1/agenda/intake/route.ts` |
+| Extract IA | `src/lib/scheduling-ai-extract.ts` — áudio obrigatório |
+| UI calendário | `src/app/dashboard/agenda/`, `AgendaScheduleXView.tsx` |
+| Gravação | `src/components/dashboard/AgendaAudioRecorder.tsx` |
+| Painel intake | `src/components/dashboard/AgendaIntakePanel.tsx` (web), `apps/mobile/components/AgendaIntakePanel.tsx` |
+| Toolbar / modal | `src/components/dashboard/agenda/AgendaToolsToolbar.tsx` |
+| Upsell | `src/lib/premium-feature-upsell.ts` → `voice-agenda` |
+| Relatórios | `AgendaReportsPanel.tsx` (voz/texto — não confundir com intake de marcação) |
+| Skill | este ficheiro |
 
-| Área | Caminho (alvo) |
-|------|----------------|
-| Schema e migrações | `prisma/schema.prisma` — modelo `Appointment` (ou nome alinhado à equipa) + enums `status` |
-| Ações servidor / API áudio | `src/app/api/...`, `src/app/actions/...` — Zod + `checkRateLimit` onde aplicável |
-| Feriados BR | `src/lib/brazil-national-holidays.ts` (ou pacote + wrapper) |
-| Resolução temporal | `src/lib/schedule-temporal-parse.ts` (entrada: texto + `now` + timezone) |
-| Conflitos / slots | `src/lib/appointment-availability.ts` |
-| Prompts IA agendamento | `src/app/actions/ai.ts` ou módulo dedicado `src/lib/ai-scheduling-prompt.ts` |
-| UI calendário | `src/app/dashboard/agenda/page.tsx` |
-| Gravação áudio agenda | `src/components/dashboard/AgendaAudioRecorder.tsx` |
-| Upload foto agenda | `src/components/dashboard/AgendaMediaUploadButton.tsx` |
-| Painéis intake/relatório | `AgendaIntakePanel.tsx`, `AgendaReportsPanel.tsx` |
-| Skill | `.cursor/skills/agenda-profissional-brasil-google/SKILL.md` (este ficheiro) |
-
-Ajustar caminhos reais quando a feature for mergeada.
+**Removido (não recriar):** `src/components/dashboard/AgendaMediaUploadButton.tsx`.
 
 ## Contrato de comportamento para prompts (LLM)
 
@@ -199,11 +237,11 @@ Ordem sugerida para alinhar às intenções do produto e à análise anterior (a
 5. **Página calendário** (vista semana prioritária): listar appointments do profissional; badges de feriado; criar/editar manual com picker em timezone local.
 6. **Regras opcionais**: duração padrão, buffer entre consultas — configuráveis mais tarde.
 
-### Fase C — Áudio e IA
+### Fase C — Áudio e IA (implementado — só voz)
 
-7. **POST API** (espelhar padrões de `/api/evolution`): auth, rate limit, limites de ficheiro, Zod.
-8. **Prompt + schema JSON** para extrair intenção de agendamento; **merge** com output do parser temporal quando o texto for explícito em datas.
-9. **Fluxo feliz + conflito**: mensagens UX; opcional **retry** com contexto de erro para a LLM **sem** confiar na verificação de overlap na modelo.
+7. **POST API** intake: auth, rate limit billing, MIME/tamanho de **áudio**, Zod `mode=audio`.
+8. **Prompt + schema JSON** + parser temporal no servidor; **sem** ramo de imagem/OCR.
+9. **Fluxo feliz + conflito** + rename; UX «Agenda por áudio» em web e mobile.
 
 ### Fase D — Relatórios e notificações
 
@@ -229,7 +267,7 @@ Ordem sugerida para alinhar às intenções do produto e à análise anterior (a
 
 ---
 
-*Última orientação: ao editar prompts ou rotas de agendamento, reler este skill e a regra `security-gold-standard` do projeto.*
+*Última orientação: ao editar prompts ou rotas de agendamento, reler este skill e a regra `security-gold-standard`. Qualquer pedido para «voltar a pôr foto na agenda» exige decisão explícita de produto — o default é **rejeitar** e manter só manual + áudio.*
 
 ## Skills relacionadas
 
