@@ -5,6 +5,7 @@ import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/sup
 import { Role } from "@prisma/client";
 import { hasAdminRole, isPlatformOwnerEmail, resolveSessionEmail } from "@/lib/plan-limits";
 import { getUserActivityStatsMap } from "@/lib/admin-user-activity";
+import { cancelStripeBillingForUser } from "@/lib/stripe-billing-cancel";
 
 export interface AdminUser {
   id: string;
@@ -318,6 +319,8 @@ export async function deleteUser(userId: string): Promise<DeleteUserResult> {
         name: true,
         phone: true,
         profession: true,
+        stripeCustomerId: true,
+        stripeSubscriptionId: true,
       },
     });
 
@@ -327,6 +330,20 @@ export async function deleteUser(userId: string): Promise<DeleteUserResult> {
 
     if (isPlatformOwnerEmail(userToDelete.email)) {
       return { success: false, error: "Não é possível remover o administrador principal da plataforma." };
+    }
+
+    const stripeCancel = await cancelStripeBillingForUser({
+      stripeCustomerId: userToDelete.stripeCustomerId,
+      stripeSubscriptionId: userToDelete.stripeSubscriptionId,
+      mode: "account_delete",
+      userId: userToDelete.id,
+    });
+    if (!stripeCancel.ok) {
+      return {
+        success: false,
+        error:
+          "Não foi possível cancelar a assinatura Stripe deste utilizador. Resolva na Stripe e tente de novo.",
+      };
     }
 
     // Salvar dados para remarketing (admin)

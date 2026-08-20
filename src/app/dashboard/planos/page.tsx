@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { getCurrentPlan, type GetCurrentPlanResult } from "@/app/actions/billing";
 import { ManageMySubscriptionButton } from "@/components/planos/ManageMySubscriptionButton";
+import { CancelSubscriptionPanel } from "@/components/stripe/CancelSubscriptionPanel";
 import { PlanOfferCard } from "@/components/planos/PlanOfferCard";
 import { canUseCheckoutCoupon } from "@/lib/coupon-eligibility";
 import { getPlanLimits } from "@/lib/plan-limits";
@@ -56,6 +57,7 @@ function PlanosContent() {
   const fromSignup = searchParams.get("from") === "signup";
   const legacyExpired = searchParams.get("legacy") === "expired";
   const couponFromQuery = (searchParams.get("coupon") ?? "").trim().toUpperCase();
+  const billingUpdated = searchParams.get("billing") === "updated";
   const [result, setResult] = useState<GetCurrentPlanResult | null>(null);
   const [segment, setSegment] = useState<PlanSegment>("INDIVIDUAL");
   const [isAnnual, setIsAnnual] = useState(false);
@@ -72,10 +74,28 @@ function PlanosContent() {
   const couponEligible = canUseCheckoutCoupon(plan ?? "BASICO", needsCheckout);
 
   useEffect(() => {
+    let cancelled = false;
+    setResult(null);
     getCurrentPlan()
-      .then(setResult)
-      .catch(() => setResult({ success: false, plan: null, needsCheckout: true }));
-  }, []);
+      .then((next) => {
+        if (!cancelled) setResult(next);
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ success: false, plan: null, needsCheckout: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [billingUpdated]);
+
+  async function reloadPlan() {
+    try {
+      const next = await getCurrentPlan();
+      setResult(next);
+    } catch {
+      setResult({ success: false, plan: null, needsCheckout: true });
+    }
+  }
 
   const planInterval = result?.planInterval;
   const isInfluencer = result?.isInfluencer === true;
@@ -197,6 +217,18 @@ function PlanosContent() {
                   )
                 }
               />
+            ) : null}
+
+            {hasStripeSubscription && !isInfluencer && !isOwnerLifetimePro ? (
+              <div className="mb-6 mt-4">
+                <CancelSubscriptionPanel
+                  hasStripeSubscription={hasStripeSubscription}
+                  currentPeriodEnd={currentPeriodEnd}
+                  onCanceled={async () => {
+                    await reloadPlan();
+                  }}
+                />
+              </div>
             ) : null}
 
             <div

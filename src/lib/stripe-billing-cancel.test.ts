@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  isOpenBillingSubscriptionStatus,
+  shouldCancelSubscriptionImmediately,
+  shouldClearLocalPlanAfterCancel,
+} from "@/lib/stripe-billing-cancel";
+
+describe("isOpenBillingSubscriptionStatus", () => {
+  it("inclui incomplete (1.ª fatura ainda pode completar)", () => {
+    assert.equal(isOpenBillingSubscriptionStatus("incomplete"), true);
+    assert.equal(isOpenBillingSubscriptionStatus("active"), true);
+    assert.equal(isOpenBillingSubscriptionStatus("trialing"), true);
+  });
+
+  it("exclui canceled e incomplete_expired", () => {
+    assert.equal(isOpenBillingSubscriptionStatus("canceled"), false);
+    assert.equal(isOpenBillingSubscriptionStatus("incomplete_expired"), false);
+  });
+});
+
+describe("shouldCancelSubscriptionImmediately", () => {
+  it("account_delete sempre cancela já", () => {
+    assert.equal(shouldCancelSubscriptionImmediately("account_delete", "trialing"), true);
+    assert.equal(shouldCancelSubscriptionImmediately("account_delete", "active"), true);
+    assert.equal(shouldCancelSubscriptionImmediately("account_delete", "incomplete"), true);
+  });
+
+  it("subscription_cancel: trial, incomplete e inadimplência imediatos", () => {
+    assert.equal(shouldCancelSubscriptionImmediately("subscription_cancel", "trialing"), true);
+    assert.equal(shouldCancelSubscriptionImmediately("subscription_cancel", "incomplete"), true);
+    assert.equal(shouldCancelSubscriptionImmediately("subscription_cancel", "past_due"), true);
+    assert.equal(shouldCancelSubscriptionImmediately("subscription_cancel", "unpaid"), true);
+  });
+
+  it("subscription_cancel: active pago agenda fim de período", () => {
+    assert.equal(shouldCancelSubscriptionImmediately("subscription_cancel", "active"), false);
+  });
+});
+
+describe("shouldClearLocalPlanAfterCancel", () => {
+  it("primary scheduled mantém plano mesmo com leftovers cancelados", () => {
+    assert.equal(shouldClearLocalPlanAfterCancel("scheduled", 2, 1), false);
+  });
+
+  it("primary canceled limpa plano", () => {
+    assert.equal(shouldClearLocalPlanAfterCancel("canceled", 1, 0), true);
+  });
+
+  it("sem primary: só limpa se cancelou tudo e nada agendado", () => {
+    assert.equal(shouldClearLocalPlanAfterCancel("none", 1, 0), true);
+    assert.equal(shouldClearLocalPlanAfterCancel("none", 1, 1), false);
+  });
+});

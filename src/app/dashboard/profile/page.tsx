@@ -25,6 +25,9 @@ import {
   removeMyClinicLogo,
   type ProfileData,
 } from "@/app/actions/profile";
+import { getCurrentPlan } from "@/app/actions/billing";
+import { CancelSubscriptionPanel } from "@/components/stripe/CancelSubscriptionPanel";
+import { ManageSubscriptionButton } from "@/components/stripe/ManageSubscriptionButton";
 
 const profileSchema = z.object({
   name: z.string().min(2, "Informe seu nome completo."),
@@ -58,6 +61,8 @@ export default function ProfilePage() {
   const [isDeleted, setIsDeleted] = useState(false);
   const [isLogoUploading, setIsLogoUploading] = useState(false);
   const [isLogoRemoving, setIsLogoRemoving] = useState(false);
+  const [hasStripeSubscription, setHasStripeSubscription] = useState(false);
+  const [currentPeriodEnd, setCurrentPeriodEnd] = useState<Date | null>(null);
 
   const {
     register,
@@ -76,7 +81,10 @@ export default function ProfilePage() {
   useEffect(() => {
     const loadProfile = async () => {
       try {
-        const result = await getMyProfile();
+        const [result, planResult] = await Promise.all([
+          getMyProfile(),
+          getCurrentPlan(),
+        ]);
         
         if (!result.success || !result.profile) {
           toast.error(result.error || "Erro ao carregar perfil");
@@ -85,6 +93,8 @@ export default function ProfilePage() {
         }
 
         setProfile(result.profile);
+        setHasStripeSubscription(planResult.hasStripeSubscription === true);
+        setCurrentPeriodEnd(planResult.currentPeriodEnd ?? null);
 
         // Preencher formulário com dados existentes
         setValue("name", result.profile.name || "");
@@ -514,6 +524,35 @@ export default function ProfilePage() {
           </CardContent>
         </Card>
 
+        {/* Assinatura Stripe */}
+        {hasStripeSubscription ? (
+          <div className="space-y-4">
+            <Card className="bg-card border-border">
+              <CardHeader>
+                <CardTitle className="text-foreground text-base">Assinatura</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  Altere cartão, faturas ou cancele pelo portal Stripe, ou cancele
+                  diretamente abaixo no AI.Evolui.
+                </p>
+                <ManageSubscriptionButton />
+              </CardContent>
+            </Card>
+            <CancelSubscriptionPanel
+              hasStripeSubscription={hasStripeSubscription}
+              currentPeriodEnd={currentPeriodEnd}
+              onCanceled={async (cancelResult) => {
+                if (cancelResult.endedTrialImmediately || !cancelResult.cancelAtPeriodEnd) {
+                  setHasStripeSubscription(false);
+                  setCurrentPeriodEnd(null);
+                }
+                router.push("/dashboard/planos?billing=updated");
+              }}
+            />
+          </div>
+        ) : null}
+
         {/* Seção Deletar Conta */}
         <Card className="bg-card border-destructive/30">
           <CardHeader>
@@ -527,6 +566,9 @@ export default function ProfilePage() {
               <div className="space-y-4">
                 <p className="text-muted-foreground text-sm">
                   Ao deletar sua conta, você perderá acesso a todas as suas evoluções e dados de pacientes.
+                  {hasStripeSubscription
+                    ? " A assinatura e o cliente na Stripe serão cancelados automaticamente para evitar cobranças."
+                    : null}
                 </p>
                 <Button
                   onClick={() => setShowDeleteConfirm(true)}
@@ -543,6 +585,12 @@ export default function ProfilePage() {
                   <h3 className="text-destructive font-semibold mb-2">
                     Você tem certeza que quer deletar?
                   </h3>
+                  <p className="text-muted-foreground text-sm mb-3">
+                    Esta ação apaga seus dados no AI.Evolui
+                    {hasStripeSubscription
+                      ? " e cancela imediatamente a assinatura/customer na Stripe (incluindo teste grátis, sem cobrança)."
+                      : "."}
+                  </p>
                   <p className="text-muted-foreground text-sm mb-3">
                     Você perderá os benefícios de:
                   </p>

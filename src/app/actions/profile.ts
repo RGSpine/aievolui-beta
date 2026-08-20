@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
 import { enforceRateLimit, PROFILE_LOGO_RATE_LIMIT } from "@/lib/rate-limit";
+import { cancelStripeBillingForUser } from "@/lib/stripe-billing-cancel";
 
 export interface ProfileData {
   id: string;
@@ -260,8 +261,9 @@ export async function removeMyClinicLogo(): Promise<ClinicLogoResult> {
 }
 
 // Deletar conta do usuário
-// Salva email, nome, profissão e celular em RemarketingContact para admin/remarketing
-// Remove usuário do Supabase Auth e Prisma, liberando o e-mail para novo cadastro
+// 1) Cancela assinatura/customer na Stripe (evita cobrança pós-exclusão, incl. trial)
+// 2) Salva dados em RemarketingContact
+// 3) Remove Auth + Prisma
 export async function deleteMyAccount(): Promise<DeleteAccountResult> {
   try {
     const supabase = await createSupabaseServerClient();
@@ -271,8 +273,10 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
       return { success: false, error: "Usuário não autenticado" };
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email: authUser.email },
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [{ authUserId: authUser.id }, { email: authUser.email }],
+      },
       select: {
         id: true,
         authUserId: true,
@@ -280,6 +284,8 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
         email: true,
         phone: true,
         profession: true,
+        stripeCustomerId: true,
+        stripeSubscriptionId: true,
       },
     });
 
@@ -287,7 +293,22 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
       return { success: false, error: "Usuário não encontrado" };
     }
 
-    // 1. Salvar dados para remarketing (não vinculados a usuário ativo)
+    // 1. Stripe primeiro — se falhar, NÃO apaga a conta (evita cobrança órfã)
+    const stripeCancel = await cancelStripeBillingForUser({
+      stripeCustomerId: user.stripeCustomerId,
+      stripeSubscriptionId: user.stripeSubscriptionId,
+      mode: "account_delete",
+      userId: user.id,
+    });
+    if (!stripeCancel.ok) {
+      return {
+        success: false,
+        error:
+          "Não foi possível cancelar a assinatura na Stripe. Tente novamente ou fale com o suporte antes de excluir a conta.",
+      };
+    }
+
+    // 2. Salvar dados para remarketing (não vinculados a usuário ativo)
     await prisma.remarketingContact.create({
       data: {
         email: user.email ?? "",
@@ -297,7 +318,7 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
       },
     });
 
-    // 2. Deletar do Supabase Auth (libera e-mail para novo cadastro)
+    // 3. Deletar do Supabase Auth (libera e-mail para novo cadastro)
     const authUserId = user.authUserId ?? authUser.id;
     try {
       const supabaseAdmin = createSupabaseAdminClient();
@@ -307,10 +328,10 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
       // Tenta continuar — pode ser que authUserId não exista (ex: login Google)
     }
 
-    // 3. Deletar usuário do Prisma (cascade: Account, Session, UserGoal, Patients)
+    // 4. Deletar usuário do Prisma (cascade: Account, Session, UserGoal, Patients)
     await prisma.user.delete({ where: { id: user.id } });
 
-    // 4. Logout (limpa sessão no cliente)
+    // 5. Logout (limpa sessão no cliente)
     await supabase.auth.signOut();
 
     return { success: true };

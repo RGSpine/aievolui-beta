@@ -28,6 +28,11 @@ import {
 
 import { normalizePlanTier, type PlanTier } from "@/lib/plan-tier";
 import { needsBasicoCheckout } from "@/lib/basico-plan";
+import {
+  cancelStripeBillingForUser,
+  shouldClearLocalPlanAfterCancel,
+} from "@/lib/stripe-billing-cancel";
+import { revalidatePath } from "next/cache";
 
 export type PlanType = PlanTier;
 
@@ -143,6 +148,141 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
     return {
       success: false,
       error: error instanceof Error ? error.message : "Erro ao carregar plano.",
+    };
+  }
+}
+
+export type CancelMySubscriptionResult = {
+  success: boolean;
+  error?: string;
+  message?: string;
+  endedTrialImmediately?: boolean;
+  cancelAtPeriodEnd?: boolean;
+};
+
+/**
+ * Cancela a assinatura Stripe a partir da UI do AI.Evolui (sem apagar a conta).
+ * Em trial: cancelamento imediato (sem cobrança).
+ * Em plano pago ativo: agenda o fim no término do período já pago.
+ */
+export async function cancelMySubscription(): Promise<CancelMySubscriptionResult> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.id) {
+      return { success: false, error: "Não autenticado." };
+    }
+
+    const dbUser = await prisma.user.findFirst({
+      where: {
+        OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
+      },
+      select: {
+        id: true,
+        email: true,
+        isInfluencer: true,
+        stripeCustomerId: true,
+        stripeSubscriptionId: true,
+        currentPeriodEnd: true,
+      },
+    });
+
+    if (!dbUser) {
+      return { success: false, error: "Usuário não encontrado." };
+    }
+
+    if (isPlatformOwnerEmail(resolveSessionEmail(authUser.email, dbUser.email))) {
+      return { success: false, error: "Conta da plataforma não possui assinatura cancelável." };
+    }
+
+    if (dbUser.isInfluencer) {
+      return { success: false, error: "Contas de parceria não usam assinatura Stripe." };
+    }
+
+    if (!dbUser.stripeCustomerId && !dbUser.stripeSubscriptionId) {
+      return { success: false, error: "Nenhuma assinatura Stripe encontrada." };
+    }
+
+    const result = await cancelStripeBillingForUser({
+      stripeCustomerId: dbUser.stripeCustomerId,
+      stripeSubscriptionId: dbUser.stripeSubscriptionId,
+      mode: "subscription_cancel",
+      userId: dbUser.id,
+    });
+
+    if (!result.ok) {
+      return {
+        success: false,
+        error: result.error ?? "Não foi possível cancelar na Stripe.",
+      };
+    }
+
+    // Mistura leftovers cancelados + active agendado: NÃO limpar o plano local.
+    // Só encerra acesso local quando a assinatura principal acabou de verdade.
+    const endedNow = shouldClearLocalPlanAfterCancel(
+      result.primaryOutcome,
+      result.canceledSubscriptionIds.length,
+      result.scheduledCancelAtPeriodEndIds.length,
+    );
+    const scheduled = result.primaryOutcome === "scheduled";
+
+    if (endedNow) {
+      await prisma.user.update({
+        where: { id: dbUser.id },
+        data: {
+          stripeSubscriptionId: null,
+          stripePriceId: null,
+          currentPeriodEnd: null,
+          plan: "NONE",
+          accountStatus: "INCOMPLETE",
+          planInterval: null,
+          basicoCheckoutRequired: true,
+        },
+      });
+    }
+
+    revalidatePath("/dashboard/planos");
+    revalidatePath("/dashboard/profile");
+    revalidatePath("/dashboard");
+
+    if (endedNow) {
+      return {
+        success: true,
+        endedTrialImmediately: result.endedTrialImmediately,
+        message: result.endedTrialImmediately
+          ? "Teste cancelado na Stripe. Nenhuma cobrança será feita."
+          : "Assinatura cancelada na Stripe. O acesso foi encerrado.",
+      };
+    }
+
+    if (scheduled) {
+      const endLabel = dbUser.currentPeriodEnd
+        ? new Intl.DateTimeFormat("pt-BR").format(dbUser.currentPeriodEnd)
+        : "o fim do período já pago";
+
+      return {
+        success: true,
+        cancelAtPeriodEnd: true,
+        message: `Cancelamento agendado na Stripe. Você mantém o acesso até ${endLabel}.`,
+      };
+    }
+
+    // Tínhamos IDs Stripe, mas nada foi cancelado/agendado (ex.: status ignorado ou já morto).
+    // Não mentir "agendado" nem deixar o utilizador achar que a cobrança parou.
+    return {
+      success: false,
+      error:
+        "Não foi possível encerrar a cobrança na Stripe (assinatura incompleta ou estado inesperado). Tente de novo ou fale com o suporte.",
+    };
+  } catch (error) {
+    console.error("[cancelMySubscription]", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Erro ao cancelar assinatura.",
     };
   }
 }
