@@ -101,6 +101,7 @@ function PlanosContent() {
   const isInfluencer = result?.isInfluencer === true;
   const isOwnerLifetimePro = result?.isOwnerLifetimePro === true;
   const hasStripeSubscription = result?.hasStripeSubscription === true;
+  const canCancelStripeBilling = result?.canCancelStripeBilling === true;
   const currentPeriodEnd = result?.currentPeriodEnd ?? null;
   const isLoading = result === null;
 
@@ -212,23 +213,11 @@ function PlanosContent() {
                     <ManageMySubscriptionButton
                       currentPlan={plan}
                       hasStripeSubscription={hasStripeSubscription}
-                      className="w-auto shrink-0"
+                      className="w-auto max-w-full shrink-0"
                     />
                   )
                 }
               />
-            ) : null}
-
-            {hasStripeSubscription && !isInfluencer && !isOwnerLifetimePro ? (
-              <div className="mb-6 mt-4">
-                <CancelSubscriptionPanel
-                  hasStripeSubscription={hasStripeSubscription}
-                  currentPeriodEnd={currentPeriodEnd}
-                  onCanceled={async () => {
-                    await reloadPlan();
-                  }}
-                />
-              </div>
             ) : null}
 
             <div
@@ -307,6 +296,33 @@ function PlanosContent() {
                 actions={{ ...sharedActions, cardPlan: proCardPlan }}
               />
             </div>
+
+            {canCancelStripeBilling && !isInfluencer && !isOwnerLifetimePro ? (
+              <div id="cancelar-assinatura" className="mt-10 scroll-mt-24">
+                <CancelSubscriptionPanel
+                  hasStripeSubscription
+                  currentPeriodEnd={currentPeriodEnd}
+                  onCanceled={async () => {
+                    await reloadPlan();
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {isOwnerLifetimePro || isInfluencer ? (
+              <div id="cancelar-assinatura" className="mt-10 scroll-mt-24 space-y-2">
+                <CancelSubscriptionPanel
+                  hasStripeSubscription={false}
+                  previewOnly
+                  currentPeriodEnd={null}
+                />
+                <p className="text-center text-xs text-muted-foreground">
+                  {isOwnerLifetimePro
+                    ? "Assinantes com Stripe veem este botão ativo e o cancelamento real. Na sua conta vitalícia ele é só prévia."
+                    : "Assinantes com Stripe veem este botão ativo. No acesso via parceria ele é só prévia."}
+                </p>
+              </div>
+            ) : null}
           </>
         )}
       </div>

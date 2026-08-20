@@ -134,10 +134,10 @@ function DashboardContent() {
       <div className="container mx-auto px-4 py-8">
         {/* Coluna centralizada no desktop (evita faixa vazia à direita) */}
         <div className="mx-auto w-full max-w-2xl lg:max-w-3xl xl:max-w-6xl 2xl:max-w-7xl">
-          <div className="mb-8">
+          <div className="mb-8 min-w-0">
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-2.5 mb-1.5 lg:hidden"
+            className="inline-flex max-w-full min-w-0 items-center gap-2.5 mb-1.5 lg:hidden"
           >
             <Image
               src="/logo-light.png"
@@ -157,7 +157,7 @@ function DashboardContent() {
               unoptimized
               priority
             />
-            <h1 className="text-3xl font-bold leading-tight text-foreground">
+            <h1 className="min-w-0 text-2xl font-bold leading-tight text-foreground sm:text-3xl">
               {DASHBOARD_HOME_TITLE}
             </h1>
           </Link>
@@ -173,47 +173,6 @@ function DashboardContent() {
           <PlanUsageNearLimitBanner warnings={planUsageWarnings} />
         ) : null}
         <TeamSetupNudge />
-
-        {/* Plano atual + link para planos */}
-        <div className="mb-6">
-          <Link href="/dashboard/planos" className="group block">
-            <Card className="bg-card border-border hover:shadow-md transition-shadow cursor-pointer">
-              <CardContent className="py-4 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={cn(
-                      "flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium",
-                      plan !== null && plan !== "BASICO"
-                        ? "border border-success/40 bg-success/10 text-success dark:border-success/35 dark:bg-success/20"
-                        : "bg-muted dark:bg-muted text-muted-foreground"
-                    )}
-                  >
-                    {plan === null ? (
-                      <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                    ) : plan === "BASICO" ? (
-                      <Check className="h-4 w-4 shrink-0" aria-hidden />
-                    ) : plan === "PROFISSIONAL" ? (
-                      <Zap className="h-4 w-4 shrink-0" aria-hidden />
-                    ) : (
-                      <Crown className="h-4 w-4 shrink-0" aria-hidden />
-                    )}
-                    {plan === null ? null : planDisplayName(plan)}
-                  </div>
-                  <span className="text-sm text-muted-foreground">
-                    {isOwnerLifetimePro
-                      ? "Plano PREMIUM vitalício (dono)"
-                      : plan !== null && plan !== "BASICO"
-                        ? "Plano ativo"
-                        : "Ver planos e assinar"}
-                  </span>
-                </div>
-                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary/15 text-primary dark:bg-primary/20 text-sm font-semibold group-hover:bg-primary/25 dark:group-hover:bg-primary/30 transition-colors">
-                  Ver planos →
-                </span>
-              </CardContent>
-            </Card>
-          </Link>
-        </div>
 
           <div className="flex flex-col gap-6 xl:grid xl:grid-cols-12 xl:items-stretch xl:gap-8">
             {/* Em xl+: coluna esquerda em destaque. Abaixo de xl: mesma ordem vertical de antes. */}
@@ -574,6 +533,43 @@ function DashboardContent() {
               </Link>
             </CardContent>
           </Card>
+
+          {/* Plano atual — discreto, no final do hub (mobile-friendly) */}
+          <Link
+            href="/dashboard/planos"
+            className="group flex min-w-0 items-center gap-2.5 rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 transition-colors hover:bg-muted/55 dark:bg-muted/20 dark:hover:bg-muted/35"
+            aria-label="Ver planos e assinatura"
+          >
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium",
+                plan !== null && plan !== "BASICO"
+                  ? "border border-success/35 bg-success/10 text-success"
+                  : "bg-muted text-muted-foreground",
+              )}
+            >
+              {plan === null ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              ) : plan === "BASICO" ? (
+                <Check className="h-3.5 w-3.5" aria-hidden />
+              ) : plan === "PROFISSIONAL" ? (
+                <Zap className="h-3.5 w-3.5" aria-hidden />
+              ) : (
+                <Crown className="h-3.5 w-3.5" aria-hidden />
+              )}
+              {plan === null ? "…" : planDisplayName(plan)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {isOwnerLifetimePro
+                ? "PREMIUM vitalício (dono)"
+                : plan !== null && plan !== "BASICO"
+                  ? "Plano ativo"
+                  : "Ver planos e assinar"}
+            </span>
+            <span className="shrink-0 text-xs font-semibold text-primary group-hover:underline">
+              Planos →
+            </span>
+          </Link>
 
           {/* Card Admin - Apenas para administradores */}
           {isAdmin && (

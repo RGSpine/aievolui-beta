@@ -38,7 +38,7 @@ export function PlanCurrentPlanBanner({
   return (
     <motion.section
       className={cn(
-        "mb-8 overflow-hidden rounded-2xl border border-primary/30 bg-gradient-to-br from-primary/15 via-card to-card shadow-[var(--shadow-elevation-2)] dark:border-primary/35 dark:from-primary/20 dark:via-card dark:to-card",
+        "mb-8 min-w-0 overflow-hidden rounded-2xl border border-primary/30 bg-gradient-to-br from-primary/15 via-card to-card shadow-[var(--shadow-elevation-2)] dark:border-primary/35 dark:from-primary/20 dark:via-card dark:to-card",
         className,
       )}
       initial={reduced ? false : { opacity: 0, y: 12 }}
@@ -47,16 +47,16 @@ export function PlanCurrentPlanBanner({
       aria-label="Seu plano atual"
     >
       <div className="h-1 bg-gradient-to-r from-primary via-clinical to-success" aria-hidden />
-      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-6 sm:py-6">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-col gap-3 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-6">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
           <span className="text-xs font-bold uppercase tracking-widest text-primary sm:text-sm">
             Seu plano atual
           </span>
-          <span className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground shadow-[var(--shadow-elevation-2)] ring-2 ring-primary/30">
+          <span className="inline-flex max-w-full items-center gap-2 rounded-full bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground shadow-[var(--shadow-elevation-2)] ring-2 ring-primary/30 sm:px-4 sm:py-2">
             <PlanIcon plan={plan} />
-            {planDisplayName(plan)}
+            <span className="truncate">{planDisplayName(plan)}</span>
             {planInterval ? (
-              <span className="text-xs font-semibold opacity-90">
+              <span className="shrink-0 text-xs font-semibold opacity-90">
                 ({planInterval === "ANNUAL" ? "Anual" : "Mensal"})
               </span>
             ) : null}
@@ -66,7 +66,7 @@ export function PlanCurrentPlanBanner({
           ) : null}
         </div>
         {trailing ? (
-          <div className="max-w-md shrink-0 rounded-xl border border-primary/25 bg-background/60 px-4 py-3 text-right shadow-[var(--shadow-elevation-1)] backdrop-blur-sm dark:bg-background/40">
+          <div className="w-full min-w-0 break-words rounded-xl border border-primary/25 bg-background/60 px-3 py-3 text-left text-sm shadow-[var(--shadow-elevation-1)] backdrop-blur-sm dark:bg-background/40 sm:max-w-md sm:shrink-0 sm:px-4 sm:text-right">
             {trailing}
           </div>
         ) : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { PanelLeft, PanelLeftClose, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -13,9 +14,19 @@ type Props = {
 
 /**
  * Controle Clinical Calm — fixar menu lateral ou usar modo sob demanda (desktop).
+ * Em &lt;lg abre sempre o overlay (sidebar docked fica `hidden` no mobile).
  */
 export function DashboardSidebarToggle({ className, compact = false }: Props) {
   const { mounted, pinned, isVisible, setPinned, openOverlay } = useDashboardSidebar();
+  const [isDesktop, setIsDesktop] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsDesktop(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   if (!mounted) {
     return (
@@ -27,6 +38,32 @@ export function DashboardSidebarToggle({ className, compact = false }: Props) {
         )}
         aria-hidden
       />
+    );
+  }
+
+  // Mobile/tablet: docked sidebar não aparece — abrir overlay.
+  if (!isDesktop) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size={compact ? "icon" : "sm"}
+        onClick={() => {
+          if (pinned) setPinned(false);
+          openOverlay();
+        }}
+        className={cn(
+          "border-border text-foreground shadow-[var(--shadow-elevation-1)]",
+          "hover:bg-muted hover:text-foreground",
+          !compact && "min-w-[8.5rem]",
+          className,
+        )}
+        aria-label="Abrir menu lateral"
+        title="Abrir menu"
+      >
+        <Menu className="h-4 w-4 shrink-0" aria-hidden />
+        {!compact ? <span>Abrir menu</span> : null}
+      </Button>
     );
   }
 

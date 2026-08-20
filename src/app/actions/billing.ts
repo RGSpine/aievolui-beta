@@ -46,8 +46,16 @@ export interface GetCurrentPlanResult {
   isInfluencer?: boolean;
   /** Dono da plataforma (ADMIN_EMAIL): PRO sem Stripe, sem cobrança */
   isOwnerLifetimePro?: boolean;
-  /** Assinatura Stripe ativa (downgrade / portal). */
+  /**
+   * Assinatura Stripe ativa (downgrade / portal).
+   * Preferir `stripeSubscriptionId`; customer sozinho não implica portal útil.
+   */
   hasStripeSubscription?: boolean;
+  /**
+   * Pode encerrar cobrança na Stripe (subscription e/ou customer).
+   * Usar para mostrar "Cancelar assinatura" — cobre leftover só com customerId.
+   */
+  canCancelStripeBilling?: boolean;
   /**
    * Cadastro ainda sem plano pago — UI de planos não deve marcar nenhum card
    * como "plano atual" e deve oferecer checkout em todos.
@@ -82,6 +90,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         isInfluencer: true,
         email: true,
         stripeSubscriptionId: true,
+        stripeCustomerId: true,
         basicoCheckoutRequired: true,
         accountStatus: true,
       },
@@ -101,6 +110,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         isInfluencer: false,
         isOwnerLifetimePro: true,
         hasStripeSubscription: false,
+        canCancelStripeBilling: false,
         needsCheckout: false,
       };
     }
@@ -113,6 +123,7 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
         currentPeriodEnd: null,
         isInfluencer: true,
         hasStripeSubscription: false,
+        canCancelStripeBilling: false,
         needsCheckout: false,
       };
     }
@@ -132,13 +143,18 @@ export async function getCurrentPlan(): Promise<GetCurrentPlanResult> {
       dbUser.planInterval === "MONTHLY" || dbUser.planInterval === "ANNUAL"
         ? dbUser.planInterval
         : null;
+    const hasStripeSubscription = Boolean(dbUser.stripeSubscriptionId);
+    const canCancelStripeBilling = Boolean(
+      dbUser.stripeSubscriptionId || dbUser.stripeCustomerId,
+    );
     return {
       success: true,
       plan,
       planInterval,
       currentPeriodEnd: dbUser.currentPeriodEnd ?? null,
       isInfluencer: false,
-      hasStripeSubscription: Boolean(dbUser.stripeSubscriptionId),
+      hasStripeSubscription,
+      canCancelStripeBilling,
       needsCheckout: checkoutPending,
       storedPlan: dbUser.plan,
       accountStatus: dbUser.accountStatus ?? null,

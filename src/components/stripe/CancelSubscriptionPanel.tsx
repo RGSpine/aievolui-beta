@@ -5,16 +5,22 @@ import { Ban, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   cancelMySubscription,
   type CancelMySubscriptionResult,
 } from "@/app/actions/billing";
+import { cn } from "@/lib/utils";
 
 type Props = {
+  /** Quando true, exibe o painel (assinatura e/ou customer Stripe canceláveis). */
   hasStripeSubscription: boolean;
   currentPeriodEnd?: Date | null;
   className?: string;
+  /**
+   * Só mostra o visual do botão (dono/parceria). Não chama a Stripe —
+   * útil para o proprietário validar a UI.
+   */
+  previewOnly?: boolean;
   /**
    * Atualiza o estado local do plano (obrigatório em páginas client que
    * cacheiam `getCurrentPlan` — senão o banner/painel ficam stale).
@@ -31,6 +37,10 @@ function formatPeriodEnd(date: Date | null | undefined): string {
   }).format(new Date(date));
 }
 
+const cancelBtnClass =
+  "h-9 border-destructive bg-destructive text-white hover:bg-destructive/90 " +
+  "dark:bg-background dark:text-destructive dark:hover:bg-destructive/10 dark:border-destructive";
+
 /**
  * Cancela a assinatura na Stripe a partir do AI.Evolui (sem apagar a conta).
  * Trial → cancelamento imediato; plano pago → fim no término do período.
@@ -39,15 +49,24 @@ export function CancelSubscriptionPanel({
   hasStripeSubscription,
   currentPeriodEnd,
   className,
+  previewOnly = false,
   onCanceled,
 }: Props) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  if (!hasStripeSubscription) return null;
+  if (!hasStripeSubscription && !previewOnly) return null;
 
   async function handleCancel() {
+    if (previewOnly) {
+      toast.info(
+        "Prévia do botão: na sua conta vitalícia não há assinatura Stripe. Assinantes pagos veem o cancelamento real aqui.",
+      );
+      setConfirming(false);
+      return;
+    }
+
     setLoading(true);
     try {
       const result = await cancelMySubscription();
@@ -71,69 +90,71 @@ export function CancelSubscriptionPanel({
   }
 
   return (
-    <Card className={className ?? "bg-card border-border"}>
-      <CardHeader>
-        <CardTitle className="text-foreground flex items-center gap-2 text-base">
-          <Ban className="h-5 w-5" />
-          Cancelar assinatura
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {!confirming ? (
-          <>
-            <p className="text-sm text-muted-foreground">
-              Encerra a cobrança na Stripe mantendo a sua conta. Se estiver no teste
-              grátis, o cancelamento é imediato e <strong>não haverá cobrança</strong>.
-              Se já estiver no período pago, o acesso segue até{" "}
-              {formatPeriodEnd(currentPeriodEnd)}.
-            </p>
+    <div
+      className={cn(
+        "rounded-xl border border-destructive/35 bg-destructive/5 px-3 py-3 dark:bg-destructive/10",
+        className,
+      )}
+    >
+      {previewOnly ? (
+        <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-destructive/80">
+          Prévia (sua conta não cancela na Stripe)
+        </p>
+      ) : null}
+      {!confirming ? (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <p className="min-w-0 text-xs leading-snug text-muted-foreground sm:text-sm">
+            Encerrar cobrança na Stripe (conta permanece). Em teste, sem cobrança;
+            em plano pago, acesso até {formatPeriodEnd(currentPeriodEnd)}.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn("w-full shrink-0 sm:w-auto", cancelBtnClass)}
+            onClick={() => setConfirming(true)}
+          >
+            <Ban className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            Cancelar assinatura
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <p className="text-xs leading-snug text-foreground sm:text-sm">
+            {previewOnly
+              ? "Isto é só a prévia do fluxo. Confirmar não altera a Stripe na conta vitalícia."
+              : `Confirma o cancelamento? Em teste, encerra agora. Em plano pago, acesso até ${formatPeriodEnd(currentPeriodEnd)}.`}
+          </p>
+          <div className="flex gap-2">
             <Button
               type="button"
               variant="outline"
-              className="w-full border-border"
-              onClick={() => setConfirming(true)}
+              size="sm"
+              className="flex-1 border-border"
+              disabled={loading}
+              onClick={() => setConfirming(false)}
             >
-              <Ban className="h-4 w-4 mr-2" />
-              Cancelar minha assinatura
+              Voltar
             </Button>
-          </>
-        ) : (
-          <div className="space-y-3">
-            <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-              Confirma o cancelamento na Stripe? Em teste grátis, a assinatura é
-              encerrada agora. Em plano pago, o acesso permanece até{" "}
-              {formatPeriodEnd(currentPeriodEnd)}.
-            </div>
-            <div className="flex gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1"
-                disabled={loading}
-                onClick={() => setConfirming(false)}
-              >
-                Voltar
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                className="flex-1"
-                disabled={loading}
-                onClick={() => void handleCancel()}
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Cancelando…
-                  </>
-                ) : (
-                  "Confirmar cancelamento"
-                )}
-              </Button>
-            </div>
+            <Button
+              type="button"
+              size="sm"
+              className={cn("flex-1", cancelBtnClass)}
+              disabled={loading}
+              onClick={() => void handleCancel()}
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />
+                  Cancelando…
+                </>
+              ) : (
+                "Confirmar"
+              )}
+            </Button>
           </div>
-        )}
-      </CardContent>
-    </Card>
+        </div>
+      )}
+    </div>
   );
 }

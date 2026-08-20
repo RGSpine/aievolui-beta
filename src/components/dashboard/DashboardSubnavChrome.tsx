@@ -30,9 +30,12 @@ export type { DashboardIntraChromeProps };
 function DashboardChromeToolbar({
   className,
   intra,
+  /** Inclui o toggle da sidebar (desktop). No mobile o menu fica à esquerda. */
+  showDesktopSidebarToggle = true,
 }: {
   className?: string;
   intra: DashboardIntraChromeProps;
+  showDesktopSidebarToggle?: boolean;
 }) {
   return (
     <div className={className}>
@@ -43,7 +46,9 @@ function DashboardChromeToolbar({
         compact
       />
       <DashboardNotificationsBell />
-      <DashboardSidebarToggle className="hidden lg:inline-flex" />
+      {showDesktopSidebarToggle ? (
+        <DashboardSidebarToggle className="hidden lg:inline-flex" />
+      ) : null}
       <ThemeToggle />
     </div>
   );
@@ -93,9 +98,13 @@ function DashboardShell({
 
         <div className="flex min-w-0 flex-1 flex-col">
           {isRoot ? (
-            <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] flex justify-end gap-2 p-4 safe-area-pt">
+            <div className="sticky top-0 z-[100] flex items-center gap-2 border-b border-border/60 bg-background/95 px-4 py-3 backdrop-blur-md safe-area-pt">
+              <DashboardSidebarToggle
+                compact
+                className="inline-flex shrink-0 lg:hidden"
+              />
               <DashboardChromeToolbar
-                className="pointer-events-auto flex items-center gap-2"
+                className="ml-auto flex shrink-0 items-center gap-2"
                 intra={intra}
               />
             </div>

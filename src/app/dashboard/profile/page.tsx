@@ -62,6 +62,9 @@ export default function ProfilePage() {
   const [isLogoUploading, setIsLogoUploading] = useState(false);
   const [isLogoRemoving, setIsLogoRemoving] = useState(false);
   const [hasStripeSubscription, setHasStripeSubscription] = useState(false);
+  const [canCancelStripeBilling, setCanCancelStripeBilling] = useState(false);
+  const [isOwnerLifetimePro, setIsOwnerLifetimePro] = useState(false);
+  const [isInfluencer, setIsInfluencer] = useState(false);
   const [currentPeriodEnd, setCurrentPeriodEnd] = useState<Date | null>(null);
 
   const {
@@ -94,6 +97,9 @@ export default function ProfilePage() {
 
         setProfile(result.profile);
         setHasStripeSubscription(planResult.hasStripeSubscription === true);
+        setCanCancelStripeBilling(planResult.canCancelStripeBilling === true);
+        setIsOwnerLifetimePro(planResult.isOwnerLifetimePro === true);
+        setIsInfluencer(planResult.isInfluencer === true);
         setCurrentPeriodEnd(planResult.currentPeriodEnd ?? null);
 
         // Preencher formulário com dados existentes
@@ -525,33 +531,62 @@ export default function ProfilePage() {
         </Card>
 
         {/* Assinatura Stripe */}
-        {hasStripeSubscription ? (
-          <div className="space-y-4">
+        <div id="assinatura" className="scroll-mt-24 space-y-4">
+          {canCancelStripeBilling && !isOwnerLifetimePro && !isInfluencer ? (
+            <>
+              <Card className="bg-card border-border">
+                <CardHeader>
+                  <CardTitle className="text-foreground text-base">Assinatura</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Altere cartão, faturas ou cancele pelo portal Stripe, ou cancele
+                    diretamente abaixo no AI.Evolui.
+                  </p>
+                  {hasStripeSubscription ? <ManageSubscriptionButton /> : null}
+                </CardContent>
+              </Card>
+              <CancelSubscriptionPanel
+                hasStripeSubscription
+                currentPeriodEnd={currentPeriodEnd}
+                onCanceled={async (cancelResult) => {
+                  if (cancelResult.endedTrialImmediately || !cancelResult.cancelAtPeriodEnd) {
+                    setHasStripeSubscription(false);
+                    setCanCancelStripeBilling(false);
+                    setCurrentPeriodEnd(null);
+                  }
+                  router.push("/dashboard/planos?billing=updated");
+                }}
+              />
+            </>
+          ) : (
             <Card className="bg-card border-border">
               <CardHeader>
                 <CardTitle className="text-foreground text-base">Assinatura</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  Altere cartão, faturas ou cancele pelo portal Stripe, ou cancele
-                  diretamente abaixo no AI.Evolui.
-                </p>
-                <ManageSubscriptionButton />
+                {isOwnerLifetimePro ? (
+                  <p className="text-sm text-muted-foreground">
+                    Conta da plataforma (PREMIUM vitalício): não há assinatura Stripe
+                    para cancelar. Veja os planos disponíveis para outros perfis.
+                  </p>
+                ) : isInfluencer ? (
+                  <p className="text-sm text-muted-foreground">
+                    Acesso via parceria: não há assinatura Stripe para cancelar.
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Nenhuma assinatura Stripe ativa nesta conta. Para assinar ou
+                    alterar o plano, abra a página de planos.
+                  </p>
+                )}
+                <Button variant="outline" className="w-full border-border" asChild>
+                  <Link href="/dashboard/planos">Ver planos</Link>
+                </Button>
               </CardContent>
             </Card>
-            <CancelSubscriptionPanel
-              hasStripeSubscription={hasStripeSubscription}
-              currentPeriodEnd={currentPeriodEnd}
-              onCanceled={async (cancelResult) => {
-                if (cancelResult.endedTrialImmediately || !cancelResult.cancelAtPeriodEnd) {
-                  setHasStripeSubscription(false);
-                  setCurrentPeriodEnd(null);
-                }
-                router.push("/dashboard/planos?billing=updated");
-              }}
-            />
-          </div>
-        ) : null}
+          )}
+        </div>
 
         {/* Seção Deletar Conta */}
         <Card className="bg-card border-destructive/30">
