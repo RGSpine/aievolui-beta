@@ -5,6 +5,7 @@ import { AnimatePresence } from "motion/react";
 import { BackNavButton } from "@/components/navigation/BackNav";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { DashboardPagesMenu } from "@/components/dashboard/DashboardPagesMenu";
+import { DashboardNotificationsBell } from "@/components/dashboard/DashboardNotificationsBell";
 import {
   DashboardDesktopSidebar,
   DashboardSidebarOverlayBackdrop,
@@ -41,6 +42,7 @@ function DashboardChromeToolbar({
         canSwitch={intra.canSwitchIntraUser}
         compact
       />
+      <DashboardNotificationsBell />
       <DashboardSidebarToggle className="hidden lg:inline-flex" />
       <ThemeToggle />
     </div>

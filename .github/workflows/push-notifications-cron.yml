@@ -1,0 +1,38 @@
+name: Push notifications cron
+
+# Dispara lembretes de agenda (1h / em breve / 24h) e digest matinal
+# sem depender de cron horário na Vercel Hobby.
+# Secret obrigatório no repositório: CRON_SECRET (igual à Production na Vercel).
+# Opcional: variável APP_URL (default https://www.aievolui.com.br).
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call push cron endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL_VAR: ${{ vars.APP_URL }}
+          APP_URL_SECRET: ${{ secrets.APP_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "Missing secret CRON_SECRET"
+            exit 1
+          fi
+          BASE_URL="${APP_URL_VAR:-${APP_URL_SECRET:-https://www.aievolui.com.br}}"
+          BASE_URL="${BASE_URL%/}"
+          code=$(curl -sS -o /tmp/push-cron.json -w "%{http_code}" \
+            --max-time 90 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${BASE_URL}/api/cron/push-notifications")
+          echo "HTTP ${code}"
+          cat /tmp/push-cron.json
+          echo
+          test "$code" = "200"

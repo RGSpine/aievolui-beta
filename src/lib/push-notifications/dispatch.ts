@@ -246,15 +246,17 @@ export async function dispatchAppointmentReminders(): Promise<number> {
       },
       {
         key: "soon",
-        min: 90,
-        max: 23 * 60 - 1,
+        // Com cron externo a cada ~30 min: “em breve” = 2–4 h antes (evita spam cedo).
+        min: 2 * 60,
+        max: 4 * 60,
         title: "Consulta em breve",
         body: `${patientName} — ${timeLabel}${appt.title ? ` (${appt.title})` : ""}`,
       },
       {
         key: "1h",
-        min: 50,
-        max: 70,
+        // Cron a cada ~30 min: janela ≥ intervalo (+ folga). 50–70 min (20) falhava entre runs.
+        min: 45,
+        max: 90,
         title: "Consulta em cerca de 1 hora",
         body: `${patientName} às ${start.toFormat("HH:mm")}${appt.title ? ` — ${appt.title}` : ""}`,
       },

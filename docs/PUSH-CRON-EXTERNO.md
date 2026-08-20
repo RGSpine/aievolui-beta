@@ -11,33 +11,7 @@ Authorization: Bearer <CRON_SECRET>
 
 ## Opção recomendada: GitHub Actions
 
-Crie `.github/workflows/push-notifications-cron.yml` (após merge do ajuste de digest):
-
-```yaml
-name: Push notifications cron
-
-on:
-  schedule:
-    # A cada 30 min (UTC). Ajuste se quiser 15 min.
-    - cron: "*/30 * * * *"
-  workflow_dispatch:
-
-jobs:
-  dispatch:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Call push cron
-        env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          APP_URL: ${{ vars.APP_URL || 'https://www.aievolui.com.br' }}
-        run: |
-          set -euo pipefail
-          code=$(curl -sS -o /tmp/push-cron.json -w "%{http_code}" \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            "${APP_URL}/api/cron/push-notifications")
-          cat /tmp/push-cron.json
-          test "$code" = "200"
-```
+Workflow versionado: [`.github/workflows/push-notifications-cron.yml`](../.github/workflows/push-notifications-cron.yml) (`*/30 * * * *` + `workflow_dispatch`).
 
 Secrets/vars no repositório GitHub:
 
