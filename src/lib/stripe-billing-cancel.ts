@@ -69,54 +69,106 @@ export function shouldCancelSubscriptionImmediately(
 /**
  * Se o Prisma deve zerar plano/IDs Stripe após `cancelStripeBillingForUser`
  * em modo `subscription_cancel`.
+ *
+ * Nunca limpa se ainda houver assinatura com `cancel_at_period_end` (acesso pago
+ * até o fim do período). Isso cobre primary já morto + leftover active agendado.
  */
 export function shouldClearLocalPlanAfterCancel(
   primaryOutcome: CancelStripeBillingResult["primaryOutcome"],
   canceledCount: number,
   scheduledCount: number,
 ): boolean {
+  if (scheduledCount > 0) return false;
   if (primaryOutcome === "canceled") return true;
   if (primaryOutcome === "scheduled") return false;
-  return canceledCount > 0 && scheduledCount === 0;
+  return canceledCount > 0;
+}
+
+/**
+ * Alinha `primaryOutcome` ao efeito real na cobrança do customer.
+ * Leftovers sem `stripeSubscriptionId`, ou primary morto + active agendado,
+ * não devem ficar como `none`/`canceled` se ainda há período pago a correr.
+ */
+export function resolveUserFacingPrimaryOutcome(
+  subscriptionId: string | null,
+  primaryOutcome: CancelStripeBillingResult["primaryOutcome"],
+  canceledCount: number,
+  scheduledCount: number,
+): CancelStripeBillingResult["primaryOutcome"] {
+  if (scheduledCount > 0) return "scheduled";
+  if (!subscriptionId && primaryOutcome === "none" && canceledCount > 0) {
+    return "canceled";
+  }
+  return primaryOutcome;
+}
+
+/** Status em que a Stripe já encerrou a cobrança (não agendar cancel_at_period_end). */
+export function isTerminalBillingSubscriptionStatus(
+  status: Stripe.Subscription.Status,
+): boolean {
+  return status === "canceled" || status === "incomplete_expired";
+}
+
+/**
+ * Inclui no mapa só assinaturas ainda abertas para cobrança.
+ * `cancel_at_period_end` sozinho NÃO basta — sub já `canceled`/`incomplete_expired`
+ * pode manter a flag e não deve ser tratada como "agendada".
+ */
+export function shouldCollectSubscriptionForCancel(
+  status: Stripe.Subscription.Status,
+): boolean {
+  return isOpenBillingSubscriptionStatus(status);
+}
+
+function isStripeResourceMissing(err: unknown): boolean {
+  return (
+    err instanceof Stripe.errors.StripeInvalidRequestError &&
+    err.code === "resource_missing"
+  );
 }
 
 async function collectOpenSubscriptions(
   stripe: Stripe,
   customerId: string | null,
   knownSubscriptionId: string | null,
-): Promise<Map<string, Stripe.Subscription>> {
+): Promise<{
+  byId: Map<string, Stripe.Subscription>;
+  customerMissing: boolean;
+}> {
   const byId = new Map<string, Stripe.Subscription>();
+  let customerMissing = false;
 
   if (knownSubscriptionId) {
     try {
       const sub = await stripe.subscriptions.retrieve(knownSubscriptionId);
-      if (isOpenBillingSubscriptionStatus(sub.status) || sub.cancel_at_period_end) {
+      if (shouldCollectSubscriptionForCancel(sub.status)) {
         byId.set(sub.id, sub);
       }
     } catch (err) {
-      if (
-        !(err instanceof Stripe.errors.StripeInvalidRequestError) ||
-        err.code !== "resource_missing"
-      ) {
-        throw err;
-      }
+      if (!isStripeResourceMissing(err)) throw err;
     }
   }
 
   if (customerId) {
-    const listed = await stripe.subscriptions.list({
-      customer: customerId,
-      status: "all",
-      limit: 20,
-    });
-    for (const sub of listed.data) {
-      if (isOpenBillingSubscriptionStatus(sub.status)) {
-        byId.set(sub.id, sub);
+    try {
+      const listed = await stripe.subscriptions.list({
+        customer: customerId,
+        status: "all",
+        limit: 20,
+      });
+      for (const sub of listed.data) {
+        if (shouldCollectSubscriptionForCancel(sub.status)) {
+          byId.set(sub.id, sub);
+        }
       }
+    } catch (err) {
+      // Customer stale/apagado: equivalente a nada a listar (não abortar cancel/delete).
+      if (!isStripeResourceMissing(err)) throw err;
+      customerMissing = true;
     }
   }
 
-  return byId;
+  return { byId, customerMissing };
 }
 
 /**
@@ -167,21 +219,30 @@ export async function cancelStripeBillingForUser(
     : "none";
 
   try {
-    const openSubs = await collectOpenSubscriptions(stripe, customerId, subscriptionId);
+    const { byId: openSubs, customerMissing } = await collectOpenSubscriptions(
+      stripe,
+      customerId,
+      subscriptionId,
+    );
 
     for (const sub of openSubs.values()) {
       const isPrimary = Boolean(subscriptionId && sub.id === subscriptionId);
+
+      // Defesa: status terminal nunca entra como "scheduled" (mesmo se cancel_at_period_end).
+      if (isTerminalBillingSubscriptionStatus(sub.status)) {
+        if (isPrimary) primaryOutcome = "canceled";
+        continue;
+      }
+
       const immediate = shouldCancelSubscriptionImmediately(input.mode, sub.status);
       if (immediate) {
-        if (sub.status !== "canceled") {
-          await stripe.subscriptions.cancel(sub.id, {
-            prorate: false,
-            invoice_now: false,
-          });
-          canceledSubscriptionIds.push(sub.id);
-          if (sub.status === "trialing") endedTrialImmediately = true;
-          if (isPrimary) primaryOutcome = "canceled";
-        }
+        await stripe.subscriptions.cancel(sub.id, {
+          prorate: false,
+          invoice_now: false,
+        });
+        canceledSubscriptionIds.push(sub.id);
+        if (sub.status === "trialing") endedTrialImmediately = true;
+        if (isPrimary) primaryOutcome = "canceled";
       } else if (!sub.cancel_at_period_end) {
         await stripe.subscriptions.update(sub.id, {
           cancel_at_period_end: true,
@@ -200,21 +261,23 @@ export async function cancelStripeBillingForUser(
     if (subscriptionId && primaryOutcome === "missing" && !openSubs.has(subscriptionId)) {
       try {
         const primary = await stripe.subscriptions.retrieve(subscriptionId);
-        if (primary.status === "canceled" || primary.status === "incomplete_expired") {
+        if (isTerminalBillingSubscriptionStatus(primary.status)) {
           primaryOutcome = "canceled";
-        } else if (primary.cancel_at_period_end) {
+        } else if (
+          shouldCollectSubscriptionForCancel(primary.status) &&
+          primary.cancel_at_period_end
+        ) {
           primaryOutcome = "scheduled";
           if (!scheduledCancelAtPeriodEndIds.includes(primary.id)) {
             scheduledCancelAtPeriodEndIds.push(primary.id);
           }
-        } else {
+        } else if (shouldCollectSubscriptionForCancel(primary.status)) {
           primaryOutcome = "unchanged";
+        } else {
+          primaryOutcome = "canceled";
         }
       } catch (err) {
-        if (
-          err instanceof Stripe.errors.StripeInvalidRequestError &&
-          err.code === "resource_missing"
-        ) {
+        if (isStripeResourceMissing(err)) {
           primaryOutcome = "canceled";
         } else {
           throw err;
@@ -222,15 +285,32 @@ export async function cancelStripeBillingForUser(
       }
     }
 
+    // Customer já apagado na Stripe e nada aberto → cobrança já encerrada.
+    if (
+      customerMissing &&
+      openSubs.size === 0 &&
+      scheduledCancelAtPeriodEndIds.length === 0 &&
+      (primaryOutcome === "none" || primaryOutcome === "missing")
+    ) {
+      primaryOutcome = "canceled";
+    }
+
+    // Normaliza outcome para o utilizador (não só o id em User.stripeSubscriptionId):
+    // - Sem primary id + leftovers agendados/cancelados → não deixar "none".
+    // - Primary já morto + leftover pago com cancel_at_period_end → "scheduled".
+    primaryOutcome = resolveUserFacingPrimaryOutcome(
+      subscriptionId,
+      primaryOutcome,
+      canceledSubscriptionIds.length,
+      scheduledCancelAtPeriodEndIds.length,
+    );
+
     if (input.mode === "account_delete" && customerId) {
       try {
         await stripe.customers.del(customerId);
         deletedCustomer = true;
       } catch (err) {
-        if (
-          err instanceof Stripe.errors.StripeInvalidRequestError &&
-          err.code === "resource_missing"
-        ) {
+        if (isStripeResourceMissing(err)) {
           deletedCustomer = true;
         } else {
           throw err;

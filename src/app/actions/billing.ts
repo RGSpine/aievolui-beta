@@ -222,13 +222,16 @@ export async function cancelMySubscription(): Promise<CancelMySubscriptionResult
     }
 
     // Mistura leftovers cancelados + active agendado: NÃO limpar o plano local.
-    // Só encerra acesso local quando a assinatura principal acabou de verdade.
+    // Só encerra acesso local quando nada ficou com cancel_at_period_end.
     const endedNow = shouldClearLocalPlanAfterCancel(
       result.primaryOutcome,
       result.canceledSubscriptionIds.length,
       result.scheduledCancelAtPeriodEndIds.length,
     );
-    const scheduled = result.primaryOutcome === "scheduled";
+    // Inclui leftovers agendados sem stripeSubscriptionId (primaryOutcome vinha "none").
+    const scheduled =
+      result.primaryOutcome === "scheduled" ||
+      (!endedNow && result.scheduledCancelAtPeriodEndIds.length > 0);
 
     if (endedNow) {
       await prisma.user.update({
