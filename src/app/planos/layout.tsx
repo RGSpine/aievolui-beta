@@ -8,6 +8,9 @@ export const metadata: Metadata = {
   title: "Planos e Preços",
   description:
     "Planos do AI.Evolui para profissionais de saúde e clínicas: Básico, Profissional, Premium, Consultório e Clínica. Teste grátis por 14 dias.",
+  alternates: {
+    canonical: "https://www.aievolui.com.br/planos",
+  },
   openGraph: {
     title: `Planos e Preços | ${SITE_NAME}`,
     description:

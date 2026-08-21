@@ -31,12 +31,13 @@ const nextConfig: NextConfig = {
             value: [
               "default-src 'self'",
               // 'unsafe-inline' necessário para hidratação do Next.js; 'unsafe-eval' necessário para Stripe.js
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://vercel.live https://js.stripe.com",
+              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://vercel.live https://js.stripe.com https://www.googletagmanager.com https://www.google-analytics.com",
               "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: blob: https://*.supabase.co https://lh3.googleusercontent.com https://avatars.githubusercontent.com",
+              "img-src 'self' data: blob: https://*.supabase.co https://lh3.googleusercontent.com https://avatars.githubusercontent.com https://www.google-analytics.com https://www.googletagmanager.com",
               "font-src 'self' data:",
               // Sentry: tunnel /monitoring = 'self'; ingest = fallback regional US/EU.
-              "connect-src 'self' https://*.supabase.co https://generativelanguage.googleapis.com https://api.consensus.app https://api.perplexity.ai https://eutils.ncbi.nlm.nih.gov https://vercel.live https://api.stripe.com https://m.stripe.com https://q.stripe.com https://*.sentry.io https://*.ingest.sentry.io https://*.ingest.us.sentry.io",
+              // GA4: googletagmanager + google-analytics (+ regionais).
+              "connect-src 'self' https://*.supabase.co https://generativelanguage.googleapis.com https://api.consensus.app https://api.perplexity.ai https://eutils.ncbi.nlm.nih.gov https://vercel.live https://api.stripe.com https://m.stripe.com https://q.stripe.com https://*.sentry.io https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com https://www.googletagmanager.com",
               "media-src 'self' blob:",
               "worker-src 'self' blob:",
               "object-src 'none'",

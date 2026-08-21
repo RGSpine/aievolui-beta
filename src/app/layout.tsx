@@ -1,9 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { Suspense } from "react";
 import { Providers } from "./providers";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { RecoveryHashRedirect } from "@/components/auth/RecoveryHashRedirect";
+import { CookieConsentBanner } from "@/components/analytics/CookieConsentBanner";
+import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { CLINICAL_THEME_BOOTSTRAP_SCRIPT } from "@/lib/clinical-theme";
 import { globalJsonLdGraph } from "@/lib/seo/structured-data";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/seo/site-config";
@@ -26,6 +29,9 @@ export const metadata: Metadata = {
   },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
+  alternates: {
+    canonical: SITE_URL,
+  },
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -95,6 +101,10 @@ export default function RootLayout({
         <Providers>
           <RecoveryHashRedirect />
           {children}
+          <CookieConsentBanner />
+          <Suspense fallback={null}>
+            <GoogleAnalytics />
+          </Suspense>
         </Providers>
       </body>
     </html>

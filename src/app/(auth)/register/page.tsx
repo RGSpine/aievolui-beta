@@ -17,6 +17,7 @@ import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { AuthDivider } from "@/components/auth/AuthDivider";
 import { stashPostSignupLogin } from "@/lib/auth/post-signup-login";
 import { isGoogleAuthAllowlistedEmail } from "@/lib/auth/google-auth-allowlist";
+import { trackSignUp } from "@/lib/analytics/ga";
 
 const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
@@ -163,6 +164,7 @@ export default function RegisterPage() {
       }
 
       clearFormData();
+      trackSignUp("email");
       toast.success("Dados salvos! Escolha seu plano para concluir o cadastro.");
       window.location.assign(result.redirectTo ?? POST_SIGNUP_PLANOS_PATH);
       return;

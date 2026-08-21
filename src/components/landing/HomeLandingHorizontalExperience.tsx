@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { TrackedCtaLink } from "@/components/analytics/TrackedCtaLink";
 import { professionOptions } from "@/lib/profession-options";
 import { LANDING_FAQ } from "@/lib/seo/faq";
 import { cn } from "@/lib/utils";
@@ -343,15 +344,15 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
             de atender.
           </p>
           <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-center md:gap-4">
-            <Link href="/register">
+            <TrackedCtaLink href="/register" placement="footer_trial">
               <Button
                 size="lg"
                 className="w-full bg-primary px-6 py-5 text-base font-semibold hover:bg-primary/90 sm:w-auto md:px-8 md:py-6 md:text-lg"
               >
                 Começar teste grátis por 14 dias
               </Button>
-            </Link>
-            <Link href="/login">
+            </TrackedCtaLink>
+            <TrackedCtaLink href="/login" placement="footer_login">
               <Button
                 size="lg"
                 variant="outline"
@@ -359,7 +360,7 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
               >
                 Fazer login
               </Button>
-            </Link>
+            </TrackedCtaLink>
           </div>
           <footer className="mt-8 border-t border-border/60 pt-6 text-center text-sm text-muted-foreground md:mt-12 md:pt-8">
             <p>© {new Date().getFullYear()} AI.Evolui. Todos os direitos reservados.</p>

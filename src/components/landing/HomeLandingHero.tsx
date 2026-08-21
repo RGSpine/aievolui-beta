@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { TrackedCtaLink } from "@/components/analytics/TrackedCtaLink";
 import {
   HERO_CTA_PRIMARY_CLASS,
   HERO_CTA_PRIMARY_PANEL_CLASS,
@@ -89,42 +89,46 @@ export function HomeLandingHero({ variant = "page" }: Props) {
             isPanel && "max-md:gap-2 md:max-w-md md:gap-2 lg:max-w-lg lg:gap-2.5",
           )}
         >
-          <Link
+          <TrackedCtaLink
             href="/login"
+            placement="hero_login"
             className={cn(
               isPanel ? HERO_CTA_LOGIN_PANEL_CLASS : HERO_CTA_LOGIN_CLASS,
               "bg-white text-primary hover:bg-muted dark:bg-white dark:text-primary dark:hover:bg-muted",
             )}
           >
             Fazer Login
-          </Link>
-          <Link
+          </TrackedCtaLink>
+          <TrackedCtaLink
             href="/register"
+            placement="hero_register"
             className={cn(
               isPanel ? HERO_CTA_PRIMARY_PANEL_CLASS : HERO_CTA_PRIMARY_CLASS,
               "bg-primary text-primary-foreground hover:bg-primary/90",
             )}
           >
             Cadastre-se (14 dias grátis)
-          </Link>
-          <Link
+          </TrackedCtaLink>
+          <TrackedCtaLink
             href="/planos"
+            placement="hero_planos"
             className={cn(
               isPanel ? HERO_CTA_SECONDARY_PANEL_CLASS : HERO_CTA_SECONDARY_CLASS,
               "bg-primary text-primary-foreground hover:bg-primary/90",
             )}
           >
             Ver planos e preços
-          </Link>
-          <Link
+          </TrackedCtaLink>
+          <TrackedCtaLink
             href="/como-baixar-app"
+            placement="hero_app"
             className={cn(
               isPanel ? HERO_CTA_APP_PANEL_CLASS : HERO_CTA_APP_CLASS,
               "bg-white text-primary hover:bg-muted dark:bg-white dark:text-primary dark:hover:bg-muted",
             )}
           >
             Baixe o App
-          </Link>
+          </TrackedCtaLink>
         </div>
       </div>
     </section>

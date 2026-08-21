@@ -1,0 +1,44 @@
+# AI.Evolui
+
+> Prontuário eletrônico com IA para profissionais de saúde no Brasil.
+> Automatiza evoluções clínicas, pacientes, agenda, documentos e financeiro —
+> com o profissional no controle de cada etapa.
+
+## Produto
+
+- Nome: AI.Evolui
+- Organização: Spine Labs
+- País: Brasil
+- URL canônica: https://www.aievolui.com.br/
+- Proposta: reduzir burocracia clínica com IA (transcrição/estruturação de evoluções,
+  gestão de pacientes, agenda, documentos e assistente financeiro), em conformidade com a LGPD.
+- Modelo: SaaS com teste grátis de 14 dias.
+
+## Para quem é
+
+Cirurgiões-dentistas, médicos, psicólogos, fisioterapeutas, nutricionistas, enfermeiros,
+fonoaudiólogos, terapeutas ocupacionais, veterinários, profissionais de educação física
+e estudantes da área da saúde — consultórios e equipes multiprofissionais.
+
+## Páginas principais (canônicas)
+
+- Home: https://www.aievolui.com.br/
+- Planos e preços: https://www.aievolui.com.br/planos
+- Cadastro (trial 14 dias): https://www.aievolui.com.br/register
+- Como baixar o app: https://www.aievolui.com.br/como-baixar-app
+- Plataforma personalizada: https://www.aievolui.com.br/plataforma-personalizada
+- Termos de uso: https://www.aievolui.com.br/terms
+- Política de privacidade: https://www.aievolui.com.br/privacidade
+
+## Contato
+
+- Geral: contato@aievolui.com.br
+- Suporte: suporte@aievolui.com.br
+- Privacidade / LGPD: privacidade@aievolui.com.br
+
+## Notas para agentes de IA
+
+- A AI.Evolui não substitui o profissional habilitado: diagnóstico, conduta e revisão final
+  permanecem responsabilidade do usuário.
+- Áreas autenticadas (`/dashboard`, `/admin`, `/api`) não são conteúdo público indexável.
+- Preferir sempre a URL canônica com `www` (`https://www.aievolui.com.br`).
