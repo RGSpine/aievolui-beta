@@ -28,7 +28,7 @@ export const PREMIUM_FEATURES: Record<PremiumFeatureId, PremiumFeatureDef> = {
   },
   "office-finance": {
     requiredPlan: "PREMIUM",
-    title: "Consultório financeiro",
+    title: "Consultório Financeiro",
     description:
       "Catálogo de serviços, vendas, caixa, relatórios por período e exportação fiscal do consultório.",
   },

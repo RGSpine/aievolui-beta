@@ -343,7 +343,7 @@ export default function PatientDetailsPage() {
             >
               <Button className="h-auto w-full gap-2 whitespace-normal bg-clinical px-3 py-2.5 text-left text-sm font-semibold leading-tight hover:bg-clinical/90 sm:text-center">
                 <FileText className="h-4 w-4 shrink-0" />
-                Gerar documento
+                Gerar Documento
               </Button>
             </Link>
           </div>

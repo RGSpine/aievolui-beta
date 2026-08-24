@@ -709,7 +709,7 @@ export default function FinancesPage() {
         <div className="mb-6">
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
             <Wallet className="h-8 w-8 text-success dark:text-success" aria-hidden />
-            Consultório financeiro
+            Consultório Financeiro
           </h1>
           <p className="mt-2 max-w-2xl text-muted-foreground">
             Analise o seu caixa, registe entradas e despesas, configure o catálogo e exporte para o

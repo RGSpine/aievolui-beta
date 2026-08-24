@@ -84,13 +84,13 @@ export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
   },
   {
     href: "/dashboard/finances",
-    title: "Consultório financeiro",
+    title: "Consultório Financeiro",
     description: "Serviços, vendas, sessões e caixa",
     icon: "wallet",
   },
   {
     href: "/dashboard/generate-document",
-    title: "Gerar documento",
+    title: "Gerar Documento",
     description: "PDFs clínicos com IA na pasta do paciente",
     icon: "fileStack",
   },
@@ -102,13 +102,13 @@ export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
   },
   {
     href: "/dashboard/profile",
-    title: "Meu perfil",
+    title: "Meu Perfil",
     description: "Dados cadastrais e logo da clínica",
     icon: "user",
   },
   {
     href: "/dashboard/suporte",
-    title: "Suporte & feedback",
+    title: "Suporte & Feedback",
     description: "Dúvidas, sugestões e reportes",
     icon: "message",
   },

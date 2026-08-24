@@ -407,7 +407,7 @@ function DashboardContent() {
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
                 <Wallet className="w-5 h-5 shrink-0 text-primary" />
-                Consultório financeiro
+                Consultório Financeiro
               </CardTitle>
               <CardDescription className="text-muted-foreground">
                 Catálogo, vendas, sessões consumidas pela agenda/evoluções e livro-caixa
@@ -435,7 +435,7 @@ function DashboardContent() {
             <CardHeader className="text-center">
               <CardTitle className="flex items-center justify-center gap-2 text-foreground">
                 <FileStack className="h-5 w-5 shrink-0 text-primary" />
-                Gerar documento
+                Gerar Documento
               </CardTitle>
               <CardDescription className="text-muted-foreground">
                 Pedidos de exames, recibos, laudos e outros PDFs com IA — guardados na pasta do paciente

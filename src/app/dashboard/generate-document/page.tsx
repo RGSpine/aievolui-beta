@@ -897,7 +897,7 @@ function GenerateDocumentContent() {
       <div className="max-w-4xl mx-auto">
         <h1 className="text-3xl font-bold mb-2 flex items-center gap-2">
           <FileText className="h-8 w-8 text-clinical" />
-          Gerar documento clínico
+          Gerar Documento clínico
         </h1>
         <p className="text-muted-foreground mb-6">
           Pedidos de exames, recibos, laudos e outros — com IA, guardados na pasta
@@ -1257,7 +1257,7 @@ function GenerateDocumentContent() {
                 ) : (
                   <>
                     <FileText className="h-5 w-5" />
-                    Gerar documento
+                    Gerar Documento
                   </>
                 )}
               </Button>
