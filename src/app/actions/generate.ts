@@ -13,6 +13,10 @@ export interface GeneratePDFResult {
   pdfUrl?: string;
   fileName?: string;
   emailSent?: boolean;
+  /** Preferência do usuário: baixar PDF no dispositivo após gerar. */
+  shouldDownloadPdf?: boolean;
+  /** Preferência do usuário: enviar PDF por e-mail (pode falhar mesmo se true). */
+  shouldEmailPdf?: boolean;
   evolutionSaved?: boolean;
   evolutionId?: string;
   patientId?: string;
@@ -58,20 +62,39 @@ export async function generatePDF(
   patientData: PatientData
 ): Promise<GeneratePDFResult> {
   try {
-    // Buscar dados do usuário autenticado via Supabase (como fallback)
-    let userFromDb: { name: string | null; profession: string | null; councilType: string | null; councilNumber: string | null } | null = null;
+    // Buscar dados do usuário autenticado via Supabase (como fallback + preferências de entrega)
+    let userFromDb: {
+      name: string | null;
+      profession: string | null;
+      councilType: string | null;
+      councilNumber: string | null;
+      email: string | null;
+      autoDownloadNewEvolution: boolean;
+      emailNewEvolution: boolean;
+    } | null = null;
     try {
       const supabase = await createSupabaseServerClient();
       const { data: { user: authUser } } = await supabase.auth.getUser();
       if (authUser?.email) {
         userFromDb = await prisma.user.findUnique({
           where: { email: authUser.email },
-          select: { name: true, profession: true, councilType: true, councilNumber: true },
+          select: {
+            name: true,
+            profession: true,
+            councilType: true,
+            councilNumber: true,
+            email: true,
+            autoDownloadNewEvolution: true,
+            emailNewEvolution: true,
+          },
         });
       }
     } catch (e) {
       // Ignorar erros de autenticação - dados do profissional virão do formulário
     }
+
+    const shouldDownloadPdf = userFromDb?.autoDownloadNewEvolution ?? true;
+    const shouldEmailPdf = userFromDb?.emailNewEvolution ?? true;
 
     // Bundle ES (browser) — package "jspdf" no servidor resolve para jspdf.node.min.js → fflate Worker que o Turbopack não empacota
     const { default: jsPDF } = await import("jspdf/dist/jspdf.es.min.js");
@@ -288,7 +311,7 @@ export async function generatePDF(
       patientData.councilType || userFromDb?.councilType || "";
     const councilNumber =
       patientData.councilNumber || userFromDb?.councilNumber || "";
-    const email = patientData.email || "";
+    const email = patientData.email || userFromDb?.email || "";
 
     doc.text(`Nome: ${professionalName}`, margin, yPosition);
     yPosition += 6;
@@ -349,13 +372,14 @@ export async function generatePDF(
     const pdfBuffer = Buffer.from(pdfBase64, 'base64');
     const fileName = `${patientData.dataAtendimento.replace(/\//g, '-')} - ${patientData.nome}.pdf`;
 
-    // Enviar email se fornecido (após criar o pdfBuffer, antes de retornar)
+    // Enviar email apenas se a preferência estiver ativa e houver destinatário
     let emailSent = false;
-    if (patientData.email) {
-      console.log("📄 [PDF] Email fornecido, iniciando envio...");
+    const emailRecipient = (patientData.email || userFromDb?.email || "").trim();
+    if (shouldEmailPdf && emailRecipient) {
+      console.log("📄 [PDF] Preferência de e-mail ativa, iniciando envio...");
       try {
         const emailResult = await sendEvolutionEmail(
-          patientData.email,
+          emailRecipient,
           pdfBuffer,
           professionalName
         );
@@ -373,6 +397,8 @@ export async function generatePDF(
         // Não falhar a geração do PDF se o email falhar - continua o fluxo
         emailSent = false;
       }
+    } else if (!shouldEmailPdf) {
+      console.log("ℹ️ [PDF] Envio por e-mail desativado nas preferências do perfil.");
     } else {
       console.log("ℹ️ [PDF] Nenhum email fornecido, pulando envio.");
     }
@@ -481,6 +507,8 @@ export async function generatePDF(
       pdfUrl,
       fileName,
       emailSent,
+      shouldDownloadPdf,
+      shouldEmailPdf,
       evolutionSaved,
       evolutionId,
       patientId: savedPatientId,

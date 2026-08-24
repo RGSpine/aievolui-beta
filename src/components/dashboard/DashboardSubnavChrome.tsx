@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence } from "motion/react";
-import { BackNavButton } from "@/components/navigation/BackNav";
+import { BackNavButton, BackNavLink } from "@/components/navigation/BackNav";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { DashboardPagesMenu } from "@/components/dashboard/DashboardPagesMenu";
 import { DashboardNotificationsBell } from "@/components/dashboard/DashboardNotificationsBell";
@@ -12,7 +12,12 @@ import {
 } from "@/components/dashboard/DashboardDesktopSidebar";
 import { DashboardSidebarProvider, useDashboardSidebar } from "@/components/dashboard/DashboardSidebarProvider";
 import { DashboardSidebarToggle } from "@/components/dashboard/DashboardSidebarToggle";
-import { getDashboardNavPageTitle, DASHBOARD_HOME_LINK_LABELS, isEsterClinicalChatPath } from "@/lib/dashboard-nav-pages";
+import {
+  getDashboardNavPageTitle,
+  getDashboardBackTarget,
+  DASHBOARD_HOME_LINK_LABELS,
+  isEsterClinicalChatPath,
+} from "@/lib/dashboard-nav-pages";
 import { EsterFeatureTitle } from "@/components/dashboard/clinical-chat/EsterFeatureTitle";
 import { AccessSessionGuard } from "@/components/auth/AccessSessionGuard";
 import {
@@ -65,8 +70,13 @@ function DashboardShell({
   const router = useRouter();
   const { mounted, pinned, overlayOpen, closeOverlay } = useDashboardSidebar();
   const isRoot = isDashboardRoot(pathname);
+  const backTarget = getDashboardBackTarget(pathname ?? "");
 
   const handleBack = () => {
+    if (backTarget) {
+      router.push(backTarget.href);
+      return;
+    }
     if (typeof window !== "undefined" && window.history.length > 1) {
       router.back();
     } else {
@@ -113,11 +123,20 @@ function DashboardShell({
               <div className="container mx-auto max-w-7xl px-4 py-3">
                 <div className="flex w-full min-w-0 items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
-                    <BackNavButton
-                      onClick={handleBack}
-                      ariaLabel={DASHBOARD_HOME_LINK_LABELS.voltarPara}
-                      className="shrink-0"
-                    />
+                    {backTarget ? (
+                      <BackNavLink
+                        href={backTarget.href}
+                        label="Voltar"
+                        ariaLabel={backTarget.label}
+                        className="shrink-0"
+                      />
+                    ) : (
+                      <BackNavButton
+                        onClick={handleBack}
+                        ariaLabel={DASHBOARD_HOME_LINK_LABELS.voltarPara}
+                        className="shrink-0"
+                      />
+                    )}
                     <DashboardPagesMenu />
                     {isEsterClinicalChatPath(pathname ?? "") ? (
                       <p className="hidden truncate text-lg font-bold text-foreground lg:block">

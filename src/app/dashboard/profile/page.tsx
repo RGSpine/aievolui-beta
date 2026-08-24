@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { ProfileFiscalSection } from "@/components/dashboard/ProfileFiscalSection";
 import { TeamManagementSection } from "@/components/dashboard/team/TeamManagementSection";
 import { PushNotificationsToggle } from "@/components/pwa/PushNotificationsToggle";
+import { EvolutionDeliveryPreferencesCard } from "@/components/dashboard/EvolutionDeliveryPreferencesCard";
 import { AccessSessionsPanel } from "@/components/dashboard/AccessSessionsPanel";
 import { professionOptions } from "@/lib/profession-options";
 import {
@@ -273,6 +274,15 @@ export default function ProfilePage() {
 
         <div className="mb-6 space-y-4">
           <PushNotificationsToggle />
+          {profile ? (
+            <EvolutionDeliveryPreferencesCard
+              autoDownloadNewEvolution={profile.autoDownloadNewEvolution}
+              emailNewEvolution={profile.emailNewEvolution}
+              onChange={(next) =>
+                setProfile((prev) => (prev ? { ...prev, ...next } : prev))
+              }
+            />
+          ) : null}
           <AccessSessionsPanel />
         </div>
 

@@ -84,13 +84,19 @@ export default function PatientDetailsPage() {
 
   // Carregar dados do paciente
   useEffect(() => {
+    let cancelled = false;
+
     const loadPatient = async () => {
+      setIsLoading(true);
+      setPatient(null);
       try {
         const [result, planResult, examAccessResult] = await Promise.all([
           getPatientDetails(patientId),
           getCurrentPlan(),
           getPatientDocumentsAccess(),
         ]);
+
+        if (cancelled) return;
 
         if (planResult.success && planResult.plan) {
           setUserPlan(planResult.plan);
@@ -103,21 +109,28 @@ export default function PatientDetailsPage() {
 
         if (!result.success || !result.patient) {
           toast.error(result.error || "Erro ao carregar paciente");
+          setPatient(null);
           return;
         }
 
         setPatient(result.patient);
       } catch (error) {
+        if (cancelled) return;
         console.error("Erro ao carregar paciente:", error);
         toast.error("Erro ao carregar paciente");
+        setPatient(null);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
 
     if (patientId) {
       loadPatient();
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [patientId]);
 
   // Deep link do sino: /dashboard/patients/:id#evolucao-artifacts

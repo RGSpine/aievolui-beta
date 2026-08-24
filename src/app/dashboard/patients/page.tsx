@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { 
   Users, 
   Calendar, 
@@ -15,14 +16,16 @@ import {
   Stethoscope,
   ListChecks,
   Bot,
+  Search,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { EsterBrandName } from "@/components/dashboard/clinical-chat/EsterBrandName";
 import { getMyPatients, deletePatient, type PatientWithLastEvolution } from "@/app/actions/patient";
+import { ESTER_AGENT_NAME } from "@/lib/clinical-chat/ester-branding";
 import {
   CARD_ENTITY_HEADER_ROW_CLASS,
   CARD_ENTITY_NAME_CLASS,
@@ -31,11 +34,22 @@ import {
 
 type SortOption = 'alphabetical' | 'oldest' | 'newest';
 
+function normalizeSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "");
+}
+
 export default function PatientsPage() {
+  const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [patients, setPatients] = useState<PatientWithLastEvolution[]>([]);
   const [sortOption, setSortOption] = useState<SortOption>('newest');
   const [showSortMenu, setShowSortMenu] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ show: boolean; patientId: string; patientName: string }>({
     show: false,
     patientId: "",
@@ -44,10 +58,14 @@ export default function PatientsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+
     const loadPatients = async () => {
+      setIsLoading(true);
       try {
         const result = await getMyPatients();
-        
+        if (cancelled) return;
+
         if (!result.success) {
           toast.error(result.error || "Erro ao carregar pacientes");
           return;
@@ -55,15 +73,42 @@ export default function PatientsPage() {
 
         setPatients(result.patients || []);
       } catch (error) {
+        if (cancelled) return;
         console.error("Erro ao carregar pacientes:", error);
         toast.error("Erro ao carregar pacientes");
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
 
     loadPatients();
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(target)
+      ) {
+        setShowSearchDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, []);
+
+  const searchMatches = useMemo(() => {
+    const q = normalizeSearchText(searchQuery.trim());
+    if (!q) return [];
+    return patients
+      .filter((p) => normalizeSearchText(p.name).includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+      .slice(0, 10);
+  }, [patients, searchQuery]);
 
   // Formatar data
   const formatDate = (date: Date | null) => {
@@ -152,15 +197,15 @@ export default function PatientsPage() {
             <Link href="/dashboard/new-evolution" className="w-full sm:w-auto">
               <Button className="w-full gap-2 bg-primary hover:bg-primary/90 sm:w-auto">
                 <Plus className="h-4 w-4 shrink-0" aria-hidden />
-                Nova Evolução
+                Novo Paciente
               </Button>
             </Link>
-            <Link href="/dashboard/clinical-chat" className="w-full sm:w-auto">
-              <Button className="w-full gap-2 bg-success hover:bg-success/90 sm:w-auto">
+            <Button asChild className="w-full gap-2 bg-success hover:bg-success/90 sm:w-auto">
+              <Link href="/dashboard/clinical-chat">
                 <Bot className="h-4 w-4 shrink-0" aria-hidden />
-                <EsterBrandName className="border-success-foreground/50 text-inherit hover:border-success-foreground dark:border-white/50 dark:text-white dark:hover:border-white/70 dark:hover:text-white" />
-              </Button>
-            </Link>
+                <span className="font-semibold">{ESTER_AGENT_NAME}</span>
+              </Link>
+            </Button>
           </div>
         </div>
 
@@ -216,13 +261,86 @@ export default function PatientsPage() {
           </Card>
         </div>
 
-        {/* Botão de Organização */}
+        {/* Busca por nome + organização */}
         {patients.length > 0 && (
-          <div className="flex justify-end mb-4">
-            <div className="relative">
+          <div className="mb-4 flex flex-col items-stretch justify-end gap-3 sm:flex-row sm:items-center">
+            <div ref={searchContainerRef} className="relative w-full sm:max-w-xs">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-primary"
+                aria-hidden
+              />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setShowSearchDropdown(true);
+                  setShowSortMenu(false);
+                }}
+                onFocus={() => {
+                  if (searchQuery.trim()) setShowSearchDropdown(true);
+                  setShowSortMenu(false);
+                }}
+                placeholder="Buscar paciente…"
+                aria-label="Buscar paciente pelo nome"
+                aria-expanded={showSearchDropdown && searchQuery.trim().length > 0}
+                aria-controls="patient-search-results"
+                autoComplete="off"
+                className="h-10 border-border bg-card pl-9 shadow-sm"
+              />
+
+              {showSearchDropdown && searchQuery.trim().length > 0 && (
+                <div
+                  id="patient-search-results"
+                  role="listbox"
+                  className="absolute left-0 right-0 z-20 mt-2 max-h-64 overflow-y-auto rounded-lg border border-border bg-card shadow-lg"
+                >
+                  {searchMatches.length === 0 ? (
+                    <p className="px-4 py-3 text-sm text-muted-foreground">
+                      Nenhum paciente encontrado
+                    </p>
+                  ) : (
+                    <ul className="py-1">
+                      {searchMatches.map((patient) => (
+                        <li key={patient.id} role="option">
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted"
+                            onClick={() => {
+                              setShowSearchDropdown(false);
+                              setSearchQuery("");
+                              router.push(`/dashboard/patients/${patient.id}`);
+                            }}
+                          >
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary">
+                              {patient.name.charAt(0).toUpperCase()}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium">
+                                {patient.name}
+                              </span>
+                              {patient.diagnosis ? (
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  {patient.diagnosis}
+                                </span>
+                              ) : null}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="relative shrink-0">
               <Button
-                onClick={() => setShowSortMenu(!showSortMenu)}
-                className="bg-primary hover:bg-primary/90 gap-2"
+                onClick={() => {
+                  setShowSortMenu(!showSortMenu);
+                  setShowSearchDropdown(false);
+                }}
+                className="w-full gap-2 bg-primary hover:bg-primary/90 sm:w-auto"
               >
                 <SortAsc className="h-4 w-4" />
                 Organizar por: {sortLabels[sortOption]}
@@ -230,7 +348,7 @@ export default function PatientsPage() {
               </Button>
               
               {showSortMenu && (
-                <div className="absolute right-0 mt-2 w-64 bg-card border border-border rounded-lg shadow-lg z-10">
+                <div className="absolute left-0 right-0 z-20 mt-2 w-full rounded-lg border border-border bg-card shadow-lg sm:left-auto sm:right-0 sm:w-64">
                   <div className="py-1">
                     <button
                       onClick={() => { setSortOption('alphabetical'); setShowSortMenu(false); }}

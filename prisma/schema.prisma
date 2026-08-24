@@ -298,6 +298,13 @@ model User {
    */
   googleCalendarManualApprovedAt  DateTime? @map("google_calendar_manual_approved_at") @db.Timestamptz(6)
 
+  /**
+   * Preferências de entrega do PDF após gerar evolução.
+   * Salvamento no paciente (histórico/pasta) é sempre obrigatório.
+   */
+  autoDownloadNewEvolution Boolean @default(true) @map("auto_download_new_evolution")
+  emailNewEvolution        Boolean @default(true) @map("email_new_evolution")
+
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt
   patients                    Patient[]

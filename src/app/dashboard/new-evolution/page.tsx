@@ -2312,25 +2312,32 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         });
       }
 
-      // Download compatível com iOS (Blob/URL em vez de data: URI)
-      downloadPdfFromBase64(result.pdfBase64, result.fileName, result.pdfUrl);
+      // Download só se a preferência do perfil estiver ativa
+      if (result.shouldDownloadPdf !== false) {
+        downloadPdfFromBase64(result.pdfBase64, result.fileName, result.pdfUrl);
+      }
 
-      // Mostrar toast de sucesso
-      if (result.emailSent && professionalData.email) {
-        toast.success("PDF gerado e enviado!", {
-          description: `O PDF foi baixado e enviado para ${professionalData.email}`,
+      const emailTarget = professionalData.email?.trim();
+      if (result.emailSent && emailTarget) {
+        toast.success("Evolução salva e enviada por e-mail!", {
+          description: result.shouldDownloadPdf !== false
+            ? `PDF baixado e enviado para ${emailTarget}`
+            : `PDF enviado para ${emailTarget}`,
         });
-      } else if (professionalData.email) {
-        toast.success("PDF gerado!", {
+      } else if (result.shouldDownloadPdf !== false) {
+        toast.success("Evolução salva!", {
           description: isIOSOrSafariPwa()
             ? "Abra o PDF na nova aba para guardar ou partilhar."
-            : "O PDF foi gerado. O email será enviado em breve.",
+            : result.shouldEmailPdf
+              ? "O PDF foi gerado. O e-mail será enviado em breve."
+              : "O PDF foi gerado e o download começou automaticamente.",
         });
       } else {
-        toast.success("PDF gerado!", {
-          description: isIOSOrSafariPwa()
-            ? "Abra o PDF na nova aba para guardar ou partilhar."
-            : "O PDF foi gerado e o download começou automaticamente.",
+        toast.success("Evolução salva na pasta do paciente!", {
+          description:
+            result.shouldEmailPdf && emailTarget
+              ? "Download automático desativado. O e-mail será enviado em breve."
+              : "Download e e-mail automáticos estão desativados no Meu Perfil.",
         });
       }
 

@@ -138,6 +138,24 @@ export function isDashboardNavPageActive(pathname: string, item: DashboardNavPag
   return pathname === item.href;
 }
 
+/** Ficha individual: `/dashboard/patients/:id` (sem sub-rotas extras). */
+export function isPatientDetailPath(pathname: string): boolean {
+  return /^\/dashboard\/patients\/[^/]+$/.test(pathname);
+}
+
+/**
+ * Destino explícito do botão Voltar do chrome (quando `router.back()` seria ambíguo).
+ * Ex.: ficha do paciente → sempre lista de Pacientes (não o Menu Principal).
+ */
+export function getDashboardBackTarget(
+  pathname: string,
+): { href: string; label: string } | null {
+  if (isPatientDetailPath(pathname)) {
+    return { href: "/dashboard/patients", label: "Voltar para Pacientes" };
+  }
+  return null;
+}
+
 /** Título da secção ativa para o chrome do dashboard (barra superior). */
 export function getDashboardNavPageTitle(pathname: string): string {
   const match = DASHBOARD_NAV_PAGES.find((item) => isDashboardNavPageActive(pathname, item));

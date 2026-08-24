@@ -17,6 +17,10 @@ export interface ProfileData {
   councilNumber: string | null;
   officeAddress: string | null;
   clinicLogoUrl: string | null;
+  /** Baixar PDF automaticamente ao gerar evolução (default: true). */
+  autoDownloadNewEvolution: boolean;
+  /** Enviar PDF por e-mail ao gerar evolução (default: true). */
+  emailNewEvolution: boolean;
 }
 
 export interface GetProfileResult {
@@ -87,7 +91,36 @@ export async function getMyProfile(): Promise<GetProfileResult> {
       return { success: false, error: "Usuário não encontrado" };
     }
 
-    return { success: true, profile: user };
+    // Preferências de entrega: select separado para não derrubar o perfil se o client estiver desatualizado.
+    let autoDownloadNewEvolution = true;
+    let emailNewEvolution = true;
+    try {
+      const prefs = await prisma.user.findUnique({
+        where: { email: authUser.email },
+        select: {
+          autoDownloadNewEvolution: true,
+          emailNewEvolution: true,
+        },
+      });
+      if (prefs) {
+        autoDownloadNewEvolution = prefs.autoDownloadNewEvolution;
+        emailNewEvolution = prefs.emailNewEvolution;
+      }
+    } catch (prefsError) {
+      console.warn(
+        "[getMyProfile] Preferências de entrega indisponíveis; usando defaults.",
+        prefsError instanceof Error ? prefsError.message : prefsError,
+      );
+    }
+
+    return {
+      success: true,
+      profile: {
+        ...user,
+        autoDownloadNewEvolution,
+        emailNewEvolution,
+      },
+    };
   } catch (error) {
     console.error("Erro ao obter perfil:", error);
     return { success: false, error: "Erro ao carregar perfil" };
@@ -128,6 +161,49 @@ export async function updateMyProfile(data: {
   } catch (error) {
     console.error("Erro ao atualizar perfil:", error);
     return { success: false, error: "Erro ao atualizar perfil" };
+  }
+}
+
+const evolutionDeliveryPrefsSchema = z.object({
+  autoDownloadNewEvolution: z.boolean(),
+  emailNewEvolution: z.boolean(),
+});
+
+/** Preferências de entrega do PDF (download no dispositivo / e-mail). Independentes entre si. */
+export async function updateEvolutionDeliveryPreferences(data: {
+  autoDownloadNewEvolution: boolean;
+  emailNewEvolution: boolean;
+}): Promise<UpdateProfileResult> {
+  try {
+    const parsed = evolutionDeliveryPrefsSchema.safeParse(data);
+    if (!parsed.success) {
+      return { success: false, error: "Dados inválidos" };
+    }
+
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !authUser?.email) {
+      return { success: false, error: "Usuário não autenticado" };
+    }
+
+    await prisma.user.update({
+      where: { email: authUser.email },
+      data: {
+        autoDownloadNewEvolution: parsed.data.autoDownloadNewEvolution,
+        emailNewEvolution: parsed.data.emailNewEvolution,
+      },
+    });
+
+    revalidatePath("/dashboard/profile");
+    revalidatePath("/dashboard/new-evolution");
+    return { success: true };
+  } catch (error) {
+    console.error("Erro ao atualizar preferências de entrega:", error);
+    return { success: false, error: "Erro ao salvar preferências" };
   }
 }
 
