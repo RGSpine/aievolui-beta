@@ -267,23 +267,23 @@ export default function FinancesPage() {
       const canOpenRequestedTab =
         validRequestedTab &&
         (r.data.role === "ADMIN" || MEMBER_FINANCE_TABS.includes(validRequestedTab));
+      // Cobrança de pendência: sempre Analisar (formulário inline) — não Registrar.
+      const collectOnAnalyze =
+        deep.action === "collect" && Boolean(deep.purchaseId) && r.data.role === "ADMIN";
       setActiveTab(
-        canOpenRequestedTab
-          ? validRequestedTab
-          : r.data.role === "MEMBER"
-            ? "registrar"
-            : deep.action === "pending"
-              ? "analisar"
-              : "analisar",
+        collectOnAnalyze
+          ? "analisar"
+          : canOpenRequestedTab
+            ? validRequestedTab
+            : r.data.role === "MEMBER"
+              ? "registrar"
+              : deep.action === "pending"
+                ? "analisar"
+                : "analisar",
       );
       if (deep.patientId) {
         setPurchasePatientId(deep.patientId);
         setTxPatientId(deep.patientId);
-      }
-      if (deep.action === "collect" && deep.purchaseId) {
-        toast.info("Abra a ficha do paciente ou use «Registrar pagamento» na venda pendente.", {
-          duration: 8000,
-        });
       }
     });
   }, [planAllowed]);
@@ -759,7 +759,20 @@ export default function FinancesPage() {
             initialAnchorIso={deepLink.anchorIso}
             initialFrom={deepLink.from}
             initialTo={deepLink.to}
-            highlightPending={deepLink.action === "pending"}
+            highlightPending={
+              deepLink.action === "pending" || deepLink.action === "collect"
+            }
+            collectPurchaseId={
+              deepLink.action === "collect" ? deepLink.purchaseId : null
+            }
+            collectPatientId={
+              deepLink.action === "collect" ? deepLink.patientId : null
+            }
+            onCollectHandled={() =>
+              setDeepLink((prev) =>
+                prev.action === "collect" ? { ...prev, action: null, purchaseId: null } : prev,
+              )
+            }
           />
         )}
 

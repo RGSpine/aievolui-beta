@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { ChevronLeft, ChevronRight, Loader2, TrendingDown, TrendingUp, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
+  createFinancialTransaction,
   getFinancePeriodReport,
   listFinancialTransactions,
   listPendingPaymentPurchases,
@@ -21,7 +21,12 @@ import {
 import type { FinancePeriodReport as ReportData } from "@/app/actions/clinic-finances";
 import { FINANCE_PERIOD_PRESETS, type FinancePeriodPreset } from "@/lib/finance/period";
 import type { FinancialTransactionKind, FinancialTransactionMethod } from "@prisma/client";
-import { formatBrlFromCents, METHOD_PT } from "./finance-format";
+import {
+  formatBrlFromCents,
+  METHOD_PT,
+  rawMoneyToCents,
+  todayInput,
+} from "./finance-format";
 import { financeOutlineBtnClass } from "./finance-outline-btn";
 import { inclusiveEndFromExclusiveUtc, toDateInputLocal } from "./finance-period-bounds";
 import { FinanceSpaceSwitcher, type SpaceViewValue } from "./FinanceSpaceSwitcher";
@@ -94,6 +99,11 @@ export function FinanceAnalyzePanel({
   initialFrom,
   initialTo,
   highlightPending = false,
+  /** Deep-link `action=collect&purchaseId=` — abre o formulário de recebimento. */
+  collectPurchaseId = null,
+  /** Paciente do deep-link (estreita a lista de pendências ao cobrar). */
+  collectPatientId = null,
+  onCollectHandled,
 }: {
   reloadKey?: number;
   onPeriodBoundsChange?: (start: Date, endInclusive: Date) => void;
@@ -102,6 +112,9 @@ export function FinanceAnalyzePanel({
   initialFrom?: string | null;
   initialTo?: string | null;
   highlightPending?: boolean;
+  collectPurchaseId?: string | null;
+  collectPatientId?: string | null;
+  onCollectHandled?: () => void;
 }) {
   const [spaceView, setSpaceView] = useState<SpaceViewValue>("all");
   const [viewMode, setViewMode] = useState<"preset" | "custom">(
@@ -126,6 +139,13 @@ export function FinanceAnalyzePanel({
   const [pendingRows, setPendingRows] = useState<PendingRow[]>([]);
   const [periodLabel, setPeriodLabel] = useState("—");
   const [voidingId, setVoidingId] = useState<string | null>(null);
+  const [collectingPurchaseId, setCollectingPurchaseId] = useState<string | null>(null);
+  const [collectMethod, setCollectMethod] = useState<FinancialTransactionMethod>("PIX");
+  const [collectDate, setCollectDate] = useState(todayInput);
+  const [collectPriceRaw, setCollectPriceRaw] = useState("");
+  const [collectBusy, setCollectBusy] = useState(false);
+  /** True após a 1ª tentativa de carregar pendências (evita deep-link preso em lista vazia inicial). */
+  const [pendingHydrated, setPendingHydrated] = useState(false);
 
   const notifyBounds = useCallback(
     (start: Date, endInclusive: Date) => {
@@ -133,6 +153,20 @@ export function FinanceAnalyzePanel({
     },
     [onPeriodBoundsChange],
   );
+
+  const fetchPendingRows = useCallback(async (spaceParam: string | undefined) => {
+    const pending = await listPendingPaymentPurchases({
+      limit: 12,
+      ...(spaceParam ? { serviceSpaceId: spaceParam } : {}),
+    });
+    if (pending.success && pending.data) {
+      setPendingRows(pending.data);
+    } else if (!pending.success) {
+      setPendingRows([]);
+    }
+    setPendingHydrated(true);
+    return pending;
+  }, []);
 
   const loadPreset = useCallback(async () => {
     setLoading(true);
@@ -146,6 +180,7 @@ export function FinanceAnalyzePanel({
       });
       if (!res.success || !res.data) {
         toast.error(res.success ? "Relatório indisponível." : res.error);
+        setPendingHydrated(true);
         return;
       }
       setReport(res.data);
@@ -156,27 +191,21 @@ export function FinanceAnalyzePanel({
       const endInclusive = inclusiveEndFromExclusiveUtc(res.data.endIso);
       notifyBounds(start, endInclusive);
 
-      const [list, pending] = await Promise.all([
+      const [list] = await Promise.all([
         listFinancialTransactions({
           start,
           end: endInclusive,
           ...(spaceParam ? { serviceSpaceId: spaceParam } : {}),
         }),
-        listPendingPaymentPurchases({
-          limit: 12,
-          ...(spaceParam ? { serviceSpaceId: spaceParam } : {}),
-        }),
+        fetchPendingRows(spaceParam),
       ]);
       if (list.success && list.data) {
         setTxRows(list.data);
       }
-      if (pending.success && pending.data) {
-        setPendingRows(pending.data);
-      }
     } finally {
       setLoading(false);
     }
-  }, [anchorIso, notifyBounds, offset, preset, spaceView]);
+  }, [anchorIso, fetchPendingRows, notifyBounds, offset, preset, spaceView]);
 
   const loadCustom = useCallback(async () => {
     const start = new Date(customStartStr + "T00:00:00");
@@ -190,17 +219,14 @@ export function FinanceAnalyzePanel({
       const spaceParam = spaceView === "all" ? undefined : spaceView;
       const spaceFilter = spaceParam ? { serviceSpaceId: spaceParam } : {};
       setReport(null);
-      const [sum, list, pending] = await Promise.all([
+      const [sum, list] = await Promise.all([
         summarizeFinancialPeriod({ start, end, ...spaceFilter }),
         listFinancialTransactions({
           start,
           end,
           ...spaceFilter,
         }),
-        listPendingPaymentPurchases({
-          limit: 12,
-          ...spaceFilter,
-        }),
+        fetchPendingRows(spaceParam),
       ]);
       if (!sum.success || !sum.data) {
         toast.error(sum.success ? "Resumo indisponível." : sum.error);
@@ -213,16 +239,113 @@ export function FinanceAnalyzePanel({
       } else {
         setTxRows(list.data);
       }
-      if (pending.success && pending.data) {
-        setPendingRows(pending.data);
-      }
       const label = `${start.toLocaleDateString("pt-BR")} – ${end.toLocaleDateString("pt-BR")}`;
       setPeriodLabel(label);
       notifyBounds(start, end);
     } finally {
       setLoading(false);
     }
-  }, [customEndStr, customStartStr, notifyBounds, spaceView]);
+  }, [customEndStr, customStartStr, fetchPendingRows, notifyBounds, spaceView]);
+
+  const reloadPendingOnly = useCallback(async () => {
+    const spaceParam = spaceView === "all" ? undefined : spaceView;
+    await fetchPendingRows(spaceParam);
+  }, [fetchPendingRows, spaceView]);
+
+  function openCollectPayment(row: PendingRow) {
+    setCollectingPurchaseId(row.purchaseId);
+    setCollectMethod("PIX");
+    setCollectDate(todayInput());
+    setCollectPriceRaw(
+      row.agreedPriceCents > 0
+        ? (row.agreedPriceCents / 100).toFixed(2).replace(".", ",")
+        : "",
+    );
+  }
+
+  async function submitCollectPayment(row: PendingRow) {
+    const cents = rawMoneyToCents(collectPriceRaw);
+    if (cents == null || cents <= 0) {
+      toast.error("Informe um valor válido para o recebimento.");
+      return;
+    }
+    setCollectBusy(true);
+    try {
+      const result = await createFinancialTransaction({
+        kind: "INCOME",
+        amountCents: cents,
+        occurredAt: new Date(`${collectDate}T12:00:00`),
+        method: collectMethod,
+        patientId: row.patientId,
+        purchaseId: row.purchaseId,
+        description: `Recebimento — ${row.serviceName}`,
+        source: "MANUAL",
+      });
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Entrada registrada e vinculada à compra.");
+      setCollectingPurchaseId(null);
+      await reloadPendingOnly();
+      // Relatório em background — não prende o botão nos 10–25s do período.
+      if (viewMode === "preset") void loadPreset();
+      else void loadCustom();
+    } finally {
+      setCollectBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!collectPurchaseId) return;
+    if (!pendingHydrated) return;
+
+    let cancelled = false;
+
+    async function resolveCollectTarget() {
+      let row = pendingRows.find((p) => p.purchaseId === collectPurchaseId);
+      // Fora do top 12 global: busca ampliada pelo paciente do deep-link.
+      if (!row && collectPatientId) {
+        const widened = await listPendingPaymentPurchases({
+          patientId: collectPatientId,
+          limit: 100,
+        });
+        if (cancelled) return;
+        if (widened.success && widened.data) {
+          row = widened.data.find((p) => p.purchaseId === collectPurchaseId);
+          if (row) {
+            setPendingRows((prev) => {
+              if (prev.some((p) => p.purchaseId === row!.purchaseId)) return prev;
+              return [row!, ...prev];
+            });
+          }
+        }
+      }
+      if (cancelled) return;
+      if (!row) {
+        toast.info(
+          "Esta compra não está entre as pendências (já paga ou inválida).",
+          { duration: 7000 },
+        );
+        onCollectHandled?.();
+        return;
+      }
+      if (collectingPurchaseId === collectPurchaseId) {
+        onCollectHandled?.();
+        return;
+      }
+      openCollectPayment(row);
+      toast.info("Confirme o valor e a forma de pagamento abaixo.", { duration: 6000 });
+      onCollectHandled?.();
+    }
+
+    void resolveCollectTarget();
+    return () => {
+      cancelled = true;
+    };
+    // Deep-link one-shot após hidratar pendências.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collectPurchaseId, collectPatientId, pendingHydrated, pendingRows]);
 
   useEffect(() => {
     if (viewMode === "preset") {
@@ -299,7 +422,8 @@ export function FinanceAnalyzePanel({
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Pagamentos pendentes</CardTitle>
             <CardDescription>
-              Vendas sem entrada no caixa. Cobrar reabre o fluxo na ficha / registrar.
+              Vendas sem entrada no caixa. Registre o recebimento aqui — sem sair desta
+              aba (evita recarregar o relatório inteiro).
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -310,17 +434,114 @@ export function FinanceAnalyzePanel({
                 {pendingRows.map((p) => (
                   <li
                     key={p.purchaseId}
-                    className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2"
+                    className={cn(
+                      "rounded-lg border border-border bg-card px-3 py-2",
+                      collectingPurchaseId === p.purchaseId &&
+                        "ring-2 ring-primary/40 border-primary/40",
+                    )}
                   >
-                    <span className="font-medium">{p.patientName}</span>
-                    <span className="text-muted-foreground">{p.serviceName}</span>
-                    <span className="font-medium">{formatBrlFromCents(p.agreedPriceCents)}</span>
-                    <Link
-                      href={p.collectHref}
-                      className="ml-auto text-xs font-medium text-primary underline-offset-2 hover:underline"
-                    >
-                      Registrar pagamento
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{p.patientName}</span>
+                      <span className="text-muted-foreground">{p.serviceName}</span>
+                      <span className="font-medium">{formatBrlFromCents(p.agreedPriceCents)}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(p.purchasedAt).toLocaleDateString("pt-BR")}
+                      </span>
+                      {collectingPurchaseId !== p.purchaseId ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          className="ml-auto h-7"
+                          disabled={collectBusy}
+                          onClick={() => openCollectPayment(p)}
+                        >
+                          Registrar pagamento
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="ml-auto h-7"
+                          disabled={collectBusy}
+                          onClick={() => setCollectingPurchaseId(null)}
+                        >
+                          Cancelar
+                        </Button>
+                      )}
+                    </div>
+                    {collectingPurchaseId === p.purchaseId && (
+                      <div className="mt-3 space-y-3 rounded-md border border-dashed border-border bg-muted/40 p-3">
+                        <p className="text-xs text-muted-foreground">
+                          Registra uma entrada no caixa ligada a esta compra — não cria
+                          nova venda nem altera sessões.
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <div>
+                            <Label htmlFor={`analyze-collect-price-${p.purchaseId}`}>
+                              Valor (R$)
+                            </Label>
+                            <Input
+                              id={`analyze-collect-price-${p.purchaseId}`}
+                              inputMode="decimal"
+                              value={collectPriceRaw}
+                              onChange={(e) => setCollectPriceRaw(e.target.value)}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor={`analyze-collect-method-${p.purchaseId}`}>
+                              Forma
+                            </Label>
+                            <select
+                              id={`analyze-collect-method-${p.purchaseId}`}
+                              className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:bg-card"
+                              value={collectMethod}
+                              onChange={(e) =>
+                                setCollectMethod(e.target.value as FinancialTransactionMethod)
+                              }
+                            >
+                              {(
+                                Object.entries(METHOD_PT) as Array<
+                                  [FinancialTransactionMethod, string]
+                                >
+                              ).map(([k, v]) => (
+                                <option key={k} value={k}>
+                                  {v}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <Label htmlFor={`analyze-collect-date-${p.purchaseId}`}>
+                              Data
+                            </Label>
+                            <Input
+                              id={`analyze-collect-date-${p.purchaseId}`}
+                              type="date"
+                              max={todayInput()}
+                              value={collectDate}
+                              onChange={(e) => setCollectDate(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={collectBusy}
+                          onClick={() => void submitCollectPayment(p)}
+                        >
+                          {collectBusy ? (
+                            <>
+                              <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                              Registrando…
+                            </>
+                          ) : (
+                            "Confirmar recebimento"
+                          )}
+                        </Button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

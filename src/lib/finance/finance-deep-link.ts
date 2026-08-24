@@ -11,7 +11,7 @@ export type FinanceDeepLinkParams = {
   tab?: "catalogo" | "registrar" | "analisar" | "configurar" | "fiscal";
   patientId?: string;
   purchaseId?: string;
-  /** collect = abrir cobrança; pending = filtrar pendências no extrato */
+  /** collect = abrir cobrança na aba Analisar; pending = destacar pendências */
   action?: "collect" | "pending";
   /** yyyy-MM-dd (início inclusivo, fuso local) */
   from?: string;

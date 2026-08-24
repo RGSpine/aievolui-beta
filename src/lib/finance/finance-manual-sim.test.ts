@@ -246,15 +246,16 @@ describe("Simulação manual produto/caixa (offline)", () => {
     assert.equal(parsedWeek.preset, "WEEK");
     assert.equal(parsedWeek.anchorIso, "2026-07-27");
 
-    // Deep-link cobrança pendente
+    // Deep-link cobrança pendente (Analisar + formulário inline)
     const collectLink = buildFinanceDeepLink({
-      tab: "registrar",
+      tab: "analisar",
       patientId: "pat_2",
       purchaseId: "pur_2",
       action: "collect",
     });
     assert.ok(collectLink.includes("action=collect"));
     assert.ok(collectLink.includes("purchaseId=pur_2"));
+    assert.ok(collectLink.includes("tab=analisar"));
 
     // Editar descrição
     const edited = updateMeta(txs[0]!, "ADMIN", {

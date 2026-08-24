@@ -1985,7 +1985,7 @@ export async function listPendingPaymentPurchases(
       agreedPriceCents: p.agreedPriceCents,
       purchasedAt: p.purchasedAt,
       collectHref: buildFinanceDeepLink({
-        tab: "registrar",
+        tab: "analisar",
         patientId: p.patientId,
         purchaseId: p.id,
         action: "collect",

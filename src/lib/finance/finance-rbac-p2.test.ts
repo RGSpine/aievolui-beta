@@ -206,15 +206,15 @@ describe("finance deep-link", () => {
     assert.ok(href.includes("anchor=2026-07-27"));
   });
 
-  it("parse round-trip", () => {
+  it("parse round-trip collect → analisar", () => {
     const href = buildFinanceDeepLink({
-      tab: "registrar",
+      tab: "analisar",
       patientId: "pat_1",
       purchaseId: "pur_1",
       action: "collect",
     });
     const parsed = parseFinanceDeepLink(href.split("?")[1]!);
-    assert.equal(parsed.tab, "registrar");
+    assert.equal(parsed.tab, "analisar");
     assert.equal(parsed.patientId, "pat_1");
     assert.equal(parsed.purchaseId, "pur_1");
     assert.equal(parsed.action, "collect");
