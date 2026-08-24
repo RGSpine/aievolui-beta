@@ -32,7 +32,7 @@ Abra no browser (ou `curl -I`) **depois do deploy**:
 - [ ] `https://www.aievolui.com.br/`
 - [ ] `https://www.aievolui.com.br/sitemap.xml`
 - [ ] `https://www.aievolui.com.br/robots.txt`
-- [ ] `https://www.aievolui.com.br/llms.txt`
+- [ ] `https://www.aievolui.com.br/llms.txt` (H1 + blockquote + Key claims + links markdown anotados)
 - [ ] `https://www.aievolui.com.br/og-image.png`
 - [ ] `https://www.aievolui.com.br/planos`
 - [ ] `https://www.aievolui.com.br/register`

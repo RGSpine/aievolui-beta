@@ -1,11 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Bell, CalendarDays, ListChecks, Loader2, Settings } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Bell, CalendarDays, CheckCheck, ListChecks, Loader2, Settings } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { getDashboardNotifications } from "@/app/actions/dashboard-notifications";
+import {
+  getDashboardNotifications,
+  markDashboardNotificationsAsRead,
+} from "@/app/actions/dashboard-notifications";
 import type { DashboardNotificationItem } from "@/lib/dashboard-notifications";
 
 function kindIcon(kind: DashboardNotificationItem["kind"]) {
@@ -24,8 +27,10 @@ function kindIcon(kind: DashboardNotificationItem["kind"]) {
  */
 export function DashboardNotificationsBell() {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [markingRead, setMarkingRead] = useState(false);
   const [items, setItems] = useState<DashboardNotificationItem[]>([]);
   const [count, setCount] = useState(0);
 
@@ -54,10 +59,49 @@ export function DashboardNotificationsBell() {
     void load();
   }, [open, load]);
 
+  const handleMarkAllRead = async () => {
+    if (markingRead || items.length === 0) return;
+    setMarkingRead(true);
+    try {
+      const ids = items.map((i) => i.id);
+      const res = await markDashboardNotificationsAsRead({ ids });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      setItems([]);
+      setCount(0);
+      toast.success(
+        res.cleared > 0
+          ? "Todas as notificações foram marcadas como lidas."
+          : "Nada novo para marcar como lido.",
+      );
+      setOpen(false);
+    } finally {
+      setMarkingRead(false);
+    }
+  };
+
+  const handleItemClick = async (item: DashboardNotificationItem) => {
+    setOpen(false);
+    // Marca só este item como lido (não bloqueia a navegação).
+    void markDashboardNotificationsAsRead({ ids: [item.id] }).then((res) => {
+      if (!res.success) return;
+      setItems((prev) => {
+        const next = prev.filter((i) => i.id !== item.id);
+        return next;
+      });
+      setCount((c) =>
+        item.kind === "system" ? c : Math.max(0, c - 1),
+      );
+    });
+    router.push(item.href);
+  };
+
   const badge = count > 9 ? "9+" : count > 0 ? String(count) : null;
 
   return (
-    <div className="relative">
+    <div className={cn("relative", open && "z-[130]")}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -104,15 +148,25 @@ export function DashboardNotificationsBell() {
               "border border-border bg-popover shadow-[var(--shadow-elevation-3)]",
             )}
           >
-            <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
               <p className="text-sm font-semibold text-foreground">Notificações</p>
-              <Link
-                href="/dashboard/profile#notificacoes-push"
-                onClick={() => setOpen(false)}
-                className="text-xs font-medium text-primary hover:underline"
+              <button
+                type="button"
+                disabled={markingRead || items.length === 0}
+                onClick={() => void handleMarkAllRead()}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
+                  "text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                )}
               >
-                Push
-              </Link>
+                {markingRead ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <CheckCheck className="h-3.5 w-3.5" aria-hidden />
+                )}
+                Marcar como lido
+              </button>
             </div>
 
             <div className="max-h-[min(24rem,70vh)] overflow-y-auto">
@@ -131,11 +185,11 @@ export function DashboardNotificationsBell() {
                     const Icon = kindIcon(item.kind);
                     return (
                       <li key={item.id}>
-                        <Link
-                          href={item.href}
-                          onClick={() => setOpen(false)}
+                        <button
+                          type="button"
+                          onClick={() => void handleItemClick(item)}
                           className={cn(
-                            "flex min-h-[2.75rem] gap-2.5 rounded-lg px-2.5 py-2.5 transition-colors",
+                            "flex w-full min-h-[2.75rem] gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition-colors",
                             "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           )}
                         >
@@ -161,7 +215,7 @@ export function DashboardNotificationsBell() {
                               {item.body}
                             </span>
                           </span>
-                        </Link>
+                        </button>
                       </li>
                     );
                   })}

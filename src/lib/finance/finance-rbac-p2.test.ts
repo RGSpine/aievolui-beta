@@ -108,6 +108,34 @@ describe("P2 gate — createPurchaseSchema", () => {
     assert.equal(r.success, true);
   });
 
+  it("aceita preConsumedSessions sem evolutionId (baixa histórica do áudio)", () => {
+    const r = createPurchaseSchema.safeParse({
+      ...base,
+      type: "PACKAGE",
+      sessionCountTotal: 4,
+      preConsumedSessions: [
+        { consumedAt: new Date("2026-07-21T12:00:00") },
+        { consumedAt: new Date("2026-08-08T12:00:00") },
+        { consumedAt: new Date("2026-08-16T12:00:00") },
+      ],
+    });
+    assert.equal(r.success, true);
+  });
+
+  it("rejeita preConsumedSessions além do total do pacote", () => {
+    const r = createPurchaseSchema.safeParse({
+      ...base,
+      type: "PACKAGE",
+      sessionCountTotal: 2,
+      preConsumedSessions: [
+        { consumedAt: new Date("2026-07-21T12:00:00") },
+        { consumedAt: new Date("2026-08-08T12:00:00") },
+        { consumedAt: new Date("2026-08-16T12:00:00") },
+      ],
+    });
+    assert.equal(r.success, false);
+  });
+
   it("rejeita consumeFirstSessionAt no futuro distante", () => {
     const future = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
     const r = createPurchaseSchema.safeParse({

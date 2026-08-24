@@ -48,9 +48,9 @@ Migração: `20260618180000_patient_agenda_color`.
 
 ### Server
 
-- `getLastEvolutionCopyDraft(patientId)` — última `Evolution` por `date desc`, sanitiza `content`.
+- `getLastEvolutionCopyDraft(patientId)` — última `Evolution` por `date desc`; monta draft completo (texto, formulário, exames, artefactos).
 - `getPatientNewEvolutionPrefill(patientId)` — nome, idade, diagnóstico (substitui `?patient=nome` frágil).
-- **Não** copia `professionalActions`, `patientHandout` (regenerados na nova evolução).
+- Copia `professionalActions`, `patientHandout`, `medicationsAndSupplements`, `clinicalMeta` + campos de formulário (`formQueixa`/`formConduta`/`formDiagnostico`).
 
 ### UI
 

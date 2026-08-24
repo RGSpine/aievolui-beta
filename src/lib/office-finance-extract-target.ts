@@ -58,8 +58,18 @@ Formato de cada elemento em services:
 `.trim();
     case "purchase":
       return `
-FOCO DESTE PEDIDO: venda ao paciente (consulta única ou pacote).
-- recordType DEVE ser "patient_sale" quando houver evidência de venda a paciente.
+FOCO DESTE PEDIDO: venda ao paciente OU atualização de sessões de plano já existente.
+- recordType DEVE ser "patient_sale" quando houver evidência de venda a paciente OU de baixa de sessões.
+- saleActionGuess:
+  • "new_sale" se o áudio criar/contratar/pagar um plano ou serviço novo (pode incluir sessões já feitas).
+  • "mark_sessions_done" se só for marcar/atualizar sessões de um plano que já existe (ex.: "marcar como
+    realizadas 08 de julho, 16 de julho"; "paciente realizou as sessões do plano nos dias 07, 09, 14… de julho").
+- Se o áudio/texto disser que o paciente JÁ REALIZOU / JÁ FEZ sessões (ou sinónimos: "foram feitas",
+  "sessões realizadas", "atendimentos concluídos", "já consumiu N", "marcar como realizadas"), preencha
+  performedSessionDatesGuess com cada data mencionada e performedSessionsCountGuess com a quantidade.
+  Aceite listas de dias + mês ("07, 09, 14 e 30 de julho"), "08 de julho", "21/07", etc.
+  Sessões ainda por fazer NÃO entram nessa lista — só as já executadas.
+- occurredDateGuess = data da CONTRATAÇÃO/pagamento do plano (não confundir com datas das sessões).
 `.trim();
     case "standalone":
       return `

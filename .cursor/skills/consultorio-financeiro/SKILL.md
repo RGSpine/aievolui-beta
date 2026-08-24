@@ -123,7 +123,7 @@ Além do **Agente Financeiro** (caixa única), cada secção de `/dashboard/fina
 | Card global | `auto` | roteia pelo `recordType` detectado |
 | Serviços e preços | `catalog` | nome, descrição, valor padrão (`suggestedCatalog`) |
 | Gastos fixos | `recurring` | nome, valor, categoria, frequência, dia, forma (`suggestedRecurring`) |
-| Venda ao paciente | `purchase` | paciente, serviço, valor, pagamento |
+| Venda ao paciente | `purchase` | paciente, serviço, valor, pagamento, **sessões já realizadas** (`performedSessionDatesGuess` → `suggestedPerformedSessionYyyyMmDd`) |
 | Lançamento avulso | `standalone` | tipo, valor, data, forma, descrição |
 
 **Catálogo + PDF:** envie PDF de tabela de preços no target `catalog`. O prompt pede array `services` com **todos** os planos/serviços visíveis. Regras de separação:
@@ -139,6 +139,32 @@ Além do **Agente Financeiro** (caixa única), cada secção de `/dashboard/fina
 ✅ Certo: nome `"Plano de 12 Atendimentos"`, price `1440`, description `"R$ 120,00 por sessão. Crédito: até 3x de R$ 552,00."`
 
 Revise sempre antes de «Adicionar ao catálogo».
+
+### Pacote com sessões já realizadas (áudio na ficha do paciente)
+
+Quando o profissional diz que o paciente **já fez** N sessões em datas concretas:
+
+1. A extração preenche `performedSessionDatesGuess` (sinónimos: “já realizou”, “foram feitas”, “sessões realizadas”…).
+2. O envelope devolve `suggestedPerformedSessionYyyyMmDd` (yyyy-mm-dd; `dd/mm` sem ano → ano atual ou anterior se a data cair no futuro).
+3. `PatientServicesPanel` mostra as datas no rascunho e, ao confirmar, envia `preConsumedSessions` a `createPatientPurchase`.
+4. As primeiras N sessões nascem `CONSUMED` nas datas informadas; o resto fica `PENDING`.
+
+`occurredDateGuess` = data da **contratação/pagamento**, não das sessões.
+
+### Atualizar sessões de plano já existente (áudio)
+
+Além de **criar** planos com sessões pré-consumidas, o áudio pode só **atualizar** sessões PENDING:
+
+1. Extração preenche `saleActionGuess: "mark_sessions_done"` + `performedSessionDatesGuess`.
+2. Parser PT (`src/lib/finance/portuguese-session-dates.ts`) reconhece formas como:
+   - "marcar como realizadas 08 de julho, 16 de julho"
+   - "realizou as sessões do plano nos dias 07, 09, 14, 16, 21, 23, 28 e 30 de julho"
+   - "21/07, 08/08" / dias nus + mês na narrativa
+3. Envelope: `suggestedSaleAction === "mark_sessions_done"` + `suggestedPerformedSessionYyyyMmDd`.
+4. `PatientServicesPanel` mostra rascunho de atualização (escolhe o plano com pendências) e, ao confirmar, chama `consumePatientPurchaseSessionsByDates`.
+
+Heurística: sem valor/pacote novo + datas de realização → `mark_sessions_done`; com pacote/valor/contratação → `new_sale` (pode ainda usar `preConsumedSessions`).
+
 
 `intent` ∈ `register_income | register_patient_sale | register_expense | define_fixed_expense | report | unclear`.
 
@@ -187,6 +213,7 @@ Caixa:
 | Barra áudio/PDF por formulário | `src/components/dashboard/finances/FinanceFormIntakeToolbar.tsx` |
 | Targets de extração | `src/lib/office-finance-extract-target.ts` |
 | Extração IA (envelope) | `src/lib/office-finance-ai-extract.ts` |
+| Datas PT (listas/mês) | `src/lib/finance/portuguese-session-dates.ts` |
 | Rota extract | `src/app/api/office-finance/extract/route.ts` |
 | Worker extract assíncrono | `src/lib/office-finance-job-worker.ts` |
 | Relatório por período (UI) | `src/components/dashboard/finances/FinancePeriodReport.tsx` |

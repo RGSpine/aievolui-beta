@@ -23,6 +23,19 @@ export const createPurchaseSchema = z
      * baixa a 1ª sessão pendente na data do atendimento.
      */
     consumeFirstSessionAt: z.coerce.date().optional(),
+    /**
+     * Sessões históricas já realizadas (áudio/ficha Serviços-Fiscal).
+     * Consome as primeiras N sessões PENDING na ordem dada, com `consumedAt` em cada uma.
+     * Não exige evolutionId/originAppointmentId (baixa MANUAL).
+     */
+    preConsumedSessions: z
+      .array(
+        z.object({
+          consumedAt: z.coerce.date(),
+        }),
+      )
+      .max(200)
+      .optional(),
     /** Liga o consumo à evolução (idempotente via SessionConsumptionEvent.evolutionId). */
     evolutionId: z.string().trim().min(1).optional(),
     serviceSpaceId: z.string().trim().min(1).nullable().optional(),
@@ -68,6 +81,35 @@ export const createPurchaseSchema = z
           "Para baixar a 1ª sessão, informe a evolução (evolutionId) ou a marcação de origem.",
         path: ["consumeFirstSessionAt"],
       });
+    }
+    if (data.preConsumedSessions && data.preConsumedSessions.length > 0) {
+      const total =
+        data.type === "SINGLE" ? 1 : (data.sessionCountTotal ?? 0);
+      if (data.preConsumedSessions.length > total) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Há mais sessões realizadas do que o total do pacote.",
+          path: ["preConsumedSessions"],
+        });
+      }
+      const futureLimit = Date.now() + 24 * 60 * 60 * 1000;
+      for (let i = 0; i < data.preConsumedSessions.length; i++) {
+        const at = data.preConsumedSessions[i]?.consumedAt;
+        if (at && at.getTime() > futureLimit) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "A data de uma sessão realizada não pode estar no futuro.",
+            path: ["preConsumedSessions", i, "consumedAt"],
+          });
+        }
+      }
+      if (data.consumeFirstSessionAt) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Use preConsumedSessions ou consumeFirstSessionAt, não ambos.",
+          path: ["preConsumedSessions"],
+        });
+      }
     }
   });
 

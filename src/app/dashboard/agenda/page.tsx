@@ -1,8 +1,9 @@
 "use client";
 
 import "temporal-polyfill/global";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { DateTime } from "luxon";
+import { useSearchParams } from "next/navigation";
 // `.../global` instala o Temporal em runtime mas não declara o namespace de tipo,
 // por isso importamos o tipo explicitamente aqui.
 import type { Temporal } from "temporal-polyfill";
@@ -99,6 +100,21 @@ function rangeEndToDate(range: ScheduleXDateRange): Date {
 }
 
 export default function AgendaPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[40vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      }
+    >
+      <AgendaPageContent />
+    </Suspense>
+  );
+}
+
+function AgendaPageContent() {
+  const searchParams = useSearchParams();
   const { setPinned } = useDashboardSidebar();
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -122,6 +138,7 @@ export default function AgendaPage() {
   const [dateExpression, setDateExpression] = useState("");
   const [editingAppointment, setEditingAppointment] = useState<WeekAppointment | null>(null);
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
+  const deepLinkAppointmentHandled = useRef<string | null>(null);
 
   const [canUseAgendaIntake, setCanUseAgendaIntake] = useState<boolean | null>(null);
   const [canUseAgendaReports, setCanUseAgendaReports] = useState<boolean | null>(null);
@@ -134,6 +151,28 @@ export default function AgendaPage() {
   useEffect(() => {
     setPinned(true);
   }, [setPinned]);
+
+  // Deep link do sino: /dashboard/agenda?date=YYYY-MM-DD&appointment=id
+  useEffect(() => {
+    const dateRaw = searchParams.get("date")?.trim();
+    if (!dateRaw) return;
+    const dt = DateTime.fromISO(dateRaw, { zone: TZ });
+    if (!dt.isValid) return;
+    const monday = startOfWeekMonday(dt);
+    setWeekStart((prev) => (prev.hasSame(monday, "day") ? prev : monday));
+    setRangeEnd(monday.plus({ days: 7 }).toUTC().toJSDate());
+    setDateValue(toDateInputValue(dt));
+  }, [searchParams]);
+
+  useEffect(() => {
+    const appointmentId = searchParams.get("appointment")?.trim();
+    if (!appointmentId || loading) return;
+    if (deepLinkAppointmentHandled.current === appointmentId) return;
+    const item = appointments.find((a) => a.id === appointmentId);
+    if (!item) return;
+    deepLinkAppointmentHandled.current = appointmentId;
+    setEditingAppointment(item);
+  }, [searchParams, appointments, loading]);
 
   useEffect(() => {
     void getMyPlanLimits().then((r) => {

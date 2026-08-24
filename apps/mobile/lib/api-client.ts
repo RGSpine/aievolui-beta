@@ -445,6 +445,10 @@ export type EvolutionCopyDraft = {
   dateLabel: string;
   preview: string;
   content: string;
+  examsAnalysis?: string;
+  queixa?: string;
+  diagnostico?: string;
+  conduta?: string;
   professionalActions?: { v: 1; items: unknown[] };
   patientHandout?: { v: 1; bullets: string[]; summary?: string };
   medicationsAndSupplements?: { v: 1; items: unknown[]; summary?: string };

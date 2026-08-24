@@ -18,7 +18,12 @@ import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { normalizeCatalogServiceFields } from "@/lib/finance/catalog-service-name";
 import { splitCentsAcrossParts } from "@/lib/finance/split-cents";
-import { consumeSessionManually, reorderPurchaseSessionsChronologically } from "@/lib/finance/reconcile-session";
+import {
+  consumePendingSessionsWithDatesInTx,
+  consumePurchaseSessionsByDates,
+  consumeSessionManually,
+  reorderPurchaseSessionsChronologically,
+} from "@/lib/finance/reconcile-session";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
 import {
   getFinanceAccessRole,
@@ -444,6 +449,29 @@ async function consumeFirstPurchaseSessionInTx(
 }
 
 /**
+ * Baixa histórica (áudio Serviços/Fiscal): marca as primeiras N sessões PENDING
+ * como CONSUMED nas datas informadas (ordem cronológica do array).
+ */
+async function consumePreConsumedSessionsInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    purchaseId: string;
+    professionalUserId: string;
+    patientId: string;
+    sessions: Array<{ consumedAt: Date }>;
+  },
+): Promise<number> {
+  if (params.sessions.length === 0) return 0;
+  const { consumed } = await consumePendingSessionsWithDatesInTx(tx, {
+    purchaseId: params.purchaseId,
+    professionalUserId: params.professionalUserId,
+    patientId: params.patientId,
+    dates: params.sessions.map((s) => s.consumedAt),
+  });
+  return consumed;
+}
+
+/**
  * P2: evolução vinculada à Agenda não pode abrir venda paralela na Nova Evolução.
  * A marcação é dona do serviço / receita / baixa de sessão.
  */
@@ -607,6 +635,7 @@ export async function createPatientPurchase(
     originAppointmentId,
     consumeFirstSessionAt,
     evolutionId,
+    preConsumedSessions,
   } = parsed.data;
 
   const own = await assertPatientOwnedByProfessional(patientId, userId);
@@ -680,7 +709,17 @@ export async function createPatientPurchase(
   const allocation = splitCentsAcrossParts(agreedPriceCents, sessions);
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    // Pacotes com muitas sessões pré-consumidas (áudio) precisam de timeout maior
+    // que o default 5s — mesma causa do P2028 na baixa em lote.
+    const purchaseTxTimeoutMs = Math.min(
+      60_000,
+      Math.max(
+        20_000,
+        15_000 + (preConsumedSessions?.length ?? 0) * 2_000,
+      ),
+    );
+    const result = await prisma.$transaction(
+      async (tx) => {
       const existingPurchase =
         idempotencyKey || originAppointmentId
           ? await tx.patientServicePurchase.findFirst({
@@ -807,10 +846,20 @@ export async function createPatientPurchase(
           consumeAt: consumeFirstSessionAt,
           evolutionId,
         });
+      } else if (preConsumedSessions && preConsumedSessions.length > 0) {
+        const n = await consumePreConsumedSessionsInTx(tx, {
+          purchaseId: purchase.id,
+          professionalUserId: userId,
+          patientId,
+          sessions: preConsumedSessions,
+        });
+        firstSessionConsumed = n > 0;
       }
 
       return { purchaseId: purchase.id, firstSessionConsumed };
-    });
+    },
+      { maxWait: 15_000, timeout: purchaseTxTimeoutMs },
+    );
 
     revalidatePath("/dashboard/finances");
     revalidatePath(`/dashboard/patients/${patientId}`);
@@ -1629,9 +1678,93 @@ export async function consumeServiceSessionManual(
   return { success: true };
 }
 
-// ============================================================
-// Estorno / edição controlada + pagamentos pendentes
-// ============================================================
+
+const consumePurchaseSessionsByDatesSchema = z.object({
+  purchaseId: z.string().min(1),
+  dates: z
+    .array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida (use yyyy-mm-dd)."))
+    .min(1)
+    .max(200),
+});
+
+/**
+ * Baixa em lote sessões PENDING de uma compra existente nas datas informadas (áudio/UI).
+ * Consome na ordem das datas; uma sessão PENDING por data.
+ */
+export async function consumePatientPurchaseSessionsByDates(
+  input: unknown,
+): Promise<ClinicFinanceActionResult<{ consumed: number; skipped: number }>> {
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
+  }
+  const userId = access.userId;
+
+  const role = await getFinanceAccessRole();
+  if (role === "DENIED") {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
+  const parsed = consumePurchaseSessionsByDatesSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" "),
+    };
+  }
+
+  const uniqueDates = [...new Set(parsed.data.dates)].sort();
+  for (const ymd of uniqueDates) {
+    const at = new Date(`${ymd}T12:00:00`);
+    if (at.getTime() > Date.now() + 24 * 60 * 60 * 1000) {
+      return { success: false, error: `A data ${ymd} não pode estar no futuro.` };
+    }
+  }
+
+  const purchase = await prisma.patientServicePurchase.findFirst({
+    where: { id: parsed.data.purchaseId, professionalUserId: userId },
+    select: { id: true, patientId: true },
+  });
+  if (!purchase) {
+    return { success: false, error: "Compra não encontrada." };
+  }
+
+  const own = await assertPatientOwnedByProfessional(purchase.patientId, userId);
+  if (!own.ok) {
+    return { success: false, error: own.error };
+  }
+
+  if (role === "MEMBER") {
+    // MEMBER pode baixar sessões de pacientes no escopo (mesma regra do consumo manual).
+  }
+
+  const dates = uniqueDates.map((ymd) => new Date(`${ymd}T12:00:00`));
+  const r = await consumePurchaseSessionsByDates({
+    purchaseId: purchase.id,
+    professionalUserId: userId,
+    dates,
+    assertPatientAccess: async (patientId) => {
+      if (patientId) {
+        return assertPatientOwnedByProfessional(patientId, userId);
+      }
+      if (role === "MEMBER") {
+        return {
+          ok: false,
+          error: "Acesso restrito: apenas administradores podem consumir esta sessão.",
+        };
+      }
+      return { ok: true };
+    },
+  });
+
+  if (!r.ok) {
+    return { success: false, error: r.error };
+  }
+
+  revalidatePath(`/dashboard/patients/${purchase.patientId}`);
+  revalidatePath("/dashboard/finances");
+  return { success: true, data: { consumed: r.consumed, skipped: r.skipped } };
+}
 
 const voidTxSchema = z.object({
   transactionId: z.string().min(1),

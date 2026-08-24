@@ -158,7 +158,7 @@ export default function PatientsPage() {
             <Link href="/dashboard/clinical-chat" className="w-full sm:w-auto">
               <Button className="w-full gap-2 bg-success hover:bg-success/90 sm:w-auto">
                 <Bot className="h-4 w-4 shrink-0" aria-hidden />
-                <EsterBrandName className="border-success-foreground/50 text-inherit hover:border-success-foreground" />
+                <EsterBrandName className="border-success-foreground/50 text-inherit hover:border-success-foreground dark:border-white/50 dark:text-white dark:hover:border-white/70 dark:hover:text-white" />
               </Button>
             </Link>
           </div>

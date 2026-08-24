@@ -44,6 +44,7 @@ import {
   resolvePatientAgendaColor,
 } from "@/lib/patient-agenda-color";
 import { evolutionRowToCopyDraft, type EvolutionCopyDraft } from "@/lib/evolution-copy-draft";
+import { mergeFormFieldsIntoClinicalMeta } from "@/lib/evolution-copy-draft";
 import {
   getPatientAccessScope,
   ownerIdForNewPatient,
@@ -315,6 +316,10 @@ export interface SaveEvolutionInput {
   patientName: string;
   patientAge?: string;
   patientDiagnosis?: string;
+  /** Queixa principal do formulário (persistida em clinicalMeta.formQueixa). */
+  patientQueixa?: string;
+  /** Conduta do formulário (persistida em clinicalMeta.formConduta). */
+  patientConduta?: string;
   attendanceDate?: string;
   content: string;
   examsAnalysis?: string;
@@ -647,8 +652,13 @@ export async function saveEvolution(
     // Perfil Clínico: identificar ramo guarda-chuva SEM alterar o texto da evolução
     const { resolveEvolutionClinicalTags, resolveCaseDefinitionLabel } =
       await import("@/lib/clinical-profile-tags");
+    const clinicalMetaForSave = mergeFormFieldsIntoClinicalMeta(data.clinicalMeta, {
+      queixa: data.patientQueixa,
+      conduta: data.patientConduta,
+      diagnostico: data.patientDiagnosis,
+    });
     const tags = resolveEvolutionClinicalTags({
-      clinicalMeta: data.clinicalMeta,
+      clinicalMeta: clinicalMetaForSave,
       patientDiagnosis: data.patientDiagnosis,
       storedPatientDiagnosis: patient.diagnosis,
       evolutionContent: fullContent,
@@ -659,7 +669,7 @@ export async function saveEvolution(
 
     // Atualização significativa da definição do caso → Patient.diagnosis (não mexe no content)
     const caseLabel = resolveCaseDefinitionLabel(
-      data.clinicalMeta,
+      clinicalMetaForSave,
       data.patientDiagnosis,
     );
     if (caseLabel) {
@@ -689,7 +699,7 @@ export async function saveEvolution(
           pdfUrl: data.pdfUrl || null,
           date: evolutionDate,
           tags: tags,
-          clinicalMeta: data.clinicalMeta || undefined,
+          clinicalMeta: clinicalMetaForSave || undefined,
           professionalActions: data.professionalActions
             ? (JSON.parse(JSON.stringify(data.professionalActions)) as object)
             : undefined,

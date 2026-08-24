@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getLastEvolutionCopyDraft } from "@/app/actions/patient";
 import type { EvolutionCopyDraft } from "@/lib/evolution-copy-draft";
-import { ensureEvolutionCopyDraftArtifacts } from "@/lib/evolution-copy-draft";
+import {
+  describeEvolutionCopyDraft,
+  ensureEvolutionCopyDraftArtifacts,
+} from "@/lib/evolution-copy-draft";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -14,8 +17,10 @@ type Props = {
   /** Quando true (ex.: ?copyLast=1), aplica o rascunho assim que carregar. */
   autoApply?: boolean;
   hasExistingText: boolean;
-  /** Aplica texto + Pontos de Ação + Orientações (+ clinicalMeta) na página de edição. */
+  /** Aplica texto + campos do formulário + exames + artefactos na página de edição. */
   onApply: (draft: EvolutionCopyDraft) => void;
+  /** Chamado quando o fetch termina (com ou sem draft) — para tirar o loading do copyLast. */
+  onSettled?: () => void;
   className?: string;
 };
 
@@ -24,16 +29,20 @@ export function CopyLastEvolutionPanel({
   autoApply = false,
   hasExistingText,
   onApply,
+  onSettled,
   className,
 }: Props) {
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<EvolutionCopyDraft | null>(null);
   const [applied, setApplied] = useState(false);
   const [autoApplied, setAutoApplied] = useState(false);
+  const onSettledRef = useRef(onSettled);
+  onSettledRef.current = onSettled;
 
   const loadDraft = useCallback(async () => {
     if (!patientId) {
       setDraft(null);
+      onSettledRef.current?.();
       return;
     }
     setLoading(true);
@@ -42,9 +51,11 @@ export function CopyLastEvolutionPanel({
       if (!res.success) {
         toast.error(res.error);
         setDraft(null);
+        onSettledRef.current?.();
         return;
       }
       setDraft(res.data);
+      if (!res.data) onSettledRef.current?.();
     } finally {
       setLoading(false);
     }
@@ -66,9 +77,10 @@ export function CopyLastEvolutionPanel({
       }
       onApply(next);
       setApplied(true);
+      onSettledRef.current?.();
       if (!silent) {
         toast.success(
-          "Última evolução carregada como base (texto, orientações e pontos de ação).",
+          `Última evolução carregada como base (${describeEvolutionCopyDraft(next)}).`,
         );
       }
     },
@@ -79,7 +91,9 @@ export function CopyLastEvolutionPanel({
     if (!autoApply || autoApplied || !draft || applied) return;
     applyDraft(draft, true);
     setAutoApplied(true);
-    toast.success("Última evolução carregada como base (texto, orientações e pontos de ação).");
+    toast.success(
+      `Última evolução carregada como base (${describeEvolutionCopyDraft(draft)}).`,
+    );
   }, [autoApply, autoApplied, draft, applied, applyDraft]);
 
   if (!patientId || loading) {
@@ -102,12 +116,16 @@ export function CopyLastEvolutionPanel({
   const artifactHint = (() => {
     const { professionalActions, patientHandout, medicationsAndSupplements } =
       ensureEvolutionCopyDraftArtifacts(draft);
+    const hasForm = Boolean(draft.queixa || draft.conduta || draft.diagnostico);
+    const hasExams = Boolean(draft.examsAnalysis?.trim());
     return professionalActions.items.length > 0 ||
       patientHandout.bullets.length > 0 ||
       Boolean(patientHandout.summary?.trim()) ||
       medicationsAndSupplements.items.length > 0 ||
-      Boolean(medicationsAndSupplements.summary?.trim())
-      ? " Inclui orientações, pontos de ação e/ou medicamentos da última evolução."
+      Boolean(medicationsAndSupplements.summary?.trim()) ||
+      hasForm ||
+      hasExams
+      ? " Inclui formulário, exames, orientações, pontos de ação e/ou medicamentos da última evolução."
       : "";
   })();
 

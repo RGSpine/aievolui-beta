@@ -120,6 +120,19 @@ export default function PatientDetailsPage() {
     }
   }, [patientId]);
 
+  // Deep link do sino: /dashboard/patients/:id#evolucao-artifacts
+  useEffect(() => {
+    if (isLoading || !patient) return;
+    if (typeof window === "undefined") return;
+    if (window.location.hash !== "#evolucao-artifacts") return;
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById("evolucao-artifacts")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [isLoading, patient]);
+
   // Formatar data
   const formatDate = (date: Date | null) => {
     if (!date) return "—";

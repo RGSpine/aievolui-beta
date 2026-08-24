@@ -4,7 +4,8 @@ description: >-
   Define Professional Action Items, patientHandout e medicationsAndSupplements
   extraídos de evoluções clínicas (áudio, anexos, texto). Usar ao editar prompts
   do Gemini em src/app/actions/ai.ts, fluxos de nova evolução, Continuar da última
-  / copyLast, ou ao rever src/lib/evolution-artifacts.ts e evolution-copy-draft.ts.
+  / copyLast (texto + queixa/diagnóstico/conduta + exames + artefactos), ou ao
+  rever src/lib/evolution-artifacts.ts e evolution-copy-draft.ts.
   Gatilhos: action items, pontos de ação, checklist profissional, handout paciente,
   medicamentos, suplementos, artefactos evolução, continuar da última.
 ---
@@ -89,17 +90,32 @@ Se a UI chamar revisão e **não** aplicar `applyEvolutionArtifactsFromApi` / eq
 
 ### Continuar da última (obrigatório)
 
-O botão **«Continuar da última»** (`?patientId=…&copyLast=1`) e o painel **Usar como base** devem transportar **todo** o rascunho da última evolução para a página de edição:
+O botão **«Continuar da última»** (`?patientId=…&copyLast=1`) e o painel **Usar como base** devem transportar **todo** o rascunho da última evolução para a página de edição — não só o texto:
 
 | Campo | Origem | Destino na Nova Evolução |
 |-------|--------|--------------------------|
-| `content` | `Evolution.content` | Transcrição / texto editável |
-| `professionalActions` | JSON da evolução | `reviewProfessionalActions` + `evolutionExtrasRef` (Pontos de Ação) |
-| `patientHandout` | JSON da evolução | `reviewPatientHandout` + `evolutionExtrasRef` (Orientações) |
-| `medicationsAndSupplements` | JSON da evolução | `reviewMedicationsAndSupplements` + `evolutionExtrasRef` (Medicamentos) |
+| `content` (corpo) | `Evolution.content` sem blocos anexados | `transcription` / texto editável |
+| `examsAnalysis` | Secção `EXAMES COMPLEMENTARES` no `content` | `examsText` |
+| `queixa` | `clinicalMeta.formQueixa` (legado: `queixa`) | `patientData.queixa` |
+| `diagnostico` | `clinicalMeta.formDiagnostico` (legado: `diagnostico`) | `patientData.diagnostico` |
+| `conduta` | `clinicalMeta.formConduta` (legado: `conduta`) | `patientData.conduta` |
+| `professionalActions` | JSON da evolução | `reviewProfessionalActions` + `evolutionExtrasRef` |
+| `patientHandout` | JSON da evolução | `reviewPatientHandout` + `evolutionExtrasRef` |
+| `medicationsAndSupplements` | JSON da evolução | `reviewMedicationsAndSupplements` + `evolutionExtrasRef` |
 | `clinicalMeta` | JSON da evolução | `evolutionExtrasRef.clinicalMeta` |
 
-**Ficheiros:** [`evolution-copy-draft.ts`](../../../src/lib/evolution-copy-draft.ts), [`evolution-copy.ts`](../../../src/server/services/evolution-copy.ts), [`getLastEvolutionCopyDraft`](../../../src/app/actions/patient.ts), [`CopyLastEvolutionPanel`](../../../src/components/dashboard/CopyLastEvolutionPanel.tsx), aplicação em [`new-evolution/page.tsx`](../../../src/app/dashboard/new-evolution/page.tsx).
+**Persistência dos campos de formulário:** no `saveEvolution`, `mergeFormFieldsIntoClinicalMeta` grava `formQueixa` / `formConduta` / `formDiagnostico` **sem** sobrescrever tags do Clinical Tagger (`diagnostico`, `regiao`, …). Sem essa gravação, «Continuar da última» não consegue restaurar queixa/conduta.
+
+**Aplicação no cliente (`onApply`):** além de `setTranscription` e artefactos, **obrigatório** `setPatientData({ queixa, conduta, diagnostico })` e `setExamsText(examsAnalysis)`. Só preencher `evolutionExtrasRef` deixa Queixa/Conduta/Pontos de Ação vazios na UI.
+
+**Anti-flash (UX):** com `?copyLast=1` a página **não** pode mostrar primeiro a tela de gravação («Nova Evolução» + mic). Causas típicas: `step` inicia em `recording` e só depois `setStep('form')`; `copyLastFromUrlRef` só preenchido no `useEffect`. Correção obrigatória:
+1. Detectar `copyLast`/`patientId` de forma síncrona e iniciar `step='form'`.
+2. Estado `copyLastHydrating` até `onApply`/`onSettled` do `CopyLastEvolutionPanel`.
+3. Enquanto hidrata: mostrar loading («A carregar a última evolução…»), **ocultar** mic/título «Nova Evolução» e formulário vazio.
+
+**Evoluções antigas sem `formQueixa`/`formConduta`:** `extractLegacyFormFieldsFromContent` recupera secções rotuladas ou a frase de conduta no corpo (ex.: «A conduta atual visa…»). Persistência nova continua a ser a fonte de verdade.
+
+**Ficheiros:** [`evolution-copy-draft.ts`](../../../src/lib/evolution-copy-draft.ts) (`evolutionRowToCopyDraft`, `splitEvolutionContentSections`, `mergeFormFieldsIntoClinicalMeta`, `extractLegacyFormFieldsFromContent`, `describeEvolutionCopyDraft`), [`evolution-copy.ts`](../../../src/server/services/evolution-copy.ts), [`getLastEvolutionCopyDraft`](../../../src/app/actions/patient.ts), [`CopyLastEvolutionPanel`](../../../src/components/dashboard/CopyLastEvolutionPanel.tsx), aplicação em [`new-evolution/page.tsx`](../../../src/app/dashboard/new-evolution/page.tsx).
 
 **PDF:** Orientações e Pontos de Ação **não** entram no documento PDF — vivem na página de edição e na ficha do paciente (`PatientEvolutionArtifacts`). **Medicamentos & Suplementos** entram no PDF como secção destacada (como Exames Complementares), via `formatMedicationsAndSupplementsForDocument` em `generate.ts` / `evolution-pdf.ts`, e também são anexados a `Evolution.content` no save.
 

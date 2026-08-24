@@ -128,7 +128,7 @@ Gera WAV silencioso até ao `maxAudioMinutes` do STARTER em `plan-limits`, valid
 ## Checklist ao alterar esta feature
 
 1. Se mudar **JSON** ou chaves de artefactos → atualizar **`evolution-artifacts.ts`** e UI de revisão em `new-evolution`.
-2. Se mudar **«Continuar da última» / copyLast** → transportar texto **e** `professionalActions` / `patientHandout` / `medicationsAndSupplements` / `clinicalMeta` via `evolution-copy-draft` (ver skill [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md)); Pontos de Ação e Orientações **não** vão para o PDF; Medicamentos & Suplementos **sim** (secção destacada).
+2. Se mudar **«Continuar da última» / copyLast** → transportar texto, formulário (queixa/diagnóstico/conduta), exames e `professionalActions` / `patientHandout` / `medicationsAndSupplements` / `clinicalMeta` via `evolution-copy-draft` (ver skill [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md)); Pontos de Ação e Orientações **não** vão para o PDF; Medicamentos & Suplementos **sim** (secção destacada).
 3. Se mudar **regras de merge ou CID** → rever **`systemInstruction`** e prompts em **`generateEvolution`**.
 4. Se mudar **minutos de áudio por plano** → `plan-limits.ts` + UI timer (`maxAudioSeconds`).
 5. Se mudar **limites de upload** → `route.ts` + `next.config` + mensagens de erro.

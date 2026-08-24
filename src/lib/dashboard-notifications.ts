@@ -25,14 +25,38 @@ export type DashboardNotificationsFeed = {
   count: number;
 };
 
+const MAX_STORED_READ_IDS = 200;
+
 function pendingActionItems(stored: unknown): ProfessionalActionItem[] {
   const parsed = professionalActionsStoredSchema.safeParse(stored);
   if (!parsed.success) return [];
   return parsed.data.items.filter((i) => i.completed !== true);
 }
 
+export function parseDashboardInboxReadIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((id): id is string => typeof id === "string" && id.length > 0);
+}
+
+/** Une IDs lidos, remove duplicados e limita tamanho (FIFO nos mais antigos). */
+export function mergeDashboardInboxReadIds(
+  existing: string[],
+  toAdd: string[],
+): string[] {
+  const merged = [...existing];
+  const seen = new Set(existing);
+  for (const id of toAdd) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    merged.push(id);
+  }
+  if (merged.length <= MAX_STORED_READ_IDS) return merged;
+  return merged.slice(merged.length - MAX_STORED_READ_IDS);
+}
+
 /**
  * Inbox unificado: pontos de ação pendentes + consultas do dia / próximas 24h.
+ * Itens em `dashboardInboxReadIds` ficam ocultos até surgir um id novo.
  */
 export async function buildDashboardNotificationsFeed(
   userId: string,
@@ -41,7 +65,7 @@ export async function buildDashboardNotificationsFeed(
   const dayEnd = now.endOf("day");
   const windowEnd = now.plus({ hours: 24 });
 
-  const [evolutions, appointments, pushSubs] = await Promise.all([
+  const [evolutions, appointments, pushSubs, userRow] = await Promise.all([
     prisma.evolution.findMany({
       where: {
         professionalActions: { not: Prisma.DbNull },
@@ -76,8 +100,13 @@ export async function buildDashboardNotificationsFeed(
       take: 20,
     }),
     prisma.pushSubscription.count({ where: { userId } }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { dashboardInboxReadIds: true },
+    }),
   ]);
 
+  const readIds = new Set(parseDashboardInboxReadIds(userRow?.dashboardInboxReadIds));
   const items: DashboardNotificationItem[] = [];
 
   const latestByPatient = new Map<string, (typeof evolutions)[number]>();
@@ -118,6 +147,7 @@ export async function buildDashboardNotificationsFeed(
     const minutesUntil = Math.round(start.diff(now, "minutes").minutes);
     const timeLabel = start.toFormat("HH:mm");
     const dateLabel = isToday ? "hoje" : start.toFormat("dd/MM");
+    const dateParam = start.toFormat("yyyy-LL-dd");
 
     let title = `Consulta ${dateLabel} às ${timeLabel}`;
     if (minutesUntil <= 70 && minutesUntil >= 0) {
@@ -129,7 +159,7 @@ export async function buildDashboardNotificationsFeed(
       kind: "appointment",
       title,
       body: `${appt.patient.name}${appt.title ? ` — ${appt.title}` : ""}`,
-      href: "/dashboard/agenda",
+      href: `/dashboard/agenda?date=${encodeURIComponent(dateParam)}&appointment=${encodeURIComponent(appt.id)}`,
       sortAt: appt.startAt.toISOString(),
       priority: minutesUntil <= 70 ? "high" : isToday ? "medium" : "low",
     });
@@ -152,15 +182,41 @@ export async function buildDashboardNotificationsFeed(
     const pa = priorityRank[a.priority ?? "low"];
     const pb = priorityRank[b.priority ?? "low"];
     if (pa !== pb) return pa - pb;
-    // Ações: mais recentes primeiro; agenda: mais próximas primeiro
     if (a.kind === "appointment" && b.kind === "appointment") {
       return a.sortAt.localeCompare(b.sortAt);
     }
     return b.sortAt.localeCompare(a.sortAt);
   });
 
-  const capped = items.slice(0, 25);
-  const count = capped.filter((i) => i.kind !== "system").length;
+  const visible = items.filter((i) => !readIds.has(i.id)).slice(0, 25);
+  const count = visible.filter((i) => i.kind !== "system").length;
 
-  return { items: capped, count };
+  return { items: visible, count };
+}
+
+/**
+ * Marca os IDs atuais do feed (e opcionalmente extras) como lidos.
+ * Retorna quantos IDs novos foram gravados.
+ */
+export async function markDashboardNotificationsRead(
+  userId: string,
+  ids: string[],
+): Promise<{ saved: number }> {
+  const unique = [...new Set(ids.filter((id) => typeof id === "string" && id.length > 0))];
+  if (unique.length === 0) return { saved: 0 };
+
+  const row = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { dashboardInboxReadIds: true },
+  });
+  const existing = parseDashboardInboxReadIds(row?.dashboardInboxReadIds);
+  const merged = mergeDashboardInboxReadIds(existing, unique);
+  const saved = merged.length - existing.length;
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { dashboardInboxReadIds: merged },
+  });
+
+  return { saved: Math.max(0, saved) };
 }

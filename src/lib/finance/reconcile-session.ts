@@ -17,6 +17,9 @@ function anchorCalendarDayLocal(anchorUtc: Date, timezoneIana: string): string {
  * Reordena `sequence` do pacote: realizadas por `consumedAt` crescente,
  * depois pendentes (e demais) na ordem anterior. Assim «Sessão 1…N»
  * reflete a cronologia dos atendimentos, mesmo se datas forem lançadas fora de ordem.
+ *
+ * Implementação em 2 UPDATEs (não 2×N) — evita estouro do timeout de transação
+ * ao baixar várias sessões ou em pacotes grandes com pooler lento.
  */
 export async function reorderPurchaseSessionsChronologically(
   tx: Prisma.TransactionClient,
@@ -51,20 +54,22 @@ export async function reorderPurchaseSessionsChronologically(
   const alreadyOk = ordered.every((s, i) => s.sequence === i + 1);
   if (alreadyOk) return;
 
-  // Duas fases por causa de @@unique([purchaseId, sequence]).
+  // @@unique([purchaseId, sequence]): 2 UPDATEs SQL em vez de 2×N round-trips.
+  // Crítico com connection_limit=1 / DB lenta / baixa em lote de várias datas.
   const tempBase = 100_000;
-  for (let i = 0; i < ordered.length; i++) {
-    await tx.patientServiceSession.update({
-      where: { id: ordered[i]!.id },
-      data: { sequence: tempBase + i },
-    });
-  }
-  for (let i = 0; i < ordered.length; i++) {
-    await tx.patientServiceSession.update({
-      where: { id: ordered[i]!.id },
-      data: { sequence: i + 1 },
-    });
-  }
+  await tx.$executeRaw`
+    UPDATE "PatientServiceSession"
+    SET sequence = sequence + ${tempBase}
+    WHERE purchase_id = ${purchaseId}
+  `;
+
+  const valueRows = ordered.map((s, i) => Prisma.sql`(${s.id}, ${i + 1})`);
+  await tx.$executeRaw`
+    UPDATE "PatientServiceSession" AS s
+    SET sequence = v.seq::int
+    FROM (VALUES ${Prisma.join(valueRows)}) AS v(id, seq)
+    WHERE s.id = v.id
+  `;
 }
 
 export type ReconcileConsumptionResult =
@@ -236,6 +241,26 @@ export async function tryConsumePendingSessionForPatient(params: {
   }
 }
 
+
+/** Timeout padrão para 1 baixa (pooler/DB lentos; default Prisma = 5s). */
+const MANUAL_CONSUME_TX_MS = 25_000;
+
+/** Espera longa pelo slot do pooler (`connection_limit=1` + access-session lento). */
+const POOL_MAX_WAIT_MS = 60_000;
+
+/** Tx curta: 1 claim + 1 event (sem reorder). */
+const SINGLE_SESSION_WRITE_TX_MS = 25_000;
+
+/** Reorder final isolado. */
+const REORDER_TX_MS = 45_000;
+
+function isExpiredTxError(e: unknown): boolean {
+  return (
+    e instanceof Prisma.PrismaClientKnownRequestError &&
+    (e.code === "P2028" || e.message.includes("expired transaction"))
+  );
+}
+
 /** Marca sessão realizada manualmente pelo profissional (sem vínculo de agenda/evolução). */
 export async function consumeSessionManually(
   sessionId: string,
@@ -252,39 +277,131 @@ export async function consumeSessionManually(
     consumedAt?: Date;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  return prisma.$transaction(async (tx) => {
-    const session = await tx.patientServiceSession.findFirst({
-      where: {
-        id: sessionId,
-        purchase: { professionalUserId },
-      },
-      include: {
-        purchase: true,
-      },
-    });
-    if (!session) {
-      return { ok: false, error: "Sessão não encontrada." };
-    }
-    if (!session.purchase) {
-      return { ok: false, error: "Sessão sem compra associada." };
-    }
-    if (session.status !== PatientServiceSessionStatus.PENDING) {
-      return { ok: false, error: "Sessão não está pendente." };
-    }
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const session = await tx.patientServiceSession.findFirst({
+          where: {
+            id: sessionId,
+            purchase: { professionalUserId },
+          },
+          include: {
+            purchase: true,
+          },
+        });
+        if (!session) {
+          return { ok: false, error: "Sessão não encontrada." };
+        }
+        if (!session.purchase) {
+          return { ok: false, error: "Sessão sem compra associada." };
+        }
+        if (session.status !== PatientServiceSessionStatus.PENDING) {
+          return { ok: false, error: "Sessão não está pendente." };
+        }
 
-    if (options?.assertPatientAccess) {
-      const access = await options.assertPatientAccess(session.purchase.patientId);
-      if (!access.ok) {
-        return { ok: false, error: access.error };
-      }
-    }
+        if (options?.assertPatientAccess) {
+          const access = await options.assertPatientAccess(session.purchase.patientId);
+          if (!access.ok) {
+            return { ok: false, error: access.error };
+          }
+        }
 
-    const tz = DEFAULT_SCHEDULE_TIMEZONE;
-    const anchorUtc = options?.consumedAt ?? new Date();
+        const tz = DEFAULT_SCHEDULE_TIMEZONE;
+        const anchorUtc = options?.consumedAt ?? new Date();
+
+        const claimed = await tx.patientServiceSession.updateMany({
+          where: {
+            id: session.id,
+            status: PatientServiceSessionStatus.PENDING,
+          },
+          data: {
+            status: PatientServiceSessionStatus.CONSUMED,
+            consumedAt: anchorUtc,
+          },
+        });
+        if (claimed.count !== 1) {
+          return { ok: false, error: "Sessão já foi consumida por outra operação." };
+        }
+
+        await tx.sessionConsumptionEvent.create({
+          data: {
+            professionalUserId: session.purchase.professionalUserId,
+            patientId: session.purchase.patientId,
+            sessionId: session.id,
+            source: SessionConsumptionSource.MANUAL,
+            consumedAtAnchor: anchorUtc,
+            calendarDayLocal: anchorCalendarDayLocal(anchorUtc, tz),
+            appointmentId: null,
+            evolutionId: null,
+          },
+        });
+
+        await reorderPurchaseSessionsChronologically(tx, session.purchaseId);
+
+        return { ok: true };
+      },
+      { maxWait: POOL_MAX_WAIT_MS, timeout: MANUAL_CONSUME_TX_MS },
+    );
+  } catch (e) {
+    if (isExpiredTxError(e)) {
+      return {
+        ok: false,
+        error: "A operação demorou demais no banco. Tente marcar a sessão novamente.",
+      };
+    }
+    throw e;
+  }
+}
+
+/**
+ * Baixa N sessões PENDING numa tx já aberta (criação de compra / caminho interno).
+ * Usa createMany para os eventos e reordena uma vez no final.
+ */
+export async function consumePendingSessionsWithDatesInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    purchaseId: string;
+    professionalUserId: string;
+    patientId: string;
+    dates: Date[];
+  },
+): Promise<{ consumed: number; skipped: number }> {
+  if (params.dates.length === 0) return { consumed: 0, skipped: 0 };
+
+  const pending = await tx.patientServiceSession.findMany({
+    where: {
+      purchaseId: params.purchaseId,
+      status: PatientServiceSessionStatus.PENDING,
+    },
+    orderBy: { sequence: "asc" },
+    select: { id: true },
+  });
+
+  const tz = DEFAULT_SCHEDULE_TIMEZONE;
+  const events: Array<{
+    professionalUserId: string;
+    patientId: string;
+    sessionId: string;
+    source: typeof SessionConsumptionSource.MANUAL;
+    consumedAtAnchor: Date;
+    calendarDayLocal: string;
+    appointmentId: null;
+    evolutionId: null;
+  }> = [];
+  let consumed = 0;
+  let skipped = 0;
+
+  for (let i = 0; i < params.dates.length; i++) {
+    const sessionId = pending[i]?.id;
+    const anchorUtc = params.dates[i]!;
+    if (!sessionId) {
+      skipped += params.dates.length - i;
+      break;
+    }
 
     const claimed = await tx.patientServiceSession.updateMany({
       where: {
-        id: session.id,
+        id: sessionId,
         status: PatientServiceSessionStatus.PENDING,
       },
       data: {
@@ -293,26 +410,203 @@ export async function consumeSessionManually(
       },
     });
     if (claimed.count !== 1) {
-      return { ok: false, error: "Sessão já foi consumida por outra operação." };
+      skipped += params.dates.length - i;
+      break;
     }
 
-    await tx.sessionConsumptionEvent.create({
-      data: {
-        professionalUserId: session.purchase.professionalUserId,
-        patientId: session.purchase.patientId,
-        sessionId: session.id,
-        source: SessionConsumptionSource.MANUAL,
-        consumedAtAnchor: anchorUtc,
-        calendarDayLocal: anchorCalendarDayLocal(anchorUtc, tz),
-        appointmentId: null,
-        evolutionId: null,
-      },
+    events.push({
+      professionalUserId: params.professionalUserId,
+      patientId: params.patientId,
+      sessionId,
+      source: SessionConsumptionSource.MANUAL,
+      consumedAtAnchor: anchorUtc,
+      calendarDayLocal: anchorCalendarDayLocal(anchorUtc, tz),
+      appointmentId: null,
+      evolutionId: null,
     });
+    consumed += 1;
+  }
 
-    await reorderPurchaseSessionsChronologically(tx, session.purchaseId);
+  if (events.length > 0) {
+    await tx.sessionConsumptionEvent.createMany({ data: events });
+    await reorderPurchaseSessionsChronologically(tx, params.purchaseId);
+  }
 
-    return { ok: true };
+  return { consumed, skipped };
+}
+
+/**
+ * Baixa em lote (áudio / UI) sob `connection_limit=1` + pooler lento.
+ *
+ * Não segura uma tx longa com N writes: valida fora da tx, grava **1 sessão por tx
+ * curta** (sem reorder), e só no fim reordena o pacote numa tx isolada.
+ * Assim o access-session (~28s) não mata a operação no meio do lote.
+ */
+export async function consumePurchaseSessionsByDates(params: {
+  purchaseId: string;
+  professionalUserId: string;
+  dates: Date[];
+  assertPatientAccess?: (
+    patientId: string | null,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+}): Promise<
+  | { ok: true; consumed: number; skipped: number }
+  | { ok: false; error: string }
+> {
+  const dates = params.dates;
+  if (dates.length === 0) {
+    return { ok: false, error: "Informe ao menos uma data." };
+  }
+
+  const purchase = await prisma.patientServicePurchase.findFirst({
+    where: {
+      id: params.purchaseId,
+      professionalUserId: params.professionalUserId,
+    },
+    select: { id: true, patientId: true },
   });
+  if (!purchase) {
+    return { ok: false, error: "Compra não encontrada." };
+  }
+
+  if (params.assertPatientAccess) {
+    const access = await params.assertPatientAccess(purchase.patientId);
+    if (!access.ok) {
+      return { ok: false, error: access.error };
+    }
+  }
+
+  const pending = await prisma.patientServiceSession.findMany({
+    where: {
+      purchaseId: purchase.id,
+      status: PatientServiceSessionStatus.PENDING,
+    },
+    orderBy: { sequence: "asc" },
+    select: { id: true },
+  });
+
+  if (pending.length === 0) {
+    return {
+      ok: false,
+      error: "Não há sessões pendentes suficientes neste plano para as datas informadas.",
+    };
+  }
+
+  const tz = DEFAULT_SCHEDULE_TIMEZONE;
+  let consumed = 0;
+  let skipped = 0;
+
+  for (let i = 0; i < dates.length; i++) {
+    const sessionId = pending[i]?.id;
+    const anchorUtc = dates[i]!;
+    if (!sessionId) {
+      skipped += dates.length - i;
+      break;
+    }
+
+    try {
+      const wrote = await prisma.$transaction(
+        async (tx) => {
+          const claimed = await tx.patientServiceSession.updateMany({
+            where: {
+              id: sessionId,
+              status: PatientServiceSessionStatus.PENDING,
+            },
+            data: {
+              status: PatientServiceSessionStatus.CONSUMED,
+              consumedAt: anchorUtc,
+            },
+          });
+          if (claimed.count !== 1) {
+            return false;
+          }
+          await tx.sessionConsumptionEvent.create({
+            data: {
+              professionalUserId: params.professionalUserId,
+              patientId: purchase.patientId,
+              sessionId,
+              source: SessionConsumptionSource.MANUAL,
+              consumedAtAnchor: anchorUtc,
+              calendarDayLocal: anchorCalendarDayLocal(anchorUtc, tz),
+              appointmentId: null,
+              evolutionId: null,
+            },
+          });
+          return true;
+        },
+        { maxWait: POOL_MAX_WAIT_MS, timeout: SINGLE_SESSION_WRITE_TX_MS },
+      );
+
+      if (!wrote) {
+        skipped += dates.length - i;
+        break;
+      }
+      consumed += 1;
+    } catch (e) {
+      if (isExpiredTxError(e)) {
+        if (consumed > 0) {
+          try {
+            await prisma.$transaction(
+              async (tx) => {
+                await reorderPurchaseSessionsChronologically(tx, purchase.id);
+              },
+              { maxWait: POOL_MAX_WAIT_MS, timeout: REORDER_TX_MS },
+            );
+          } catch {
+            /* reorder best-effort */
+          }
+          return {
+            ok: true,
+            consumed,
+            skipped: dates.length - consumed,
+          };
+        }
+        return {
+          ok: false,
+          error:
+            "O banco está congestionado (outra operação segura a conexão). Aguarde alguns segundos e confirme de novo.",
+        };
+      }
+      if (consumed > 0) {
+        try {
+          await prisma.$transaction(
+            async (tx) => {
+              await reorderPurchaseSessionsChronologically(tx, purchase.id);
+            },
+            { maxWait: POOL_MAX_WAIT_MS, timeout: REORDER_TX_MS },
+          );
+        } catch {
+          /* ignore */
+        }
+        return { ok: true, consumed, skipped: dates.length - consumed };
+      }
+      throw e;
+    }
+  }
+
+  if (consumed === 0) {
+    return {
+      ok: false,
+      error: "Não há sessões pendentes suficientes neste plano para as datas informadas.",
+    };
+  }
+
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        await reorderPurchaseSessionsChronologically(tx, purchase.id);
+      },
+      { maxWait: POOL_MAX_WAIT_MS, timeout: REORDER_TX_MS },
+    );
+  } catch (e) {
+    if (isExpiredTxError(e)) {
+      // Sessões já CONSUMED; ordem visual pode alinhar na próxima baixa.
+      return { ok: true, consumed, skipped };
+    }
+    throw e;
+  }
+
+  return { ok: true, consumed, skipped };
 }
 
 /** Após criar evolução: tenta debitar pacote usando a data informada ao prontuário. */

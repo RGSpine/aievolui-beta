@@ -142,3 +142,96 @@ test("envelopeFromModelOutput extrai gasto fixo recorrente", () => {
   assert.equal(env.suggestedRecurring?.amountCents, 120000);
   assert.equal(env.suggestedRecurring?.frequency, "MONTHLY");
 });
+
+test("coerceDateGuessToYyyyMmDd aceita dd/mm sem ano", async () => {
+  const { coerceDateGuessToYyyyMmDd, coercePerformedSessionDates } = await import(
+    "./office-finance-ai-extract"
+  );
+  const short = coerceDateGuessToYyyyMmDd("21/07");
+  assert.ok(short);
+  assert.match(short!, /^\d{4}-07-21$/);
+
+  const dates = coercePerformedSessionDates(["21/07", "08/08", "16/08", "21/07"]);
+  assert.equal(dates.length, 3);
+  assert.equal(dates[0]!.slice(5), "07-21");
+  assert.equal(dates[1]!.slice(5), "08-08");
+  assert.equal(dates[2]!.slice(5), "08-16");
+});
+
+test("envelopeFromModelOutput propaga sessões já realizadas do pacote", () => {
+  const env = envelopeFromModelOutput(
+    {
+      recordType: "patient_sale",
+      patientNameGuess: "Pâmela",
+      professionalServiceGuess: "Plano de 4 Atendimentos",
+      purchaseTypeGuess: "PACKAGE",
+      packageSessionsGuess: 4,
+      performedSessionDatesGuess: ["21/07", "08/08", "16/08"],
+      performedSessionsCountGuess: 3,
+      agreedAmountReais: 640,
+      occurredDateGuess: "21/07/2026",
+      registerSalePaymentGuess: true,
+      paymentMethodGuess: "PIX",
+      narrativeSummaryPt: "Plano de 4; 3 sessões já feitas.",
+      confidenceOverall: 0.9,
+    },
+    [{ id: "p1", name: "Pâmela" }],
+    [{ id: "s1", name: "Plano de 4 Atendimentos", defaultPriceCents: 64000 }],
+  );
+  assert.equal(env.suggestedPerformedSessionYyyyMmDd.length, 3);
+  assert.equal(env.resolvedPatientId, "p1");
+  assert.equal(env.resolvedProfessionalServiceId, "s1");
+  assert.equal(env.model.packageSessionsGuess, 4);
+});
+
+
+test("envelopeFromModelOutput marca mark_sessions_done sem criar pacote", () => {
+  const env = envelopeFromModelOutput(
+    {
+      recordType: "patient_sale",
+      patientNameGuess: "Ana",
+      professionalServiceGuess: null,
+      purchaseTypeGuess: null,
+      packageSessionsGuess: null,
+      performedSessionDatesGuess: ["08 de julho", "16 de julho"],
+      performedSessionsCountGuess: 2,
+      saleActionGuess: "mark_sessions_done",
+      agreedAmountReais: null,
+      occurredDateGuess: null,
+      registerSalePaymentGuess: null,
+      paymentMethodGuess: null,
+      narrativeSummaryPt: "Marcar como realizadas 08 e 16 de julho.",
+      confidenceOverall: 0.9,
+    },
+    [{ id: "p1", name: "Ana" }],
+    [{ id: "s1", name: "Plano 8 sessões", defaultPriceCents: 80000 }],
+  );
+  assert.equal(env.suggestedSaleAction, "mark_sessions_done");
+  assert.ok(env.suggestedPerformedSessionYyyyMmDd.length >= 2);
+});
+
+test("envelopeFromModelOutput expande lista de dias + mês na narrativa", () => {
+  const env = envelopeFromModelOutput(
+    {
+      recordType: "patient_sale",
+      patientNameGuess: "Ana",
+      professionalServiceGuess: null,
+      purchaseTypeGuess: null,
+      packageSessionsGuess: null,
+      performedSessionDatesGuess: null,
+      performedSessionsCountGuess: 8,
+      saleActionGuess: "mark_sessions_done",
+      agreedAmountReais: null,
+      occurredDateGuess: null,
+      registerSalePaymentGuess: null,
+      paymentMethodGuess: null,
+      narrativeSummaryPt:
+        "Paciente realizou as sessões do plano nos dias 07, 09, 14, 16, 21, 23, 28 e 30 de julho.",
+      confidenceOverall: 0.88,
+    },
+    [{ id: "p1", name: "Ana" }],
+    [],
+  );
+  assert.equal(env.suggestedSaleAction, "mark_sessions_done");
+  assert.equal(env.suggestedPerformedSessionYyyyMmDd.length, 8);
+});

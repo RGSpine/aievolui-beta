@@ -13,6 +13,11 @@ import {
   extractTargetPromptBlock,
   type OfficeFinanceExtractTarget,
 } from "@/lib/office-finance-extract-target";
+import {
+  expandPortugueseSessionDateMentions,
+  inferPatientSaleAction,
+  mergePerformedSessionDateGuesses,
+} from "@/lib/finance/portuguese-session-dates";
 
 /** Saída esperada do modelo (JSON). */
 export const officeFinanceModelOutputSchema = z.object({
@@ -28,6 +33,17 @@ export const officeFinanceModelOutputSchema = z.object({
   serviceDescriptionGuess: z.string().max(4000).nullable().optional(),
   purchaseTypeGuess: z.enum(["SINGLE", "PACKAGE"]).nullable().optional(),
   packageSessionsGuess: z.number().int().min(2).max(200).nullable().optional(),
+  /**
+   * Datas de sessões JÁ realizadas (áudio/nota). Ordem cronológica.
+   * Ex.: ["21/07/2026", "08/08/2026"] ou yyyy-mm-dd.
+   */
+  performedSessionDatesGuess: z.array(z.string().max(64)).max(200).nullable().optional(),
+  /** Contagem de sessões já feitas, se o áudio não listar todas as datas. */
+  performedSessionsCountGuess: z.number().int().min(0).max(200).nullable().optional(),
+  /**
+   * new_sale = criar/vincular plano; mark_sessions_done = baixar sessões de plano já existente.
+   */
+  saleActionGuess: z.enum(["new_sale", "mark_sessions_done"]).nullable().optional(),
   recurringNameGuess: z.string().max(200).nullable().optional(),
   categoryGuess: z.string().max(100).nullable().optional(),
   frequencyGuess: z.enum(["WEEKLY", "MONTHLY", "YEARLY"]).nullable().optional(),
@@ -500,6 +516,30 @@ export function normalizeOfficeFinanceModelJson(
   if ("packageSessionsGuess" in obj) {
     out.packageSessionsGuess = coerceNumber(obj.packageSessionsGuess, { int: true, min: 2, max: 200 });
   }
+  if ("performedSessionsCountGuess" in obj) {
+    out.performedSessionsCountGuess = coerceNumber(obj.performedSessionsCountGuess, {
+      int: true,
+      min: 0,
+      max: 200,
+    });
+  }
+  if ("performedSessionDatesGuess" in obj) {
+    const rawDates = obj.performedSessionDatesGuess;
+    if (Array.isArray(rawDates)) {
+      out.performedSessionDatesGuess = rawDates
+        .map((d) => coerceStringOrNull(d, 64))
+        .filter((d): d is string => Boolean(d))
+        .slice(0, 200);
+    } else if (typeof rawDates === "string" && rawDates.trim()) {
+      out.performedSessionDatesGuess = rawDates
+        .split(/[,;]| e /i)
+        .map((d) => d.trim())
+        .filter(Boolean)
+        .slice(0, 200);
+    } else {
+      out.performedSessionDatesGuess = null;
+    }
+  }
   if ("anchorDayGuess" in obj) {
     const day = coerceNumber(obj.anchorDayGuess, { int: true });
     out.anchorDayGuess = day != null ? Math.min(28, Math.max(1, day)) : null;
@@ -527,6 +567,35 @@ export function normalizeOfficeFinanceModelJson(
   } else if (typeof obj.registerSalePaymentGuess === "string") {
     const s = obj.registerSalePaymentGuess.toLowerCase();
     out.registerSalePaymentGuess = s === "true" || s === "sim" || s === "yes" ? true : s === "false" || s === "nao" || s === "não" || s === "no" ? false : null;
+  }
+
+  if ("saleActionGuess" in obj || "sale_action" in obj || "acaoVenda" in obj) {
+    const raw =
+      obj.saleActionGuess ?? obj.sale_action ?? obj.acaoVenda ?? obj.actionGuess;
+    const s = String(raw ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, "_");
+    if (
+      s === "mark_sessions_done" ||
+      s === "update_sessions" ||
+      s === "atualizar_sessoes" ||
+      s === "marcar_realizadas" ||
+      s === "baixa_sessoes"
+    ) {
+      out.saleActionGuess = "mark_sessions_done";
+    } else if (
+      s === "new_sale" ||
+      s === "create_purchase" ||
+      s === "nova_venda" ||
+      s === "criar_plano"
+    ) {
+      out.saleActionGuess = "new_sale";
+    } else {
+      out.saleActionGuess = null;
+    }
   }
 
   return out;
@@ -591,14 +660,47 @@ export function coerceDateGuessToYyyyMmDd(raw: string | null | undefined): strin
   const s = raw.trim();
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  const br = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
-  if (br) {
-    const dd = br[1]!.padStart(2, "0");
-    const mm = br[2]!.padStart(2, "0");
-    const yy = br[3]!;
+  const brFull = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(s);
+  if (brFull) {
+    const dd = brFull[1]!.padStart(2, "0");
+    const mm = brFull[2]!.padStart(2, "0");
+    let yy = brFull[3]!;
+    if (yy.length === 2) yy = `20${yy}`;
     return `${yy}-${mm}-${dd}`;
   }
+  // Áudio costuma omitir o ano: "21/07", "8/8".
+  const brShort = /^(\d{1,2})\/(\d{1,2})$/.exec(s);
+  if (brShort) {
+    const dd = Number(brShort[1]);
+    const mm = Number(brShort[2]);
+    if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return null;
+    const now = new Date();
+    let year = now.getFullYear();
+    const candidate = new Date(year, mm - 1, dd, 12, 0, 0, 0);
+    // Sessão histórica: se a data “cair” no futuro, assume ano anterior.
+    if (candidate.getTime() > now.getTime() + 24 * 60 * 60 * 1000) {
+      year -= 1;
+    }
+    return `${year}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+  }
+  // "08 de julho", "8 de julho de 2026"
+  const fromPt = expandPortugueseSessionDateMentions(s);
+  if (fromPt.length === 1) return fromPt[0]!;
   return null;
+}
+
+/**
+ * Normaliza lista de datas de sessões já realizadas (ordem cronológica, sem duplicatas).
+ */
+export function coercePerformedSessionDates(
+  dates: string[] | null | undefined,
+  narrativeText?: string | null,
+): string[] {
+  return mergePerformedSessionDateGuesses({
+    modelDates: dates,
+    narrativeText,
+    coerceDate: coerceDateGuessToYyyyMmDd,
+  });
 }
 
 function reaisToCents(amount: number | null | undefined): number | null {
@@ -613,6 +715,16 @@ export type OfficeFinanceExtractionEnvelope = {
   suggestedAgreedPriceCents: number | null;
   suggestedStandaloneAmountCents: number | null;
   suggestedOccurredYyyyMmDd: string | null;
+  /**
+   * Datas (yyyy-mm-dd) de sessões do pacote já realizadas, na ordem cronológica.
+   * Usado na ficha do paciente para marcar CONSUMED ao confirmar a venda
+   * ou ao atualizar sessões de um plano já existente.
+   */
+  suggestedPerformedSessionYyyyMmDd: string[];
+  /**
+   * new_sale = criar vínculo/plano; mark_sessions_done = baixar sessões PENDING de compra existente.
+   */
+  suggestedSaleAction: "new_sale" | "mark_sessions_done";
   suggestedCatalog: {
     name: string;
     description: string | null;
@@ -673,6 +785,49 @@ export function envelopeFromModelOutput(
     if (parsed.occurredDateGuess?.trim()) {
       warnings.push("Data reconhecida de forma ambígua — verifique na forma.");
     }
+  }
+
+  const suggestedPerformedSessionYyyyMmDd = coercePerformedSessionDates(
+    parsed.performedSessionDatesGuess ?? null,
+    parsed.narrativeSummaryPt ?? null,
+  );
+  const suggestedSaleAction =
+    parsed.recordType === "patient_sale"
+      ? inferPatientSaleAction({
+          saleActionGuess: parsed.saleActionGuess ?? null,
+          packageSessionsGuess: parsed.packageSessionsGuess ?? null,
+          agreedAmountReais: parsed.agreedAmountReais ?? null,
+          purchaseTypeGuess: parsed.purchaseTypeGuess ?? null,
+          registerSalePaymentGuess: parsed.registerSalePaymentGuess ?? null,
+          performedDatesCount: suggestedPerformedSessionYyyyMmDd.length,
+          narrativeText: parsed.narrativeSummaryPt ?? null,
+        })
+      : "new_sale";
+  if (
+    parsed.recordType === "patient_sale" &&
+    (parsed.performedSessionsCountGuess ?? 0) > 0 &&
+    suggestedPerformedSessionYyyyMmDd.length === 0
+  ) {
+    warnings.push(
+      `Áudio indica ${parsed.performedSessionsCountGuess} sessão(ões) já realizada(s), mas sem datas claras — marque manualmente após vincular.`,
+    );
+  }
+  if (
+    suggestedSaleAction === "new_sale" &&
+    parsed.packageSessionsGuess &&
+    suggestedPerformedSessionYyyyMmDd.length > parsed.packageSessionsGuess
+  ) {
+    warnings.push(
+      "Há mais datas de sessões realizadas do que o total do pacote — revise antes de confirmar.",
+    );
+  }
+  if (
+    suggestedSaleAction === "mark_sessions_done" &&
+    suggestedPerformedSessionYyyyMmDd.length === 0
+  ) {
+    warnings.push(
+      "Intenção de atualizar sessões sem datas reconhecíveis — revise ou informe as datas manualmente.",
+    );
   }
 
   if (parsed.confidenceOverall < 0.45) {
@@ -748,6 +903,8 @@ export function envelopeFromModelOutput(
     suggestedStandaloneAmountCents:
       parsed.recordType === "standalone_transaction" ? cents : null,
     suggestedOccurredYyyyMmDd: suggestedOccurred,
+    suggestedPerformedSessionYyyyMmDd,
+    suggestedSaleAction,
     suggestedCatalog,
     suggestedCatalogItems,
     suggestedRecurring,
@@ -816,6 +973,23 @@ REGRAS:
 - recurringNameGuess, categoryGuess, frequencyGuess, anchorDayGuess: só quando recurring_expense.
 - occurredDateGuess: data em dd/mm/aaaa ou yyyy-mm-dd se existir na mídia; senão null.
 - purchaseTypeGuess e packageSessionsGuess: só quando for pacote (≥2 sessões).
+- performedSessionDatesGuess: array de datas das sessões JÁ REALIZADAS quando o áudio/texto disser
+  que foram feitas/realizadas/executadas/concluídas. Aceite TODAS as formas temporais em português:
+  • "21/07, 08/08 e 16/08" ou com ano
+  • "08 de julho, 16 de julho"
+  • "nos dias 07, 09, 14, 16, 21, 23, 28 e 30 de julho"
+  • "paciente realizou as sessões do plano no dia 07, 09, 14… de julho"
+  Devolva cada data (dd/mm, dd/mm/aaaa, yyyy-mm-dd ou "08 de julho"). Ordem cronológica. null se nenhuma
+  sessão foi marcada como feita. Sinónimos: "já realizou", "já fez", "foram feitas", "marcar como realizadas",
+  "sessões realizadas", "atendimentos feitos", "já consumiu".
+- performedSessionsCountGuess: número de sessões já feitas se o profissional disser a quantidade sem listar
+  todas as datas; null se incerto. Preferir datas em performedSessionDatesGuess quando existirem.
+- saleActionGuess:
+  • "new_sale" — criar/vincular plano ou venda nova (mesmo que já cite sessões feitas no mesmo áudio).
+  • "mark_sessions_done" — só atualizar sessões de um plano JÁ EXISTENTE (ex.: "marcar como realizadas…",
+    "atualizar as sessões do plano", "paciente realizou as sessões do plano nos dias…", sem falar em
+    contratar/pagar/criar plano novo).
+  null se incerto.
 - paymentMethodGuess: melhor inferência (PIX, dinheiro, cartão…) ou null.
 - registerSalePaymentGuess: true se pagamento JÁ recebido; false caso contrário; null se incerto.
 
@@ -824,10 +998,13 @@ ${targetBlock}
 Schema EXACTO das chaves JSON (inclua TODAS as chaves; use null quando não aplicável):
 recordType | patientNameGuess | professionalServiceGuess | serviceDescriptionGuess |
 recurringNameGuess | categoryGuess | frequencyGuess | anchorDayGuess |
-purchaseTypeGuess | packageSessionsGuess | agreedAmountReais | transactionKindGuess |
+purchaseTypeGuess | packageSessionsGuess | performedSessionDatesGuess | performedSessionsCountGuess |
+saleActionGuess | agreedAmountReais | transactionKindGuess |
 paymentMethodGuess | occurredDateGuess | registerSalePaymentGuess | narrativeSummaryPt | confidenceOverall
 
 Tipos: recordType e enums como strings exatas; agreedAmountReais e confidenceOverall como NÚMEROS (ex.: 250.5 e 0.85), nunca strings.
+performedSessionDatesGuess é array de strings (datas) ou null.
+saleActionGuess é "new_sale" | "mark_sessions_done" | null.
 ${catalogOutputRule}
 ${extractTarget === "catalog" ? 'Chave opcional extra para catálogo: "services" — array de { name, price, description, packageSessionsGuess? }.' : ""}
 `.trim();

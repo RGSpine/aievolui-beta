@@ -7,6 +7,8 @@ import {
   ensureEvolutionCopyDraftArtifacts,
   evolutionRowToCopyDraft,
   formatEvolutionCopyDateLabel,
+  mergeFormFieldsIntoClinicalMeta,
+  splitEvolutionContentSections,
 } from "@/lib/evolution-copy-draft";
 
 describe("evolution-copy-draft", () => {
@@ -121,6 +123,103 @@ describe("evolution-copy-draft", () => {
     assert.equal(draft!.medicationsAndSupplements.items.length, 1);
     assert.equal(draft!.medicationsAndSupplements.items[0]!.name, "Losartana");
     assert.equal(draft!.medicationsAndSupplements.summary, "Em uso contínuo");
+  });
+
+  it("separa exames do content e restaura campos de formulário do clinicalMeta", () => {
+    const split = splitEvolutionContentSections(
+      "Corpo clínico\n\n---\n\nEXAMES COMPLEMENTARES:\nRM joelho\n\n---\n\nMEDICAMENTOS E SUPLEMENTOS:\nIgnorar",
+    );
+    assert.equal(split.body, "Corpo clínico");
+    assert.match(split.examsAnalysis, /RM joelho/);
+
+    const meta = mergeFormFieldsIntoClinicalMeta(
+      { diagnostico: "Tendinopatia", regiao: "Joelho" },
+      {
+        queixa: "Dor ao subir escada",
+        conduta: "Exercícios excêntricos",
+        diagnostico: "Tendinopatia Insercional do Tendão Patelar (M76.5)",
+      },
+    );
+    assert.equal(meta?.diagnostico, "Tendinopatia");
+    assert.equal(meta?.formQueixa, "Dor ao subir escada");
+    assert.equal(meta?.formConduta, "Exercícios excêntricos");
+    assert.equal(
+      meta?.formDiagnostico,
+      "Tendinopatia Insercional do Tendão Patelar (M76.5)",
+    );
+
+    const draft = evolutionRowToCopyDraft({
+      id: "evo_form",
+      date: new Date("2026-08-04T12:00:00.000Z"),
+      content:
+        "Texto base\n\n---\n\nEXAMES COMPLEMENTARES:\nUSG tendão patelar",
+      clinicalMeta: meta,
+      professionalActions: {
+        v: 1,
+        items: [{ label: "Reavaliar EVA", type: "custom" }],
+      },
+      patientHandout: {
+        v: 1,
+        summary: "Evitar impacto",
+        bullets: ["Gelo 15 min"],
+      },
+    });
+    assert.ok(draft);
+    assert.equal(draft!.content, "Texto base");
+    assert.match(draft!.examsAnalysis, /USG/);
+    assert.equal(draft!.queixa, "Dor ao subir escada");
+    assert.equal(draft!.conduta, "Exercícios excêntricos");
+    assert.equal(
+      draft!.diagnostico,
+      "Tendinopatia Insercional do Tendão Patelar (M76.5)",
+    );
+    assert.equal(draft!.professionalActions.items.length, 1);
+    assert.equal(draft!.patientHandout.summary, "Evitar impacto");
+  });
+
+  it("mergeFormFields preserva formQueixa/formConduta quando campos são omitidos", () => {
+    const existing = mergeFormFieldsIntoClinicalMeta(
+      { diagnostico: "Tendinopatia" },
+      {
+        queixa: "Dor ao subir escada",
+        conduta: "Exercícios excêntricos",
+        diagnostico: "Tendinopatia Insercional",
+      },
+    );
+    const preserved = mergeFormFieldsIntoClinicalMeta(existing, {
+      // simula save mobile/API sem patientQueixa/patientConduta/patientDiagnosis
+    });
+    assert.equal(preserved?.formQueixa, "Dor ao subir escada");
+    assert.equal(preserved?.formConduta, "Exercícios excêntricos");
+    assert.equal(preserved?.formDiagnostico, "Tendinopatia Insercional");
+    assert.equal(preserved?.diagnostico, "Tendinopatia");
+
+    const cleared = mergeFormFieldsIntoClinicalMeta(existing, {
+      queixa: "",
+      conduta: "   ",
+    });
+    assert.equal(cleared?.formQueixa, undefined);
+    assert.equal(cleared?.formConduta, undefined);
+    assert.equal(cleared?.formDiagnostico, "Tendinopatia Insercional");
+  });
+
+  it("extrai conduta legada do corpo quando clinicalMeta não tem formConduta", () => {
+    const draft = evolutionRowToCopyDraft({
+      id: "evo_legacy",
+      date: new Date("2026-06-29T12:00:00.000Z"),
+      content:
+        "realizou artroplastia. Atualmente, a paciente relata boa melhora. A conduta atual visa o reforço da capacidade muscular da paciente, com exercícios de fortalecimento e resistência de força. Não foram observadas outras intercorrências.",
+      clinicalMeta: { diagnostico: "Pós-Operatório", regiao: "Ombro" },
+      professionalActions: {
+        v: 1,
+        items: [{ label: "Planejar fortalecimento", type: "custom" }],
+      },
+    });
+    assert.ok(draft);
+    assert.match(draft!.conduta, /reforço da capacidade muscular/i);
+    assert.equal(draft!.diagnostico, "Pós-Operatório");
+    // «boa melhora» não deve virar queixa
+    assert.equal(draft!.queixa, "");
   });
 
   it("ensureEvolutionCopyDraftArtifacts preenche artefactos ausentes", () => {

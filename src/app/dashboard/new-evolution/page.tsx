@@ -251,12 +251,20 @@ function NewEvolutionPage() {
   const reducedMotion = useReducedMotion();
   const [isUploading, setIsUploading] = useState(false);
 
+  const patientIdFromUrl = searchParams.get("patientId");
+  const copyLastRequested = searchParams.get("copyLast") === "1";
+
   const [state, setState] = useState<AppState>("initial");
-  const [step, setStep] = useState<'recording' | 'form'>('recording');
+  /** Com patientId/copyLast: já entra no formulário (evita flash da tela de gravação). */
+  const [step, setStep] = useState<'recording' | 'form'>(() =>
+    patientIdFromUrl || copyLastRequested ? "form" : "recording",
+  );
   const [transcription, setTranscription] = useState("");
   const [examsText, setExamsText] = useState("");
   const [rawTranscription, setRawTranscription] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  /** Enquanto copyLast=1 carrega a base, não mostrar mic/«Nova Evolução» vazia. */
+  const [copyLastHydrating, setCopyLastHydrating] = useState(copyLastRequested);
   const [recoverableJobId, setRecoverableJobId] = useState<string | null>(null);
   const [isRecoveringJob, setIsRecoveringJob] = useState(false);
   const [recoverableJobSource, setRecoverableJobSource] =
@@ -285,7 +293,8 @@ function NewEvolutionPage() {
     useState<"SINGLE" | "PACKAGE">("SINGLE");
   const [suggestedSessionCount, setSuggestedSessionCount] = useState("10");
   const [suggestedPriceRaw, setSuggestedPriceRaw] = useState("");
-  const copyLastFromUrlRef = useRef(false);
+  const copyLastFromUrlRef = useRef(copyLastRequested);
+  copyLastFromUrlRef.current = copyLastRequested;
 
   /** Extras da IA (clinicalMeta, artefactos) — repassados ao salvar evolução com o PDF. */
   const evolutionExtrasRef = useRef<{
@@ -396,16 +405,22 @@ function NewEvolutionPage() {
     } else {
       copyLastFromUrlRef.current = copyLast;
     }
+    if (copyLastFromUrlRef.current) {
+      setCopyLastHydrating(true);
+      setStep("form");
+    }
 
     if (!patientId) return;
 
     void getPatientNewEvolutionPrefill(patientId).then((res) => {
       if (!res.success) {
         toast.error(res.error ?? "Paciente inválido.");
+        if (copyLastFromUrlRef.current) setCopyLastHydrating(false);
         return;
       }
       if (!res.data) {
         toast.error("Paciente inválido.");
+        if (copyLastFromUrlRef.current) setCopyLastHydrating(false);
         return;
       }
       const data = res.data;
@@ -2402,15 +2417,34 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             </Card>
           )}
 
+          {copyLastHydrating && (
+            <Card className="mb-6 border-primary/30 bg-primary/5 shadow-sm">
+              <CardContent className="flex items-center gap-3 py-4 text-sm text-primary">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+                A carregar a última evolução como base de edição…
+              </CardContent>
+            </Card>
+          )}
+
           {activePatientId && (
             <CopyLastEvolutionPanel
               patientId={activePatientId}
               autoApply={copyLastFromUrlRef.current}
               hasExistingText={Boolean(transcription.trim())}
+              className={copyLastHydrating ? "sr-only" : undefined}
+              onSettled={() => setCopyLastHydrating(false)}
               onApply={(draft) => {
                 const { professionalActions, patientHandout, medicationsAndSupplements } =
                   ensureEvolutionCopyDraftArtifacts(draft);
                 setTranscription(draft.content ?? "");
+                setExamsText(draft.examsAnalysis ?? "");
+                setPatientData((prev) => ({
+                  ...prev,
+                  queixa: draft.queixa?.trim() || prev.queixa || "",
+                  conduta: draft.conduta?.trim() || prev.conduta || "",
+                  diagnostico:
+                    draft.diagnostico?.trim() || prev.diagnostico || "",
+                }));
                 evolutionExtrasRef.current = {
                   clinicalMeta: draft.clinicalMeta,
                   professionalActions,
@@ -2422,11 +2456,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                 setReviewMedicationsAndSupplements(medicationsAndSupplements);
                 setStep("form");
                 setState("review");
+                setCopyLastHydrating(false);
               }}
             />
           )}
 
-          {/* Título Principal */}
+          {/* Título Principal — oculto enquanto copyLast hidrata (evita «Nova Evolução» vazia) */}
+          {!copyLastHydrating && (
           <h1 className="text-4xl font-bold text-foreground text-center mb-12">
             {appointmentBootstrap
               ? `Evolução · ${appointmentBootstrap.patientName}`
@@ -2438,9 +2474,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   ? 'Sua evolução transcrita pela IA'
                   : 'Nova Evolução'}
           </h1>
+          )}
 
           {/* Área Centralizada - Botão de Gravação */}
-          {step === 'recording' && (
+          {step === 'recording' && !copyLastHydrating && (
           <div className="flex flex-col items-center justify-center min-h-[300px] space-y-8 mb-8">
             <EvolutionStateTransition stateKey={state} className="flex w-full flex-col items-center">
             {state === "initial" && (
@@ -2877,7 +2914,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           )}
 
           {/* Botões de Acréscimo - ACIMA dos Dados do Paciente (quando vem de paciente existente) */}
-          {step === 'form' && cameFromPatientPage.current && (
+          {step === 'form' && cameFromPatientPage.current && !copyLastHydrating && (
             <EvolutionEnrichmentTools
               isAddingAudio={isAddingAudio}
               startAdditionalRecording={startAdditionalRecording}
@@ -2906,7 +2943,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
           )}
 
           {/* Campos Estruturados - ACIMA da Transcrição */}
-          {(state === "review" || step === 'form') && (
+          {(state === "review" || step === 'form') && !copyLastHydrating && (
                   <Card className="bg-card border-border mb-6">
               <CardHeader>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

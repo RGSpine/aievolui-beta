@@ -347,6 +347,11 @@ model User {
   accessSessions              UserAccessSession[]
   pushSubscriptions           PushSubscription[]
   pushNotificationDeliveries  PushNotificationDelivery[]
+  /**
+   * IDs do inbox do sino já marcados como lidos (JSON string[]).
+   * Novos itens (id diferente) voltam a aparecer no badge.
+   */
+  dashboardInboxReadIds       Json?                        @map("dashboard_inbox_read_ids")
   clinicalRecommendationsCache ClinicalRecommendationsCache?
   fiscalDocuments             FiscalDocument[]
   fiscalIssuerProfile         FiscalIssuerProfile?

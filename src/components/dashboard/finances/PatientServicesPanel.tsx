@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FinanceFormIntakeToolbar } from "./FinanceFormIntakeToolbar";
 import { formatBrlFromCents, rawMoneyToCents, todayInput } from "./finance-format";
 import {
+  consumePatientPurchaseSessionsByDates,
   consumeServiceSessionManual,
   createFinancialTransaction,
   createPatientPurchase,
@@ -50,6 +51,8 @@ type ServiceDraft = {
   sessionCount: string;
   priceRaw: string;
   notes: string;
+  /** yyyy-mm-dd das sessões já realizadas (áudio). */
+  performedSessionDates: string[];
 };
 
 type ServicesResult = NonNullable<Extract<
@@ -74,6 +77,12 @@ export function PatientServicesPanel({
   const [busy, setBusy] = useState(false);
   const [serviceToAddId, setServiceToAddId] = useState("");
   const [drafts, setDrafts] = useState<ServiceDraft[]>([]);
+  /** Rascunho de baixa de sessões em plano já existente (áudio). */
+  const [sessionUpdateDraft, setSessionUpdateDraft] = useState<{
+    purchaseId: string;
+    dates: string[];
+    summary: string | null;
+  } | null>(null);
   const [sessionDates, setSessionDates] = useState<Record<string, string>>({});
   const [registerPayment, setRegisterPayment] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<FinancialTransactionMethod>("PIX");
@@ -168,6 +177,7 @@ export function PatientServicesPanel({
         sessionCount: "10",
         priceRaw: (selected.defaultPriceCents / 100).toFixed(2).replace(".", ","),
         notes: "",
+        performedSessionDates: [],
       },
     ]);
     setServiceToAddId("");
@@ -191,6 +201,42 @@ export function PatientServicesPanel({
         { duration: 8000 },
       );
     }
+
+    const dates = envelope.suggestedPerformedSessionYyyyMmDd;
+    if (envelope.suggestedSaleAction === "mark_sessions_done") {
+      if (dates.length === 0) {
+        toast.error("Não foi possível reconhecer as datas das sessões a marcar como realizadas.");
+        return;
+      }
+      const withPending = purchases.filter((row) => row.pendingCount > 0);
+      if (withPending.length === 0) {
+        toast.error("Este paciente não tem sessões pendentes em planos existentes.");
+        return;
+      }
+      const resolvedService = envelope.resolvedProfessionalServiceId
+        ? activeServices.find((service) => service.id === envelope.resolvedProfessionalServiceId)
+        : null;
+      const serviceName = resolvedService?.name?.toLowerCase() ?? "";
+      const matched = serviceName
+        ? withPending.find((row) =>
+            row.purchase.serviceName.toLowerCase().includes(serviceName) ||
+            serviceName.includes(row.purchase.serviceName.toLowerCase()),
+          )
+        : null;
+      const chosen = matched ?? withPending[0]!;
+      setDrafts([]);
+      setSessionUpdateDraft({
+        purchaseId: chosen.purchase.id,
+        dates,
+        summary: envelope.model.narrativeSummaryPt ?? null,
+      });
+      toast.success(
+        `Pronto para marcar ${dates.length} sessão(ões) como realizadas em «${chosen.purchase.serviceName}». Confirme abaixo.`,
+      );
+      return;
+    }
+
+    setSessionUpdateDraft(null);
     const resolvedService = envelope.resolvedProfessionalServiceId
       ? activeServices.find(
           (service) => service.id === envelope.resolvedProfessionalServiceId,
@@ -217,6 +263,7 @@ export function PatientServicesPanel({
                 .toFixed(2)
                 .replace(".", ","),
               notes: "",
+              performedSessionDates: [],
             },
           ];
       return base.map((draft) =>
@@ -237,6 +284,9 @@ export function PatientServicesPanel({
               ...(envelope.model.narrativeSummaryPt
                 ? { notes: envelope.model.narrativeSummaryPt }
                 : {}),
+              ...(envelope.suggestedPerformedSessionYyyyMmDd.length > 0
+                ? { performedSessionDates: envelope.suggestedPerformedSessionYyyyMmDd }
+                : {}),
             }
           : draft,
       );
@@ -250,10 +300,41 @@ export function PatientServicesPanel({
     if (envelope.suggestedOccurredYyyyMmDd) {
       setPaymentDate(envelope.suggestedOccurredYyyyMmDd);
     }
-    toast.success("Rascunho preenchido. Revise antes de registrar.");
+    const performedN = envelope.suggestedPerformedSessionYyyyMmDd.length;
+    toast.success(
+      performedN > 0
+        ? `Rascunho preenchido com ${performedN} sessão(ões) já realizada(s). Revise antes de registrar.`
+        : "Rascunho preenchido. Revise antes de registrar.",
+    );
   }
 
-  async function submitPurchase(event: React.FormEvent) {
+
+  async function confirmSessionUpdate() {
+    if (!sessionUpdateDraft) return;
+    setBusy(true);
+    try {
+      const result = await consumePatientPurchaseSessionsByDates({
+        purchaseId: sessionUpdateDraft.purchaseId,
+        dates: sessionUpdateDraft.dates,
+      });
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      const { consumed, skipped } = result.data ?? { consumed: 0, skipped: 0 };
+      toast.success(
+        skipped > 0
+          ? `${consumed} sessão(ões) marcadas; ${skipped} data(s) sem sessão pendente restante.`
+          : `${consumed} sessão(ões) marcadas como realizadas.`,
+      );
+      setSessionUpdateDraft(null);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+    async function submitPurchase(event: React.FormEvent) {
     event.preventDefault();
     if (drafts.length === 0) {
       toast.error("Adicione ao menos um serviço do catálogo.");
@@ -293,6 +374,13 @@ export function PatientServicesPanel({
           idempotencyKey: draft.key,
           // Omitir = herdar do serviço no server; id explícito sobrescreve.
           ...(saleSpaceId.trim() ? { serviceSpaceId: saleSpaceId.trim() } : {}),
+          ...(draft.performedSessionDates.length > 0
+            ? {
+                preConsumedSessions: draft.performedSessionDates.map((ymd) => ({
+                  consumedAt: new Date(`${ymd}T12:00:00`),
+                })),
+              }
+            : {}),
         });
         if (!result.success) {
           const serviceName =
@@ -476,10 +564,64 @@ export function PatientServicesPanel({
             allowImageUpload={financePlan.officeFinanceAllowsImageUpload}
             maxAudioMinutes={financePlan.maxAudioMinutes}
             disabled={busy}
-            hint="Descreva por texto, áudio ou foto. A IA apenas preenche o rascunho; nada é salvo sem sua confirmação."
+            hint="Áudio/texto: criar plano novo OU marcar sessões já feitas (ex.: «marcar como realizadas 08 e 16 de julho» ou «realizou nos dias 07, 09, 14… de julho»). Só preenche rascunho."
             onEnvelope={applyEnvelope}
           />
         )}
+
+        {sessionUpdateDraft ? (
+          <div className="rounded-lg border border-clinical/40 bg-clinical/5 p-4 text-sm">
+            <p className="font-medium text-foreground">Atualizar sessões de plano existente</p>
+            <p className="mt-1 text-muted-foreground">
+              O áudio pediu para marcar sessões já realizadas — nada será salvo sem sua confirmação.
+            </p>
+            {sessionUpdateDraft.summary ? (
+              <p className="mt-2 text-xs text-muted-foreground">{sessionUpdateDraft.summary}</p>
+            ) : null}
+            <div className="mt-3 space-y-2">
+              <Label htmlFor="session-update-purchase">Plano / pacote</Label>
+              <select
+                id="session-update-purchase"
+                className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:bg-card"
+                value={sessionUpdateDraft.purchaseId}
+                onChange={(event) =>
+                  setSessionUpdateDraft((current) =>
+                    current ? { ...current, purchaseId: event.target.value } : current,
+                  )
+                }
+                disabled={busy}
+              >
+                {purchases
+                  .filter((row) => row.pendingCount > 0)
+                  .map((row) => (
+                    <option key={row.purchase.id} value={row.purchase.id}>
+                      {row.purchase.serviceName} · {row.pendingCount} pendente(s)
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-muted-foreground">
+              {sessionUpdateDraft.dates.map((ymd) => {
+                const [y, m, d] = ymd.split("-");
+                const label = y && m && d ? `${d}/${m}/${y}` : ymd;
+                return <li key={ymd}>{label}</li>;
+              })}
+            </ul>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button type="button" disabled={busy} onClick={() => void confirmSessionUpdate()}>
+                Confirmar sessões realizadas
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setSessionUpdateDraft(null)}
+              >
+                Cancelar
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         <form onSubmit={submitPurchase} className="space-y-5">
           <ServiceSpaceSelect
@@ -665,6 +807,30 @@ export function PatientServicesPanel({
                           rows={2}
                         />
                       </div>
+                      {draft.performedSessionDates.length > 0 ? (
+                        <div className="md:col-span-2 rounded-md border border-clinical/30 bg-clinical/5 p-3 text-sm">
+                          <p className="font-medium text-foreground">
+                            Sessões já realizadas (do áudio) — serão marcadas ao confirmar
+                          </p>
+                          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+                            {draft.performedSessionDates.map((ymd) => {
+                              const [y, m, d] = ymd.split("-");
+                              const label =
+                                y && m && d ? `${d}/${m}/${y}` : ymd;
+                              return <li key={ymd}>{label}</li>;
+                            })}
+                          </ul>
+                          <button
+                            type="button"
+                            className="mt-2 text-xs text-clinical underline"
+                            onClick={() =>
+                              updateDraft(draft.key, { performedSessionDates: [] })
+                            }
+                          >
+                            Limpar datas realizadas (deixar todas pendentes)
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 );

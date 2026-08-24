@@ -24,9 +24,17 @@ describe("DashboardNotificationsBell wiring", () => {
       "utf8",
     );
     const lib = readFileSync(join(process.cwd(), "src/lib/dashboard-notifications.ts"), "utf8");
+    const bell = readFileSync(
+      join(process.cwd(), "src/components/dashboard/DashboardNotificationsBell.tsx"),
+      "utf8",
+    );
     assert.match(action, /getDashboardNotifications/);
+    assert.match(action, /markDashboardNotificationsAsRead/);
     assert.match(lib, /buildDashboardNotificationsFeed/);
+    assert.match(lib, /markDashboardNotificationsRead/);
     assert.match(lib, /action_item/);
     assert.match(lib, /appointment/);
+    assert.match(bell, /Marcar como lido/);
+    assert.match(bell, /handleItemClick|router\.push/);
   });
 });
