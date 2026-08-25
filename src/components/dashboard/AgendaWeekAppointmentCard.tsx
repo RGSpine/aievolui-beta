@@ -431,7 +431,7 @@ export function AgendaWeekAppointmentCard({
         </div>
 
         <div className="flex min-w-0 w-full flex-col gap-1.5">
-            {!item.hasEvolution && item.status !== "CANCELLED" && (
+            {!item.hasEvolution && item.status === "COMPLETED" && (
               <Button
                 type="button"
                 size="sm"
@@ -447,6 +447,11 @@ export function AgendaWeekAppointmentCard({
                   Nova evolução
                 </AgendaCardButtonLabel>
               </Button>
+            )}
+            {!item.hasEvolution && item.status === "SCHEDULED" && (
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                Marque como Realizada para abrir a evolução e cadastrar/vincular o paciente.
+              </p>
             )}
             {item.hasEvolution && (
               <Button

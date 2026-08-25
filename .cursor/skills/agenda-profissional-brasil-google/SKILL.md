@@ -35,6 +35,21 @@ Complementar: **marcações por áudio** (única via assistida por IA), **relat�
 | **Áudio** | Grava comando → para → POST automático | `VOICE` | `AgendaIntakePanel` + `AgendaAudioRecorder` |
 | ~~Foto / PDF~~ | **Removido** | ~~`OCR`~~ — não usar no intake | — |
 
+### Pacientes clínicos vs placeholder da agenda (não negociável)
+
+| Ação | Cria ficha em **Pacientes**? | O que acontece |
+|------|------------------------------|----------------|
+| Marcar (manual/voz) com nome novo | **Não** | Cria/reusa `Patient` com `agendaOnly: true` (só agenda) |
+| Marcar ligada a paciente clínico já existente | Não cria nova | Reusa o `patientId` clínico |
+| Só «Marcar realizada» | **Não** | Muda `status` → `COMPLETED` (+ financeiro se aplicável) |
+| **Realizada → Nova evolução → salvar** | **Sim**, se ainda não houver ficha | Promote do placeholder (`agendaOnly: false`) **ou** vínculo a clínico similar (mesmo aviso SIM/NÃO da Nova Evolução) |
+
+**Fluxo canónico:** Agenda (nome) → **Marcar realizada** → **Nova evolução** → aviso de homónimo se houver → salvar → aparece em Pacientes.
+
+- Lista Pacientes: sempre `clinicalPatientWhere` (`agendaOnly: false`).
+- Fantasmas legados (clínicos com 0 evoluções **e** pelo menos uma marcação, sem idade/diagnóstico/histórico): `demoteAgendaGhostClinicalPatients` / `scripts/demote-agenda-ghost-clinical-patients.ts`. Cadastro tradicional vazio (sem marcação) **não** é demovido.
+- Elegibilidade: `evaluateAppointmentEvolutionEligibility` exige `COMPLETED` antes de evoluir a partir da marcação.
+
 **Porquê só áudio (além do manual):**
 
 1. **Produto** — a agenda por comando é conversacional (marcar/remarcar/desmarcar/renomear em pt-BR). Foto de anotação/exame era OCR paralelo, ambíguo e pouco usado face à voz.

@@ -54,6 +54,7 @@
     "test:rate-limit-adversarial": "tsx scripts/test-rate-limit-adversarial.ts",
     "test:loadtest-edge": "bash scripts/loadtest-edge-ratelimit.sh",
     "pwa:icons": "bash scripts/generate-pwa-icons.sh",
+    "og:image": "bash scripts/generate-og-image.sh",
     "pwa:screenshots": "bash scripts/generate-pwa-screenshots.sh",
     "db:migrate:local": "bash scripts/prisma-local-migrate-dev.sh appointment"
   },

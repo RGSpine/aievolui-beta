@@ -106,6 +106,15 @@ export function evaluateAppointmentEvolutionEligibility(
       blockReason: "Esta marcação já possui evolução registrada.",
     };
   }
+  // Perfil clínico só nasce na evolução — e só a partir de marcação Realizada.
+  if (row.status !== AppointmentStatus.COMPLETED) {
+    return {
+      canStartEvolution: false,
+      existingEvolutionId: null,
+      blockReason:
+        "Marque a consulta como Realizada antes de criar a evolução. A ficha em Pacientes só é criada ou vinculada neste passo.",
+    };
+  }
   return {
     canStartEvolution: true,
     existingEvolutionId: null,

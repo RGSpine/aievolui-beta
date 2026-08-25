@@ -57,15 +57,17 @@ Garantir que **todas as informações do paciente** (clínicas, frequência de a
 ### 1. Marcação → Evolução
 ```
 Agenda card / ?appointmentId=
-  → getAppointmentEvolutionBootstrap
-  → /dashboard/new-evolution (paciente + data pré-preenchidos)
-  → saveEvolution({ appointmentId })
+  → Marcar realizada (COMPLETED) — ainda sem ficha clínica se era placeholder
+  → getAppointmentEvolutionBootstrap (exige COMPLETED)
+  → /dashboard/new-evolution (aviso de nome similar se placeholder/homónimo)
+  → saveEvolution({ appointmentId, linkedPatientId? })
+       → promote agendaOnly→false OU link clínico OU create clínico
        → Evolution.appointmentId
-       → Appointment.status = COMPLETED (se SCHEDULED)
-       → runAppointmentCompletionFinanceEffects (se acabou de concluir)
        → onEvolutionRecorded
        → updatePatientSummary (async) → alimenta Chat
 ```
+
+Só «Marcar realizada» **não** promove placeholder nem cria ficha em Pacientes.
 
 ### 2. Marcação realizada → Financeiro (avulso/retorno)
 ```
@@ -116,6 +118,8 @@ Integração paciente:
 - [ ] Receita avulsa não duplica (appointmentId único)?
 - [ ] Chat: se alterou campos lidos por buildPatientContextForChat, atualizou prompt/limites?
 - [ ] Placeholder agendaOnly não aparece em listas clínicas/financeiras?
+- [ ] Marcação nova (voz/manual) NÃO cria ficha clínica — só `agendaOnly`?
+- [ ] Ficha clínica só na evolução a partir de marcação **Realizada** (promote ou link + aviso similar)?
 - [ ] Testes em src/lib/* para lógica pura (reconcile, package-link, projection)?
 ```
 

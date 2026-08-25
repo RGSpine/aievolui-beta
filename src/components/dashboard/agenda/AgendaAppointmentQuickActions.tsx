@@ -300,7 +300,7 @@ export function AgendaAppointmentQuickActions({
       </div>
 
       <div className="flex flex-col gap-2">
-        {!liveItem.hasEvolution && liveItem.status !== "CANCELLED" && (
+        {!liveItem.hasEvolution && liveItem.status === "COMPLETED" && (
           <AgendaMotionButton
             className={agendaCardActionBtnClass}
             onClick={() =>
@@ -311,6 +311,11 @@ export function AgendaAppointmentQuickActions({
               Nova evolução
             </AgendaCardButtonLabel>
           </AgendaMotionButton>
+        )}
+        {!liveItem.hasEvolution && liveItem.status === "SCHEDULED" && (
+          <p className="text-[11px] leading-snug text-muted-foreground px-0.5">
+            Marque como Realizada para abrir a evolução e cadastrar/vincular o paciente.
+          </p>
         )}
         {liveItem.hasEvolution && (
           <AgendaMotionButton className={agendaCardActionBtnClass} asChild>

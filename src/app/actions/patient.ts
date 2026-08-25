@@ -578,7 +578,7 @@ export async function saveEvolution(
       }
     }
 
-    // Se não vinculou, verificar se já existe um paciente com este nome
+    // Se não vinculou, verificar se já existe um paciente clínico com este nome
     if (!patient) {
       patient = await prisma.patient.findFirst({
         where: {
@@ -590,6 +590,56 @@ export async function saveEvolution(
           },
         },
       });
+    }
+
+    // Placeholder da agenda: promover a ficha clínica (não criar duplicata).
+    if (
+      !patient &&
+      appointmentIdTrimmed &&
+      appointmentOriginalPatientId
+    ) {
+      const placeholder = await prisma.patient.findFirst({
+        where: {
+          ...patientScopeWhere,
+          id: appointmentOriginalPatientId,
+          agendaOnly: true,
+        },
+      });
+      if (placeholder) {
+        if (
+          !canAddPatient(
+            userForLimit.plan,
+            userForLimit.patientCount,
+            userForLimit.email,
+            userForLimit.isInfluencer,
+          )
+        ) {
+          return {
+            success: false,
+            error: "Limite de pacientes atingido. Faça upgrade para cadastrar mais pacientes.",
+          };
+        }
+        patient = await prisma.patient.update({
+          where: { id: placeholder.id },
+          data: {
+            agendaOnly: false,
+            name: patientName,
+            age: data.patientAge?.trim() || placeholder.age,
+            diagnosis: data.patientDiagnosis?.trim() || placeholder.diagnosis,
+            ...(activeIntraUserId && !placeholder.ownerId
+              ? { ownerId: activeIntraUserId }
+              : {}),
+          },
+        });
+        await prisma.user.update({
+          where: { id: dbUser.id },
+          data: { patientCount: { increment: 1 } },
+        });
+        isNewPatient = true;
+        console.log(
+          `✅ [saveEvolution] Placeholder da agenda promovido a ficha clínica: ${patientName}`,
+        );
+      }
     }
 
     // Se não existir, verificar limite de pacientes e criar
@@ -615,6 +665,7 @@ export async function saveEvolution(
           userId: dbUser.id,
           ownerId: activeIntraUserId,
           isShared: false,
+          agendaOnly: false,
         },
       });
       await prisma.user.update({
@@ -729,6 +780,21 @@ export async function saveEvolution(
       ) {
         await tx.appointment.update({
           where: { id: linkedAppointment!.id },
+          data: { patientId: patient.id },
+        });
+        // Realizada pode ter gerado receita/consumo no placeholder — reponteia ao clínico.
+        await tx.financialTransaction.updateMany({
+          where: {
+            appointmentId: linkedAppointment!.id,
+            patientId: appointmentOriginalPatientId,
+          },
+          data: { patientId: patient.id },
+        });
+        await tx.sessionConsumptionEvent.updateMany({
+          where: {
+            appointmentId: linkedAppointment!.id,
+            patientId: appointmentOriginalPatientId,
+          },
           data: { patientId: patient.id },
         });
       }

@@ -74,10 +74,10 @@ describe("attendanceDatePtBrFromAppointmentStart", () => {
 });
 
 describe("evaluateAppointmentEvolutionEligibility", () => {
-  it("permite evolução em marcação agendada sem evolução", () => {
+  it("bloqueia evolução em marcação ainda agendada (exige Realizada)", () => {
     const r = evaluateAppointmentEvolutionEligibility(mockAppointmentRow());
-    assert.equal(r.canStartEvolution, true);
-    assert.equal(r.existingEvolutionId, null);
+    assert.equal(r.canStartEvolution, false);
+    assert.match(r.blockReason ?? "", /Realizada/i);
   });
 
   it("bloqueia marcação cancelada", () => {
@@ -90,7 +90,10 @@ describe("evaluateAppointmentEvolutionEligibility", () => {
 
   it("bloqueia quando já existe evolução", () => {
     const r = evaluateAppointmentEvolutionEligibility(
-      mockAppointmentRow({ evolution: { id: "evo_1" } }),
+      mockAppointmentRow({
+        status: AppointmentStatus.COMPLETED,
+        evolution: { id: "evo_1" },
+      }),
     );
     assert.equal(r.canStartEvolution, false);
     assert.equal(r.existingEvolutionId, "evo_1");
