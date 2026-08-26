@@ -62,16 +62,18 @@ export async function generatePDF(
   patientData: PatientData
 ): Promise<GeneratePDFResult> {
   try {
-    // Buscar dados do usuário autenticado via Supabase (como fallback + preferências de entrega)
+    // Dados do profissional + preferências de entrega (selects separados:
+    // prefs não podem derrubar o PDF nem forçar download/e-mail se o client estiver desatualizado).
     let userFromDb: {
       name: string | null;
       profession: string | null;
       councilType: string | null;
       councilNumber: string | null;
       email: string | null;
-      autoDownloadNewEvolution: boolean;
-      emailNewEvolution: boolean;
     } | null = null;
+    let shouldDownloadPdf = true;
+    let shouldEmailPdf = true;
+
     try {
       const supabase = await createSupabaseServerClient();
       const { data: { user: authUser } } = await supabase.auth.getUser();
@@ -84,17 +86,34 @@ export async function generatePDF(
             councilType: true,
             councilNumber: true,
             email: true,
-            autoDownloadNewEvolution: true,
-            emailNewEvolution: true,
           },
         });
+
+        try {
+          const prefs = await prisma.user.findUnique({
+            where: { email: authUser.email },
+            select: {
+              autoDownloadNewEvolution: true,
+              emailNewEvolution: true,
+            },
+          });
+          if (prefs) {
+            shouldDownloadPdf = prefs.autoDownloadNewEvolution;
+            shouldEmailPdf = prefs.emailNewEvolution;
+          }
+        } catch (prefsError) {
+          // Client/DB desatualizado: fail-closed nas vias opcionais (não reenviar contra a vontade).
+          shouldDownloadPdf = false;
+          shouldEmailPdf = false;
+          console.warn(
+            "[generatePDF] Preferências de entrega indisponíveis; download/e-mail desativados nesta geração.",
+            prefsError instanceof Error ? prefsError.message : prefsError,
+          );
+        }
       }
     } catch (e) {
       // Ignorar erros de autenticação - dados do profissional virão do formulário
     }
-
-    const shouldDownloadPdf = userFromDb?.autoDownloadNewEvolution ?? true;
-    const shouldEmailPdf = userFromDb?.emailNewEvolution ?? true;
 
     // Bundle ES (browser) — package "jspdf" no servidor resolve para jspdf.node.min.js → fflate Worker que o Turbopack não empacota
     const { default: jsPDF } = await import("jspdf/dist/jspdf.es.min.js");

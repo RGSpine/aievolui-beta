@@ -174,6 +174,12 @@ export const PROFILE_LOGO_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 3600,
 };
 
+/** Preferências de entrega do PDF (download / e-mail) — por utilizador. */
+export const PROFILE_DELIVERY_PREFS_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 30,
+  windowSeconds: 60,
+};
+
 /** Exportação CSV Receita Saúde — por utilizador. */
 export const FISCAL_EXPORT_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 10,

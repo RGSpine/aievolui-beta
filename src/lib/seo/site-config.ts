@@ -3,6 +3,11 @@ export const SITE_URL = "https://www.aievolui.com.br" as const;
 
 export const SITE_NAME = "AI.Evolui" as const;
 
+/** Tagline pública — título HTML, Open Graph, Twitter e og-image. */
+export const SITE_TAGLINE = "Assistente de IA para Profissionais da Saúde" as const;
+
+export const SITE_TITLE = `${SITE_NAME} — ${SITE_TAGLINE}` as const;
+
 export const ORGANIZATION_NAME = "Spine Labs" as const;
 
 export const SITE_DESCRIPTION =

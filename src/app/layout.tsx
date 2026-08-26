@@ -9,7 +9,12 @@ import { CookieConsentBanner } from "@/components/analytics/CookieConsentBanner"
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 import { CLINICAL_THEME_BOOTSTRAP_SCRIPT } from "@/lib/clinical-theme";
 import { globalJsonLdGraph } from "@/lib/seo/structured-data";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/seo/site-config";
+import {
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_TITLE,
+  SITE_URL,
+} from "@/lib/seo/site-config";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -24,7 +29,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: `${SITE_NAME} — Prontuário Eletrônico com IA para Profissionais de Saúde`,
+    default: SITE_TITLE,
     template: `%s | ${SITE_NAME}`,
   },
   description: SITE_DESCRIPTION,
@@ -48,7 +53,7 @@ export const metadata: Metadata = {
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
-    title: `${SITE_NAME} — Prontuário Eletrônico com IA para Profissionais de Saúde`,
+    title: SITE_TITLE,
     description: SITE_DESCRIPTION,
     url: SITE_URL,
     siteName: SITE_NAME,
@@ -59,13 +64,13 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: `${SITE_NAME} — Prontuário Eletrônico com IA`,
+        alt: SITE_TITLE,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: `${SITE_NAME} — Prontuário Eletrônico com IA para Profissionais de Saúde`,
+    title: SITE_TITLE,
     description: SITE_DESCRIPTION,
     images: ["/og-image.png"],
   },

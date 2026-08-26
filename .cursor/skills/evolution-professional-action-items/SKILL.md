@@ -108,6 +108,10 @@ O botão **«Continuar da última»** (`?patientId=…&copyLast=1`) e o painel *
 
 **Aplicação no cliente (`onApply`):** além de `setTranscription` e artefactos, **obrigatório** `setPatientData({ queixa, conduta, diagnostico })` e `setExamsText(examsAnalysis)`. Só preencher `evolutionExtrasRef` deixa Queixa/Conduta/Pontos de Ação vazios na UI.
 
+**Coerção de Orientações (`coercePatientHandoutForReview`):** ao montar o draft, o handout passa por coerção. Se o Zod estrito falhar (`v` ausente/`"1"`, bullet `null`/vazio), a função **deve sanitizar e remontar** — nunca zerar o handout. Bug clássico: Pontos de Ação apareciam (fallback de `items`) e Orientações vinham vazias. Mesma regra de tolerância para medicamentos (`coerceMedicationsAndSupplementsForReview`: descartar só itens inválidos, não a lista inteira).
+
+**Preferências de entrega no `generatePDF`:** carregar `autoDownloadNewEvolution` / `emailNewEvolution` em select **separado** do perfil profissional. Se o select de prefs falhar (Prisma Client desatualizado), **fail-closed** (não baixar / não e-mail) — nunca reativar vias que o user desligou.
+
 **Anti-flash (UX):** com `?copyLast=1` a página **não** pode mostrar primeiro a tela de gravação («Nova Evolução» + mic). Causas típicas: `step` inicia em `recording` e só depois `setStep('form')`; `copyLastFromUrlRef` só preenchido no `useEffect`. Correção obrigatória:
 1. Detectar `copyLast`/`patientId` de forma síncrona e iniciar `step='form'`.
 2. Estado `copyLastHydrating` até `onApply`/`onSettled` do `CopyLastEvolutionPanel`.

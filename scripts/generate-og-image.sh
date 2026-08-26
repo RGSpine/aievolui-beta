@@ -87,7 +87,7 @@ title_font = load_font(font_candidates_bold, 72)
 subtitle_font = load_font(font_candidates_reg, 34)
 
 title = "AI.Evolui"
-subtitle = "Prontuário eletrônico com IA para profissionais de saúde"
+subtitle = "Assistente de IA para Profissionais da Saúde"
 
 title_bbox = draw.textbbox((0, 0), title, font=title_font)
 title_w = title_bbox[2] - title_bbox[0]

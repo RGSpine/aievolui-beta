@@ -222,6 +222,59 @@ describe("evolution-copy-draft", () => {
     assert.equal(draft!.queixa, "");
   });
 
+  it("transporta Orientações mesmo com patientHandout legado sem v ou bullets sujos", () => {
+    const draftMissingV = evolutionRowToCopyDraft({
+      id: "evo_handout_legacy",
+      date: new Date("2026-08-01T12:00:00.000Z"),
+      content: "Corpo clínico",
+      patientHandout: {
+        summary: "Cuidados em casa",
+        bullets: ["Gelo 15 min", "", null, "Evitar carga"],
+      } as unknown,
+    });
+    assert.ok(draftMissingV);
+    assert.equal(draftMissingV!.patientHandout.summary, "Cuidados em casa");
+    assert.deepEqual(draftMissingV!.patientHandout.bullets, [
+      "Gelo 15 min",
+      "Evitar carga",
+    ]);
+
+    const draftStringV = evolutionRowToCopyDraft({
+      id: "evo_handout_vstr",
+      date: new Date("2026-08-01T12:00:00.000Z"),
+      content: "Corpo",
+      patientHandout: {
+        v: "1",
+        bullets: ["Repouso relativo"],
+      } as unknown,
+    });
+    assert.ok(draftStringV);
+    assert.deepEqual(draftStringV!.patientHandout.bullets, ["Repouso relativo"]);
+  });
+
+  it("transporta Medicamentos mesmo com itens sujos ou kind inválido", () => {
+    const draft = evolutionRowToCopyDraft({
+      id: "evo_meds_dirty",
+      date: new Date("2026-08-01T12:00:00.000Z"),
+      content: "Corpo clínico",
+      medicationsAndSupplements: {
+        summary: "Em uso",
+        items: [
+          { name: "Losartana", kind: "medication", dose: "50 mg" },
+          { name: "", kind: "medication" },
+          { name: "Vitamina D", kind: "not-a-kind" },
+          null,
+        ],
+      } as unknown,
+    });
+    assert.ok(draft);
+    assert.equal(draft!.medicationsAndSupplements.summary, "Em uso");
+    assert.equal(draft!.medicationsAndSupplements.items.length, 2);
+    assert.equal(draft!.medicationsAndSupplements.items[0]!.name, "Losartana");
+    assert.equal(draft!.medicationsAndSupplements.items[1]!.name, "Vitamina D");
+    assert.equal(draft!.medicationsAndSupplements.items[1]!.kind, undefined);
+  });
+
   it("ensureEvolutionCopyDraftArtifacts preenche artefactos ausentes", () => {
     const { professionalActions, patientHandout, medicationsAndSupplements } =
       ensureEvolutionCopyDraftArtifacts({});

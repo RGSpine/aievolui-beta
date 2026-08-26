@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { revalidatePath } from "next/cache";
-import { enforceRateLimit, PROFILE_LOGO_RATE_LIMIT } from "@/lib/rate-limit";
+import { enforceRateLimit, PROFILE_LOGO_RATE_LIMIT, PROFILE_DELIVERY_PREFS_RATE_LIMIT } from "@/lib/rate-limit";
 import { cancelStripeBillingForUser } from "@/lib/stripe-billing-cancel";
 
 export interface ProfileData {
@@ -188,6 +188,17 @@ export async function updateEvolutionDeliveryPreferences(data: {
 
     if (authError || !authUser?.email) {
       return { success: false, error: "Usuário não autenticado" };
+    }
+
+    const rate = await enforceRateLimit(
+      `profile-delivery-prefs:${authUser.email.toLowerCase()}`,
+      PROFILE_DELIVERY_PREFS_RATE_LIMIT,
+    );
+    if (!rate.allowed) {
+      return {
+        success: false,
+        error: `Muitas alterações. Tente em ${rate.resetIn}s.`,
+      };
     }
 
     await prisma.user.update({

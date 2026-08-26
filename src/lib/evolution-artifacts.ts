@@ -251,9 +251,34 @@ export function coerceProfessionalActionsForReview(raw: unknown): ProfessionalAc
   return { v: EVOLUTION_ARTIFACTS_VERSION, items: [] };
 }
 
+/**
+ * Normaliza handout persistido/legado para a UI.
+ * Importante para «Continuar da última»: se Zod falhar no shape estrito (ex.: `v` ausente
+ * ou bullet vazio/null), **não** descartar o conteúdo — sanitizar e remontar.
+ */
 export function coercePatientHandoutForReview(raw: unknown): PatientHandoutStored {
   const parsed = patientHandoutStoredSchema.safeParse(raw);
   if (parsed.success) return parsed.data;
+
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    const bulletsRaw = Array.isArray(obj.bullets) ? obj.bullets : [];
+    const bullets = bulletsRaw
+      .filter((b): b is string => typeof b === "string")
+      .map((b) => sanitizeText(b).trim())
+      .filter((b) => b.length > 0)
+      .slice(0, 30)
+      .map((b) => b.slice(0, 2000));
+    const summaryRaw =
+      typeof obj.summary === "string" ? sanitizeText(obj.summary).trim().slice(0, 4000) : "";
+    const checked = patientHandoutStoredSchema.safeParse({
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      bullets,
+      ...(summaryRaw ? { summary: summaryRaw } : {}),
+    });
+    if (checked.success) return checked.data;
+  }
+
   return { v: EVOLUTION_ARTIFACTS_VERSION, bullets: [] };
 }
 
@@ -262,14 +287,58 @@ export function coerceMedicationsAndSupplementsForReview(
 ): MedicationsAndSupplementsStored {
   const parsed = medicationsAndSupplementsStoredSchema.safeParse(raw);
   if (parsed.success) return parsed.data;
-  if (raw && typeof raw === "object" && Array.isArray((raw as MedicationsAndSupplementsStored).items)) {
+
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    const itemsRaw = Array.isArray(obj.items) ? obj.items : [];
+    const items: MedicationSupplementItem[] = [];
+
+    for (const entry of itemsRaw) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const rec = entry as Record<string, unknown>;
+      const name =
+        typeof rec.name === "string" ? sanitizeText(rec.name).trim().slice(0, 300) : "";
+      if (!name) continue;
+
+      const kindRaw = typeof rec.kind === "string" ? rec.kind.trim() : undefined;
+      const kind =
+        kindRaw === "medication" || kindRaw === "supplement" || kindRaw === "other"
+          ? kindRaw
+          : undefined;
+
+      const optStr = (value: unknown, max: number): string | undefined => {
+        if (typeof value !== "string") return undefined;
+        const cleaned = sanitizeText(value).trim().slice(0, max);
+        return cleaned || undefined;
+      };
+
+      items.push(
+        sanitizeMedicationItem({
+          name,
+          kind,
+          dose: optStr(rec.dose, 200),
+          frequency: optStr(rec.frequency, 200),
+          route: optStr(rec.route, 120),
+          effects: optStr(rec.effects, 2000),
+          interactions: optStr(rec.interactions, 2000),
+          notes: optStr(rec.notes, 2000),
+        }),
+      );
+      if (items.length >= 30) break;
+    }
+
+    const summaryRaw =
+      typeof obj.summary === "string"
+        ? sanitizeText(obj.summary).trim().slice(0, 4000)
+        : "";
     const checked = medicationsAndSupplementsStoredSchema.safeParse({
       v: EVOLUTION_ARTIFACTS_VERSION,
-      items: (raw as MedicationsAndSupplementsStored).items,
-      summary: (raw as MedicationsAndSupplementsStored).summary,
+      items,
+      ...(summaryRaw ? { summary: summaryRaw } : {}),
     });
     if (checked.success) return checked.data;
   }
+
   return { v: EVOLUTION_ARTIFACTS_VERSION, items: [] };
 }
 

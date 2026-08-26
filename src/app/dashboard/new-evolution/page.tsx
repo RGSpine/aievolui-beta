@@ -2313,31 +2313,32 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       }
 
       // Download só se a preferência do perfil estiver ativa
-      if (result.shouldDownloadPdf !== false) {
+      if (result.shouldDownloadPdf === true) {
         downloadPdfFromBase64(result.pdfBase64, result.fileName, result.pdfUrl);
       }
 
       const emailTarget = professionalData.email?.trim();
       if (result.emailSent && emailTarget) {
         toast.success("Evolução salva e enviada por e-mail!", {
-          description: result.shouldDownloadPdf !== false
+          description: result.shouldDownloadPdf
             ? `PDF baixado e enviado para ${emailTarget}`
             : `PDF enviado para ${emailTarget}`,
         });
-      } else if (result.shouldDownloadPdf !== false) {
+      } else if (result.shouldDownloadPdf) {
         toast.success("Evolução salva!", {
           description: isIOSOrSafariPwa()
             ? "Abra o PDF na nova aba para guardar ou partilhar."
             : result.shouldEmailPdf
-              ? "O PDF foi gerado. O e-mail será enviado em breve."
+              ? "O PDF foi gerado e o download começou. O e-mail não pôde ser enviado agora."
               : "O PDF foi gerado e o download começou automaticamente.",
         });
       } else {
         toast.success("Evolução salva na pasta do paciente!", {
-          description:
-            result.shouldEmailPdf && emailTarget
-              ? "Download automático desativado. O e-mail será enviado em breve."
-              : "Download e e-mail automáticos estão desativados no Meu Perfil.",
+          description: result.shouldEmailPdf
+            ? result.emailSent
+              ? "Download automático desativado no Meu Perfil."
+              : "Download automático desativado. O e-mail não pôde ser enviado agora."
+            : "Download e e-mail automáticos estão desativados no Meu Perfil.",
         });
       }
 
