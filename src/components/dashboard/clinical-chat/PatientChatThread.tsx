@@ -120,56 +120,63 @@ export function PatientChatThread({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-gradient-to-b from-muted/80 via-card to-muted/50 dark:from-background dark:via-background dark:to-card/80">
-      <header className="shrink-0 border-b border-border/80 bg-card/80 px-3 py-3 backdrop-blur-sm sm:px-4 sm:py-3.5 safe-area-pt">
+      <header className="shrink-0 border-b border-border/80 bg-card/80 px-3 py-2.5 backdrop-blur-sm sm:px-4 sm:py-3 safe-area-pt">
         <div className="mx-auto flex max-w-3xl items-center gap-2 sm:gap-3">
-          {onOpenPatients ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 shrink-0 rounded-lg md:hidden"
-              onClick={onOpenPatients}
-              aria-label="Abrir lista de pacientes"
+          {/* Esquerda: lista + paciente */}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {onOpenPatients ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-9 w-9 shrink-0 rounded-lg md:hidden"
+                onClick={onOpenPatients}
+                aria-label="Abrir lista de pacientes"
+              >
+                <Users className="h-4 w-4" />
+              </Button>
+            ) : null}
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-clinical to-accent text-sm font-bold text-clinical-foreground shadow-sm sm:h-10 sm:w-10"
+              aria-hidden
             >
-              <Users className="h-4 w-4" />
-            </Button>
-          ) : null}
-          {onOpenRecommendations ? (
-            <ClinicalRecommendationsTrigger
-              variant="header"
-              onClick={onOpenRecommendations}
-            />
-          ) : null}
-          <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-clinical to-accent text-sm font-bold text-clinical-foreground shadow-sm"
-            aria-hidden
-          >
-            {patientInitial(patientName)}
+              {patientInitial(patientName)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-sm font-semibold leading-tight tracking-tight text-foreground sm:text-base md:text-lg">
+                {patientName}
+              </h2>
+              <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground sm:text-sm">
+                <FileText className="mr-1 inline h-3 w-3 shrink-0 align-[-0.1em] sm:h-3.5 sm:w-3.5" aria-hidden />
+                {evolutionCount}{" "}
+                {evolutionCount === 1 ? "evolução" : "evoluções"} no prontuário
+              </p>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-lg font-semibold tracking-tight text-foreground">
-              {patientName}
-            </h2>
-            <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              {evolutionCount}{" "}
-              {evolutionCount === 1 ? "evolução" : "evoluções"} no prontuário
-            </p>
+
+          {/* Direita: Indicações acima de Nova conversa */}
+          <div className="flex shrink-0 flex-col items-end gap-1.5 self-center">
+            {onOpenRecommendations ? (
+              <ClinicalRecommendationsTrigger
+                variant="header"
+                onClick={onOpenRecommendations}
+              />
+            ) : null}
+            {onNewConversation && messages.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-9 w-9 shrink-0 rounded-lg"
+                onClick={onNewConversation}
+                disabled={clearing || thinking}
+                title="Nova conversa"
+                aria-label="Iniciar nova conversa"
+              >
+                <MessageSquarePlus className="h-4 w-4" aria-hidden />
+              </Button>
+            ) : null}
           </div>
-          {onNewConversation && messages.length > 0 ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0 gap-1.5 rounded-lg text-xs sm:text-sm"
-              onClick={onNewConversation}
-              disabled={clearing || thinking}
-              aria-label="Iniciar nova conversa"
-            >
-              <MessageSquarePlus className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="hidden sm:inline">Nova conversa</span>
-            </Button>
-          ) : null}
         </div>
       </header>
 

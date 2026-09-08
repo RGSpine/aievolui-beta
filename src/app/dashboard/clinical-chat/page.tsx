@@ -418,11 +418,13 @@ function ClinicalChatContent() {
         ) : null}
 
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <ClinicalRecommendationsTrigger
-            variant="floating"
-            className="absolute right-4 top-3 z-20"
-            onClick={handleOpenRecommendations}
-          />
+          {!selectedPatientId ? (
+            <ClinicalRecommendationsTrigger
+              variant="floating"
+              className="absolute right-4 top-3 z-20"
+              onClick={handleOpenRecommendations}
+            />
+          ) : null}
           {!selectedPatientId ? (
             <div className="relative flex flex-1 flex-col items-center justify-center bg-gradient-to-b from-card via-muted/50 to-card px-6 text-center dark:from-background dark:via-card/50 dark:to-background">
               <ClinicalRecommendationsTrigger

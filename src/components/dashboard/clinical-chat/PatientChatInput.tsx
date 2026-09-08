@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Loader2, Mic, Send, Square, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Info, Loader2, Mic, Send, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,6 +25,86 @@ type PatientChatInputProps = {
   sessionMeta?: ClinicalChatSessionMeta | null;
   onSend: (payload: { text: string; audioBlob?: Blob; audioDurationSec?: number }) => void;
 };
+
+function ChatDisclaimerHint({ sessionMeta }: { sessionMeta: ClinicalChatSessionMeta | null }) {
+  const [open, setOpen] = useState(false);
+  const [canHover, setCanHover] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const tooltipId = useId();
+
+  useEffect(() => {
+    const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const sync = () => setCanHover(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  const show = useCallback(() => setOpen(true), []);
+  const hide = useCallback(() => setOpen(false), []);
+  const toggle = useCallback(() => setOpen((v) => !v), []);
+
+  useEffect(() => {
+    if (!open || canHover) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!triggerRef.current?.contains(target) && !panelRef.current?.contains(target)) {
+        hide();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [canHover, hide, open]);
+
+  return (
+    <div className="relative mt-2 flex justify-center">
+      <Button
+        ref={triggerRef}
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 gap-1.5 rounded-full px-2.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+        aria-describedby={open ? tooltipId : undefined}
+        aria-expanded={open}
+        aria-label="Sobre o uso da Ester"
+        onMouseEnter={canHover ? show : undefined}
+        onMouseLeave={canHover ? hide : undefined}
+        onFocus={canHover ? show : undefined}
+        onBlur={canHover ? hide : undefined}
+        onClick={canHover ? undefined : toggle}
+      >
+        <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span>Sobre a Ester</span>
+      </Button>
+
+      {open ? (
+        <div
+          ref={panelRef}
+          id={tooltipId}
+          role="tooltip"
+          className="absolute bottom-full left-1/2 z-30 mb-2 w-[min(calc(100vw-2rem),22rem)] -translate-x-1/2 rounded-xl border border-border bg-card px-3.5 py-3 text-left shadow-[var(--shadow-elevation-3)]"
+        >
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -bottom-[6px] left-1/2 size-3 -translate-x-1/2 rotate-45 border-b border-r border-border bg-card"
+          />
+          <p className="text-[12px] leading-relaxed text-muted-foreground">
+            A Ester usa evoluções, exames, métricas e medicamentos registrados — não substitui seu
+            julgamento profissional.
+          </p>
+          {sessionMeta ? (
+            <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
+              A IA usa as últimas {sessionMeta.aiContextMessageLimit} mensagens na conversa; o
+              histórico completo fica salvo para consulta (até {sessionMeta.storedMessageLimit}{" "}
+              mensagens ou {sessionMeta.retentionMonths} meses).
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function PatientChatInput({
   disabled = false,
@@ -225,16 +305,7 @@ export function PatientChatInput({
             )}
           </Button>
         </div>
-        <p className="mt-2.5 text-center text-[11px] text-muted-foreground dark:text-muted-foreground">
-          A Ester usa evoluções, exames, métricas e medicamentos registrados — não substitui seu julgamento profissional.
-        </p>
-        {sessionMeta ? (
-          <p className="mt-1 text-center text-[11px] leading-relaxed text-muted-foreground dark:text-muted-foreground">
-            A IA usa as últimas {sessionMeta.aiContextMessageLimit} mensagens na conversa; o
-            histórico completo fica salvo para consulta (até {sessionMeta.storedMessageLimit}{" "}
-            mensagens ou {sessionMeta.retentionMonths} meses).
-          </p>
-        ) : null}
+        <ChatDisclaimerHint sessionMeta={sessionMeta} />
         {evidenceQuota && !evidenceQuota.unlimited && evidenceQuota.limitThisMonth != null ? (
           <p
             className={cn(

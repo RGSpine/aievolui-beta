@@ -12,7 +12,7 @@ type ClinicalRecommendationsTriggerProps = {
 };
 
 const triggerStyles = cn(
-  "gap-1.5 border-border bg-card text-foreground shadow-[var(--shadow-elevation-1)]",
+  "border-border bg-card text-foreground shadow-[var(--shadow-elevation-1)]",
   "transition-[transform,box-shadow,background-color,color] duration-200 ease-out",
   "hover:scale-[1.04] hover:border-border hover:bg-card hover:text-foreground hover:shadow-[var(--shadow-elevation-2)]",
   "active:scale-[0.97] active:shadow-[var(--shadow-elevation-1)]",
@@ -33,7 +33,7 @@ export function ClinicalRecommendationsTrigger({
         variant="outline"
         size="sm"
         className={cn(
-          "hidden rounded-full backdrop-blur-sm md:inline-flex",
+          "hidden gap-1.5 rounded-full backdrop-blur-sm md:inline-flex",
           triggerStyles,
           className,
         )}
@@ -52,14 +52,14 @@ export function ClinicalRecommendationsTrigger({
     <Button
       type="button"
       variant="outline"
-      size="sm"
-      className={cn("shrink-0 rounded-lg text-xs md:hidden", triggerStyles, className)}
+      size="icon"
+      className={cn("h-9 w-9 shrink-0 rounded-lg", triggerStyles, className)}
       onClick={onClick}
       disabled={disabled}
+      title="Indicações"
       aria-label="Abrir indicações de artigos"
     >
-      <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      <span className="font-medium">Indicações</span>
+      <BookOpen className="h-4 w-4 shrink-0" aria-hidden />
     </Button>
   );
 }
