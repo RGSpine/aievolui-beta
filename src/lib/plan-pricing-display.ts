@@ -3,6 +3,7 @@ import {
   getPlanLimits,
   type PlanLimits,
   BASICO_AI_DOCUMENTS_PER_MONTH,
+  HISTORY_IMPORTS_PER_MONTH,
 } from "@/lib/plan-limits";
 import { PRO_PRIORITY_SUPPORT_SLA_LABEL } from "@/lib/pro-priority-support";
 
@@ -30,6 +31,7 @@ export function basicoPlanFeatures(limits: PlanLimits): string[] {
     "Estatísticas básicas (totais, períodos, médias)",
     "Exportação em PDF simples",
     `Aba Exames/Documentos no paciente; até ${BASICO_AI_DOCUMENTS_PER_MONTH} documentos gerados por IA/mês (UTC)`,
+    `Até ${HISTORY_IMPORTS_PER_MONTH.BASICO} importações de histórico de outra plataforma/mês`,
     "14 dias de teste grátis ao assinar",
   ];
 }
@@ -52,6 +54,7 @@ export function starterPlanFeatures(limits: PlanLimits): string[] {
     "Cores de confirmação na agenda (amarelo/verde)",
     "Gerar marcações em lote a partir de tratamento/plano (financeiro)",
     "Projeção financeira da semana na agenda (consultas vs. plano)",
+    `Até ${HISTORY_IMPORTS_PER_MONTH.PROFISSIONAL} importações de histórico de outra plataforma/mês`,
     "14 dias de teste grátis ao assinar",
   ];
 }
@@ -66,6 +69,7 @@ export function proPlanFeatures(limits: PlanLimits): string[] {
     "Relatórios da agenda por voz ou texto (ex.: quantos pacientes amanhã)",
     "Consultório financeiro (catálogo, caixa, relatórios e assistente com IA)",
     `Suporte prioritário via WhatsApp (resposta ${PRO_PRIORITY_SUPPORT_SLA_LABEL})`,
+    "Importações ilimitadas de histórico de outra plataforma",
     "14 dias de teste grátis ao assinar",
   ];
 }

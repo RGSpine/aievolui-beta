@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getMaxConcurrentSessionsForPlan } from "./access-session";
 import {
+  canImportPatientHistory,
   canUseAgendaFinanceProjection,
   canUseAgendaIntake,
   canUseFinanceAssistant,
   canUseOfficeFinance,
   canUsePatientClinicalChat,
   canUsePatientExamFolder,
+  getMaxHistoryImportsPerMonth,
   isProfissionalOrAbove,
 } from "./plan-limits";
 
@@ -56,5 +58,23 @@ describe("sessões simultâneas por plano", () => {
 
   it("PENDING não aplica teto (fluxo checkout)", () => {
     assert.equal(getMaxConcurrentSessionsForPlan("PENDING"), Number.POSITIVE_INFINITY);
+  });
+});
+
+describe("cotas de importação de histórico (distintas das evoluções)", () => {
+  it("Básico 5, Profissional 20, Premium+ ilimitado", () => {
+    assert.equal(getMaxHistoryImportsPerMonth("BASICO"), 5);
+    assert.equal(getMaxHistoryImportsPerMonth("PROFISSIONAL"), 20);
+    assert.equal(getMaxHistoryImportsPerMonth("PREMIUM"), Infinity);
+    assert.equal(getMaxHistoryImportsPerMonth("CONSULTORIO"), Infinity);
+    assert.equal(getMaxHistoryImportsPerMonth("CLINICA"), Infinity);
+  });
+
+  it("canImportPatientHistory respeita contagem mensal", () => {
+    assert.equal(canImportPatientHistory("BASICO", 4), true);
+    assert.equal(canImportPatientHistory("BASICO", 5), false);
+    assert.equal(canImportPatientHistory("PROFISSIONAL", 19), true);
+    assert.equal(canImportPatientHistory("PROFISSIONAL", 20), false);
+    assert.equal(canImportPatientHistory("PREMIUM", 999), true);
   });
 });

@@ -37,6 +37,7 @@ import {
   evolutionArtifactsForPersistence,
 } from "@/components/dashboard/EvolutionArtifactsReviewEditor";
 import { EvolutionEnrichmentTools } from "@/components/dashboard/EvolutionEnrichmentTools";
+import { PatientHistoryImportPanel } from "@/components/dashboard/PatientHistoryImportPanel";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
 import {
   coerceMedicationsAndSupplementsForReview,
@@ -280,6 +281,11 @@ function NewEvolutionPage() {
   const [showSimilarWarning, setShowSimilarWarning] = useState(false);
   const [linkedToExistingPatient, setLinkedToExistingPatient] = useState(false);
   const linkedPatientIdRef = useRef<string | null>(null);
+  /** Nome para o qual o utilizador já respondeu NÃO — evita reabrir no mesmo valor. */
+  const dismissedSimilarNomeRef = useRef<string | null>(null);
+  /** Query que disparou o aviso atual (nunca o nome do paciente já cadastrado). */
+  const similarSearchQueryRef = useRef<string | null>(null);
+  const similarCheckSeqRef = useRef(0);
   const [appointmentBootstrap, setAppointmentBootstrap] =
     useState<AppointmentEvolutionBootstrap | null>(null);
   const appointmentBootstrapAttemptedRef = useRef(false);
@@ -511,6 +517,7 @@ function NewEvolutionPage() {
         linkedPatientIdRef.current = null;
         void findSimilarPatients(data.similarSearchName).then((result) => {
           if (result.success && result.similarPatients && result.similarPatients.length > 0) {
+            similarSearchQueryRef.current = data.similarSearchName.trim();
             setSimilarPatientMatch(result.similarPatients[0]);
             setShowSimilarWarning(true);
           }
@@ -538,6 +545,8 @@ function NewEvolutionPage() {
   const [councilNumberLabel, setCouncilNumberLabel] = useState("Ex: 123456-F");
   const [logo, setLogo] = useState<string | null>(null);
   const [examFiles, setExamFiles] = useState<File[]>([]);
+  /** Modo importar paciente de outra plataforma (abaixo dos anexos da evolução do dia). */
+  const [historyImportMode, setHistoryImportMode] = useState(false);
 
   // Limites de áudio do plano
   const [maxAudioSeconds, setMaxAudioSeconds] = useState<number>(BASICO_AUDIO_DEFAULT_SECONDS);
@@ -627,29 +636,39 @@ function NewEvolutionPage() {
   const [additionalExamFiles, setAdditionalExamFiles] = useState<File[]>([]);
   const [attachFileInputKey, setAttachFileInputKey] = useState(0);
 
-  // Verificar se há pacientes com nomes similares (apenas no fluxo de novos pacientes)
-  const checkSimilarPatients = async (nome: string) => {
-    // Só verifica se NÃO veio da página do paciente e se o nome tem pelo menos 2 caracteres
-    if (
-      cameFromPatientPage.current ||
-      currentPlan === "BASICO" ||
-      !nome ||
-      nome.trim().length < 2
-    ) {
+  // Verificar pacientes com nomes similares (fluxo de novos pacientes).
+  // NÃO filtrar por currentPlan no cliente: o default é BASICO e o plano chega async —
+  // isso silenciava o aviso após áudio (closure stale). O server action já aplica o gate.
+  const checkSimilarPatients = useCallback(async (nome: string) => {
+    if (cameFromPatientPage.current || linkedPatientIdRef.current) {
       return;
     }
-    
+    const trimmed = nome.trim();
+    if (trimmed.length < 2) {
+      return;
+    }
+    const dismissed = dismissedSimilarNomeRef.current;
+    if (dismissed && dismissed.toLowerCase() === trimmed.toLowerCase()) {
+      return;
+    }
+
+    const seq = ++similarCheckSeqRef.current;
     try {
-      const result = await findSimilarPatients(nome);
+      const result = await findSimilarPatients(trimmed);
+      if (seq !== similarCheckSeqRef.current) return;
       if (result.success && result.similarPatients && result.similarPatients.length > 0) {
-        // Mostrar aviso com o primeiro match mais relevante
-        setSimilarPatientMatch(result.similarPatients[0]);
+        similarSearchQueryRef.current = trimmed;
+        setSimilarPatientMatch(result.similarPatients[0]!);
         setShowSimilarWarning(true);
+      } else {
+        similarSearchQueryRef.current = null;
+        setSimilarPatientMatch(null);
+        setShowSimilarWarning(false);
       }
     } catch (error) {
       console.error("Erro ao verificar nomes similares:", error);
     }
-  };
+  }, []);
 
   // Função para fazer upload da logo
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -1109,8 +1128,8 @@ function NewEvolutionPage() {
     setStep("form");
     const nomeFinal =
       cameFromPatientPage.current && patientData.nome ? patientData.nome : data.nome || patientData.nome;
-    checkSimilarPatients(nomeFinal);
-  }, [patientData.nome, syncFinancialSuggestionFromApi, syncReviewArtifactsFromExtras]);
+    void checkSimilarPatients(nomeFinal);
+  }, [patientData.nome, checkSimilarPatients, syncFinancialSuggestionFromApi, syncReviewArtifactsFromExtras]);
 
   const applyAdditionalEvolutionFromApi = useCallback((data: EvolutionApiSuccess) => {
     requireEvolutionTranscription(data);
@@ -1414,7 +1433,7 @@ function NewEvolutionPage() {
       
       // Verificar se há pacientes com nomes similares (apenas para novos pacientes)
       const nomeFinal = (cameFromPatientPage.current && patientData.nome) ? patientData.nome : (data.nome || patientData.nome);
-      checkSimilarPatients(nomeFinal);
+      void checkSimilarPatients(nomeFinal);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
         evolutionUploadToastDismiss(EVOLUTION_UPLOAD_TOAST_MAIN);
@@ -1528,7 +1547,7 @@ function NewEvolutionPage() {
       
       // Verificar se há pacientes com nomes similares (apenas para novos pacientes)
       const nomeFinal = (cameFromPatientPage.current && patientData.nome) ? patientData.nome : (data.nome || patientData.nome);
-      checkSimilarPatients(nomeFinal);
+      void checkSimilarPatients(nomeFinal);
       
       toast.success("Exames processados!", {
         description: "A IA analisou os arquivos anexados e gerou a evolução.",
@@ -2634,7 +2653,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                           <div className="mt-4 pt-4 border-t border-border">
                             <Button
                               onClick={processExamsOnly}
-                              disabled={isProcessing}
+                              disabled={isProcessing || historyImportMode}
                               className="w-full bg-primary hover:bg-primary/90 gap-2"
                             >
                               {isProcessing ? (
@@ -2657,6 +2676,12 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       </div>
                     </CardContent>
                   </Card>
+
+                  <PatientHistoryImportPanel
+                    enabled={historyImportMode}
+                    onEnabledChange={setHistoryImportMode}
+                    onPlanLimitHit={(kind) => setUpgradeLimitKind(kind)}
+                  />
                 </div>
                 
               </div>
@@ -2847,11 +2872,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     });
                     setLogo(null);
                     setExamFiles([]);
+                    setHistoryImportMode(false);
                     // Limpar estados de vínculo de paciente similar
                     setSimilarPatientMatch(null);
                     setShowSimilarWarning(false);
                     setLinkedToExistingPatient(false);
                     linkedPatientIdRef.current = null;
+                    dismissedSimilarNomeRef.current = null;
+                    similarSearchQueryRef.current = null;
                     // Limpar input de arquivo
                     const fileInput = document.getElementById('examFile') as HTMLInputElement;
                     if (fileInput) {
@@ -2903,11 +2931,14 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   });
                   setLogo(null);
                   setExamFiles([]);
+                  setHistoryImportMode(false);
                   // Limpar estados de vínculo de paciente similar
                   setSimilarPatientMatch(null);
                   setShowSimilarWarning(false);
                   setLinkedToExistingPatient(false);
                   linkedPatientIdRef.current = null;
+                  dismissedSimilarNomeRef.current = null;
+                  similarSearchQueryRef.current = null;
                   // Limpar input de arquivo
                   const fileInput = document.getElementById('examFile') as HTMLInputElement;
                   if (fileInput) {
@@ -2996,17 +3027,20 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       id="nome"
                       value={patientData.nome}
                       onChange={(e) => {
-                        setPatientData({...patientData, nome: e.target.value});
+                        const next = e.target.value;
+                        setPatientData({...patientData, nome: next});
                         // Limpar aviso se o usuário editar o nome
                         if (showSimilarWarning) {
                           setShowSimilarWarning(false);
                           setSimilarPatientMatch(null);
+                          similarSearchQueryRef.current = null;
                         }
+                        dismissedSimilarNomeRef.current = null;
                       }}
                       onBlur={(e) => {
                         // Ao sair do campo nome, verificar similares (apenas novos pacientes)
                         if (!cameFromPatientPage.current && e.target.value.trim().length >= 2) {
-                          checkSimilarPatients(e.target.value.trim());
+                          void checkSimilarPatients(e.target.value.trim());
                         }
                       }}
                       className={`bg-card border-border text-foreground ${
@@ -3024,13 +3058,23 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                       </p>
                     )}
 
-                    {/* Tooltip de aviso de nome similar */}
+                    {/* Aviso de nome similar — no fluxo do formulário (visível, sem sobrepor campos) */}
                     {showSimilarWarning && similarPatientMatch && !cameFromPatientPage.current && (
-                      <div className="absolute left-0 right-0 top-full mt-2 z-50">
-                        {/* Seta apontando para cima */}
-                        <div className="absolute -top-2 left-8 w-0 h-0 border-l-8 border-r-8 border-b-8 border-transparent border-b-primary/20 dark:border-b-border" />
-                        <div className="bg-primary/10 dark:bg-muted border border-primary/30  rounded-lg p-4 shadow-lg">
-                          <p className="text-sm text-foreground leading-relaxed">
+                      <div
+                        role="dialog"
+                        aria-live="polite"
+                        className="relative z-20 mt-2"
+                      >
+                        <div
+                          aria-hidden
+                          className="absolute -top-2 left-8 h-0 w-0 border-x-8 border-b-8 border-x-transparent border-b-border"
+                        />
+                        <div
+                          aria-hidden
+                          className="absolute -top-[7px] left-[34px] h-0 w-0 border-x-[7px] border-b-[7px] border-x-transparent border-b-popover"
+                        />
+                        <div className="relative isolate rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-xl ring-1 ring-black/10 dark:ring-white/10">
+                          <p className="text-sm leading-relaxed text-foreground">
                             {appointmentBootstrap?.requiresPatientLinkChoice && (
                               <>
                                 O nome desta marcação (
@@ -3051,14 +3095,17 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                             )}
                             {' '}Deseja vincular essa evolução a esse paciente?
                           </p>
-                          <div className="flex items-center gap-4 mt-3">
+                          <div className="mt-3 flex flex-wrap items-center gap-3">
                             <Button
+                              type="button"
                               onClick={() => {
                                 // Vincular ao paciente existente
                                 linkedPatientIdRef.current = similarPatientMatch.id;
                                 setActivePatientId(similarPatientMatch.id);
                                 setLinkedToExistingPatient(true);
                                 setShowSimilarWarning(false);
+                                dismissedSimilarNomeRef.current = null;
+                                similarSearchQueryRef.current = null;
                                 setPatientData(prev => ({
                                   ...prev,
                                   nome: similarPatientMatch.name,
@@ -3073,7 +3120,17 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                               SIM
                             </Button>
                             <Button
+                              type="button"
                               onClick={() => {
+                                // Só silencia a query que o utilizador digitou/pesquisou —
+                                // nunca o nome do paciente já cadastrado (evita esconder o
+                                // aviso se depois escreverem o mesmo nome para vincular).
+                                const query =
+                                  similarSearchQueryRef.current?.trim() ||
+                                  patientData.nome.trim();
+                                dismissedSimilarNomeRef.current =
+                                  query.length >= 2 ? query : null;
+                                similarSearchQueryRef.current = null;
                                 setShowSimilarWarning(false);
                                 setSimilarPatientMatch(null);
                               }}
@@ -3083,7 +3140,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                               NÃO
                             </Button>
                           </div>
-                          <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
+                          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                             Caso não seja o mesmo paciente, diferencie o nome com o sobrenome do novo paciente. Após vincular com o já existente só poderá mudar apagando a evolução.
                           </p>
                         </div>

@@ -370,6 +370,55 @@ export const BASICO_AI_DOCUMENTS_PER_MONTH = 5;
 export const FREE_AI_DOCUMENTS_PER_MONTH = BASICO_AI_DOCUMENTS_PER_MONTH;
 
 /**
+ * Cotas mensais de importação de histórico de outra plataforma (lote = 1 import).
+ * Distinto do limite de evoluções novas. Premium / Consultório / Clínica = ilimitado.
+ */
+export const HISTORY_IMPORTS_PER_MONTH: Record<PlanType, number> = {
+  BASICO: 5,
+  PROFISSIONAL: 20,
+  PREMIUM: Infinity,
+};
+
+/** Máximo de ficheiros por lote de importação (saudável p/ IA + upload). */
+export const MAX_HISTORY_IMPORT_FILES = 12;
+
+/** Tamanho máximo por ficheiro no lote (bytes) — alinhado à pasta de exames. */
+export const MAX_HISTORY_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
+
+/** Teto total do lote (bytes). */
+export const MAX_HISTORY_IMPORT_TOTAL_BYTES = 48 * 1024 * 1024;
+
+/** Limite mensal efetivo de importações de histórico para o plano. */
+export function getMaxHistoryImportsPerMonth(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean,
+): number {
+  if (isPlatformOwnerEmail(email)) return Infinity;
+  if (isInfluencer) return Infinity;
+  if (isPendingCheckoutPlan(userPlan)) return 0;
+  const plan = effectivePlanForFeatures(userPlan, !!isInfluencer);
+  return HISTORY_IMPORTS_PER_MONTH[plan];
+}
+
+/**
+ * Verifica se o utilizador ainda pode importar histórico neste mês.
+ * Super Admin / influenciador sempre pode.
+ */
+export function canImportPatientHistory(
+  userPlan: string | null | undefined,
+  currentImportCount: number,
+  email?: string | null,
+  isInfluencer?: boolean,
+): boolean {
+  if (isPlatformOwnerEmail(email)) return true;
+  if (isInfluencer) return true;
+  const max = getMaxHistoryImportsPerMonth(userPlan, email, isInfluencer);
+  if (!Number.isFinite(max)) return true;
+  return currentImportCount < max;
+}
+
+/**
  * Buscas de evidência externa (PubMed/Perplexity) no chat clínico Premium — mês civil UTC.
  * Cada resposta do assistente que consultou literatura conta 1 (não cada chamada Perplexity).
  */

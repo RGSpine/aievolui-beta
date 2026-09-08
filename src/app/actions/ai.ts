@@ -43,11 +43,17 @@ import { stripCommercialRegistrationActions } from "@/lib/evolution-commercial-p
 
 /** Alinhado a .cursor/skills/evolution-professional-action-items/SKILL.md — manter sincronizado. */
 const EVOLUTION_ARTEFACTOS_PROMPT_BLOCK = `
-ARTEFACTOS (obrigatorio incluir as chaves; use false e arrays vazios se nao houver base no material fornecido — nao invente):
-DEFINICAO DE professionalActions: pontos de acao do PROFISSIONAL obtidos por garimpo do audio interpretado, dos arquivos anexados e do texto da evolucao (conduta, technicalTranscription, transcricao_corrigida). Cada item e uma acao prescrita recomendada ou acordada no PRESENTE ou FUTURO proximo que o profissional deve lembrar agendar solicitar documentar ou acompanhar (ex marcar retorno encaminhar pedir exame registrar em prontuario ou planilha solicitar relato de acontecimentos quando houver seguimento pela equipe exercicio ou plano com frequencia quando a evolucao indicar monitorizacao pelo profissional).
+ARTEFACTOS (obrigatorio incluir as chaves; so use false e arrays vazios se NAO houver base no material — nao invente, mas NAO omita o que foi falado):
+DEFINICAO DE professionalActions: pontos de acao do PROFISSIONAL obtidos por garimpo do audio interpretado, dos arquivos anexados e do texto da evolucao (conduta, technicalTranscription, transcricao_corrigida). Cada item e uma acao prescrita recomendada ou acordada no PRESENTE ou FUTURO proximo que o profissional deve lembrar agendar solicitar documentar ou acompanhar.
+GATILHOS LINGUISTICOS (PT) → preencher professionalActions quando aparecerem (mesmo se embutidos na conduta):
+"ponto(s) de acao", "acao do profissional", "eu preciso", "preciso marcar/solicitar/agendar", "vou solicitar", "lembrar de", "nao esquecer de", "minha tarefa", "tarefas minhas", "para mim fazer", "retorno em", "encaminhar para", "pedir exame", "solicitar relato", "registrar em planilha/prontuario", "acompanhar adesao", "reavaliar em".
+DEFINICAO DE patientHandout (patientHandoutBullets + patientHandoutSummary): texto para o PACIENTE LER — cuidados domiciliares, sinais de alerta, adesao, exercicios em casa, o que evitar.
+GATILHOS LINGUISTICOS (PT) → preencher patientHandout quando aparecerem:
+"orientacao(oes) ao paciente", "orientar o paciente", "handout", "cuidados em casa", "em casa o paciente deve", "sinais de alerta", "procurar pronto-socorro se", "avise o paciente", "instrucoes ao paciente", "educacao ao paciente", "para o paciente fazer", "exercicios domiciliares", "gelo/repouso em casa".
+SEPARACAO OBRIGATORIA: o que o PROFISSIONAL deve cumprir → professionalActions; o que o PACIENTE deve seguir/ler → patientHandout. Nunca deixar so na conduta/narrativa quando esses gatilhos existirem — espelhe tambem nos arrays.
 NAO INCLUIR em professionalActions: texto para o paciente ler (use patientHandout); relato apenas passado sem proximo passo; diagnostico isolado sem acao associada; itens sem evidencia no material.
 ORDEM DE GARIMPO: (1) falas e conduta no audio; (2) laudos ou anexos que impliquem proximo passo do profissional; (3) conduta e narrativa escrita da evolucao. Deduplicar mesma acao entre fontes.
-- hasProfessionalActions: true quando existir pelo menos UM item concreto com base no material; nao deixar tudo vazio por economia de resposta.
+- hasProfessionalActions: true quando existir pelo menos UM item concreto com base no material; nao deixar tudo vazio por economia de resposta nem por copiar o exemplo JSON vazio.
 - hasPatientEducation: true somente se houver orientacoes claras para o PACIENTE em linguagem simples.
 - professionalActions: array de ate 20 objetos { "label": "texto curto", "type": "schedule_exam|message|spreadsheet|referral|nutrition_plan|custom", "rationale": "opcional", "priority": "low|medium|high", "dueHint": "opcional" }. NUNCA duplicar o conteudo de patientHandoutBullets.
 - patientHandoutBullets: frases curtas para o PACIENTE (cuidados sinais de alerta adesao). Conteudo DIFERENTE de professionalActions.
@@ -63,8 +69,19 @@ Na narrativa clinica PODE constar que o paciente iniciou tratamento / plano de N
 NAO colocar em professionalActions tarefas do tipo "cadastrar plano", "registrar pacote", "lembrar de vincular venda" — isso e commercialCarePlan (financeiro/agenda), nao checklist clinico.
 - commercialCarePlan: objeto ou omitir. Campos: { "contracted": true|false, "purchaseType": "SINGLE"|"PACKAGE", "sessionCount": numero, "serviceNameHint": "nome do servico se citado", "thisVisitIsPlanSession": true|false, "evidence": "trecho curto que fundamenta" }.
   Ex.: "contratou plano de 8 sessoes, valor pago" → contracted=true, purchaseType=PACKAGE, sessionCount=8, thisVisitIsPlanSession=true; technicalTranscription SEM "valor pago"/R$; evidencia financeira so em commercialCarePlan.
+IMPORTANTE SOBRE O EXEMPLO JSON: false e [] sao apenas placeholders do schema. Se o audio/texto citar acoes do profissional ou orientacoes ao paciente, PREENCHA has*=true e os arrays — nao copie os vazios do exemplo.
 `;
 
+/** Chaves JSON de artefactos no template de resposta (placeholders — ver bloco ARTEFACTOS). */
+const EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS = `"hasProfessionalActions": false,
+  "hasPatientEducation": false,
+  "hasMedicationsAndSupplements": false,
+  "professionalActions": [],
+  "patientHandoutBullets": [],
+  "patientHandoutSummary": "",
+  "medicationsAndSupplements": [],
+  "medicationsAndSupplementsSummary": "",
+  "commercialCarePlan": null`;
 export interface ClinicalMeta {
   // Fisioterapia/Ed. Fisica/TO
   anatomia?: string;
@@ -229,15 +246,7 @@ Responda APENAS com um objeto JSON valido:
   "technicalTranscription": "texto revisado completo, profissional, sem markdown",
   "examsAnalysis": "analise de exames se mencionados, ou vazio",
   "clinicalMeta": { ... metadados clinicos ... },
-  "hasProfessionalActions": false,
-  "hasPatientEducation": false,
-  "hasMedicationsAndSupplements": false,
-  "professionalActions": [],
-  "patientHandoutBullets": [],
-  "patientHandoutSummary": "",
-  "medicationsAndSupplements": [],
-  "medicationsAndSupplementsSummary": "",
-  "commercialCarePlan": null
+  ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}`;
 
@@ -684,15 +693,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "technicalTranscription": "texto completo da evolucao baseada nos achados dos exames, em portugues formal e tecnico. SEM markdown. Apenas texto limpo e profissional. Nao repetir bloco de identificacao do paciente (nome/idade/perfil).",
   "examsAnalysis": "resumo detalhado dos achados clinicos dos exames: valores, referencias, conclusoes. SEM markdown, texto limpo e profissional",
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER acima ... },
-  "hasProfessionalActions": false,
-  "hasPatientEducation": false,
-  "hasMedicationsAndSupplements": false,
-  "professionalActions": [],
-  "patientHandoutBullets": [],
-  "patientHandoutSummary": "",
-  "medicationsAndSupplements": [],
-  "medicationsAndSupplementsSummary": "",
-  "commercialCarePlan": null
+  ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 REGRA DE TEXTO LIMPO:
@@ -721,15 +722,7 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" qu
   "technicalTranscription": "Igual a transcricao_corrigida neste modo.",
   "examsAnalysis": "Resumo objetivo do que foi lido nos anexos.",
   "clinicalMeta": {},
-  "hasProfessionalActions": false,
-  "hasPatientEducation": false,
-  "hasMedicationsAndSupplements": false,
-  "professionalActions": [],
-  "patientHandoutBullets": [],
-  "patientHandoutSummary": "",
-  "medicationsAndSupplements": [],
-  "medicationsAndSupplementsSummary": "",
-  "commercialCarePlan": null
+  ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 Garimpe professionalActions, patientHandout e medicationsAndSupplements a partir do CONTEUDO EXISTENTE e do que extraiu dos anexos (nao invente).`;
@@ -755,6 +748,12 @@ TAREFAS:
    - Estruture o texto de forma clara e profissional
    - **NÃO** inclua título do documento, seção IDENTIFICAÇÃO nem dados demográficos (já estão no cabeçalho do formulário)
    - Comece direto pela HMA/anamnese ou evolução clínica
+
+2. ARTEFACTOS (OBRIGATÓRIO quando citados na fala — nao deixe so na conduta/narrativa):
+   - Pontos de Ação do PROFISSIONAL → hasProfessionalActions=true + professionalActions[]
+   - Orientações ao PACIENTE → hasPatientEducation=true + patientHandoutBullets[] (+ patientHandoutSummary se houver paragrafo)
+   - Medicamentos/suplementos nomeados → hasMedicationsAndSupplements=true + medicationsAndSupplements[]
+   - Use os gatilhos do bloco ARTEFACTOS abaixo (ex.: "ponto de acao", "eu preciso marcar", "orientacao ao paciente", "cuidados em casa")
 
 ${filesToProcess.length > 0 ? `3. ANÁLISE OBRIGATÓRIA DE EXAME COMPLEMENTAR:
    IMPORTANTE: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram fornecidos` : 'Um arquivo de exame/laudo foi fornecido'} (PDF ou imagem). Você OBRIGATORIAMENTE deve:
@@ -788,15 +787,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   "technicalTranscription": "texto completo da evolucao reescrito e corrigido em portugues formal e tecnico, SEM markdown, SEM negrito, SEM titulos com ##. Apenas texto limpo e profissional. CORPO narrativo apenas: sem titulo EVOLUCAO FISIOTERAPUTICA, sem secao IDENTIFICACAO, sem nome/idade/sexo/ocupacao. Comece pela HMA/anamnese. Inclua CID-10 ao mencionar diagnosticos.",
   "examsAnalysis": "${filesToProcess.length > 0 ? 'resumo conciso dos achados clinicos dos exames anexados, valores de referencia, conclusoes dos laudos e correlacao com o audio. SEM markdown, texto limpo e profissional. Se os arquivos nao forem legiveis, use string vazia' : 'string vazia se nao houver exames anexados'}",
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER ... },
-  "hasProfessionalActions": false,
-  "hasPatientEducation": false,
-  "hasMedicationsAndSupplements": false,
-  "professionalActions": [],
-  "patientHandoutBullets": [],
-  "patientHandoutSummary": "",
-  "medicationsAndSupplements": [],
-  "medicationsAndSupplementsSummary": "",
-  "commercialCarePlan": null
+  ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 REGRA DE TEXTO LIMPO:

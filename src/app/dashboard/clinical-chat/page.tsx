@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { Loader2, MessagesSquare, Users } from "lucide-react";
+import { Loader2, MessagesSquare, Search, Users } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PremiumFeatureUpsellScreen } from "@/components/premium/PremiumFeatureUpsellScreen";
 import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
@@ -73,7 +72,8 @@ function ClinicalChatContent() {
   const [evidenceQuota, setEvidenceQuota] = useState<ClinicalChatEvidenceQuotaItem | null>(null);
   const [sessionMeta, setSessionMeta] = useState<ClinicalChatSessionMeta | null>(null);
   const [clearing, setClearing] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => !deepLinkPatientId);
+  /** Mobile: lista fechada por padrão; abre só ao tocar em buscar/escolher paciente. */
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [recommendationsOpen, setRecommendationsOpen] = useState(false);
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationsRefreshing, setRecommendationsRefreshing] = useState(false);
@@ -386,35 +386,31 @@ function ClinicalChatContent() {
           <PatientChatSidebar {...sidebarProps} onSelectPatient={handleSelectPatient} />
         </div>
 
-        {/* Mobile: lista de pacientes — visível desde o início até escolher um paciente */}
-        {sidebarOpen || !selectedPatientId ? (
+        {/* Mobile: lista de pacientes — só quando o user abre busca/escolher */}
+        {sidebarOpen ? (
           <>
-            {selectedPatientId ? (
-              <button
-                type="button"
-                className="fixed inset-0 z-40 bg-background/30 backdrop-blur-[1px] dark:bg-black/50 md:hidden"
-                aria-label="Fechar lista de pacientes"
-                onClick={() => setSidebarOpen(false)}
-              />
-            ) : null}
+            <button
+              type="button"
+              className="fixed inset-0 z-40 bg-background/30 backdrop-blur-[1px] dark:bg-black/50 md:hidden"
+              aria-label="Fechar lista de pacientes"
+              onClick={() => setSidebarOpen(false)}
+            />
             <div
               className={cn(
                 "fixed z-50 flex min-h-0 flex-col shadow-2xl md:hidden",
                 "top-[calc(3.5rem+env(safe-area-inset-top,0px))]",
                 "bottom-[max(0.75rem,env(safe-area-inset-bottom))]",
-                "overflow-hidden rounded-xl border border-border bg-muted  ",
-                selectedPatientId
-                  ? "left-3 w-[min(calc(100vw-1.5rem),20rem)]"
-                  : "inset-x-3",
+                "left-3 w-[min(calc(100vw-1.5rem),20rem)]",
+                "overflow-hidden rounded-xl border border-border bg-muted",
               )}
               role="dialog"
-              aria-modal={!!selectedPatientId}
+              aria-modal="true"
               aria-label="Lista de pacientes"
             >
               <PatientChatSidebar
                 {...sidebarProps}
                 onSelectPatient={handleSelectPatient}
-                onClose={selectedPatientId ? () => setSidebarOpen(false) : undefined}
+                onClose={() => setSidebarOpen(false)}
                 className="h-full w-full border-0 bg-transparent dark:bg-transparent"
               />
             </div>
@@ -445,14 +441,19 @@ function ClinicalChatContent() {
                 <EsterBrandName className="text-base" /> sobre o caso com base nas evoluções,
                 exames e medicamentos registrados, com referências quando relevante.
               </p>
-              <Button
+              <button
                 type="button"
-                className="mt-6 gap-2 bg-success hover:bg-success/90 md:hidden"
+                className="mt-6 flex w-full max-w-sm items-center gap-2 rounded-xl border border-border bg-card px-3 py-3 text-left text-sm text-muted-foreground shadow-sm transition-[box-shadow,transform] hover:border-primary/40 hover:shadow-md active:scale-[0.99] md:hidden"
                 onClick={() => setSidebarOpen(true)}
+                aria-label="Abrir busca de pacientes"
               >
-                <Users className="h-4 w-4" aria-hidden />
-                Escolher paciente
-              </Button>
+                <Search className="h-4 w-4 shrink-0 text-clinical" aria-hidden />
+                <span className="flex-1">Buscar paciente…</span>
+                <Users className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
+              </button>
+              <p className="mt-6 hidden text-sm text-muted-foreground md:block">
+                Use a lista à esquerda para escolher um paciente.
+              </p>
             </div>
           ) : sessionLoading ? (
             <div className="flex flex-1 items-center justify-center">

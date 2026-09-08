@@ -37,6 +37,14 @@ enum PatientExamSource {
 }
 
 /**
+ * Origem da evolução clínica (nativa vs importada de outra plataforma).
+ */
+enum EvolutionSource {
+  NATIVE
+  IMPORTED
+}
+
+/**
  * Estado da marcação na agenda própria do profissional
  */
 enum AppointmentStatus {
@@ -282,6 +290,11 @@ model User {
   couponRedeemedAt      DateTime? @map("coupon_redeemed_at")
   evolutionCount        Int       @default(0) // Contador mensal (resetar por ciclo)
   evolutionCountResetAt DateTime? @map("evolution_count_reset_at") // Data do último reset mensal
+  /**
+   * Contador mensal de importações de histórico de outra plataforma (não conta como evolução nova).
+   */
+  historyImportCount        Int       @default(0) @map("history_import_count")
+  historyImportCountResetAt DateTime? @map("history_import_count_reset_at")
   patientCount          Int       @default(0) // Contador absoluto
 
   /**
@@ -698,6 +711,18 @@ model Evolution {
    * Marcação de origem (evoluir do slot na agenda). Opcional para evoluções avulsas.
    */
   appointmentId            String?                   @unique @map("appointment_id")
+  /**
+   * NATIVE = criada no AI Evolui; IMPORTED = trazida de outra plataforma (Nura, Zenfysio, etc.).
+   */
+  source                   EvolutionSource           @default(NATIVE)
+  /**
+   * Agrupa todas as evoluções de um mesmo lote de importação.
+   */
+  importBatchId            String?                   @map("import_batch_id")
+  /**
+   * Plataforma de origem declarada pelo profissional (NURA | ZENFYSIO | OUTRO).
+   */
+  importedFrom             String?                   @map("imported_from") @db.VarChar(32)
   content                  String?                   @db.Text
   rawData                  String?                   @db.Text
   date                     DateTime                  @default(now())
@@ -727,6 +752,8 @@ model Evolution {
   @@index([appointmentId])
   @@index([date])
   @@index([tags])
+  @@index([importBatchId])
+  @@index([source])
 }
 
 /**

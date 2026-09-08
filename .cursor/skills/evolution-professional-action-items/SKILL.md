@@ -25,6 +25,18 @@ Exemplos de sinais linguísticos ou conteúdo:
 - Presente: “paciente deve realizar exercício X **duas vezes por semana**”; “seguir **plano alimentar** / receita”; “iniciar **mobilização** conforme protocolo”.
 - Futuro: “**marcar retorno** em …”; “**iniciar** atividade Y na próxima sessão”; “**solicitar** que o paciente **relate** acontecimentos / sintomas”; “**encaminhar** para …”; “**solicitar exame** …”; “**registrar** em prontuário / planilha”; “**enviar** mensagem / feedback à equipe”.
 
+### Gatilhos explícitos na fala (PT) — espelhar no JSON
+
+Quando o profissional **nomeia** estas intenções no áudio, a LLM **deve** preencher os arrays (não deixar só na conduta/narrativa):
+
+**→ `professionalActions`:** «ponto(s) de ação», «eu preciso», «preciso marcar/solicitar/agendar», «vou solicitar», «lembrar de», «não esquecer», «minha tarefa», «retorno em», «encaminhar», «pedir exame», «registrar em planilha».
+
+**→ `patientHandout`:** «orientação(ões) ao paciente», «orientar o paciente», «cuidados em casa», «sinais de alerta», «procure o pronto-socorro se», «avise o paciente», «exercícios domiciliares», «instruções ao paciente».
+
+O exemplo JSON do prompt usa `false`/`[]` só como **placeholders**; se houver gatilho, `has*=true` e arrays preenchidos.
+
+**Parser (`parseAndSanitizeEvolutionArtifacts`):** não pode falhar o objeto inteiro por um campo Zod inválido. Aceitar aliases (`patientHandout` aninhado, `orientacoes`, `pontosDeAcao`, actions como string). Um item inválido descarta-se; os demais permanecem.
+
 Cada item deve ser **uma ação verificável ou rastreável** (não um resumo genérico da consulta).
 
 ## Fontes de evidência (ordem de garimpo)

@@ -651,6 +651,18 @@ export default function PatientDetailsPage() {
                                   Agenda · {evolution.appointmentSlotLabel}
                                 </Badge>
                               )}
+                              {evolution.source === "IMPORTED" && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-xs border-border text-muted-foreground"
+                                  title="Importada de outra plataforma"
+                                >
+                                  Importada
+                                  {evolution.importedFrom
+                                    ? ` · ${evolution.importedFrom === "NURA" ? "Nura" : evolution.importedFrom === "ZENFYSIO" ? "Zenfysio" : "Outra"}`
+                                    : ""}
+                                </Badge>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end">

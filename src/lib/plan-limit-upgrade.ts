@@ -1,5 +1,6 @@
 import {
   BASICO_AI_DOCUMENTS_PER_MONTH,
+  HISTORY_IMPORTS_PER_MONTH,
   effectivePlanForFeatures,
   formatAudioLimitPhrase,
   formatAudioLimitPhraseFromSeconds,
@@ -8,7 +9,12 @@ import {
 } from "@/lib/plan-limits";
 import { planDisplayName, type PlanTier } from "@/lib/plan-tier";
 
-export type PlanLimitKind = "evolutions" | "patients" | "audio" | "documents";
+export type PlanLimitKind =
+  | "evolutions"
+  | "patients"
+  | "audio"
+  | "documents"
+  | "historyImports";
 
 export type PlanLimitUpgradeCopy = {
   title: string;
@@ -44,6 +50,7 @@ function formatMonthlyCap(value: number): string {
 
 export function detectPlanLimitKindFromError(error: string): PlanLimitKind | null {
   const normalized = error.toLowerCase();
+  if (normalized.includes("importa")) return "historyImports";
   if (normalized.includes("evolu")) return "evolutions";
   if (normalized.includes("paciente")) return "patients";
   if (normalized.includes("documento")) return "documents";
@@ -74,6 +81,8 @@ export function getPlanLimitUpgradeCopy(
   const fromLabel = currentPlanLabel(currentPlan);
   const currentLimits = getPlanLimits(currentPlan);
   const targetLimits = getPlanLimits(target);
+  const currentBucket = limitsBucket(currentPlan);
+  const targetBucket = limitsBucket(target);
 
   const upgradeInvite = `Faça upgrade para o plano ${targetLabel} e continue sem interrupções.`;
 
@@ -111,6 +120,15 @@ export function getPlanLimitUpgradeCopy(
       return {
         title: "Limite de gravação atingido",
         message: `Seu plano ${fromLabel} permite até ${currentPhrase} de áudio por gravação. No ${targetLabel}, você pode gravar até ${nextPhrase} por evolução. ${upgradeInvite}`,
+        targetPlan: target,
+      };
+    }
+    case "historyImports": {
+      const cap = formatMonthlyCap(HISTORY_IMPORTS_PER_MONTH[currentBucket]);
+      const nextCap = formatMonthlyCap(HISTORY_IMPORTS_PER_MONTH[targetBucket]);
+      return {
+        title: "Limite de importações de histórico atingido",
+        message: `Você atingiu o limite de ${cap} importações de histórico por mês no plano ${fromLabel}. No ${targetLabel}, você passa a ter até ${nextCap} importações/mês (independente das evoluções novas). ${upgradeInvite}`,
         targetPlan: target,
       };
     }

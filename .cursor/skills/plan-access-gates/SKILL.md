@@ -54,8 +54,11 @@ Telas = dispositivos com **heartbeat recente** (~10 min), não registros antigos
 | Áudio/gravação | 2 min | 3 min | 6 min |
 | Imagens na evolução | não | não | sim |
 | Docs IA/mês (aba Exames) | 5 | ilimitado | ilimitado |
+| Importações de histórico/mês (outra plataforma) | 5 | 20 | ∞ |
 
 `PENDING` → `PENDING_CHECKOUT_LIMITS` (zero; ver `basico-plan.ts`).
+
+Importações de histórico (Nova Evolução → toggle abaixo dos documentos) **não** consomem a cota de evoluções novas; usam `historyImportCount` / `canImportPatientHistory` / `getMaxHistoryImportsPerMonth`.
 
 ## Matriz de features (`src/lib/plan-limits.ts`)
 

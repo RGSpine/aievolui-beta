@@ -9,6 +9,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
+import { matchSimilarPatients } from "@/lib/similar-patient-match";
 import {
   formatMedicationsAndSupplementsForDocument,
   medicationsAndSupplementsStoredSchema,
@@ -1382,6 +1383,8 @@ export interface PatientDetails {
     pdfUrl: string | null;
     appointmentId: string | null;
     appointmentSlotLabel: string | null;
+    source: "NATIVE" | "IMPORTED";
+    importedFrom: string | null;
   }[];
 }
 
@@ -1444,6 +1447,8 @@ export async function getPatientDetails(
             content: true,
             pdfUrl: true,
             appointmentId: true,
+            source: true,
+            importedFrom: true,
             appointment: {
               select: {
                 startAt: true,
@@ -1521,6 +1526,8 @@ export async function getPatientDetails(
           content: evo.content,
           pdfUrl: evo.pdfUrl,
           appointmentId: evo.appointmentId,
+          source: evo.source === "IMPORTED" ? "IMPORTED" : "NATIVE",
+          importedFrom: evo.importedFrom ?? null,
           appointmentSlotLabel: evo.appointment
             ? formatAppointmentSlotLabel(
                 evo.appointment.startAt,
@@ -1780,66 +1787,6 @@ export interface FindSimilarPatientsResult {
 }
 
 /**
- * Calcula distância de Levenshtein entre duas strings
- */
-function levenshteinDistance(a: string, b: string): number {
-  const matrix: number[][] = [];
-  for (let i = 0; i <= b.length; i++) matrix[i] = [i];
-  for (let j = 0; j <= a.length; j++) matrix[0][j] = j;
-  for (let i = 1; i <= b.length; i++) {
-    for (let j = 1; j <= a.length; j++) {
-      if (b.charAt(i - 1) === a.charAt(j - 1)) {
-        matrix[i][j] = matrix[i - 1][j - 1];
-      } else {
-        matrix[i][j] = Math.min(
-          matrix[i - 1][j - 1] + 1, // substituição
-          matrix[i][j - 1] + 1,     // inserção
-          matrix[i - 1][j] + 1      // remoção
-        );
-      }
-    }
-  }
-  return matrix[b.length][a.length];
-}
-
-/**
- * Normaliza nome para comparação (remove acentos, lowercase, trim)
- */
-function normalizeName(name: string): string {
-  return name
-    .toLowerCase()
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "") // remove acentos
-    .replace(/\s+/g, " ");           // normaliza espaços
-}
-
-/**
- * Verifica se a diferença entre dois nomes é apenas uma variação de gênero
- * (ex: Roberto/Roberta, Fernando/Fernanda) — nesse caso NÃO devemos alertar
- */
-function isGenderVariation(name1: string, name2: string): boolean {
-  const n1 = normalizeName(name1);
-  const n2 = normalizeName(name2);
-  
-  // Se os nomes diferem apenas no final (o/a, os/as)
-  const genderPairs: [RegExp, string][] = [
-    [/o$/, "a"],
-    [/a$/, "o"],
-    [/os$/, "as"],
-    [/as$/, "os"],
-  ];
-  
-  for (const [pattern, replacement] of genderPairs) {
-    if (n1.replace(pattern, replacement) === n2) {
-      return true;
-    }
-  }
-  
-  return false;
-}
-
-/**
  * Busca pacientes do usuário com nomes similares ao nome fornecido
  * Retorna matches exatos e por similaridade (typos), excluindo variações de gênero
  */
@@ -1879,83 +1826,16 @@ export async function findSimilarPatients(patientName: string): Promise<FindSimi
       },
     });
 
-    const normalizedInput = normalizeName(patientName);
-    // Extrair primeiro nome para comparação principal
-    const inputFirstName = normalizedInput.split(" ")[0];
-    
-    const similarPatients: SimilarPatient[] = [];
-
-    for (const patient of patients) {
-      const normalizedExisting = normalizeName(patient.name);
-      const existingFirstName = normalizedExisting.split(" ")[0];
-
-      // 1. Match exato (case-insensitive, sem acentos)
-      if (normalizedExisting === normalizedInput) {
-        similarPatients.push({
-          id: patient.id,
-          name: patient.name,
-          age: patient.age,
-          diagnosis: patient.diagnosis,
-          evolutionCount: patient._count.evolutions,
-        });
-        continue;
-      }
-
-      // 2. Primeiro nome idêntico (ex: "Lorenzo" existe e digitou "Lorenzo Silva")
-      if (inputFirstName === existingFirstName && inputFirstName.length >= 3) {
-        similarPatients.push({
-          id: patient.id,
-          name: patient.name,
-          age: patient.age,
-          diagnosis: patient.diagnosis,
-          evolutionCount: patient._count.evolutions,
-        });
-        continue;
-      }
-
-      // 3. Similaridade por Levenshtein no primeiro nome (typos: "Lorenso" vs "Lorenzo")
-      if (inputFirstName.length >= 3 && existingFirstName.length >= 3) {
-        const distance = levenshteinDistance(inputFirstName, existingFirstName);
-        const maxLen = Math.max(inputFirstName.length, existingFirstName.length);
-        const similarity = 1 - distance / maxLen;
-
-        // Similaridade >= 75% (1-2 letras de diferença em nomes curtos)
-        if (similarity >= 0.75 && distance <= 2) {
-          // Excluir variações de gênero (Roberto/Roberta)
-          if (!isGenderVariation(inputFirstName, existingFirstName)) {
-            similarPatients.push({
-              id: patient.id,
-              name: patient.name,
-              age: patient.age,
-              diagnosis: patient.diagnosis,
-              evolutionCount: patient._count.evolutions,
-            });
-          }
-        }
-      }
-
-      // 4. Similaridade no nome completo (para nomes compostos)
-      if (normalizedInput.length >= 5 && normalizedExisting.length >= 5) {
-        const fullDistance = levenshteinDistance(normalizedInput, normalizedExisting);
-        const fullMaxLen = Math.max(normalizedInput.length, normalizedExisting.length);
-        const fullSimilarity = 1 - fullDistance / fullMaxLen;
-
-        if (fullSimilarity >= 0.8 && fullDistance <= 3) {
-          if (!isGenderVariation(normalizedInput, normalizedExisting)) {
-            // Evitar duplicatas
-            if (!similarPatients.find(p => p.id === patient.id)) {
-              similarPatients.push({
-                id: patient.id,
-                name: patient.name,
-                age: patient.age,
-                diagnosis: patient.diagnosis,
-                evolutionCount: patient._count.evolutions,
-              });
-            }
-          }
-        }
-      }
-    }
+    const similarPatients = matchSimilarPatients(
+      patientName,
+      patients.map((p) => ({
+        id: p.id,
+        name: p.name,
+        age: p.age,
+        diagnosis: p.diagnosis,
+        evolutionCount: p._count.evolutions,
+      })),
+    );
 
     return { success: true, similarPatients };
   } catch (error) {

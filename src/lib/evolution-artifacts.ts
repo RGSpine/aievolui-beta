@@ -12,7 +12,7 @@ const prioritySchema = z.enum(["low", "medium", "high"]).optional();
 
 /** Um item de ação para o profissional (não confundir com bullets do paciente). */
 export const professionalActionItemSchema = z.object({
-  label: z.string().max(500),
+  label: z.string().min(1).max(500),
   type: z
     .string()
     .max(80)
@@ -49,7 +49,7 @@ const medicationKindSchema = z.enum(["medication", "supplement", "other"]).optio
  * Distinto de patientHandout (linguagem leiga) e professionalActions (tarefas).
  */
 export const medicationSupplementItemSchema = z.object({
-  name: z.string().max(300),
+  name: z.string().min(1).max(300),
   kind: medicationKindSchema.describe("medication | supplement | other"),
   dose: z.string().max(200).optional(),
   frequency: z.string().max(200).optional(),
@@ -130,7 +130,8 @@ function sanitizeMedicationItem(item: MedicationSupplementItem): MedicationSuppl
 
 /**
  * Converte saída bruta da IA em objetos persistíveis e sanitizados.
- * Retorna undefined para cada campo se não houver dados válidos.
+ * Tolerante a shapes alternativos (handout aninhado, actions como strings, flags string)
+ * — um campo inválido NÃO deve zerar os demais artefactos.
  */
 export function parseAndSanitizeEvolutionArtifacts(
   raw: unknown
@@ -140,8 +141,7 @@ export function parseAndSanitizeEvolutionArtifacts(
   medicationsAndSupplements: MedicationsAndSupplementsStored | undefined;
   commercialCarePlan: z.infer<typeof commercialCarePlanLlmSchema>;
 } {
-  const parsed = llmEvolutionArtifactsSchema.safeParse(raw);
-  if (!parsed.success) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {
       professionalActions: undefined,
       patientHandout: undefined,
@@ -150,16 +150,53 @@ export function parseAndSanitizeEvolutionArtifacts(
     };
   }
 
-  const d = parsed.data;
+  const root = raw as Record<string, unknown>;
+  const normalized = normalizeLlmArtifactFields(root);
+
   let professionalActions: ProfessionalActionsStored | undefined;
   let patientHandout: PatientHandoutStored | undefined;
   let medicationsAndSupplements: MedicationsAndSupplementsStored | undefined;
 
-  const hasProf =
-    d.hasProfessionalActions === true ||
-    (Array.isArray(d.professionalActions) && d.professionalActions.length > 0);
-  if (hasProf && d.professionalActions && d.professionalActions.length > 0) {
-    const items = d.professionalActions.map(sanitizeActionItem).filter((i) => i.label.length > 0);
+  const actionsRaw = normalized.professionalActions;
+  if (Array.isArray(actionsRaw) && actionsRaw.length > 0) {
+    const items = actionsRaw
+      .map((entry) => {
+        if (typeof entry === "string") {
+          const label = sanitizeText(entry).trim().slice(0, 500);
+          return label ? sanitizeActionItem({ label, type: "custom" }) : null;
+        }
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+        const rec = entry as Record<string, unknown>;
+        const label =
+          typeof rec.label === "string"
+            ? sanitizeText(rec.label).trim()
+            : typeof rec.text === "string"
+              ? sanitizeText(rec.text).trim()
+              : typeof rec.acao === "string"
+                ? sanitizeText(rec.acao).trim()
+                : "";
+        if (!label) return null;
+        const parsedItem = professionalActionItemSchema.safeParse({
+          label: label.slice(0, 500),
+          type: typeof rec.type === "string" ? rec.type : typeof rec.tipo === "string" ? rec.tipo : "custom",
+          rationale:
+            typeof rec.rationale === "string"
+              ? rec.rationale
+              : typeof rec.motivo === "string"
+                ? rec.motivo
+                : undefined,
+          priority: rec.priority,
+          dueHint:
+            typeof rec.dueHint === "string"
+              ? rec.dueHint
+              : typeof rec.prazo === "string"
+                ? rec.prazo
+                : undefined,
+        });
+        return parsedItem.success ? sanitizeActionItem(parsedItem.data) : null;
+      })
+      .filter((i): i is ProfessionalActionItem => Boolean(i && i.label.length > 0))
+      .slice(0, 20);
     if (items.length > 0) {
       const checked = professionalActionsStoredSchema.safeParse({
         v: EVOLUTION_ARTIFACTS_VERSION,
@@ -169,64 +206,67 @@ export function parseAndSanitizeEvolutionArtifacts(
     }
   }
 
-  const hasPatient =
-    d.hasPatientEducation === true ||
-    (Array.isArray(d.patientHandoutBullets) && d.patientHandoutBullets.length > 0) ||
-    (typeof d.patientHandoutSummary === "string" && d.patientHandoutSummary.trim().length > 0);
+  const bullets = (normalized.patientHandoutBullets ?? [])
+    .map((b) => sanitizeText(b).trim())
+    .filter((b) => b.length > 0)
+    .slice(0, 30)
+    .map((b) => b.slice(0, 2000));
+  const summary = normalized.patientHandoutSummary
+    ? sanitizeText(normalized.patientHandoutSummary).trim().slice(0, 4000)
+    : "";
+  if (bullets.length > 0 || summary.length > 0) {
+    const checked = patientHandoutStoredSchema.safeParse({
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      bullets,
+      ...(summary ? { summary } : {}),
+    });
+    if (checked.success) patientHandout = checked.data;
+  }
 
-  if (hasPatient) {
-    const bullets = (d.patientHandoutBullets ?? [])
-      .map((b) => sanitizeText(b))
-      .filter((b) => b.length > 0)
-      .slice(0, 30);
-    const summary = d.patientHandoutSummary ? sanitizeText(d.patientHandoutSummary).slice(0, 4000) : undefined;
-    if (bullets.length > 0 || (summary && summary.length > 0)) {
-      const checked = patientHandoutStoredSchema.safeParse({
+  const medsRaw = normalized.medicationsAndSupplements;
+  if (Array.isArray(medsRaw) && medsRaw.length > 0) {
+    const coerced = coerceMedicationsAndSupplementsForReview({
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      items: medsRaw,
+      summary: normalized.medicationsAndSupplementsSummary,
+    });
+    if (
+      coerced.items.length > 0 ||
+      Boolean(coerced.summary?.trim())
+    ) {
+      medicationsAndSupplements = coerced;
+    }
+  } else if (normalized.medicationsAndSupplementsSummary?.trim()) {
+    const summaryOnly = sanitizeText(normalized.medicationsAndSupplementsSummary)
+      .trim()
+      .slice(0, 4000);
+    if (summaryOnly) {
+      medicationsAndSupplements = {
         v: EVOLUTION_ARTIFACTS_VERSION,
-        bullets,
-        summary: summary && summary.length > 0 ? summary : undefined,
-      });
-      if (checked.success) patientHandout = checked.data;
+        items: [],
+        summary: summaryOnly,
+      };
     }
   }
 
-  const hasMeds =
-    d.hasMedicationsAndSupplements === true ||
-    (Array.isArray(d.medicationsAndSupplements) && d.medicationsAndSupplements.length > 0) ||
-    (typeof d.medicationsAndSupplementsSummary === "string" &&
-      d.medicationsAndSupplementsSummary.trim().length > 0);
-
-  if (hasMeds) {
-    const items = (d.medicationsAndSupplements ?? [])
-      .map(sanitizeMedicationItem)
-      .filter((i) => i.name.length > 0)
-      .slice(0, 30);
-    const summary = d.medicationsAndSupplementsSummary
-      ? sanitizeText(d.medicationsAndSupplementsSummary).slice(0, 4000)
-      : undefined;
-    if (items.length > 0 || (summary && summary.length > 0)) {
-      const checked = medicationsAndSupplementsStoredSchema.safeParse({
-        v: EVOLUTION_ARTIFACTS_VERSION,
-        items,
-        summary: summary && summary.length > 0 ? summary : undefined,
-      });
-      if (checked.success) medicationsAndSupplements = checked.data;
-    }
-  }
-
-  const commercialCarePlan = d.commercialCarePlan
-    ? {
-        contracted: d.commercialCarePlan.contracted,
-        purchaseType: d.commercialCarePlan.purchaseType,
-        sessionCount: d.commercialCarePlan.sessionCount,
-        serviceNameHint: d.commercialCarePlan.serviceNameHint
-          ? sanitizeText(d.commercialCarePlan.serviceNameHint).slice(0, 200)
-          : undefined,
-        thisVisitIsPlanSession: d.commercialCarePlan.thisVisitIsPlanSession,
-        evidence: d.commercialCarePlan.evidence
-          ? sanitizeText(d.commercialCarePlan.evidence).slice(0, 500)
-          : undefined,
-      }
+  const commercialParsed = commercialCarePlanLlmSchema.safeParse(
+    normalized.commercialCarePlan,
+  );
+  const commercialCarePlan = commercialParsed.success
+    ? commercialParsed.data
+      ? {
+          contracted: commercialParsed.data.contracted,
+          purchaseType: commercialParsed.data.purchaseType,
+          sessionCount: commercialParsed.data.sessionCount,
+          serviceNameHint: commercialParsed.data.serviceNameHint
+            ? sanitizeText(commercialParsed.data.serviceNameHint).slice(0, 200)
+            : undefined,
+          thisVisitIsPlanSession: commercialParsed.data.thisVisitIsPlanSession,
+          evidence: commercialParsed.data.evidence
+            ? sanitizeText(commercialParsed.data.evidence).slice(0, 500)
+            : undefined,
+        }
+      : undefined
     : undefined;
 
   return {
@@ -237,14 +277,97 @@ export function parseAndSanitizeEvolutionArtifacts(
   };
 }
 
+/** Normaliza aliases / shapes alternativos que a LLM devolve com frequência. */
+function normalizeLlmArtifactFields(root: Record<string, unknown>): {
+  professionalActions: unknown[];
+  patientHandoutBullets: string[];
+  patientHandoutSummary: string;
+  medicationsAndSupplements: unknown[];
+  medicationsAndSupplementsSummary: string;
+  commercialCarePlan: unknown;
+} {
+  let actions: unknown[] = [];
+  if (Array.isArray(root.professionalActions)) {
+    actions = root.professionalActions;
+  } else if (Array.isArray(root.pontosDeAcao)) {
+    actions = root.pontosDeAcao as unknown[];
+  } else if (Array.isArray(root.actionItems)) {
+    actions = root.actionItems as unknown[];
+  }
+
+  let bullets: string[] = [];
+  let summary = "";
+
+  if (Array.isArray(root.patientHandoutBullets)) {
+    bullets = root.patientHandoutBullets.filter((b): b is string => typeof b === "string");
+  }
+  if (typeof root.patientHandoutSummary === "string") {
+    summary = root.patientHandoutSummary;
+  }
+
+  const nestedHandout = root.patientHandout ?? root.orientacoes ?? root.patientEducation;
+  if (nestedHandout && typeof nestedHandout === "object" && !Array.isArray(nestedHandout)) {
+    const h = nestedHandout as Record<string, unknown>;
+    if (bullets.length === 0 && Array.isArray(h.bullets)) {
+      bullets = h.bullets.filter((b): b is string => typeof b === "string");
+    }
+    if (!summary && typeof h.summary === "string") summary = h.summary;
+  }
+  if (bullets.length === 0 && Array.isArray(root.orientacoes)) {
+    bullets = (root.orientacoes as unknown[]).filter((b): b is string => typeof b === "string");
+  }
+
+  let meds: unknown[] = [];
+  if (Array.isArray(root.medicationsAndSupplements)) {
+    meds = root.medicationsAndSupplements;
+  } else if (Array.isArray(root.medicamentos)) {
+    meds = root.medicamentos as unknown[];
+  }
+
+  const medsSummary =
+    typeof root.medicationsAndSupplementsSummary === "string"
+      ? root.medicationsAndSupplementsSummary
+      : "";
+
+  return {
+    professionalActions: actions,
+    patientHandoutBullets: bullets,
+    patientHandoutSummary: summary,
+    medicationsAndSupplements: meds,
+    medicationsAndSupplementsSummary: medsSummary,
+    commercialCarePlan: root.commercialCarePlan ?? root.carePlanCommercial,
+  };
+}
+
 /** Garante shape mínimo para UI de revisão (evita crash se a IA devolver JSON parcial). */
 export function coerceProfessionalActionsForReview(raw: unknown): ProfessionalActionsStored {
   const parsed = professionalActionsStoredSchema.safeParse(raw);
-  if (parsed.success) return parsed.data;
+  if (parsed.success) {
+    const items = parsed.data.items
+      .map(sanitizeActionItem)
+      .filter((i) => i.label.trim().length > 0)
+      .slice(0, 20);
+    return { v: EVOLUTION_ARTIFACTS_VERSION, items };
+  }
   if (raw && typeof raw === "object" && Array.isArray((raw as ProfessionalActionsStored).items)) {
+    const itemsRaw = (raw as ProfessionalActionsStored).items;
+    const items = itemsRaw
+      .map((entry) => {
+        if (!entry || typeof entry !== "object") return null;
+        const label =
+          typeof entry.label === "string" ? sanitizeText(entry.label).trim().slice(0, 500) : "";
+        if (!label) return null;
+        const checked = professionalActionItemSchema.safeParse({
+          ...entry,
+          label,
+        });
+        return checked.success ? sanitizeActionItem(checked.data) : null;
+      })
+      .filter((i): i is ProfessionalActionItem => Boolean(i))
+      .slice(0, 20);
     const checked = professionalActionsStoredSchema.safeParse({
       v: EVOLUTION_ARTIFACTS_VERSION,
-      items: (raw as ProfessionalActionsStored).items,
+      items,
     });
     if (checked.success) return checked.data;
   }
@@ -286,7 +409,20 @@ export function coerceMedicationsAndSupplementsForReview(
   raw: unknown,
 ): MedicationsAndSupplementsStored {
   const parsed = medicationsAndSupplementsStoredSchema.safeParse(raw);
-  if (parsed.success) return parsed.data;
+  if (parsed.success) {
+    const items = parsed.data.items
+      .map(sanitizeMedicationItem)
+      .filter((i) => i.name.trim().length > 0)
+      .slice(0, 30);
+    const summary = parsed.data.summary
+      ? sanitizeText(parsed.data.summary).trim().slice(0, 4000)
+      : undefined;
+    return {
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      items,
+      ...(summary ? { summary } : {}),
+    };
+  }
 
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const obj = raw as Record<string, unknown>;

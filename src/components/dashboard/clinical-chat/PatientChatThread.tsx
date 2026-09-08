@@ -1,7 +1,17 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Bot, FileText, MessageSquarePlus, Sparkles, User, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Bot,
+  Check,
+  Copy,
+  FileText,
+  MessageSquarePlus,
+  Sparkles,
+  User,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type { ClinicalChatMessageItem } from "@/app/actions/clinical-chat";
@@ -34,6 +44,62 @@ function formatMessageTime(date: Date): string {
 function patientInitial(name: string): string {
   const t = name.trim();
   return t ? t[0]!.toUpperCase() : "?";
+}
+
+/** Texto limpo para colar no WhatsApp / Instagram (sem marcação markdown). */
+function plainTextForClipboard(content: string): string {
+  return content
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/^[-*•]\s+/gm, "• ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function AssistantCopyButton({ content }: { content: string }) {
+  const [copied, setCopied] = useState(false);
+  const resetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetRef.current) clearTimeout(resetRef.current);
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    const text = plainTextForClipboard(content);
+    if (!text) {
+      toast.error("Nada para copiar nesta resposta.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast.success("Resposta copiada.");
+      if (resetRef.current) clearTimeout(resetRef.current);
+      resetRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Não foi possível copiar. Tente novamente.");
+    }
+  };
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-8 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+      onClick={() => void handleCopy()}
+      aria-label={copied ? "Resposta copiada" : "Copiar esta resposta"}
+    >
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-success" aria-hidden />
+      ) : (
+        <Copy className="h-3.5 w-3.5" aria-hidden />
+      )}
+      <span>{copied ? "Copiado" : "Copiar"}</span>
+    </Button>
+  );
 }
 
 export function PatientChatThread({
@@ -123,7 +189,7 @@ export function PatientChatThread({
             </p>
           </div>
         ) : (
-          <ul className="mx-auto flex max-w-3xl flex-col gap-6">
+          <ul className="mx-auto flex max-w-3xl select-none flex-col gap-6">
             {messages.map((m) => {
               const isUser = m.role === "user";
               return (
@@ -150,8 +216,8 @@ export function PatientChatThread({
                     className={cn(
                       "max-w-[88%] rounded-2xl px-4 py-3.5 shadow-sm",
                       isUser
-                        ? "rounded-tr-md bg-primary text-primary-foreground shadow-[var(--shadow-elevation-1)]"
-                        : "rounded-tl-md border border-border/90 bg-card",
+                        ? "select-text rounded-tr-md bg-primary text-primary-foreground shadow-[var(--shadow-elevation-1)]"
+                        : "select-text rounded-tl-md border border-border/90 bg-card",
                     )}
                   >
                     {isUser ? (
@@ -160,8 +226,9 @@ export function PatientChatThread({
                       </p>
                     ) : (
                       <>
-                        <div className="mb-2 flex items-center gap-1.5 border-b border-border/60 pb-2">
+                        <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/60 pb-2">
                           <EsterBrandName className="text-xs" />
+                          <AssistantCopyButton content={m.content} />
                         </div>
                         <ChatAssistantMarkdown content={m.content} />
                       </>
@@ -172,7 +239,9 @@ export function PatientChatThread({
                     <time
                       className={cn(
                         "mt-2.5 block text-[11px] font-medium uppercase tracking-wide opacity-50",
-                        isUser ? "text-right text-primary-foreground" : "text-left text-muted-foreground",
+                        isUser
+                          ? "text-right text-primary-foreground"
+                          : "text-left text-muted-foreground",
                       )}
                       dateTime={m.createdAt.toISOString()}
                     >
