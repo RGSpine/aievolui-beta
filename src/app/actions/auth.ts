@@ -762,11 +762,9 @@ export async function loginAction(email: string, password: string): Promise<Logi
     await setPaidAccessCookie(paid ? "1" : "0");
     await clearIntraUserCookie();
 
-    const needsCheckout =
-      !paid &&
-      isIncompletePlan(dbUser.plan);
-
-    if (needsCheckout) {
+    // Sem Stripe (e sem isenção) → planos. Não depender só do texto de `plan`
+    // (INCOMPLETE/NONE/Sem plano ou legado inconsistente).
+    if (!paid) {
       return {
         success: true,
         needsCheckout: true,
