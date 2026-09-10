@@ -4,6 +4,11 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import {
+  hardNavigate,
+  waitForAuthSession,
+} from "@/lib/auth/ensure-session-client";
+import { isInAppBrowser, needsSafariAuthHardening } from "@/lib/auth/ios-browser";
 
 export function UpgradeButton({
   className,
@@ -26,23 +31,49 @@ export function UpgradeButton({
     if (loading) return;
     setLoading(true);
     try {
-      const res = await fetch("/api/stripe/checkout", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          planType: planType ?? "PREMIUM",
-          interval: interval ?? "MONTHLY",
-          couponCode: couponCode?.trim() || undefined,
-        }),
-      });
-      const data = await res.json();
+      const postCheckout = () =>
+        fetch("/api/stripe/checkout", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            planType: planType ?? "PREMIUM",
+            interval: interval ?? "MONTHLY",
+            couponCode: couponCode?.trim() || undefined,
+          }),
+        });
+
+      let res = await postCheckout();
+      let data = await res.json().catch(() => ({}));
+
+      // iOS: cookie ainda não visível → refresh + 1 retry.
+      if (res.status === 401) {
+        const recovered = await waitForAuthSession({ maxAttempts: 4, baseDelayMs: 150 });
+        if (recovered) {
+          res = await postCheckout();
+          data = await res.json().catch(() => ({}));
+        }
+      }
 
       if (!res.ok) {
         if (data?.errorCode === "COUPON_ALREADY_USED") {
           onCouponAlreadyUsed?.();
           toast.error("Você já usou seu cupom único.");
           setLoading(false);
+          return;
+        }
+        if (res.status === 401) {
+          const iosHint =
+            isInAppBrowser() || needsSafariAuthHardening()
+              ? " No iPhone, abra o Safari (fora do WhatsApp/Instagram) e faça login de novo antes de assinar."
+              : "";
+          toast.error(
+            `Sessão expirada.${iosHint || " Faça login novamente para continuar."}`,
+            { duration: 12000 },
+          );
+          hardNavigate(
+            `/login?reason=session_expired&redirect=${encodeURIComponent("/dashboard/planos")}`,
+          );
           return;
         }
         toast.error(data.error ?? "Erro ao iniciar checkout.");
@@ -52,7 +83,7 @@ export function UpgradeButton({
 
       if (data.url) {
         toast.success("Redirecionando para o checkout...");
-        window.location.href = data.url;
+        hardNavigate(data.url);
         return;
       }
 

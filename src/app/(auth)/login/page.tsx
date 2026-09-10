@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,12 +14,17 @@ import { loginAction, logoutAction } from "@/app/actions/auth";
 import { claimAccessSessionClient } from "@/lib/access-session-client";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { AuthDivider } from "@/components/auth/AuthDivider";
+import { OpenInSafariBanner } from "@/components/auth/OpenInSafariBanner";
 import { BackNavLink } from "@/components/navigation/BackNav";
 import {
   clearPostSignupLogin,
   readPostSignupLogin,
 } from "@/lib/auth/post-signup-login";
 import { isGoogleAuthAllowlistedEmail } from "@/lib/auth/google-auth-allowlist";
+import {
+  hardNavigate,
+  waitForAuthSession,
+} from "@/lib/auth/ensure-session-client";
 
 const STORAGE_KEY = "ai_evolui_remember_me";
 
@@ -32,7 +36,6 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
-  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
 
@@ -110,6 +113,12 @@ export default function LoginPage() {
         { duration: 9000 },
       );
     }
+    if (p.get("reason") === "session_expired") {
+      toast.error(
+        "Sua sessão expirou ou o navegador bloqueou o login. No iPhone, abra o Safari (não o WhatsApp) e entre de novo.",
+        { duration: 10000 },
+      );
+    }
     if (p.get("error") === "oauth") {
       toast.error(
         "Não foi possível entrar com Google. Tente novamente ou use e-mail e senha.",
@@ -126,14 +135,35 @@ export default function LoginPage() {
 
   const onSubmit = async (data: LoginFormValues) => {
     try {
-      const result = await loginAction(data.email, data.password);
-      
+      // iOS/Safari: Route Handler grava Set-Cookie no Response (mais fiável que Server Action).
+      let result: {
+        success: boolean;
+        error?: string;
+        needsCheckout?: boolean;
+        redirectTo?: string;
+      };
+
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ email: data.email, password: data.password }),
+        });
+        result = (await res.json()) as typeof result;
+        if (!res.ok && !result.error) {
+          result = { success: false, error: "Não foi possível fazer login." };
+        }
+      } catch {
+        // Fallback Server Action se a API falhar (rede/edge).
+        result = await loginAction(data.email, data.password);
+      }
+
       if (!result.success) {
         toast.error(result.error ?? "Não foi possível fazer login.");
         return;
       }
 
-      // Salvar ou limpar dados do localStorage conforme a opção "Lembrar-me"
       if (rememberMe) {
         localStorage.setItem(
           STORAGE_KEY,
@@ -143,19 +173,27 @@ export default function LoginPage() {
         localStorage.removeItem(STORAGE_KEY);
       }
 
+      // Safari: espera cookies httpOnly aparecerem antes de navegar.
+      const sessionOk = await waitForAuthSession();
+      if (!sessionOk) {
+        toast.error(
+          "Login parcialmente concluído, mas a sessão não fixou neste navegador. Abra o Safari (fora do WhatsApp/Instagram) e tente de novo.",
+          { duration: 12000 },
+        );
+        return;
+      }
+
       toast.success("Login realizado com sucesso!");
 
       if (result.needsCheckout) {
-        window.location.assign(result.redirectTo ?? "/dashboard/planos?from=signup");
+        hardNavigate(result.redirectTo ?? "/dashboard/planos?from=signup");
         return;
       }
 
       const claimed = await claimAccessSessionClient();
       if (!claimed.ok) {
         if (claimed.errorCode === "CHECKOUT_REQUIRED") {
-          window.location.assign(
-            claimed.redirectTo ?? "/dashboard/planos?from=signup",
-          );
+          hardNavigate(claimed.redirectTo ?? "/dashboard/planos?from=signup");
           return;
         }
         toast.error(
@@ -177,7 +215,7 @@ export default function LoginPage() {
         const r = p.get("redirect");
         if (r?.startsWith("/") && !r.startsWith("//")) nextPath = r;
       }
-      router.push(nextPath);
+      hardNavigate(nextPath);
     } catch (error) {
       console.error("Erro ao fazer login:", error);
       toast.error("Erro inesperado ao fazer login.");
@@ -203,6 +241,8 @@ export default function LoginPage() {
           Acesse sua conta do AI.Evolui
         </p>
       </div>
+
+      <OpenInSafariBanner />
 
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
         <div className="space-y-2">

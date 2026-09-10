@@ -27,7 +27,13 @@ import { PlanBillingToggles } from "@/components/planos/PlanBillingToggles";
 import { PlanWhiteLabelHook } from "@/components/planos/PlanWhiteLabelHook";
 import { PlanPageHero } from "@/components/planos/PlanPageHero";
 import { PlanCurrentPlanBanner } from "@/components/planos/PlanCurrentPlanBanner";
+import { OpenInSafariBanner } from "@/components/auth/OpenInSafariBanner";
+import {
+  hardNavigate,
+  waitForAuthSession,
+} from "@/lib/auth/ensure-session-client";
 import { Check, Loader2, Zap, Crown } from "lucide-react";
+import { toast } from "sonner";
 
 function formatRenewalDate(date: Date | null | undefined): string {
   if (!date) return "";
@@ -76,13 +82,38 @@ function PlanosContent() {
   useEffect(() => {
     let cancelled = false;
     setResult(null);
-    getCurrentPlan()
-      .then((next) => {
-        if (!cancelled) setResult(next);
-      })
-      .catch(() => {
+
+    async function loadPlan() {
+      try {
+        let next = await getCurrentPlan();
+        if (cancelled) return;
+
+        if (!next.success && next.error === "Não autenticado.") {
+          const recovered = await waitForAuthSession({ maxAttempts: 4, baseDelayMs: 150 });
+          if (cancelled) return;
+          if (recovered) {
+            next = await getCurrentPlan();
+            if (cancelled) return;
+          }
+          if (!next.success && next.error === "Não autenticado.") {
+            toast.error(
+              "Sessão não encontrada neste navegador. No iPhone, abra o Safari (não o WhatsApp) e faça login de novo.",
+              { duration: 10000 },
+            );
+            hardNavigate(
+              `/login?reason=session_expired&redirect=${encodeURIComponent("/dashboard/planos?from=signup")}`,
+            );
+            return;
+          }
+        }
+
+        setResult(next);
+      } catch {
         if (!cancelled) setResult({ success: false, plan: null, needsCheckout: true });
-      });
+      }
+    }
+
+    void loadPlan();
     return () => {
       cancelled = true;
     };
@@ -142,6 +173,8 @@ function PlanosContent() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="container mx-auto px-4 py-8 max-w-5xl">
+        <OpenInSafariBanner className="mb-6" onlyInApp />
+
         <PlanPageHero>
           <PlanBillingToggles
             segment={segment}

@@ -5,6 +5,7 @@ import {
   isCheckoutAllowedDashboardPath,
   PAID_ACCESS_COOKIE,
 } from "@/lib/subscription-access";
+import { mergeAuthCookieOptions } from "@/lib/auth/cookie-options";
 
 // Rotas que requerem autenticação
 const PROTECTED_ROUTES = ["/dashboard", "/admin"];
@@ -40,10 +41,8 @@ function clearSupabaseAuthCookies(response: NextResponse, request: NextRequest) 
   for (const cookie of request.cookies.getAll()) {
     if (cookie.name.startsWith("sb-") && cookie.name.includes("auth-token")) {
       response.cookies.set(cookie.name, "", {
+        ...mergeAuthCookieOptions(),
         httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
         maxAge: 0,
       });
     }
@@ -113,6 +112,7 @@ export async function proxy(request: NextRequest) {
 
   try {
     const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+      cookieOptions: mergeAuthCookieOptions(),
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -121,7 +121,7 @@ export async function proxy(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           supabaseResponse = nextWithPath();
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options),
+            supabaseResponse.cookies.set(name, value, mergeAuthCookieOptions(options)),
           );
         },
       },
@@ -136,10 +136,8 @@ export async function proxy(request: NextRequest) {
       // planos ↔ login (paid=0) gerava loop infinito de HTTP 307.
       clearSupabaseAuthCookies(supabaseResponse, request);
       supabaseResponse.cookies.set(PAID_ACCESS_COOKIE, "", {
+        ...mergeAuthCookieOptions(),
         httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        path: "/",
         maxAge: 0,
       });
       if (onCheckoutPath) {
@@ -152,10 +150,8 @@ export async function proxy(request: NextRequest) {
         const redirectRes = NextResponse.redirect(url);
         clearSupabaseAuthCookies(redirectRes, request);
         redirectRes.cookies.set(PAID_ACCESS_COOKIE, "", {
+          ...mergeAuthCookieOptions(),
           httpOnly: true,
-          sameSite: "lax",
-          secure: process.env.NODE_ENV === "production",
-          path: "/",
           maxAge: 0,
         });
         return redirectRes;

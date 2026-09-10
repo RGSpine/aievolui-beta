@@ -20,6 +20,11 @@ import {
 } from "@/app/actions/auth";
 import { professionOptions } from "@/lib/profession-options";
 import { claimAccessSessionClient } from "@/lib/access-session-client";
+import { OpenInSafariBanner } from "@/components/auth/OpenInSafariBanner";
+import {
+  hardNavigate,
+  waitForAuthSession,
+} from "@/lib/auth/ensure-session-client";
 
 const completeSchema = z
   .object({
@@ -155,9 +160,7 @@ function RegisterCompleteContent() {
         const claimed = await claimAccessSessionClient();
         if (!claimed.ok) {
           if (claimed.errorCode === "CHECKOUT_REQUIRED") {
-            window.location.assign(
-              claimed.redirectTo ?? "/dashboard/planos?from=signup",
-            );
+            hardNavigate(claimed.redirectTo ?? "/dashboard/planos?from=signup");
             return;
           }
           toast.error(
@@ -180,7 +183,16 @@ function RegisterCompleteContent() {
 
       // Cadastro → planos (+ cupom) → Stripe → Login
       if (goingToPlanos) {
-        window.location.assign("/dashboard/planos?from=signup");
+        const sessionOk = await waitForAuthSession();
+        if (!sessionOk) {
+          toast.error(
+            "Cadastro concluído, mas a sessão não fixou. Abra o Safari e faça login para escolher o plano.",
+            { duration: 12000 },
+          );
+          hardNavigate("/login?reason=session_expired");
+          return;
+        }
+        hardNavigate("/dashboard/planos?from=signup");
         return;
       }
 
@@ -203,6 +215,8 @@ function RegisterCompleteContent() {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6">
       <BackNavLink href="/login" />
+
+      <OpenInSafariBanner />
 
       <div className="space-y-2 text-center">
         <h1 className="text-2xl font-semibold text-foreground">Complete seu cadastro</h1>

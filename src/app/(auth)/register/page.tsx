@@ -18,6 +18,11 @@ import { AuthDivider } from "@/components/auth/AuthDivider";
 import { stashPostSignupLogin } from "@/lib/auth/post-signup-login";
 import { isGoogleAuthAllowlistedEmail } from "@/lib/auth/google-auth-allowlist";
 import { trackSignUp } from "@/lib/analytics/ga";
+import { OpenInSafariBanner } from "@/components/auth/OpenInSafariBanner";
+import {
+  hardNavigate,
+  waitForAuthSession,
+} from "@/lib/auth/ensure-session-client";
 
 const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
@@ -167,13 +172,18 @@ export default function RegisterPage() {
       trackSignUp("email");
       const planosUrl = result.redirectTo ?? POST_SIGNUP_PLANOS_PATH;
       toast.success("Dados salvos! Escolha seu plano para concluir o cadastro.");
-      // replace evita voltar ao formulário; timeout cobre falha rara de navegação.
-      window.location.replace(planosUrl);
-      window.setTimeout(() => {
-        if (window.location.pathname.includes("/register")) {
-          window.location.href = planosUrl;
-        }
-      }, 1500);
+
+      const sessionOk = await waitForAuthSession();
+      if (!sessionOk) {
+        toast.error(
+          "Conta criada, mas a sessão não fixou neste navegador. Abra o Safari (fora do WhatsApp/Instagram), faça login e escolha o plano.",
+          { duration: 12000 },
+        );
+        hardNavigate(`/login?email=${encodeURIComponent(data.email)}&reason=session_expired`);
+        return;
+      }
+
+      hardNavigate(planosUrl);
       return;
     } catch (error) {
       // redirect() do Next não é mais usado no signup — qualquer throw é erro real.
@@ -194,6 +204,8 @@ export default function RegisterPage() {
           Os dados profissionais aqui preenchidos serão automaticamente inseridos em cada evolução gerada, agilizando seu trabalho.
         </p>
       </div>
+
+      <OpenInSafariBanner />
 
       <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
         <div className="grid gap-4 md:grid-cols-2">
