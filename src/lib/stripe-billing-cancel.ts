@@ -62,7 +62,8 @@ export function shouldCancelSubscriptionImmediately(
     status === "trialing" ||
     status === "incomplete" ||
     status === "past_due" ||
-    status === "unpaid"
+    status === "unpaid" ||
+    status === "paused"
   );
 }
 
@@ -90,13 +91,19 @@ export function shouldClearLocalPlanAfterCancel(
  * não devem ficar como `none`/`canceled` se ainda há período pago a correr.
  */
 export function resolveUserFacingPrimaryOutcome(
-  subscriptionId: string | null,
+  _subscriptionId: string | null,
   primaryOutcome: CancelStripeBillingResult["primaryOutcome"],
   canceledCount: number,
   scheduledCount: number,
 ): CancelStripeBillingResult["primaryOutcome"] {
   if (scheduledCount > 0) return "scheduled";
-  if (!subscriptionId && primaryOutcome === "none" && canceledCount > 0) {
+  // Leftovers cancelados com primary id stale/ausente → cobrança encerrada.
+  if (
+    canceledCount > 0 &&
+    (primaryOutcome === "none" ||
+      primaryOutcome === "missing" ||
+      primaryOutcome === "unchanged")
+  ) {
     return "canceled";
   }
   return primaryOutcome;
@@ -291,6 +298,18 @@ export async function cancelStripeBillingForUser(
       openSubs.size === 0 &&
       scheduledCancelAtPeriodEndIds.length === 0 &&
       (primaryOutcome === "none" || primaryOutcome === "missing")
+    ) {
+      primaryOutcome = "canceled";
+    }
+
+    // Nada aberto para cobrar (já canceled / só customer id residual) → sucesso idempotente.
+    if (
+      openSubs.size === 0 &&
+      scheduledCancelAtPeriodEndIds.length === 0 &&
+      canceledSubscriptionIds.length === 0 &&
+      (primaryOutcome === "none" ||
+        primaryOutcome === "missing" ||
+        primaryOutcome === "unchanged")
     ) {
       primaryOutcome = "canceled";
     }

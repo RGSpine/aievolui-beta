@@ -50,6 +50,10 @@ describe("shouldCancelSubscriptionImmediately", () => {
     assert.equal(shouldCancelSubscriptionImmediately("subscription_cancel", "unpaid"), true);
   });
 
+  it("subscription_cancel: paused também encerra já (evita cobrança residual)", () => {
+    assert.equal(shouldCancelSubscriptionImmediately("subscription_cancel", "paused"), true);
+  });
+
   it("subscription_cancel: active pago agenda fim de período", () => {
     assert.equal(shouldCancelSubscriptionImmediately("subscription_cancel", "active"), false);
   });
@@ -93,6 +97,11 @@ describe("resolveUserFacingPrimaryOutcome", () => {
 
   it("primary morto (canceled) + leftover agendado → scheduled", () => {
     assert.equal(resolveUserFacingPrimaryOutcome("sub_dead", "canceled", 0, 1), "scheduled");
+  });
+
+  it("primary missing/unchanged + leftovers cancelados → canceled", () => {
+    assert.equal(resolveUserFacingPrimaryOutcome("sub_stale", "missing", 1, 0), "canceled");
+    assert.equal(resolveUserFacingPrimaryOutcome("sub_x", "unchanged", 2, 0), "canceled");
   });
 
   it("primary canceled sem leftovers → canceled", () => {

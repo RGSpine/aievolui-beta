@@ -122,7 +122,7 @@ export async function enforceRateLimit(
 }
 
 export const LOGIN_RATE_LIMIT: RateLimitConfig = { maxRequests: 5, windowSeconds: 60 };
-export const SIGNUP_RATE_LIMIT: RateLimitConfig = { maxRequests: 3, windowSeconds: 3600 };
+export const SIGNUP_RATE_LIMIT: RateLimitConfig = { maxRequests: 8, windowSeconds: 3600 };
 /** Recuperação de senha — alinhado ao cooldown do Supabase Auth (~60s). */
 export const FORGOT_PASSWORD_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 1,

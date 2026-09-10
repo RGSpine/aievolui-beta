@@ -786,13 +786,9 @@ export async function loginAction(email: string, password: string): Promise<Logi
 
 export async function signupAction(formData: FormData): Promise<SignupActionResult> {
   try {
-    const signupEmail = formData.get("email") as string;
-    if (signupEmail) {
-      const rateCheck = await enforceRateLimit(`signup:${signupEmail.toLowerCase()}`, SIGNUP_RATE_LIMIT);
-      if (!rateCheck.allowed) {
-        return { success: false, error: "Muitas tentativas de cadastro. Tente novamente mais tarde." };
-      }
-    }
+    const signupEmailRaw = formData.get("email") as string;
+    // Rate limit só mais abaixo — na criação Auth nova. Retomar cadastro incompleto
+    // (e-mail já existe) não deve consumir a cota (ex.: após delete no admin).
     // Cria o cliente Supabase para operações de servidor
     let supabase;
     try {
@@ -805,7 +801,7 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
       };
     }
 
-    const email = String(formData.get("email") ?? "").trim();
+    const email = String(formData.get("email") ?? signupEmailRaw ?? "").trim();
     const password = String(formData.get("password") ?? "").trim();
     const name = String(formData.get("fullName") ?? "").trim();
     const phone = String(formData.get("phone") ?? "").trim();
@@ -879,6 +875,18 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
     // após poucas tentativas no mesmo endereço — quebrando o fluxo Planos.
     let authUserId: string | null = null;
     try {
+      const rateCheck = await enforceRateLimit(
+        `signup:${email.toLowerCase()}`,
+        SIGNUP_RATE_LIMIT,
+      );
+      if (!rateCheck.allowed) {
+        const mins = Math.max(1, Math.ceil(rateCheck.resetIn / 60));
+        return {
+          success: false,
+          error: `Muitas tentativas de cadastro. Aguarde cerca de ${mins} min e tente de novo (ou faça login se a conta já existir).`,
+        };
+      }
+
       const supabaseAdmin = createSupabaseAdminClient();
       const { data: createdAuth, error: createAuthError } =
         await supabaseAdmin.auth.admin.createUser({
@@ -926,13 +934,13 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
 
           if (existingDb) {
             const stillNeedsCheckout =
-              (!existingDb.plan || existingDb.plan === "PENDING" || existingDb.plan === "INCOMPLETE") ||
+              isIncompletePlan(existingDb.plan) ||
               !existingDb.stripeSubscriptionId ||
               Boolean(existingDb.basicoCheckoutRequired);
             if (stillNeedsCheckout) {
               // Garante PENDING (nunca deixar BASICO/ATIVO sem Stripe).
               if (
-                existingDb.plan !== "PENDING" ||
+                existingDb.plan !== "NONE" ||
                 !existingDb.basicoCheckoutRequired
               ) {
                 await prisma.user.update({
@@ -1122,7 +1130,7 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
           },
         });
         const stillNeedsCheckout =
-          (!existing?.plan || existing.plan === "PENDING" || existing.plan === "INCOMPLETE") ||
+          isIncompletePlan(existing?.plan) ||
           !existing?.stripeSubscriptionId ||
           Boolean(existing?.basicoCheckoutRequired);
         if (stillNeedsCheckout && existing) {

@@ -165,8 +165,15 @@ export default function RegisterPage() {
 
       clearFormData();
       trackSignUp("email");
+      const planosUrl = result.redirectTo ?? POST_SIGNUP_PLANOS_PATH;
       toast.success("Dados salvos! Escolha seu plano para concluir o cadastro.");
-      window.location.assign(result.redirectTo ?? POST_SIGNUP_PLANOS_PATH);
+      // replace evita voltar ao formulário; timeout cobre falha rara de navegação.
+      window.location.replace(planosUrl);
+      window.setTimeout(() => {
+        if (window.location.pathname.includes("/register")) {
+          window.location.href = planosUrl;
+        }
+      }, 1500);
       return;
     } catch (error) {
       // redirect() do Next não é mais usado no signup — qualquer throw é erro real.

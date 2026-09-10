@@ -290,12 +290,38 @@ export async function cancelMySubscription(): Promise<CancelMySubscriptionResult
       };
     }
 
-    // Tínhamos IDs Stripe, mas nada foi cancelado/agendado (ex.: status ignorado ou já morto).
-    // Não mentir "agendado" nem deixar o utilizador achar que a cobrança parou.
+    // Defesa: se a Stripe não tinha nada aberto, tratamos como já encerrado
+    // (evita falso erro quando o Dashboard já mostra "Cancelada").
+    if (
+      result.primaryOutcome === "canceled" ||
+      result.primaryOutcome === "missing" ||
+      result.primaryOutcome === "none"
+    ) {
+      await prisma.user.update({
+        where: { id: dbUser.id },
+        data: {
+          stripeSubscriptionId: null,
+          stripePriceId: null,
+          currentPeriodEnd: null,
+          plan: "NONE",
+          accountStatus: "INCOMPLETE",
+          planInterval: null,
+          basicoCheckoutRequired: true,
+        },
+      });
+      revalidatePath("/dashboard/planos");
+      revalidatePath("/dashboard/profile");
+      revalidatePath("/dashboard");
+      return {
+        success: true,
+        message: "Cobrança já estava encerrada na Stripe. O acesso local foi alinhado.",
+      };
+    }
+
     return {
       success: false,
       error:
-        "Não foi possível encerrar a cobrança na Stripe (assinatura incompleta ou estado inesperado). Tente de novo ou fale com o suporte.",
+        "Não foi possível encerrar a cobrança na Stripe (estado inesperado). Tente de novo ou fale com o suporte.",
     };
   } catch (error) {
     console.error("[cancelMySubscription]", error);
