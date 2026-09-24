@@ -39,7 +39,7 @@ User (tenant)
 | ADMIN | CRUD espaços, ver Todos / por espaço, catálogo por espaço |
 | MEMBER | Escolhe espaço ao marcar agenda / registar entrada; só leitura da lista de espaços |
 
-## Agenda — distinção visual
+## Agenda — distinção visual e marcação
 
 Prioridade de cor no card:
 
@@ -47,11 +47,26 @@ Prioridade de cor no card:
 2. Chip / ponto: **cor do Intra User** (quem atende)
 3. Fallback: cor do paciente (como hoje)
 
+- **Mesmo cadastro:** criar espaço em Financeiro → Configurar já o disponibiliza na Agenda (`listServiceSpaces`). Não há sync separado.
+- **ADMIN:** cria/desactiva espaços (só em Configurar do financeiro).
+- **MEMBER e ADMIN:** escolhem o subespaço em cada marcação (`AgendaAppointmentMetaFields` → `Appointment.serviceSpaceId`).
+- **Filtro de visão:** switcher Todos / por espaço no topo da Agenda (`aievolui_agenda_space_view`); ao filtrar, nova marcação pré-seleciona esse espaço.
+- Voice intake (`scheduling-booking`): herda `serviceSpaceId` do serviço do catálogo ou da compra do pacote.
+
 ## Evolução / venda
 
 - Marcação com `serviceSpaceId` → receita ao COMPLETED herda o espaço.
-- Venda na ficha: selector de espaço (filtra catálogo); `purchase.serviceSpaceId` + INCOME herdam.
+- Venda na ficha **e** em Registrar: selector de espaço (filtra catálogo); `purchase.serviceSpaceId` + INCOME herdam.
+- Lançamento avulso (entrada/despesa) em Registrar: selector de espaço → `FinancialTransaction.serviceSpaceId`.
+- **Agente Financeiro**: cartão de confirmação inclui selector de espaço (income/expense/venda/fixo).
+- Despesas fixas: selector no painel de recorrentes; materialização copia o espaço.
 - Evolução ligada a marcação: herda via appointment (sem FK própria na Evolution nesta fase).
+
+## Analisar (caixa por espaço)
+
+- `FinanceSpaceSwitcher`: Todos | cada espaço.
+- Relatório de período e extrato passam `serviceSpaceId`.
+- Visão de um espaço inclui também lançamentos **Gerais** (`serviceSpaceId` null), para não esconder custos compartilhados.
 
 ## Fiscal
 

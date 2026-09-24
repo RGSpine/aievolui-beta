@@ -12,6 +12,7 @@ import {
   FinancialEntrySource,
   RecurringExpenseFrequency,
   SessionConsumptionSource,
+  EvolutionSource,
   Prisma,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -24,10 +25,12 @@ import {
   consumeSessionManually,
   reorderPurchaseSessionsChronologically,
 } from "@/lib/finance/reconcile-session";
+import { yyyyMmDdToSaoPauloNoon } from "@/lib/finance/portuguese-payment";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
 import {
   getFinanceAccessRole,
   requireFinanceAdmin,
+  requirePatientServicesManage,
 } from "@/lib/finance/finance-rbac";
 import { assertServiceSpaceOwned } from "@/app/actions/service-spaces";
 import {
@@ -38,13 +41,24 @@ import {
   getFinancePeriodReportForUser,
   type FinancePeriodReport,
 } from "@/lib/finance/period-report";
+import { materializeRecurringExpensesForRange } from "@/lib/finance/recurring-expense";
+import {
+  defaultRecurringStartedAt,
+  materializeRecurringAroundNow,
+} from "@/lib/finance/recurring-materialize";
+import { exclusiveEndFromInclusiveUtc } from "@/lib/finance/period-bounds";
+import type { TeamEvolutionAttendanceRow } from "@/lib/finance/team-evolution-attendance";
+import { isPurchasePaymentAmountAllowed } from "@/lib/finance/card-installments";
 import { getIntraUserContext } from "@/lib/intra-user/context";
 import {
   assertPatientAccessible,
   getPatientAccessScope,
   PROFILE_REQUIRED_ERROR,
 } from "@/lib/intra-user/patient-access";
-import { buildPatientScopeWhere } from "@/lib/intra-user/patient-scope";
+import {
+  buildPatientScopeWhere,
+  canManagePatientServicesAccess,
+} from "@/lib/intra-user/patient-scope";
 import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
 import {
   createPurchaseSchema,
@@ -58,7 +72,13 @@ export type { FinancePeriodReport, FinancePeriodTotals } from "@/lib/finance/per
 
 /** Papel financeiro do perfil ativo para a UI condicional (ADMIN vê tudo; MEMBER restrito). */
 export async function getFinanceAccess(): Promise<
-  ClinicFinanceActionResult<{ role: "ADMIN" | "MEMBER" }>
+  ClinicFinanceActionResult<{
+    role: "ADMIN" | "MEMBER";
+    /** Pode cadastrar planos / baixar sessões na ficha do paciente. */
+    canManagePatientServices: boolean;
+    /** Consultório/Clínica — painel admin de atendimentos por Intra User. */
+    isTeamPlan: boolean;
+  }>
 > {
   const ctx = await getIntraUserContext();
   if (!ctx) {
@@ -75,7 +95,10 @@ export async function getFinanceAccess(): Promise<
   const role: "ADMIN" | "MEMBER" = !ctx.isClinica
     ? "ADMIN"
     : ctx.activeIntraUser!.role;
-  return { success: true, data: { role } };
+  const canManagePatientServices = !ctx.isClinica
+    ? true
+    : canManagePatientServicesAccess(ctx.activeIntraUser);
+  return { success: true, data: { role, canManagePatientServices, isTeamPlan: ctx.isClinica } };
 }
 
 export type ClinicFinanceActionResult<T = unknown> =
@@ -340,6 +363,8 @@ export async function listProfessionalServices(): Promise<
       defaultPriceCents: number;
       active: boolean;
       serviceSpaceId: string | null;
+      serviceSpaceName: string | null;
+      serviceSpaceColor: string | null;
     }>
   >
 > {
@@ -358,9 +383,22 @@ export async function listProfessionalServices(): Promise<
       defaultPriceCents: true,
       active: true,
       serviceSpaceId: true,
+      serviceSpace: { select: { name: true, color: true } },
     },
   });
-  return { success: true, data: rows };
+  return {
+    success: true,
+    data: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      defaultPriceCents: r.defaultPriceCents,
+      active: r.active,
+      serviceSpaceId: r.serviceSpaceId,
+      serviceSpaceName: r.serviceSpace?.name ?? null,
+      serviceSpaceColor: r.serviceSpace?.color ?? null,
+    })),
+  };
 }
 
 async function consumeFirstPurchaseSessionInTx(
@@ -377,7 +415,8 @@ async function consumeFirstPurchaseSessionInTx(
     .setZone(DEFAULT_SCHEDULE_TIMEZONE)
     .toFormat("yyyy-LL-dd");
 
-  // Mesmo lock / regra same-day de tryConsumePendingSessionForPatient.
+  // Serializa baixas do mesmo paciente/dia. Não bloqueia 2ª evolução no mesmo dia
+  // (só idempotência por evolutionId — alinhado a tryConsumePendingSessionForPatient).
   await tx.$executeRaw(
     Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`${params.professionalUserId}:${params.patientId}:${calendarDayLocal}`}))`,
   );
@@ -389,22 +428,6 @@ async function consumeFirstPurchaseSessionInTx(
     });
     if (already) return false;
   }
-
-  const sameDayAuto = await tx.sessionConsumptionEvent.findFirst({
-    where: {
-      professionalUserId: params.professionalUserId,
-      patientId: params.patientId,
-      calendarDayLocal,
-      source: {
-        in: [
-          SessionConsumptionSource.APPOINTMENT_COMPLETED,
-          SessionConsumptionSource.EVOLUTION_RECORDED,
-        ],
-      },
-    },
-    select: { id: true },
-  });
-  if (sameDayAuto) return false;
 
   const first = await tx.patientServiceSession.findFirst({
     where: {
@@ -602,16 +625,12 @@ export async function createPatientPurchase(
 ): Promise<
   ClinicFinanceActionResult<{ purchaseId: string; firstSessionConsumed?: boolean }>
 > {
-  const access = await requireOfficeFinanceUser();
+  // ADMIN sempre; MEMBER só com permissão liberada pelo administrador da clínica.
+  const access = await requirePatientServicesManage();
   if (!access.ok) {
     return { success: false, error: access.error };
   }
   const userId = access.userId;
-  // MEMBER: só entradas avulsas; vendas/pacotes são exclusivos de ADMIN.
-  const admin = await requireFinanceAdmin();
-  if (!admin.ok) {
-    return { success: false, error: admin.error };
-  }
   const parsed = createPurchaseSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -631,6 +650,7 @@ export async function createPatientPurchase(
     paymentMethod,
     paymentOccurredAt,
     paymentDescription,
+    paymentAmountCents,
     idempotencyKey,
     originAppointmentId,
     consumeFirstSessionAt,
@@ -707,6 +727,17 @@ export async function createPatientPurchase(
   const sessions = purchaseType === PatientServicePurchaseType.SINGLE ? 1 : (sessionCountTotal as number);
 
   const allocation = splitCentsAcrossParts(agreedPriceCents, sessions);
+  const incomeAmountCents = paymentAmountCents ?? agreedPriceCents;
+  if (
+    registerIncomePayment &&
+    !isPurchasePaymentAmountAllowed(agreedPriceCents, incomeAmountCents)
+  ) {
+    return {
+      success: false,
+      error:
+        "O valor recebido deve ser pelo menos o acordado e no máximo o acordado + 100% (juros).",
+    };
+  }
 
   try {
     // Pacotes com muitas sessões pré-consumidas (áudio) precisam de timeout maior
@@ -755,7 +786,7 @@ export async function createPatientPurchase(
           existingPurchase.agreedPriceCents === agreedPriceCents &&
           Boolean(existingPurchase.transactions.length) === Boolean(registerIncomePayment) &&
           (!registerIncomePayment ||
-            (existingPurchase.transactions[0]?.amountCents === agreedPriceCents &&
+            (existingPurchase.transactions[0]?.amountCents === incomeAmountCents &&
               existingPurchase.transactions[0]?.method === paymentMethod &&
               existingPurchase.transactions[0]?.occurredAt.getTime() ===
                 paymentOccurredAt?.getTime()));
@@ -827,7 +858,7 @@ export async function createPatientPurchase(
             purchaseId: purchase.id,
             serviceSpaceId: resolvedSpaceId,
             kind: FinancialTransactionKind.INCOME,
-            amountCents: agreedPriceCents,
+            amountCents: incomeAmountCents,
             occurredAt: paymentOccurredAt,
             method: paymentMethod as FinancialTransactionMethod,
             description: paymentDescription
@@ -907,7 +938,7 @@ export async function createPatientPurchase(
         existing.agreedPriceCents === agreedPriceCents &&
         Boolean(existing.transactions.length) === Boolean(registerIncomePayment) &&
         (!registerIncomePayment ||
-          (existing.transactions[0]?.amountCents === agreedPriceCents &&
+          (existing.transactions[0]?.amountCents === incomeAmountCents &&
             existing.transactions[0]?.method === paymentMethod &&
             existing.transactions[0]?.occurredAt.getTime() === paymentOccurredAt?.getTime()))
       ) {
@@ -954,7 +985,7 @@ const createTxSchema = z.object({
 
 export async function createFinancialTransaction(
   input: unknown,
-): Promise<ClinicFinanceActionResult<{ id: string }>> {
+): Promise<ClinicFinanceActionResult<{ id: string; linkedPurchaseId?: string }>> {
   const access = await requireOfficeFinanceUser();
   if (!access.ok) {
     return { success: false, error: access.error };
@@ -994,17 +1025,19 @@ export async function createFinancialTransaction(
   if (!spaceCheck.ok) return { success: false, error: spaceCheck.error };
 
   // MEMBER: só entradas (INCOME) vinculadas a paciente no escopo; nunca despesas globais.
+  // ADMIN e MEMBER: toda receita no caixa exige paciente (não há entrada «órfã»).
+  if (kind === "INCOME" && !patientId) {
+    return {
+      success: false,
+      error: "Vincule a receita a um paciente. Cadastre ou selecione o paciente antes de registrar.",
+    };
+  }
+
   if (role === "MEMBER") {
     if (kind !== "INCOME") {
       return {
         success: false,
         error: "Membros da equipe só podem registrar entradas (receitas), não despesas.",
-      };
-    }
-    if (!patientId) {
-      return {
-        success: false,
-        error: "Informe o paciente para registrar a entrada.",
       };
     }
   }
@@ -1019,11 +1052,62 @@ export async function createFinancialTransaction(
   let resolvedPatientId = patientId ?? null;
   let resolvedAmountCents = amountCents;
   let resolvedSpaceId = spaceCheck.spaceId;
+  let resolvedPurchaseId = purchaseId ?? null;
 
-  if (purchaseId) {
+  // Entrada com paciente mas sem compra: vincula automaticamente se houver
+  // exatamente 1 compra pendente compatível (valor acordado = pago, ou pago =
+  // acordado + juros flat até 100%).
+  if (
+    kind === "INCOME" &&
+    !resolvedPurchaseId &&
+    patientId &&
+    amountCents > 0
+  ) {
+    const candidates = await prisma.patientServicePurchase.findMany({
+      where: {
+        professionalUserId: userId,
+        patientId,
+      },
+      select: {
+        id: true,
+        patientId: true,
+        agreedPriceCents: true,
+        serviceSpaceId: true,
+        transactions: {
+          where: { kind: FinancialTransactionKind.INCOME, voidedAt: null },
+          select: { id: true },
+          take: 1,
+        },
+      },
+      orderBy: { purchasedAt: "desc" },
+      take: 20,
+    });
+    const unpaid = candidates.filter((c) => c.transactions.length === 0);
+    const exact = unpaid.filter((c) => c.agreedPriceCents === amountCents);
+    if (exact.length === 1) {
+      resolvedPurchaseId = exact[0]!.id;
+    } else {
+      const withInterest = unpaid.filter((c) =>
+        isPurchasePaymentAmountAllowed(c.agreedPriceCents, amountCents),
+      );
+      if (withInterest.length === 1) {
+        resolvedPurchaseId = withInterest[0]!.id;
+      }
+    }
+  }
+
+  if (resolvedPurchaseId) {
+    // Pagamento de compra (explícito ou auto-vinculado): MEMBER precisa da mesma
+    // permissão de serviços — senão omitir purchaseId contornava o gate.
+    if (role === "MEMBER") {
+      const servicesGate = await requirePatientServicesManage();
+      if (!servicesGate.ok) {
+        return { success: false, error: servicesGate.error };
+      }
+    }
     // Isolamento por tenant: professionalUserId = User (tenant) pagante.
     const purchase = await prisma.patientServicePurchase.findFirst({
-      where: { id: purchaseId, professionalUserId: userId },
+      where: { id: resolvedPurchaseId, professionalUserId: userId },
       select: {
         id: true,
         patientId: true,
@@ -1067,15 +1151,16 @@ export async function createFinancialTransaction(
       };
     }
 
-    // Pagamento de compra: valor deve bater com o acordado (sem desconto silencioso).
+    // Pagamento: pelo menos o acordado; até +100% flat (juros no crédito).
     if (kind === "INCOME") {
-      if (amountCents !== purchase.agreedPriceCents) {
+      if (!isPurchasePaymentAmountAllowed(purchase.agreedPriceCents, amountCents)) {
+        const minBrl = (purchase.agreedPriceCents / 100).toFixed(2).replace(".", ",");
         return {
           success: false,
-          error: `O valor da entrada deve ser exatamente o da compra (R$ ${(purchase.agreedPriceCents / 100).toFixed(2).replace(".", ",")}).`,
+          error: `O valor da entrada deve ser no mínimo o da compra (R$ ${minBrl}) e no máximo esse valor + 100% de juros.`,
         };
       }
-      resolvedAmountCents = purchase.agreedPriceCents;
+      resolvedAmountCents = amountCents;
     }
 
     if (!resolvedPatientId) {
@@ -1092,13 +1177,13 @@ export async function createFinancialTransaction(
   try {
     const row = await prisma.$transaction(async (tx) => {
       // Serializa INCOME por compra (TOCTOU) até o índice único parcial estar aplicado.
-      if (kind === "INCOME" && purchaseId) {
+      if (kind === "INCOME" && resolvedPurchaseId) {
         await tx.$executeRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-income:${userId}:${purchaseId}`}))`,
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase-income:${userId}:${resolvedPurchaseId}`}))`,
         );
         const already = await tx.financialTransaction.findFirst({
           where: {
-            purchaseId,
+            purchaseId: resolvedPurchaseId,
             kind: FinancialTransactionKind.INCOME,
             professionalUserId: userId,
             voidedAt: null,
@@ -1119,7 +1204,7 @@ export async function createFinancialTransaction(
           method: method as FinancialTransactionMethod,
           description: description ? sanitizeText(description) : null,
           patientId: resolvedPatientId,
-          purchaseId: purchaseId ?? null,
+          purchaseId: resolvedPurchaseId,
           serviceSpaceId: resolvedSpaceId,
           expenseNature: resolvedNature,
           category: category ? sanitizeText(category) : null,
@@ -1132,7 +1217,13 @@ export async function createFinancialTransaction(
     if (resolvedPatientId) {
       revalidatePath(`/dashboard/patients/${resolvedPatientId}`);
     }
-    return { success: true, data: { id: row.id } };
+    return {
+      success: true,
+      data: {
+        id: row.id,
+        linkedPurchaseId: resolvedPurchaseId ?? undefined,
+      },
+    };
   } catch (e) {
     if (e instanceof Error && e.message === "PURCHASE_INCOME_EXISTS") {
       return {
@@ -1144,7 +1235,7 @@ export async function createFinancialTransaction(
       e instanceof Prisma.PrismaClientKnownRequestError &&
       e.code === "P2002" &&
       kind === "INCOME" &&
-      purchaseId
+      resolvedPurchaseId
     ) {
       return {
         success: false,
@@ -1175,8 +1266,12 @@ export async function listFinancialTransactions(
       method: FinancialTransactionMethod;
       description: string | null;
       patientId: string | null;
+      patientName: string | null;
       purchaseId: string | null;
       category: string | null;
+      serviceSpaceId: string | null;
+      serviceSpaceName: string | null;
+      serviceSpaceColor: string | null;
       canVoid: boolean;
     }>
   >
@@ -1212,6 +1307,17 @@ export async function listFinancialTransactions(
 
   const spaceFilter = parseServiceSpaceViewParam(serviceSpaceId);
   const spaceClause = serviceSpaceWhere(spaceFilter);
+
+  // ADMIN: materializa gastos fixos no intervalo antes do extrato (senão o líquido
+  // e a lista ficam sem aluguel/software até abrir o relatório completo).
+  // `end` é inclusivo (lte no extrato); materialize usa [start, endExclusive).
+  if (role === "ADMIN") {
+    await materializeRecurringExpensesForRange({
+      professionalUserId: userId,
+      startUtc: start,
+      endUtc: exclusiveEndFromInclusiveUtc(end),
+    });
+  }
 
   // ADMIN: extrato completo. MEMBER: só INCOME de pacientes no seu escopo (não relatório global).
   const where: Prisma.FinancialTransactionWhereInput = {
@@ -1261,8 +1367,11 @@ export async function listFinancialTransactions(
       method: true,
       description: true,
       patientId: true,
+      patient: { select: { name: true } },
       purchaseId: true,
       category: true,
+      serviceSpaceId: true,
+      serviceSpace: { select: { name: true, color: true } },
       fiscalExportStatus: true,
       fiscalDocument: { select: { status: true } },
     },
@@ -1279,8 +1388,12 @@ export async function listFinancialTransactions(
       method: r.method,
       description: r.description,
       patientId: r.patientId,
+      patientName: r.patient?.name ?? null,
       purchaseId: r.purchaseId,
       category: r.category,
+      serviceSpaceId: r.serviceSpaceId,
+      serviceSpaceName: r.serviceSpace?.name ?? null,
+      serviceSpaceColor: r.serviceSpace?.color ?? null,
       canVoid:
         canVoidAsAdmin &&
         r.fiscalDocument?.status !== "ISSUED" &&
@@ -1341,6 +1454,8 @@ export async function listPatientPurchases(
         status: PatientServiceSessionStatus;
         consumedAt: Date | null;
         allocatedPriceCents: number;
+        consumptionSource: "APPOINTMENT_COMPLETED" | "EVOLUTION_RECORDED" | "MANUAL" | null;
+        evolutionId: string | null;
       }>;
     }>
   >
@@ -1372,6 +1487,10 @@ export async function listPatientPurchases(
           status: true,
           consumedAt: true,
           allocatedPriceCents: true,
+          consumptions: {
+            select: { source: true, evolutionId: true },
+            take: 1,
+          },
         },
         orderBy: { sequence: "asc" },
       },
@@ -1401,11 +1520,87 @@ export async function listPatientPurchases(
       pendingCount,
       consumedCount,
       hasIncomePayment: p.transactions.length > 0,
-      sessions: p.sessions,
+      sessions: p.sessions.map((s) => ({
+        id: s.id,
+        sequence: s.sequence,
+        status: s.status,
+        consumedAt: s.consumedAt,
+        allocatedPriceCents: s.allocatedPriceCents,
+        consumptionSource: s.consumptions[0]?.source ?? null,
+        evolutionId: s.consumptions[0]?.evolutionId ?? null,
+      })),
     };
   });
 
   return { success: true, data };
+}
+
+/**
+ * Entradas (INCOME) do caixa vinculadas ao paciente — avulsas ou ligadas a compras.
+ * Completa a ponte Consultório Financeiro → ficha Serviços/Fiscal.
+ */
+export async function listPatientCashEntries(
+  patientIdRaw: unknown,
+): Promise<
+  ClinicFinanceActionResult<
+    Array<{
+      id: string;
+      amountCents: number;
+      occurredAt: Date;
+      method: FinancialTransactionMethod;
+      description: string | null;
+      purchaseId: string | null;
+      purchaseServiceName: string | null;
+    }>
+  >
+> {
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
+  }
+  const userId = access.userId;
+  const patientIdParsed = z.string().min(1).safeParse(patientIdRaw);
+  if (!patientIdParsed.success) {
+    return { success: false, error: "Paciente inválido." };
+  }
+  const patientId = patientIdParsed.data;
+  const own = await assertPatientOwnedByProfessional(patientId, userId);
+  if (!own.ok) {
+    return { success: false, error: own.error };
+  }
+
+  const rows = await prisma.financialTransaction.findMany({
+    where: {
+      professionalUserId: userId,
+      patientId,
+      kind: FinancialTransactionKind.INCOME,
+      voidedAt: null,
+    },
+    orderBy: { occurredAt: "desc" },
+    take: 100,
+    select: {
+      id: true,
+      amountCents: true,
+      occurredAt: true,
+      method: true,
+      description: true,
+      purchaseId: true,
+      purchase: { select: { service: { select: { name: true } } } },
+    },
+  });
+
+  return {
+    success: true,
+    data: rows.map((r) => ({
+      id: r.id,
+      amountCents: r.amountCents,
+      occurredAt: r.occurredAt,
+      method: r.method,
+      description: r.description,
+      purchaseId: r.purchaseId,
+      purchaseServiceName: r.purchase?.service?.name ?? null,
+    })),
+  };
 }
 
 // ============================================================
@@ -1489,6 +1684,7 @@ export async function upsertRecurringExpense(
         ...(serviceSpaceId !== undefined ? { serviceSpaceId: spaceCheck.spaceId } : {}),
       },
     });
+    await materializeRecurringAroundNow({ professionalUserId: userId });
     revalidatePath("/dashboard/finances");
     return { success: true, data: { id } };
   }
@@ -1499,6 +1695,7 @@ export async function upsertRecurringExpense(
   );
   if (!spaceCheck.ok) return { success: false, error: spaceCheck.error };
 
+  const freq = (frequency ?? "MONTHLY") as RecurringExpenseFrequency;
   const row = await prisma.recurringExpense.create({
     data: {
       professionalUserId: userId,
@@ -1506,14 +1703,16 @@ export async function upsertRecurringExpense(
       amountCents,
       category: category ? sanitizeText(category) : null,
       method: (method ?? "OTHER") as FinancialTransactionMethod,
-      frequency: (frequency ?? "MONTHLY") as RecurringExpenseFrequency,
+      frequency: freq,
       anchorDay: anchorDay ?? 1,
       notes: notes ? sanitizeText(notes) : null,
       active: active ?? true,
       serviceSpaceId: spaceCheck.spaceId,
+      startedAt: defaultRecurringStartedAt(freq),
     },
     select: { id: true },
   });
+  await materializeRecurringAroundNow({ professionalUserId: userId });
   revalidatePath("/dashboard/finances");
   return { success: true, data: { id: row.id } };
 }
@@ -1597,6 +1796,9 @@ export async function setRecurringExpenseActive(
       endedAt: parsed.data.active ? null : new Date(),
     },
   });
+  if (parsed.data.active) {
+    await materializeRecurringAroundNow({ professionalUserId: userId });
+  }
   revalidatePath("/dashboard/finances");
   return { success: true };
 }
@@ -1623,7 +1825,7 @@ const consumeManualSchema = z.object({
 export async function consumeServiceSessionManual(
   input: unknown,
 ): Promise<ClinicFinanceActionResult> {
-  const access = await requireOfficeFinanceUser();
+  const access = await requirePatientServicesManage();
   if (!access.ok) {
     return { success: false, error: access.error };
   }
@@ -1648,8 +1850,8 @@ export async function consumeServiceSessionManual(
     return { success: false, error: "A data da realização não pode estar no futuro." };
   }
 
-  // Validação de escopo do paciente ocorre DENTRO da transação de consumo
-  // (evita TOCTOU entre pré-check e mutate).
+  // Validação de escopo do paciente fora da tx curta; o claim PENDING
+  // continua atómico (outra request concorrente falha no updateMany).
   let revalidatePatientId: string | null = null;
   const r = await consumeSessionManually(parsed.data.sessionId, userId, {
     consumedAt: parsed.data.consumedAt,
@@ -1694,7 +1896,7 @@ const consumePurchaseSessionsByDatesSchema = z.object({
 export async function consumePatientPurchaseSessionsByDates(
   input: unknown,
 ): Promise<ClinicFinanceActionResult<{ consumed: number; skipped: number }>> {
-  const access = await requireOfficeFinanceUser();
+  const access = await requirePatientServicesManage();
   if (!access.ok) {
     return { success: false, error: access.error };
   }
@@ -1715,7 +1917,7 @@ export async function consumePatientPurchaseSessionsByDates(
 
   const uniqueDates = [...new Set(parsed.data.dates)].sort();
   for (const ymd of uniqueDates) {
-    const at = new Date(`${ymd}T12:00:00`);
+    const at = yyyyMmDdToSaoPauloNoon(ymd) ?? new Date(`${ymd}T12:00:00-03:00`);
     if (at.getTime() > Date.now() + 24 * 60 * 60 * 1000) {
       return { success: false, error: `A data ${ymd} não pode estar no futuro.` };
     }
@@ -1735,10 +1937,12 @@ export async function consumePatientPurchaseSessionsByDates(
   }
 
   if (role === "MEMBER") {
-    // MEMBER pode baixar sessões de pacientes no escopo (mesma regra do consumo manual).
+    // MEMBER com canManagePatientServices já passou no gate requirePatientServicesManage.
   }
 
-  const dates = uniqueDates.map((ymd) => new Date(`${ymd}T12:00:00`));
+  const dates = uniqueDates.map(
+    (ymd) => yyyyMmDdToSaoPauloNoon(ymd) ?? new Date(`${ymd}T12:00:00-03:00`),
+  );
   const r = await consumePurchaseSessionsByDates({
     purchaseId: purchase.id,
     professionalUserId: userId,
@@ -1992,4 +2196,141 @@ export async function listPendingPaymentPurchases(
       }),
     })),
   };
+}
+
+const teamAttendanceSchema = z.object({
+  start: z.coerce.date(),
+  end: z.coerce.date(),
+});
+
+/**
+ * Painel ADMIN (Consultório/Clínica): evoluções do período com profissional,
+ * data, baixa de sessão e se fechou serviço/plano.
+ */
+export async function listTeamEvolutionAttendances(
+  input: unknown,
+): Promise<
+  ClinicFinanceActionResult<{
+    enabled: boolean;
+    rows: TeamEvolutionAttendanceRow[];
+  }>
+> {
+  const access = await requireFinanceAdmin();
+  if (!access.ok) {
+    return { success: false, error: access.error };
+  }
+  const ctx = await getIntraUserContext();
+  if (!ctx) {
+    return { success: false, error: "Não autenticado." };
+  }
+  if (!ctx.isClinica) {
+    return { success: true, data: { enabled: false, rows: [] } };
+  }
+
+  const parsed = teamAttendanceSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "Intervalo de datas inválido." };
+  }
+  const { start, end } = parsed.data;
+  if (end.getTime() <= start.getTime()) {
+    return { success: false, error: "Intervalo de datas inválido." };
+  }
+
+  const userId = access.userId;
+  const evolutions = await prisma.evolution.findMany({
+    where: {
+      source: EvolutionSource.NATIVE,
+      date: { gte: start, lte: end },
+      patient: { userId, agendaOnly: false },
+    },
+    orderBy: { date: "desc" },
+    take: 80,
+    select: {
+      id: true,
+      date: true,
+      attendingIntraUser: {
+        select: { name: true, color: true, role: true },
+      },
+      appointment: {
+        select: {
+          intraUser: { select: { name: true, color: true, role: true } },
+        },
+      },
+      patient: { select: { id: true, name: true } },
+      sessionConsumptionEvents: {
+        take: 1,
+        select: {
+          session: {
+            select: {
+              sequence: true,
+              purchase: {
+                select: {
+                  sessionCountTotal: true,
+                  type: true,
+                  service: { select: { name: true } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const saleKeys = evolutions.map((e) => `evolution-sale:${e.id}`);
+  const sales =
+    saleKeys.length === 0
+      ? []
+      : await prisma.patientServicePurchase.findMany({
+          where: {
+            professionalUserId: userId,
+            idempotencyKey: { in: saleKeys },
+          },
+          select: {
+            idempotencyKey: true,
+            type: true,
+            sessionCountTotal: true,
+            agreedPriceCents: true,
+            service: { select: { name: true } },
+            transactions: {
+              where: { kind: FinancialTransactionKind.INCOME, voidedAt: null },
+              select: { id: true },
+              take: 1,
+            },
+          },
+        });
+  const saleByEvolutionId = new Map(
+    sales.map((s) => [s.idempotencyKey?.replace(/^evolution-sale:/, "") ?? "", s]),
+  );
+
+  const rows: TeamEvolutionAttendanceRow[] = evolutions.map((evo) => {
+    const professional = evo.attendingIntraUser ?? evo.appointment?.intraUser ?? null;
+    const consumption = evo.sessionConsumptionEvents[0]?.session ?? null;
+    const sale = saleByEvolutionId.get(evo.id) ?? null;
+    const sessionLabel = consumption
+      ? `Sessão ${consumption.sequence} de ${consumption.purchase.sessionCountTotal} · ${consumption.purchase.service.name}`
+      : null;
+    const saleKind =
+      sale?.type === PatientServicePurchaseType.PACKAGE
+        ? `plano de ${sale.sessionCountTotal} sessões`
+        : "serviço avulso";
+    const saleLabel = sale ? `${sale.service.name} (${saleKind})` : null;
+
+    return {
+      evolutionId: evo.id,
+      attendanceDateIso: evo.date.toISOString(),
+      patientId: evo.patient.id,
+      patientName: evo.patient.name,
+      professionalName: professional?.name ?? "Não informado",
+      professionalColor: professional?.color ?? null,
+      professionalRole: professional?.role ?? null,
+      sessionConsumed: Boolean(consumption),
+      sessionLabel,
+      saleClosed: Boolean(sale),
+      saleLabel,
+      salePaid: sale ? sale.transactions.length > 0 : null,
+    };
+  });
+
+  return { success: true, data: { enabled: true, rows } };
 }

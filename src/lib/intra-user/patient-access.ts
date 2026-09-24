@@ -41,6 +41,7 @@ function toActiveFromRow(match: {
   role: "ADMIN" | "MEMBER";
   isOwner: boolean;
   pinHash?: string | null;
+  canManagePatientServices?: boolean;
 }): ActiveIntraUser {
   return {
     id: match.id,
@@ -49,6 +50,8 @@ function toActiveFromRow(match: {
     role: match.role,
     isOwner: match.isOwner,
     hasPin: match.role === "ADMIN" && Boolean(match.pinHash),
+    canManagePatientServices:
+      match.role === "ADMIN" ? true : match.canManagePatientServices !== false,
   };
 }
 

@@ -25,17 +25,23 @@ Documentar a feature **Consultório Financeiro** com o **Agente Financeiro**: co
 
 ## RBAC (Intra User — Clínica)
 
-Fonte: `src/lib/finance/finance-rbac.ts` (`getFinanceAccessRole`, `requireFinanceAdmin`, `canAccessFinanceAdminAreas`).
+Fonte: `src/lib/finance/finance-rbac.ts` (`getFinanceAccessRole`, `requireFinanceAdmin`, `requirePatientServicesManage`, `canAccessFinanceAdminAreas`).
 
 | Papel | Pode |
 |-------|------|
 | **ADMIN** (plano individual, dono, ou perfil ADMIN) | Catálogo CRUD, vendas/pacotes, despesas, fixos, relatório, fiscal, agente com report |
-| **MEMBER** | Catálogo **só leitura** + **entradas** (`createFinancialTransaction` INCOME de paciente no escopo) |
+| **MEMBER** | Catálogo **só leitura** + **entradas** avulsas (`createFinancialTransaction` INCOME de paciente no escopo) |
+| **MEMBER** + `canManagePatientServices` | Também vende/baixa sessões na ficha do paciente (`createPatientPurchase`, consumo, recebimento vinculado à compra) |
 | **DENIED** | Sem perfil ativo em plano de equipe — fail-closed |
+
+O ADMIN liga/desliga `canManagePatientServices` por Intra User em **Meu Perfil → Equipe** (`IntraUser.canManagePatientServices`, default `true`).
 
 Regras server-side (não confiar só na UI):
 
-- `createPatientPurchase` → `requireFinanceAdmin()`
+- Evolução em paciente com plano ativo baixa a próxima sessão na data do atendimento (`onEvolutionRecorded` / `evolution-session-consumption.ts`) — não cria INCOME sozinha. Duas evoluções no mesmo dia baixam duas sessões; Agenda+Evolução da mesma visita continua 1 baixa.
+- Consultório/Clínica: ADMIN vê em Analisar o painel «Atendimentos da equipe» (`listTeamEvolutionAttendances`) — data, Intra User, baixa de sessão, serviço/plano fechado. MEMBER não vê.
+- `createPatientPurchase` / `consumeServiceSessionManual` / `consumePatientPurchaseSessionsByDates` → `requirePatientServicesManage()`
+- Recebimento de compra (`createFinancialTransaction` com `purchaseId` **ou** auto-vínculo por valor/paciente) → MEMBER precisa da mesma permissão (`requirePatientServicesManage` após resolver a compra)
 - Relatório `getFinancePeriodReport` → `requireFinanceAdmin()`
 - Fiscal (`fiscal-export`, `fiscal-nfse`, `fiscal-issuer`, `fiscal-profile`) → `requireFinanceAdmin()`
 - NFS-e: emissão + **cancelamento** (`cancelNfseForTransaction`, Fase 1.2) + BYOK (`saveMyNotaasByokApiKey`)
@@ -140,6 +146,28 @@ Além do **Agente Financeiro** (caixa única), cada secção de `/dashboard/fina
 
 Revise sempre antes de «Adicionar ao catálogo».
 
+### Forma de pagamento e parcelas (áudio)
+
+Parser determinístico: `src/lib/finance/portuguese-payment.ts` (`inferPortuguesePayment`, `extractInstallmentCount`).
+
+| Campo | Origem |
+|-------|--------|
+| `paymentMethodGuess` / `method` | PIX, dinheiro, crédito/débito/cartão→CARD, TED… |
+| `installmentCountGuess` / `installmentCount` | "em 5x", "parcelado em oito vezes", "3 parcelas" |
+| `cardKindGuess` / `cardKind` | CREDIT vs DEBIT |
+| `suggestedPaymentNote` | Ex.: "Cartão de crédito em 5x" → notas/descrição |
+
+Fluxos: extract (`office-finance-ai-extract`) **e** agente DeepSeek (`agent.ts` — pré-processa aliases pt antes do Zod, senão `"crédito"` quebrava a validação).
+
+UI: ficha do paciente + Agente mostram parcelas quando method=CARD; datas de sessão usam meio-dia `America/Sao_Paulo` (`yyyyMmDdToSaoPauloNoon`). Crédito/Nx vêm **pré-preenchidos** no rascunho — o profissional só edita se quiser corrigir.
+
+### Ponte paciente ↔ caixa (duas pontas)
+
+| Direção | Comportamento |
+|---------|----------------|
+| Ficha → Caixa | Compra com pagamento / «Registrar pagamento» cria `FinancialTransaction` INCOME com `purchaseId` → aparece em Registrar/Analisar |
+| Caixa → Ficha | Entrada com `patientId`: se existir **exatamente 1** compra pendente do mesmo valor, auto-vincula `purchaseId` («Pago no caixa»). Sempre lista em «Entradas no Consultório Financeiro» via `listPatientCashEntries` |
+
 ### Pacote com sessões já realizadas (áudio na ficha do paciente)
 
 Quando o profissional diz que o paciente **já fez** N sessões em datas concretas:
@@ -161,7 +189,9 @@ Além de **criar** planos com sessões pré-consumidas, o áudio pode só **atua
    - "realizou as sessões do plano nos dias 07, 09, 14, 16, 21, 23, 28 e 30 de julho"
    - "21/07, 08/08" / dias nus + mês na narrativa
 3. Envelope: `suggestedSaleAction === "mark_sessions_done"` + `suggestedPerformedSessionYyyyMmDd`.
-4. `PatientServicesPanel` mostra rascunho de atualização (escolhe o plano com pendências) e, ao confirmar, chama `consumePatientPurchaseSessionsByDates`.
+4. `PatientServicesPanel` mostra rascunho editável (plano + datas) e, ao confirmar, chama `consumePatientPurchaseSessionsByDates`.
+5. Aba **Registrar** (`page.tsx` / `FinanceRegisterPanel`): aplica `suggestedPerformedSessionYyyyMmDd` e `mark_sessions_done` (baixa automática com confirmação via toast); pacote novo guarda `preConsumedSessions`.
+6. Agente Financeiro (`agent.ts` / `FinanceAgentBox`): `performedSessionDates` → `suggestedPerformedSessionYyyyMmDd` → `preConsumedSessions` na confirmação.
 
 Heurística: sem valor/pacote novo + datas de realização → `mark_sessions_done`; com pacote/valor/contratação → `new_sale` (pode ainda usar `preConsumedSessions`).
 
@@ -214,6 +244,7 @@ Caixa:
 | Targets de extração | `src/lib/office-finance-extract-target.ts` |
 | Extração IA (envelope) | `src/lib/office-finance-ai-extract.ts` |
 | Datas PT (listas/mês) | `src/lib/finance/portuguese-session-dates.ts` |
+| Pagamento + parcelas PT | `src/lib/finance/portuguese-payment.ts` |
 | Rota extract | `src/app/api/office-finance/extract/route.ts` |
 | Worker extract assíncrono | `src/lib/office-finance-job-worker.ts` |
 | Relatório por período (UI) | `src/components/dashboard/finances/FinancePeriodReport.tsx` |
@@ -283,7 +314,7 @@ Env úteis: `FINANCE_DAILY_FORCE`, `FINANCE_DAILY_AUTO=0`, `FINANCE_SMOKE_STAGIN
 ## Vínculo unificado paciente ↔ agenda ↔ evolução
 
 - A ficha do paciente usa `PatientServicesPanel`: texto/áudio/foto apenas
-  preenchem um rascunho de venda; a confirmação chama `createPatientPurchase` (ADMIN).
+  preenchem um rascunho de venda; a confirmação chama `createPatientPurchase` (`requirePatientServicesManage`).
 - Compras pendentes: badge + ação «Registrar pagamento» → `createFinancialTransaction` com `purchaseId`.
 - `PatientServicePurchase` é o contrato comercial; `FinancialTransaction` é o
   caixa; `PatientServiceSession` + `SessionConsumptionEvent` controlam realização.
@@ -299,7 +330,7 @@ Env úteis: `FINANCE_DAILY_FORCE`, `FINANCE_DAILY_AUTO=0`, `FINANCE_SMOKE_STAGIN
 
 - `getFinancePeriodReport({ preset, anchorIso?, offset? })` → `{ totals(grossIncome/fixedExpense/variableExpense/totalExpense/net), previous(delta%), byCategory, byMethod, topPatients, timeseries }`. Materializa fixos **antes** de somar. **ADMIN only.**
 - `upsertRecurringExpense | listRecurringExpenses | setRecurringExpenseActive` — ADMIN.
-- `createPatientPurchase` — ADMIN; opcional `registerIncomePayment`, `consumeFirstSessionAt` + `evolutionId`.
+- `createPatientPurchase` — `requirePatientServicesManage` (ADMIN ou MEMBER liberado); opcional `registerIncomePayment`, `consumeFirstSessionAt` + `evolutionId`.
 - `createFinancialTransaction` aceita `expenseNature/category/source` (despesa default = VARIABLE; receita ignora natureza). Com `purchaseId`+INCOME: valor = `agreedPriceCents`, no máximo uma entrada.
 
 ## Segurança (alinhado a `security-gold-standard`)

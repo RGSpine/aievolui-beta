@@ -22,8 +22,8 @@ describe("getMaxConcurrentSessionsForPlan", () => {
   });
 
   it("permite múltiplas sessões em planos clínica", () => {
-    assert.equal(getMaxConcurrentSessionsForPlan("CONSULTORIO", null, false), 3);
-    assert.equal(getMaxConcurrentSessionsForPlan("CLINICA", null, false), 6);
+    assert.equal(getMaxConcurrentSessionsForPlan("CONSULTORIO", null, false), 5);
+    assert.equal(getMaxConcurrentSessionsForPlan("CLINICA", null, false), 10);
   });
 
   it("não aplica teto individual a NONE/PENDING/null (checkout pendente)", () => {

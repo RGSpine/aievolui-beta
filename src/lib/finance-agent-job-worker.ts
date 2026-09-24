@@ -31,6 +31,8 @@ export const FinanceAgentJobPayloadSchema = z.object({
           role: z.enum(["ADMIN", "MEMBER"]),
           isOwner: z.boolean(),
           hasPin: z.boolean(),
+          /** Jobs antigos sem o campo → liberado (compat). */
+          canManagePatientServices: z.boolean().optional(),
         })
         .nullable(),
     })
@@ -129,6 +131,22 @@ export async function processFinanceAgentJobById(jobId: string): Promise<void> {
       fileName: p.fileName,
     }));
 
+    const patientScope = payload.patientScope
+      ? {
+          isClinica: payload.patientScope.isClinica,
+          activeIntraUser: payload.patientScope.activeIntraUser
+            ? {
+                ...payload.patientScope.activeIntraUser,
+                canManagePatientServices:
+                  payload.patientScope.activeIntraUser.role === "ADMIN"
+                    ? true
+                    : payload.patientScope.activeIntraUser.canManagePatientServices !==
+                      false,
+              }
+            : null,
+        }
+      : undefined;
+
     const runResult = await runFinanceAgentRequest({
       professionalUserId: job.user.id,
       userPlan: job.user.plan,
@@ -138,7 +156,7 @@ export async function processFinanceAgentJobById(jobId: string): Promise<void> {
       audio,
       images,
       allowPeriodReport: payload.allowPeriodReport === true,
-      patientScope: payload.patientScope,
+      patientScope,
     });
 
     if (!runResult.ok) {

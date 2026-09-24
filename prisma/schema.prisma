@@ -396,8 +396,9 @@ model User {
  *
  * A autenticação continua via credencial única do Tenant. Os Intra Users são
  * perfis internos usados para segregação de dados por profissional e RBAC
- * (ADMIN vs MEMBER) dentro dos planos Consultório/Clínica. O perfil ativo é
- * resolvido por cookie após o login (seletor de perfil).
+ * (ADMIN vs MEMBER) dentro dos planos Consultório/Clínica. Quantidade máxima:
+ * `maxIntraUsersForPlan` (Consultório=5, Clínica=10) — constante de app, não coluna.
+ * O perfil ativo é resolvido por cookie após o login (seletor de perfil).
  */
 model IntraUser {
   id        String        @id @default(cuid())
@@ -408,6 +409,12 @@ model IntraUser {
    */
   color     String        @default("#2563EB") @map("color") @db.VarChar(7)
   role      IntraUserRole @default(MEMBER)
+  /**
+   * MEMBER: se false, não cadastra/baixa sessões nem planos na ficha do paciente
+   * (aba Serviços / Fiscal). ADMIN ignora este flag (sempre pode).
+   * O titular ADMIN controla por perfil em Meu Perfil → Equipe.
+   */
+  canManagePatientServices Boolean @default(true) @map("can_manage_patient_services")
   /**
    * Dono da conta (primeiro Intra User). Sempre ADMIN e não pode ser excluído.
    */
@@ -422,14 +429,16 @@ model IntraUser {
   updatedAt DateTime      @updatedAt @map("updated_at")
 
   tenant        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  ownedPatients Patient[]     @relation("PatientOwner")
-  appointments  Appointment[] @relation("AppointmentIntraUser")
+  ownedPatients       Patient[]     @relation("PatientOwner")
+  appointments        Appointment[] @relation("AppointmentIntraUser")
+  recordedEvolutions  Evolution[]   @relation("EvolutionAttendingIntraUser")
 
   @@index([userId])
   @@map("IntraUser")
 }
 
 /// Sessões ativas por dispositivo (controle de acessos simultâneos por plano).
+/// Tetos: individuais=1, Consultório=5, Clínica=10 — ver `getMaxConcurrentSessionsForPlan`.
 model UserAccessSession {
   id          String   @id @default(cuid())
   userId      String   @map("user_id")
@@ -742,10 +751,16 @@ model Evolution {
    * Medicamentos e suplementos mencionados (nome, dose, efeitos, interações) — formato em src/lib/evolution-artifacts.ts
    */
   medicationsAndSupplements Json?
+  /**
+   * Intra User que registrou a evolução (perfil ativo). Usado no painel
+   * administrativo do Consultório Financeiro (Consultório/Clínica).
+   */
+  attendingIntraUserId     String?                   @map("attending_intra_user_id")
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   patient                  Patient                   @relation(fields: [patientId], references: [id], onDelete: Cascade)
   appointment              Appointment?              @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  attendingIntraUser       IntraUser?                @relation("EvolutionAttendingIntraUser", fields: [attendingIntraUserId], references: [id], onDelete: SetNull)
   sessionConsumptionEvents SessionConsumptionEvent[]
 
   @@index([patientId])
@@ -754,6 +769,7 @@ model Evolution {
   @@index([tags])
   @@index([importBatchId])
   @@index([source])
+  @@index([attendingIntraUserId])
 }
 
 /**

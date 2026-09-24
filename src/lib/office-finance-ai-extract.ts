@@ -18,6 +18,11 @@ import {
   inferPatientSaleAction,
   mergePerformedSessionDateGuesses,
 } from "@/lib/finance/portuguese-session-dates";
+import {
+  formatPaymentNotes,
+  inferPortuguesePayment,
+  normalizePaymentMethodToken,
+} from "@/lib/finance/portuguese-payment";
 
 /** Saída esperada do modelo (JSON). */
 export const officeFinanceModelOutputSchema = z.object({
@@ -55,6 +60,12 @@ export const officeFinanceModelOutputSchema = z.object({
     .enum(["CASH", "PIX", "CARD", "TRANSFER", "OTHER"])
     .nullable()
     .optional(),
+  /**
+   * Parcelas no cartão de crédito (2–48). null = à vista / não mencionado.
+   */
+  installmentCountGuess: z.number().int().min(2).max(48).nullable().optional(),
+  /** CREDIT | DEBIT quando o áudio distingue; null se só "cartão". */
+  cardKindGuess: z.enum(["CREDIT", "DEBIT"]).nullable().optional(),
   occurredDateGuess: z.string().max(64).nullable().optional(),
   registerSalePaymentGuess: z.boolean().nullable().optional(),
   narrativeSummaryPt: z.string().max(800).nullable().optional(),
@@ -183,26 +194,6 @@ const FREQUENCY_ALIASES: Record<string, RecurringExpenseFrequency> = {
   yearly: "YEARLY",
   annual: "YEARLY",
   anual: "YEARLY",
-};
-
-const PAYMENT_ALIASES: Record<string, FinancialTransactionMethod> = {
-  cash: "CASH",
-  dinheiro: "CASH",
-  pix: "PIX",
-  card: "CARD",
-  cartao: "CARD",
-  cartão: "CARD",
-  credito: "CARD",
-  crédito: "CARD",
-  debito: "CARD",
-  débito: "CARD",
-  transfer: "TRANSFER",
-  transferencia: "TRANSFER",
-  transferência: "TRANSFER",
-  ted: "TRANSFER",
-  doc: "TRANSFER",
-  other: "OTHER",
-  outro: "OTHER",
 };
 
 const PURCHASE_ALIASES: Record<string, "SINGLE" | "PACKAGE"> = {
@@ -551,11 +542,32 @@ export function normalizeOfficeFinanceModelJson(
     ["WEEKLY", "MONTHLY", "YEARLY"] as const,
     FREQUENCY_ALIASES,
   );
-  out.paymentMethodGuess = normalizeEnum(
-    obj.paymentMethodGuess,
-    ["CASH", "PIX", "CARD", "TRANSFER", "OTHER"] as const,
-    PAYMENT_ALIASES,
+
+  const paymentFromModel = normalizePaymentMethodToken(
+    obj.paymentMethodGuess ?? obj.payment_method ?? obj.formaPagamento ?? obj.method,
   );
+  const installmentRaw =
+    obj.installmentCountGuess ??
+    obj.installmentsGuess ??
+    obj.parcelasGuess ??
+    obj.parcelas ??
+    obj.installments;
+  const narrativeForPayment = [
+    coerceStringOrNull(obj.narrativeSummaryPt, 800) ?? "",
+    typeof obj.paymentMethodGuess === "string" ? obj.paymentMethodGuess : "",
+    typeof installmentRaw === "string" ? installmentRaw : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const paymentInferred = inferPortuguesePayment({
+    text: narrativeForPayment,
+    methodToken: paymentFromModel ?? obj.paymentMethodGuess,
+    installmentToken: installmentRaw,
+  });
+  out.paymentMethodGuess = paymentInferred.method ?? null;
+  out.installmentCountGuess = paymentInferred.installmentCount;
+  out.cardKindGuess = paymentInferred.cardKind;
+
   out.transactionKindGuess = normalizeEnum(
     obj.transactionKindGuess,
     ["INCOME", "EXPENSE"] as const,
@@ -725,6 +737,10 @@ export type OfficeFinanceExtractionEnvelope = {
    * new_sale = criar vínculo/plano; mark_sessions_done = baixar sessões PENDING de compra existente.
    */
   suggestedSaleAction: "new_sale" | "mark_sessions_done";
+  /** Parcelas no crédito (2–48), se o áudio/texto indicar. */
+  suggestedInstallmentCount: number | null;
+  /** Rótulo curto p/ notas (ex.: "Cartão de crédito em 5x"). */
+  suggestedPaymentNote: string | null;
   suggestedCatalog: {
     name: string;
     description: string | null;
@@ -894,8 +910,34 @@ export function envelopeFromModelOutput(
     }
   }
 
+  // Segunda passagem: narrativa completa pode revelar PIX/crédito/Nx se a IA omitiu.
+  const paymentEnrich = inferPortuguesePayment({
+    text: summary ?? parsed.narrativeSummaryPt,
+    methodToken: parsed.paymentMethodGuess,
+    installmentToken: parsed.installmentCountGuess,
+  });
+  const enrichedModel: OfficeFinanceModelOutput = {
+    ...parsed,
+    narrativeSummaryPt: summary ?? parsed.narrativeSummaryPt,
+    paymentMethodGuess: paymentEnrich.method ?? parsed.paymentMethodGuess ?? null,
+    installmentCountGuess: paymentEnrich.installmentCount ?? parsed.installmentCountGuess ?? null,
+    cardKindGuess: paymentEnrich.cardKind ?? parsed.cardKindGuess ?? null,
+  };
+  if (
+    paymentEnrich.method &&
+    enrichedModel.registerSalePaymentGuess == null &&
+    (parsed.recordType === "patient_sale" || parsed.recordType === "standalone_transaction")
+  ) {
+    enrichedModel.registerSalePaymentGuess = true;
+  }
+  const suggestedPaymentNote = formatPaymentNotes({
+    method: enrichedModel.paymentMethodGuess ?? null,
+    cardKind: enrichedModel.cardKindGuess ?? null,
+    installmentCount: enrichedModel.installmentCountGuess ?? null,
+  });
+
   return {
-    model: summary ? { ...parsed, narrativeSummaryPt: summary } : parsed,
+    model: enrichedModel,
     resolvedPatientId: patientMatch?.id ?? null,
     resolvedProfessionalServiceId: resolvedServiceId,
     suggestedAgreedPriceCents:
@@ -905,6 +947,8 @@ export function envelopeFromModelOutput(
     suggestedOccurredYyyyMmDd: suggestedOccurred,
     suggestedPerformedSessionYyyyMmDd,
     suggestedSaleAction,
+    suggestedInstallmentCount: enrichedModel.installmentCountGuess ?? null,
+    suggestedPaymentNote,
     suggestedCatalog,
     suggestedCatalogItems,
     suggestedRecurring,
@@ -990,8 +1034,14 @@ REGRAS:
     "atualizar as sessões do plano", "paciente realizou as sessões do plano nos dias…", sem falar em
     contratar/pagar/criar plano novo).
   null se incerto.
-- paymentMethodGuess: melhor inferência (PIX, dinheiro, cartão…) ou null.
-- registerSalePaymentGuess: true se pagamento JÁ recebido; false caso contrário; null se incerto.
+- paymentMethodGuess: forma de pagamento — use CASH | PIX | CARD | TRANSFER | OTHER.
+  Sinónimos: dinheiro/espécie=CASH; pix=PIX; crédito/débito/cartão=CARD; TED/DOC/transferência=TRANSFER.
+  Se o profissional disser "crédito", "cartão de crédito", "débito" ou "parcelado", use CARD (não null).
+- installmentCountGuess: número de parcelas no crédito (2–48) quando disser "em 5x", "parcelado em oito vezes",
+  "3 parcelas", etc. null se à vista ou não mencionado.
+- cardKindGuess: "CREDIT" se crédito/parcelado; "DEBIT" se débito; null se só "cartão" sem detalhe.
+- registerSalePaymentGuess: true se pagamento JÁ recebido (inclui quando cita forma de pagamento); false se só
+  vinculou venda sem receber; null se incerto.
 
 ${targetBlock}
 
@@ -1000,11 +1050,13 @@ recordType | patientNameGuess | professionalServiceGuess | serviceDescriptionGue
 recurringNameGuess | categoryGuess | frequencyGuess | anchorDayGuess |
 purchaseTypeGuess | packageSessionsGuess | performedSessionDatesGuess | performedSessionsCountGuess |
 saleActionGuess | agreedAmountReais | transactionKindGuess |
-paymentMethodGuess | occurredDateGuess | registerSalePaymentGuess | narrativeSummaryPt | confidenceOverall
+paymentMethodGuess | installmentCountGuess | cardKindGuess | occurredDateGuess | registerSalePaymentGuess |
+narrativeSummaryPt | confidenceOverall
 
 Tipos: recordType e enums como strings exatas; agreedAmountReais e confidenceOverall como NÚMEROS (ex.: 250.5 e 0.85), nunca strings.
 performedSessionDatesGuess é array de strings (datas) ou null.
 saleActionGuess é "new_sale" | "mark_sessions_done" | null.
+installmentCountGuess é número inteiro (2–48) ou null; cardKindGuess é "CREDIT" | "DEBIT" | null.
 ${catalogOutputRule}
 ${extractTarget === "catalog" ? 'Chave opcional extra para catálogo: "services" — array de { name, price, description, packageSessionsGuess? }.' : ""}
 `.trim();
@@ -1089,6 +1141,44 @@ Respondes só JSON strict.
       services,
       catalogItems,
     );
+    // Texto cru do profissional (além da narrativa da IA) — reforça PIX/crédito/Nx.
+    const sourceText = params.text?.trim() ?? "";
+    if (sourceText) {
+      const fromSource = inferPortuguesePayment({
+        text: `${sourceText}\n${envelope.model.narrativeSummaryPt ?? ""}`,
+        methodToken: envelope.model.paymentMethodGuess,
+        installmentToken: envelope.model.installmentCountGuess,
+      });
+      if (fromSource.method || fromSource.installmentCount) {
+        const model = {
+          ...envelope.model,
+          paymentMethodGuess: fromSource.method ?? envelope.model.paymentMethodGuess,
+          installmentCountGuess:
+            fromSource.installmentCount ?? envelope.model.installmentCountGuess,
+          cardKindGuess: fromSource.cardKind ?? envelope.model.cardKindGuess,
+        };
+        if (
+          fromSource.method &&
+          model.registerSalePaymentGuess == null &&
+          (model.recordType === "patient_sale" || model.recordType === "standalone_transaction")
+        ) {
+          model.registerSalePaymentGuess = true;
+        }
+        return {
+          ok: true,
+          envelope: {
+            ...envelope,
+            model,
+            suggestedInstallmentCount: model.installmentCountGuess ?? null,
+            suggestedPaymentNote: formatPaymentNotes({
+              method: model.paymentMethodGuess ?? null,
+              cardKind: model.cardKindGuess ?? null,
+              installmentCount: model.installmentCountGuess ?? null,
+            }),
+          },
+        };
+      }
+    }
     return { ok: true, envelope };
   } catch (e) {
     return { ok: false, error: formatAiProviderErrorForUser(e) };

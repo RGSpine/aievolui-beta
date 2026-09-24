@@ -40,6 +40,7 @@ export function TeamManagementSection() {
   const [newColor, setNewColor] = useState<string>(DEFAULT_INTRA_USER_COLOR);
   const [newRole, setNewRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
   const [newPin, setNewPin] = useState("");
+  const [newCanManagePatientServices, setNewCanManagePatientServices] = useState(true);
 
   const [switchTarget, setSwitchTarget] = useState<IntraUserDTO | null>(null);
   const [switchPin, setSwitchPin] = useState("");
@@ -88,6 +89,8 @@ export function TeamManagementSection() {
         color: newColor,
         role: newRole,
         pin: newRole === "ADMIN" ? newPin : undefined,
+        canManagePatientServices:
+          newRole === "MEMBER" ? newCanManagePatientServices : true,
       });
       if (!res.success) {
         toast.error(res.error);
@@ -98,6 +101,7 @@ export function TeamManagementSection() {
       setNewColor(DEFAULT_INTRA_USER_COLOR);
       setNewRole("MEMBER");
       setNewPin("");
+      setNewCanManagePatientServices(true);
       await load();
     } finally {
       setBusy(false);
@@ -264,6 +268,29 @@ export function TeamManagementSection() {
     }
   }
 
+  async function toggleMemberPatientServices(member: IntraUserDTO, enabled: boolean) {
+    if (member.role !== "MEMBER") return;
+    setBusy(true);
+    try {
+      const res = await updateIntraUser({
+        id: member.id,
+        canManagePatientServices: enabled,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        enabled
+          ? `${member.name} pode cadastrar planos e sessões na ficha do paciente.`
+          : `${member.name} não pode mais cadastrar planos/sessões na ficha.`,
+      );
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Recurso exclusivo dos planos de equipe (Consultório/Clínica).
   if (!loading && overview && !overview.isClinica) {
     return null;
@@ -355,7 +382,30 @@ export function TeamManagementSection() {
                               {m.hasPin ? "PIN ativo" : "sem PIN"}
                             </span>
                           )}
+                          {m.role === "MEMBER" && (
+                            <span className="ml-1">
+                              · Serviços/Fiscal:{" "}
+                              {m.canManagePatientServices ? "liberado" : "bloqueado"}
+                            </span>
+                          )}
                         </p>
+                        {overview.canManage && m.role === "MEMBER" && editingId !== m.id && (
+                          <label className="mt-1.5 flex cursor-pointer items-start gap-2 text-xs text-foreground">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 h-3.5 w-3.5 rounded border-border"
+                              checked={m.canManagePatientServices}
+                              disabled={busy}
+                              onChange={(e) =>
+                                void toggleMemberPatientServices(m, e.target.checked)
+                              }
+                            />
+                            <span>
+                              Pode cadastrar planos e baixar sessões na aba Serviços / Fiscal
+                              do paciente
+                            </span>
+                          </label>
+                        )}
                       </>
                     )}
                   </div>
@@ -623,6 +673,20 @@ export function TeamManagementSection() {
                       className="bg-card border-border tracking-widest"
                     />
                   </div>
+                )}
+                {newRole === "MEMBER" && (
+                  <label className="flex cursor-pointer items-start gap-2 text-sm text-foreground">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 rounded border-border"
+                      checked={newCanManagePatientServices}
+                      onChange={(e) => setNewCanManagePatientServices(e.target.checked)}
+                    />
+                    <span>
+                      Liberar cadastro de planos e sessões na aba Serviços / Fiscal do
+                      paciente
+                    </span>
+                  </label>
                 )}
                 <div className="space-y-1.5">
                   <Label className="text-foreground/90">Cor na agenda</Label>

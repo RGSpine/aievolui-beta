@@ -4,6 +4,7 @@ import {
   EMPTY_PATIENT_SCOPE,
   buildPatientScopeWhere,
   canIntraUserAccessPatient,
+  canManagePatientServicesAccess,
   scopedPatientWhereOrEmpty,
 } from "@/lib/intra-user/patient-scope";
 import {
@@ -19,6 +20,7 @@ const member = {
   role: "MEMBER" as const,
   isOwner: false,
   hasPin: false,
+  canManagePatientServices: true,
 };
 const memberB = {
   id: "iu_member_b",
@@ -27,6 +29,7 @@ const memberB = {
   role: "MEMBER" as const,
   isOwner: false,
   hasPin: false,
+  canManagePatientServices: true,
 };
 const admin = {
   id: "iu_admin",
@@ -35,6 +38,7 @@ const admin = {
   role: "ADMIN" as const,
   isOwner: true,
   hasPin: true,
+  canManagePatientServices: true,
 };
 
 describe("buildPatientScopeWhere", () => {
@@ -175,10 +179,38 @@ describe("scopedPatientWhereOrEmpty (Bearer / scope null / denied)", () => {
   });
 });
 
+describe("canManagePatientServicesAccess", () => {
+  it("sem perfil → negado", () => {
+    assert.equal(canManagePatientServicesAccess(null), false);
+  });
+
+  it("ADMIN sempre pode", () => {
+    assert.equal(canManagePatientServicesAccess(admin), true);
+    assert.equal(
+      canManagePatientServicesAccess({
+        ...admin,
+        canManagePatientServices: false,
+      }),
+      true,
+    );
+  });
+
+  it("MEMBER respeita o flag", () => {
+    assert.equal(canManagePatientServicesAccess(member), true);
+    assert.equal(
+      canManagePatientServicesAccess({
+        ...member,
+        canManagePatientServices: false,
+      }),
+      false,
+    );
+  });
+});
+
 describe("limites de plano Intra User", () => {
-  it("Consultório = 3, Clínica = 6, individuais = 1", () => {
-    assert.equal(maxIntraUsersForPlan("CONSULTORIO"), 3);
-    assert.equal(maxIntraUsersForPlan("CLINICA"), 6);
+  it("Consultório = 5, Clínica = 10, individuais = 1", () => {
+    assert.equal(maxIntraUsersForPlan("CONSULTORIO"), 5);
+    assert.equal(maxIntraUsersForPlan("CLINICA"), 10);
     assert.equal(maxIntraUsersForPlan("BASICO"), 1);
     assert.equal(maxIntraUsersForPlan("PROFISSIONAL"), 1);
     assert.equal(maxIntraUsersForPlan("PREMIUM"), 1);

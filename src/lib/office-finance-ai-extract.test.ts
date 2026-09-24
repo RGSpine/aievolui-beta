@@ -235,3 +235,44 @@ test("envelopeFromModelOutput expande lista de dias + mês na narrativa", () => 
   assert.equal(env.suggestedSaleAction, "mark_sessions_done");
   assert.equal(env.suggestedPerformedSessionYyyyMmDd.length, 8);
 });
+
+test("envelopeFromModelOutput reconhece crédito parcelado em Nx", () => {
+  const env = envelopeFromModelOutput(
+    {
+      recordType: "patient_sale",
+      patientNameGuess: "Ana",
+      professionalServiceGuess: "Fisioterapia",
+      purchaseTypeGuess: "SINGLE",
+      packageSessionsGuess: null,
+      performedSessionDatesGuess: null,
+      agreedAmountReais: 800,
+      paymentMethodGuess: "crédito",
+      installmentCountGuess: null,
+      registerSalePaymentGuess: null,
+      narrativeSummaryPt: "Pagou no crédito parcelado em cinco vezes",
+      confidenceOverall: 0.9,
+    },
+    [{ id: "p1", name: "Ana" }],
+    [{ id: "s1", name: "Fisioterapia", defaultPriceCents: 80000 }],
+  );
+  assert.equal(env.model.paymentMethodGuess, "CARD");
+  assert.equal(env.suggestedInstallmentCount, 5);
+  assert.equal(env.model.registerSalePaymentGuess, true);
+  assert.match(env.suggestedPaymentNote ?? "", /5x/);
+});
+
+test("normalizeOfficeFinanceModelJson aceita aliases de pagamento pt-BR", () => {
+  const normalized = normalizeOfficeFinanceModelJson(
+    {
+      recordType: "standalone_transaction",
+      agreedAmountReais: "150,00",
+      paymentMethodGuess: "cartão de crédito",
+      parcelas: "3x",
+      narrativeSummaryPt: "recebido no cartão",
+      confidenceOverall: 0.8,
+    },
+    "standalone",
+  );
+  assert.equal(normalized.paymentMethodGuess, "CARD");
+  assert.equal(normalized.installmentCountGuess, 3);
+});

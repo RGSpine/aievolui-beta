@@ -303,6 +303,11 @@ export async function bookAppointmentsFromItems(params: {
         ? planRes.professionalServiceId
         : (catalogMatch?.id ?? null);
 
+    const serviceSpaceId =
+      visitKind === AppointmentVisitKind.TREATMENT_PLAN
+        ? (planRes.serviceSpaceId ?? null)
+        : (catalogMatch?.serviceSpaceId ?? null);
+
     const notes = item.notes ? sanitizeText(item.notes) : null;
 
     const row = await prisma.appointment.create({
@@ -323,6 +328,7 @@ export async function bookAppointmentsFromItems(params: {
             ? planRes.sessionId
             : null,
         professionalServiceId,
+        serviceSpaceId,
         confirmationStatus: resolveConfirmationStatusFromGuess(item.confirmationStatus),
       },
       select: {

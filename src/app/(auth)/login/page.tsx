@@ -173,14 +173,11 @@ export default function LoginPage() {
         localStorage.removeItem(STORAGE_KEY);
       }
 
-      // Safari: espera cookies httpOnly aparecerem antes de navegar.
+      // Confirma cookies httpOnly. Se o refresh imediato falhar, seguimos:
+      // o POST /login já emitiu Set-Cookie e o dashboard valida a sessão.
       const sessionOk = await waitForAuthSession();
       if (!sessionOk) {
-        toast.error(
-          "Login parcialmente concluído, mas a sessão não fixou neste navegador. Abra o Safari (fora do WhatsApp/Instagram) e tente de novo.",
-          { duration: 12000 },
-        );
-        return;
+        console.warn("[login] refresh imediato falhou; seguindo com os cookies do login");
       }
 
       toast.success("Login realizado com sucesso!");

@@ -14,6 +14,11 @@ export interface ActiveIntraUser {
    * Usado só na UI do seletor — nunca inclui o hash.
    */
   hasPin: boolean;
+  /**
+   * MEMBER: pode cadastrar/baixar sessões e planos na ficha do paciente.
+   * ADMIN: sempre tratado como true na resolução de permissões.
+   */
+  canManagePatientServices: boolean;
 }
 
 /** Filtro Prisma que não casa nenhum paciente (fail-closed). */
@@ -77,6 +82,18 @@ export function canIntraUserAccessPatient(
   if (!activeIntraUser) return false;
   if (activeIntraUser.role === "ADMIN") return true;
   return patient.isShared || patient.ownerId === activeIntraUser.id;
+}
+
+/**
+ * MEMBER pode gerir serviços/sessões/planos na ficha do paciente?
+ * ADMIN sempre true. Sem perfil → false.
+ */
+export function canManagePatientServicesAccess(
+  activeIntraUser: Pick<ActiveIntraUser, "role" | "canManagePatientServices"> | null,
+): boolean {
+  if (!activeIntraUser) return false;
+  if (activeIntraUser.role === "ADMIN") return true;
+  return activeIntraUser.canManagePatientServices === true;
 }
 
 /**

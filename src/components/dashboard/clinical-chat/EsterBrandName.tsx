@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,8 @@ import {
 
 type EsterBrandNameProps = {
   className?: string;
+  /** Use `span` quando o nome já estiver dentro de um `<button>` / `<a>`. */
+  as?: "button" | "span";
 };
 
 type TooltipPlacement = "top" | "bottom";
@@ -63,12 +66,13 @@ function computeLayout(
   return { top, left, width, arrowLeft, placement };
 }
 
-export function EsterBrandName({ className }: EsterBrandNameProps) {
+export function EsterBrandName({ className, as = "button" }: EsterBrandNameProps) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [layout, setLayout] = useState<TooltipLayout | null>(null);
   const [ready, setReady] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLElement>(null);
+  const isSpan = as === "span";
   const tooltipRef = useRef<HTMLDivElement>(null);
   const tooltipId = useId();
   const [canHover, setCanHover] = useState(false);
@@ -173,28 +177,43 @@ export function EsterBrandName({ className }: EsterBrandNameProps) {
       </div>
     ) : null;
 
+  const triggerClassName = cn(
+    "cursor-help border-b border-dotted font-semibold transition-colors",
+    "border-foreground/35 text-foreground hover:border-foreground/60 hover:text-foreground/90",
+    "dark:border-primary/50 dark:text-primary dark:hover:border-primary/70 dark:hover:text-primary/90",
+    "rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+    className,
+  );
+  const describedBy = open && ready && layout ? tooltipId : undefined;
+
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={cn(
-          "cursor-help border-b border-dotted font-semibold transition-colors",
-          "border-foreground/35 text-foreground hover:border-foreground/60 hover:text-foreground/90",
-          "dark:border-primary/50 dark:text-primary dark:hover:border-primary/70 dark:hover:text-primary/90",
-          "rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
-          className,
-        )}
-        aria-describedby={open && ready && layout ? tooltipId : undefined}
-        aria-expanded={canHover ? undefined : open}
-        onMouseEnter={canHover ? show : undefined}
-        onMouseLeave={canHover ? hide : undefined}
-        onFocus={canHover ? show : undefined}
-        onBlur={canHover ? hide : undefined}
-        onClick={canHover ? undefined : toggle}
-      >
-        {ESTER_AGENT_NAME}
-      </button>
+      {isSpan ? (
+        <span
+          ref={triggerRef as RefObject<HTMLSpanElement>}
+          className={triggerClassName}
+          aria-describedby={describedBy}
+          onMouseEnter={canHover ? show : undefined}
+          onMouseLeave={canHover ? hide : undefined}
+        >
+          {ESTER_AGENT_NAME}
+        </span>
+      ) : (
+        <button
+          ref={triggerRef as RefObject<HTMLButtonElement>}
+          type="button"
+          className={triggerClassName}
+          aria-describedby={describedBy}
+          aria-expanded={canHover ? undefined : open}
+          onMouseEnter={canHover ? show : undefined}
+          onMouseLeave={canHover ? hide : undefined}
+          onFocus={canHover ? show : undefined}
+          onBlur={canHover ? hide : undefined}
+          onClick={canHover ? undefined : toggle}
+        >
+          {ESTER_AGENT_NAME}
+        </button>
+      )}
       {mounted && tooltip ? createPortal(tooltip, document.body) : null}
     </>
   );

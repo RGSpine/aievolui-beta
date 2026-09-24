@@ -7,8 +7,8 @@ export async function waitForAuthSession(options?: {
   maxAttempts?: number;
   baseDelayMs?: number;
 }): Promise<boolean> {
-  const maxAttempts = options?.maxAttempts ?? 6;
-  const baseDelayMs = options?.baseDelayMs ?? 120;
+  const maxAttempts = options?.maxAttempts ?? 8;
+  const baseDelayMs = options?.baseDelayMs ?? 150;
 
   for (let i = 0; i < maxAttempts; i++) {
     try {

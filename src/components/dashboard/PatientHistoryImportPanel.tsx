@@ -199,7 +199,7 @@ export function PatientHistoryImportPanel({
       );
       refreshQuota();
       if (res.patientId) {
-        router.push(`/dashboard/patients/${res.patientId}`);
+        router.push(`/dashboard/patients/${res.patientId}?tab=cadastro`);
       }
     } catch (err) {
       console.error(err);

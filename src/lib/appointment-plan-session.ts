@@ -68,7 +68,13 @@ export async function listPendingTreatmentPlanSessionsForPatient(
 }
 
 export type ResolveTreatmentPlanSessionResult =
-  | { ok: true; sessionId: string; priceCents: number | null; professionalServiceId: string | null }
+  | {
+      ok: true;
+      sessionId: string;
+      priceCents: number | null;
+      professionalServiceId: string | null;
+      serviceSpaceId: string | null;
+    }
   | { ok: false; error: string };
 
 /**
@@ -82,7 +88,13 @@ export async function resolveTreatmentPlanSessionForAppointment(params: {
   currentAppointmentId?: string;
 }): Promise<ResolveTreatmentPlanSessionResult> {
   if (params.visitKind !== AppointmentVisitKind.TREATMENT_PLAN) {
-    return { ok: true, sessionId: "", priceCents: null, professionalServiceId: null };
+    return {
+      ok: true,
+      sessionId: "",
+      priceCents: null,
+      professionalServiceId: null,
+      serviceSpaceId: null,
+    };
   }
 
   const sessionAvailabilityFilter = params.currentAppointmentId
@@ -108,7 +120,7 @@ export async function resolveTreatmentPlanSessionForAppointment(params: {
       select: {
         id: true,
         allocatedPriceCents: true,
-        purchase: { select: { professionalServiceId: true } },
+        purchase: { select: { professionalServiceId: true, serviceSpaceId: true } },
       },
     });
     if (!session) {
@@ -122,6 +134,7 @@ export async function resolveTreatmentPlanSessionForAppointment(params: {
       sessionId: session.id,
       priceCents: session.allocatedPriceCents > 0 ? session.allocatedPriceCents : null,
       professionalServiceId: session.purchase.professionalServiceId,
+      serviceSpaceId: session.purchase.serviceSpaceId,
     };
   }
 
@@ -143,5 +156,6 @@ export async function resolveTreatmentPlanSessionForAppointment(params: {
     sessionId: first.id,
     priceCents: first.allocatedPriceCents > 0 ? first.allocatedPriceCents : null,
     professionalServiceId: first.professionalServiceId,
+    serviceSpaceId: first.serviceSpaceId,
   };
 }

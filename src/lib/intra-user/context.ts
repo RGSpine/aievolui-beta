@@ -44,6 +44,7 @@ function toActive(row: {
   role: "ADMIN" | "MEMBER";
   isOwner: boolean;
   pinHash?: string | null;
+  canManagePatientServices?: boolean;
 }): ActiveIntraUser {
   return {
     id: row.id,
@@ -52,6 +53,8 @@ function toActive(row: {
     role: row.role,
     isOwner: row.isOwner,
     hasPin: row.role === "ADMIN" && Boolean(row.pinHash),
+    canManagePatientServices:
+      row.role === "ADMIN" ? true : row.canManagePatientServices !== false,
   };
 }
 

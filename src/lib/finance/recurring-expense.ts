@@ -54,7 +54,15 @@ export function enumerateOccurrences(
   const out: Occurrence[] = [];
   const push = (local: DateTime) => {
     if (local < rangeStart || local >= rangeEnd) return;
-    if (local < liveFrom.startOf("day")) return;
+    // Vigência pelo período (mês/semana/ano), não pelo horário do cadastro:
+    // aluguel cadastrado dia 17 com vencimento dia 5 ainda entra no mês corrente.
+    if (expense.frequency === RecurringExpenseFrequency.WEEKLY) {
+      if (local < liveFrom.startOf("week")) return;
+    } else if (expense.frequency === RecurringExpenseFrequency.YEARLY) {
+      if (local < liveFrom.startOf("year")) return;
+    } else if (local < liveFrom.startOf("month")) {
+      return;
+    }
     if (liveUntil && local > liveUntil.endOf("day")) return;
     out.push({
       occurredAtUtc: local.toUTC().toJSDate(),

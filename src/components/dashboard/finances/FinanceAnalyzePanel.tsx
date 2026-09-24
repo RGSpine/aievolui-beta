@@ -14,6 +14,7 @@ import {
   getFinancePeriodReport,
   listFinancialTransactions,
   listPendingPaymentPurchases,
+  listTeamEvolutionAttendances,
   summarizeFinancialPeriod,
   voidFinancialTransaction,
   updateFinancialTransactionMeta,
@@ -30,6 +31,8 @@ import {
 import { financeOutlineBtnClass } from "./finance-outline-btn";
 import { inclusiveEndFromExclusiveUtc, toDateInputLocal } from "./finance-period-bounds";
 import { FinanceSpaceSwitcher, type SpaceViewValue } from "./FinanceSpaceSwitcher";
+import { TeamEvolutionAttendanceCard } from "./TeamEvolutionAttendanceCard";
+import type { TeamEvolutionAttendanceRow } from "@/lib/finance/team-evolution-attendance";
 
 const PRESET_LABEL: Record<FinancePeriodPreset, string> = {
   DAY: "Dia",
@@ -52,7 +55,11 @@ type TxRow = {
   occurredAt: Date;
   method: FinancialTransactionMethod;
   description: string | null;
+  patientId?: string | null;
+  patientName?: string | null;
   category: string | null;
+  serviceSpaceName?: string | null;
+  serviceSpaceColor?: string | null;
   canVoid: boolean;
 };
 
@@ -99,6 +106,7 @@ export function FinanceAnalyzePanel({
   initialFrom,
   initialTo,
   highlightPending = false,
+  isTeamPlan = false,
   /** Deep-link `action=collect&purchaseId=` — abre o formulário de recebimento. */
   collectPurchaseId = null,
   /** Paciente do deep-link (estreita a lista de pendências ao cobrar). */
@@ -112,6 +120,8 @@ export function FinanceAnalyzePanel({
   initialFrom?: string | null;
   initialTo?: string | null;
   highlightPending?: boolean;
+  /** Consultório/Clínica: painel de atendimentos por Intra User. */
+  isTeamPlan?: boolean;
   collectPurchaseId?: string | null;
   collectPatientId?: string | null;
   onCollectHandled?: () => void;
@@ -141,17 +151,34 @@ export function FinanceAnalyzePanel({
   const [voidingId, setVoidingId] = useState<string | null>(null);
   const [collectingPurchaseId, setCollectingPurchaseId] = useState<string | null>(null);
   const [collectMethod, setCollectMethod] = useState<FinancialTransactionMethod>("PIX");
-  const [collectDate, setCollectDate] = useState(todayInput);
+  const [collectDate, setCollectDate] = useState(todayInput());
   const [collectPriceRaw, setCollectPriceRaw] = useState("");
   const [collectBusy, setCollectBusy] = useState(false);
   /** True após a 1ª tentativa de carregar pendências (evita deep-link preso em lista vazia inicial). */
   const [pendingHydrated, setPendingHydrated] = useState(false);
+  const [attendanceRows, setAttendanceRows] = useState<TeamEvolutionAttendanceRow[]>([]);
 
   const notifyBounds = useCallback(
     (start: Date, endInclusive: Date) => {
       onPeriodBoundsChange?.(start, endInclusive);
     },
     [onPeriodBoundsChange],
+  );
+
+  const fetchAttendances = useCallback(
+    async (start: Date, endInclusive: Date) => {
+      if (!isTeamPlan) {
+        setAttendanceRows([]);
+        return;
+      }
+      const res = await listTeamEvolutionAttendances({ start, end: endInclusive });
+      if (res.success && res.data?.enabled) {
+        setAttendanceRows(res.data.rows);
+      } else {
+        setAttendanceRows([]);
+      }
+    },
+    [isTeamPlan],
   );
 
   const fetchPendingRows = useCallback(async (spaceParam: string | undefined) => {
@@ -198,6 +225,7 @@ export function FinanceAnalyzePanel({
           ...(spaceParam ? { serviceSpaceId: spaceParam } : {}),
         }),
         fetchPendingRows(spaceParam),
+        fetchAttendances(start, endInclusive),
       ]);
       if (list.success && list.data) {
         setTxRows(list.data);
@@ -205,7 +233,7 @@ export function FinanceAnalyzePanel({
     } finally {
       setLoading(false);
     }
-  }, [anchorIso, fetchPendingRows, notifyBounds, offset, preset, spaceView]);
+  }, [anchorIso, fetchAttendances, fetchPendingRows, notifyBounds, offset, preset, spaceView]);
 
   const loadCustom = useCallback(async () => {
     const start = new Date(customStartStr + "T00:00:00");
@@ -227,6 +255,7 @@ export function FinanceAnalyzePanel({
           ...spaceFilter,
         }),
         fetchPendingRows(spaceParam),
+        fetchAttendances(start, end),
       ]);
       if (!sum.success || !sum.data) {
         toast.error(sum.success ? "Resumo indisponível." : sum.error);
@@ -245,7 +274,7 @@ export function FinanceAnalyzePanel({
     } finally {
       setLoading(false);
     }
-  }, [customEndStr, customStartStr, fetchPendingRows, notifyBounds, spaceView]);
+  }, [customEndStr, customStartStr, fetchAttendances, fetchPendingRows, notifyBounds, spaceView]);
 
   const reloadPendingOnly = useCallback(async () => {
     const spaceParam = spaceView === "all" ? undefined : spaceView;
@@ -411,6 +440,10 @@ export function FinanceAnalyzePanel({
   return (
     <div className="space-y-6">
       <FinanceSpaceSwitcher onChange={setSpaceView} />
+
+      {isTeamPlan ? (
+        <TeamEvolutionAttendanceCard rows={attendanceRows} loading={loading} />
+      ) : null}
 
       {(highlightPending || pendingRows.length > 0) && (
         <Card
@@ -798,11 +831,34 @@ export function FinanceAnalyzePanel({
                     <Badge variant={t.kind === "INCOME" ? "default" : "secondary"}>
                       {KIND_PT[t.kind]}
                     </Badge>
+                    {t.serviceSpaceName ? (
+                      <Badge
+                        variant="outline"
+                        className="gap-1.5"
+                        style={{ borderColor: t.serviceSpaceColor ?? undefined }}
+                      >
+                        <span
+                          className="inline-block h-2 w-2 rounded-full"
+                          style={{ backgroundColor: t.serviceSpaceColor ?? "#888" }}
+                          aria-hidden
+                        />
+                        {t.serviceSpaceName}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-muted-foreground">
+                        Geral
+                      </Badge>
+                    )}
                     <span className="font-medium">{formatBrlFromCents(t.amountCents)}</span>
                     <span className="text-muted-foreground">{METHOD_PT[t.method]}</span>
                     <span className="text-muted-foreground">
                       {new Date(t.occurredAt).toLocaleDateString("pt-BR")}
                     </span>
+                    {t.patientName ? (
+                      <Badge variant="outline" className="font-normal">
+                        {t.patientName}
+                      </Badge>
+                    ) : null}
                     {t.description && (
                       <button
                         type="button"

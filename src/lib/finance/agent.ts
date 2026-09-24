@@ -20,6 +20,13 @@ import {
   type OfficeFinanceContextService,
 } from "@/lib/office-finance-ai-extract";
 import { FINANCE_PERIOD_PRESETS } from "@/lib/finance/period";
+import {
+  formatPaymentNotes,
+  inferPortuguesePayment,
+  normalizePaymentMethodToken,
+} from "@/lib/finance/portuguese-payment";
+import { mergePerformedSessionDateGuesses } from "@/lib/finance/portuguese-session-dates";
+import type { FinancialTransactionMethod } from "@prisma/client";
 
 export const financeAgentOutputSchema = z.object({
   intent: z.enum([
@@ -34,6 +41,9 @@ export const financeAgentOutputSchema = z.object({
   confidence: z.number().min(0).max(1),
   amountReais: z.number().nonnegative().nullable().optional(),
   method: z.enum(["CASH", "PIX", "CARD", "TRANSFER", "OTHER"]).nullable().optional(),
+  /** Parcelas no crédito (2–48). */
+  installmentCount: z.number().int().min(2).max(48).nullable().optional(),
+  cardKind: z.enum(["CREDIT", "DEBIT"]).nullable().optional(),
   occurredDate: z.string().max(64).nullable().optional(),
   patientNameGuess: z.string().max(200).nullable().optional(),
   isNewPatient: z.boolean().nullable().optional(),
@@ -42,6 +52,11 @@ export const financeAgentOutputSchema = z.object({
   packageSessions: z.number().int().min(2).max(200).nullable().optional(),
   /** true se o pagamento já foi recebido e deve lançar receita no caixa junto com a venda. */
   registerIncomePaymentGuess: z.boolean().nullable().optional(),
+  /**
+   * Datas de sessões já realizadas (dd/mm, yyyy-mm-dd, "08 de julho"…).
+   * Usado em register_patient_sale para pré-consumir sessões do pacote.
+   */
+  performedSessionDates: z.array(z.string().max(64)).max(200).nullable().optional(),
   category: z.string().max(120).nullable().optional(),
   expenseNature: z.enum(["FIXED", "VARIABLE"]).nullable().optional(),
   description: z.string().max(800).nullable().optional(),
@@ -59,6 +74,9 @@ export type FinanceAgentProposal = {
   resolvedServiceId: string | null;
   suggestedAmountCents: number | null;
   suggestedOccurredYyyyMmDd: string | null;
+  suggestedInstallmentCount: number | null;
+  suggestedPaymentNote: string | null;
+  suggestedPerformedSessionYyyyMmDd: string[];
   warnings: string[];
 };
 
@@ -112,10 +130,15 @@ Data de hoje: ${todayIso} (${weekdayPt}), fuso ${tz}.
 
 Decide a intenção (intent):
 - "register_patient_sale": venda de serviço DO CATÁLOGO a um paciente — consulta única (SINGLE) ou pacote de N sessões (PACKAGE). Exige patientNameGuess e serviceGuess. Preenche purchaseType (SINGLE ou PACKAGE), packageSessions (≥2 se pacote), registerIncomePaymentGuess (true se pagamento já recebido).
-- "register_income": entrada avulsa no caixa SEM criar venda/pacote de sessões (ex.: recebimento genérico, reembolso, entrada não ligada a serviço do catálogo). Pode ter patientNameGuess opcional, mas NÃO uses serviceGuess aqui.
-- "register_expense": registrar uma SAÍDA pontual (despesa flutuante) — usa expenseNature="VARIABLE".
+- "register_income": entrada no caixa vinculada a um paciente (sem criar venda/pacote de sessões).
+  Exige patientNameGuess (paciente existente ou novo). NÃO uses serviceGuess aqui.
+  Nunca registre receita sem paciente.
+- "register_expense": registrar uma SAÍDA pontual (despesa flutuante / imprevisto) — usa expenseNature="VARIABLE".
 - "define_fixed_expense": salvar um GASTO FIXO recorrente (ex.: aluguel mensal) — preenche recurringFrequency e recurringAnchorDay; expenseNature="FIXED".
-- "report": o profissional quer VER um relatório de um período. Preenche reportPreset (DAY, WEEK, MONTH, QUARTER, SEMESTER, YEAR) e reportOffset (0=período atual, -1=anterior, -2=dois atrás, etc.). Ex.: "mês passado" → MONTH/-1; "este trimestre" → QUARTER/0; "hoje" → DAY/0; "ano passado" → YEAR/-1.
+- "report": o profissional pergunta sobre o CAIXA / saúde financeira OU pede números de um período.
+  Exemplos: "como está meu líquido?", "quanto entrou este mês?", "saúde financeira", "mês passado", "este trimestre".
+  Preenche reportPreset (DAY, WEEK, MONTH, QUARTER, SEMESTER, YEAR) e reportOffset (0=atual, -1=anterior…).
+  Em assistantMessage: explique em 2–4 frases o que os números significam para o consultório (sem inventar valores — os totais reais serão anexados pelo sistema).
 - "unclear": faltou informação essencial; em assistantMessage faz UMA pergunta objetiva.
 
 Regras de campos:
@@ -125,7 +148,13 @@ Regras de campos:
 - serviceGuess: nome do serviço do catálogo — só para register_patient_sale.
 - purchaseType: SINGLE (1 sessão) ou PACKAGE (≥2). packageSessions: número de sessões se pacote.
 - registerIncomePaymentGuess: true se ficou implícito que o pagamento JÁ foi recebido; false se só registrou a venda; null se incerto (assumir true na venda).
-- method: forma de pagamento inferida (PIX, dinheiro=CASH, cartão=CARD, transferência=TRANSFER) ou null.
+- performedSessionDates: se o profissional disser que o paciente JÁ FEZ sessões em datas concretas
+  ("já realizou em 08 e 16 de julho", "nos dias 07, 09, 14 de julho"), liste cada data (dd/mm, "08 de julho"…).
+  null se nenhuma sessão já feita.
+- method: forma de pagamento — CASH | PIX | CARD | TRANSFER | OTHER (nunca escrevas "crédito"/"débito"/"dinheiro":
+  mapeia dinheiro→CASH, pix→PIX, crédito/débito/cartão→CARD, TED/DOC/transferência→TRANSFER).
+- installmentCount: se disser "em 5x", "parcelado em oito vezes", "3 parcelas" no crédito, devolve o número (2–48); senão null.
+- cardKind: "CREDIT" se crédito/parcelado; "DEBIT" se débito; null se só cartão genérico.
 - category: categoria curta da despesa (ex.: aluguel, materiais, impostos, marketing) ou null.
 `.trim();
 
@@ -146,8 +175,8 @@ ${userText}
 """
 
 Devolve SOMENTE o objeto JSON com as chaves:
-intent, assistantMessage, confidence, amountReais, method, occurredDate, patientNameGuess,
-isNewPatient, serviceGuess, purchaseType, packageSessions, registerIncomePaymentGuess, category,
+intent, assistantMessage, confidence, amountReais, method, installmentCount, cardKind, occurredDate, patientNameGuess,
+isNewPatient, serviceGuess, purchaseType, packageSessions, registerIncomePaymentGuess, performedSessionDates, category,
 expenseNature, description, recurringFrequency, recurringAnchorDay, reportPreset, reportOffset.
 Use null onde não houver informação.
 `.trim();
@@ -155,7 +184,53 @@ Use null onde não houver informação.
   return { system, user };
 }
 
-function buildProposal(model: FinanceAgentOutput, ctx: FinanceAgentContext): FinanceAgentProposal {
+function coerceAgentJson(raw: unknown, userText: string): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const obj = { ...(raw as Record<string, unknown>) };
+  const payment = inferPortuguesePayment({
+    text: [userText, typeof obj.description === "string" ? obj.description : "", typeof obj.assistantMessage === "string" ? obj.assistantMessage : ""].join("\n"),
+    methodToken: obj.method,
+    installmentToken: obj.installmentCount ?? obj.parcelas ?? obj.installments,
+  });
+  if (payment.method) {
+    obj.method = payment.method;
+  } else if (obj.method != null) {
+    obj.method = normalizePaymentMethodToken(obj.method);
+  }
+  if (payment.installmentCount != null) {
+    obj.installmentCount = payment.installmentCount;
+  } else if (obj.installmentCount != null) {
+    const n =
+      typeof obj.installmentCount === "number"
+        ? Math.round(obj.installmentCount)
+        : Number(obj.installmentCount);
+    obj.installmentCount = Number.isFinite(n) && n >= 2 && n <= 48 ? n : null;
+  }
+  if (payment.cardKind) {
+    obj.cardKind = payment.cardKind;
+  }
+  if (
+    payment.method &&
+    obj.registerIncomePaymentGuess == null &&
+    (obj.intent === "register_income" || obj.intent === "register_patient_sale")
+  ) {
+    obj.registerIncomePaymentGuess = true;
+  }
+  if (typeof obj.performedSessionDates === "string" && obj.performedSessionDates.trim()) {
+    obj.performedSessionDates = obj.performedSessionDates
+      .split(/[,;]| e /i)
+      .map((s: string) => s.trim())
+      .filter(Boolean)
+      .slice(0, 200);
+  }
+  return obj;
+}
+
+function buildProposal(
+  model: FinanceAgentOutput,
+  ctx: FinanceAgentContext,
+  userText?: string,
+): FinanceAgentProposal {
   const warnings: string[] = [];
 
   const patientMatch = resolvePatientIdFromGuess(model.patientNameGuess ?? null, ctx.patients);
@@ -233,12 +308,43 @@ function buildProposal(model: FinanceAgentOutput, ctx: FinanceAgentContext): Fin
     ? sanitizeText(model.assistantMessage)
     : "";
 
+  const paymentNote = formatPaymentNotes({
+    method: (model.method ?? null) as FinancialTransactionMethod | null,
+    cardKind: model.cardKind ?? null,
+    installmentCount: model.installmentCount ?? null,
+  });
+
+  const suggestedPerformedSessionYyyyMmDd =
+    model.intent === "register_patient_sale"
+      ? mergePerformedSessionDateGuesses({
+          modelDates: model.performedSessionDates ?? null,
+          narrativeText: [userText, model.description, model.assistantMessage]
+            .filter(Boolean)
+            .join("\n"),
+          coerceDate: coerceDateGuessToYyyyMmDd,
+        })
+      : [];
+
+  if (
+    model.intent === "register_patient_sale" &&
+    suggestedPerformedSessionYyyyMmDd.length > 0 &&
+    model.purchaseType !== "PACKAGE" &&
+    (!model.packageSessions || model.packageSessions < 2)
+  ) {
+    warnings.push(
+      "Há sessões já realizadas no áudio — confirme se o plano/pacote e o total de sessões estão corretos.",
+    );
+  }
+
   return {
     model: { ...model, assistantMessage: safeMessage },
     resolvedPatientId: patientMatch?.id ?? null,
     resolvedServiceId: serviceMatch?.id ?? null,
     suggestedAmountCents: cents,
     suggestedOccurredYyyyMmDd: suggestedOccurred,
+    suggestedInstallmentCount: model.installmentCount ?? null,
+    suggestedPaymentNote: paymentNote,
+    suggestedPerformedSessionYyyyMmDd,
     warnings,
   };
 }
@@ -281,10 +387,10 @@ export async function runFinanceAgent(
     return { ok: false, error: "O agente não devolveu JSON válido." };
   }
 
-  const parsed = financeAgentOutputSchema.safeParse(json);
+  const parsed = financeAgentOutputSchema.safeParse(coerceAgentJson(json, text));
   if (!parsed.success) {
     return { ok: false, error: "Resposta do agente não pôde ser validada." };
   }
 
-  return { ok: true, proposal: buildProposal(parsed.data, ctx) };
+  return { ok: true, proposal: buildProposal(parsed.data, ctx, text) };
 }

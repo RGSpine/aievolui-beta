@@ -288,7 +288,7 @@ function PlanosContent() {
                 }
                 description={
                   isClinicaView
-                    ? "Recursos Premium completos para equipes com até 3 acessos"
+                    ? "Recursos Premium completos para equipes com até 5 acessos"
                     : "Tração e engajamento na prática clínica"
                 }
                 price={{
@@ -314,7 +314,7 @@ function PlanosContent() {
                 }
                 description={
                   isClinicaView
-                    ? "Clínica em escala com até 6 acessos simultâneos"
+                    ? "Clínica em escala com até 10 acessos simultâneos"
                     : "Escala e clínica inteligente"
                 }
                 price={{

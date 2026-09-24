@@ -4,10 +4,11 @@ import {
   formatMedicationsAndSupplementsForDocument,
   medicationsAndSupplementsStoredSchema,
 } from "@/lib/evolution-artifacts";
+import { resolveClinicLogoForPdf } from "@/lib/pdf-clinic-logo";
 
 export const GenerateEvolutionPdfSchema = z.object({
   patientName: z.string().trim().min(1).max(200),
-  patientAge: z.string().max(20).optional(),
+  patientAge: z.string().max(40).optional(),
   patientDiagnosis: z.string().max(2000).optional(),
   attendanceDate: z.string().max(30).optional(),
   queixa: z.string().max(50_000).optional(),
@@ -16,6 +17,8 @@ export const GenerateEvolutionPdfSchema = z.object({
   content: z.string().trim().min(1).max(200_000),
   examsAnalysis: z.string().max(100_000).optional(),
   medicationsAndSupplements: medicationsAndSupplementsStoredSchema.optional(),
+  /** Ex.: "Importada de Nura" — não altera o layout das evoluções nativas. */
+  originNote: z.string().max(120).optional(),
 });
 
 export type GenerateEvolutionPdfInput = z.infer<typeof GenerateEvolutionPdfSchema>;
@@ -63,6 +66,7 @@ export async function generateEvolutionPdfForUser(
     }
 
     const dataAtendimento = input.attendanceDate?.trim() || new Date().toLocaleDateString("pt-BR");
+    const clinicLogo = await resolveClinicLogoForPdf(professional.clinicLogoUrl);
     const { default: jsPDF } = await import("jspdf/dist/jspdf.es.min.js");
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -76,6 +80,12 @@ export async function generateEvolutionPdfForUser(
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
     doc.text(`Data: ${dataAtendimento}`, pageWidth / 2, yPosition, { align: "center" });
+    if (input.originNote?.trim()) {
+      yPosition += 6;
+      doc.setFontSize(9);
+      doc.text(input.originNote.trim(), pageWidth / 2, yPosition, { align: "center" });
+      doc.setFontSize(10);
+    }
     yPosition += 10;
     doc.setLineWidth(0.5);
     doc.line(margin, yPosition, pageWidth - margin, yPosition);
@@ -176,6 +186,17 @@ export async function generateEvolutionPdfForUser(
     }
     if (professional.email) {
       doc.text(`E-mail: ${professional.email}`, margin, yPosition);
+    }
+
+    if (clinicLogo) {
+      try {
+        const logoSize = 30;
+        const logoX = pageWidth - margin - logoSize;
+        const logoY = pageHeight - 50 + 8;
+        doc.addImage(clinicLogo.data, clinicLogo.format, logoX, logoY, logoSize, logoSize);
+      } catch (logoError) {
+        console.error("[evolution-pdf] logo:", logoError);
+      }
     }
 
     const pdfBase64 = doc.output("datauristring").split(",")[1] ?? "";

@@ -126,6 +126,7 @@ export async function processOfficeFinanceJobById(jobId: string): Promise<void> 
         role: true,
         isOwner: true,
         pinHash: true,
+        canManagePatientServices: true,
       },
     });
     if (!activeIntraUser) {
@@ -141,6 +142,10 @@ export async function processOfficeFinanceJobById(jobId: string): Promise<void> 
         role: activeIntraUser.role,
         isOwner: activeIntraUser.isOwner,
         hasPin: activeIntraUser.role === "ADMIN" && Boolean(activeIntraUser.pinHash),
+        canManagePatientServices:
+          activeIntraUser.role === "ADMIN"
+            ? true
+            : activeIntraUser.canManagePatientServices !== false,
       },
     });
 

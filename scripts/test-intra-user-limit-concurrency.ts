@@ -1,5 +1,5 @@
 /**
- * QA — Concorrência do limite de Intra Users (Consultório = 3 / Clínica = 6).
+ * QA — Concorrência do limite de Intra Users (Consultório = 5 / Clínica = 10).
  *
  * Reproduz EXATAMENTE a lógica transacional de `createIntraUser`
  * (Serializable + count+create + retry P2034) e dispara N criações
@@ -163,11 +163,11 @@ async function main() {
   let allOk = true;
   try {
     // Concorrência realista (duplo-clique / dois admins simultâneos).
-    allOk = (await runScenario("CONSULTORIO", 3)) && allOk;
-    allOk = (await runScenario("CLINICA", 3)) && allOk;
+    allOk = (await runScenario("CONSULTORIO", 5)) && allOk;
+    allOk = (await runScenario("CLINICA", 5)) && allOk;
     // Stress extremo (dezenas de pedidos simultâneos) — valida o invariante do teto.
-    allOk = (await runScenario("CONSULTORIO", 10)) && allOk;
-    allOk = (await runScenario("CLINICA", 12)) && allOk;
+    allOk = (await runScenario("CONSULTORIO", 12)) && allOk;
+    allOk = (await runScenario("CLINICA", 20)) && allOk;
   } finally {
     await prisma.$disconnect();
   }

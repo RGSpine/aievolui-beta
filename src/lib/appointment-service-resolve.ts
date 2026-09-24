@@ -8,6 +8,8 @@ export type CatalogServiceRef = {
   id: string;
   name: string;
   defaultPriceCents: number;
+  /** Espaço do serviço no catálogo (Consultório/Clínica). */
+  serviceSpaceId?: string | null;
 };
 
 export function resolveServiceIdByUniquePrice(
@@ -26,21 +28,38 @@ export function resolveCatalogServiceForAppointment(input: {
   serviceNameGuess?: string | null;
   priceCents?: number | null;
   services: CatalogServiceRef[];
-}): { id: string; name: string; defaultPriceCents: number } | null {
+}): {
+  id: string;
+  name: string;
+  defaultPriceCents: number;
+  serviceSpaceId: string | null;
+} | null {
   const { services } = input;
   if (services.length === 0) return null;
 
   const byName = resolveServiceIdFromGuess(input.serviceNameGuess ?? null, services);
   if (byName) {
     const row = services.find((s) => s.id === byName.id);
-    return row ?? null;
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      defaultPriceCents: row.defaultPriceCents,
+      serviceSpaceId: row.serviceSpaceId ?? null,
+    };
   }
 
   if (input.priceCents != null && input.priceCents > 0) {
     const byPrice = resolveServiceIdByUniquePrice(input.priceCents, services);
     if (byPrice) {
       const row = services.find((s) => s.id === byPrice.id);
-      return row ?? null;
+      if (!row) return null;
+      return {
+        id: row.id,
+        name: row.name,
+        defaultPriceCents: row.defaultPriceCents,
+        serviceSpaceId: row.serviceSpaceId ?? null,
+      };
     }
   }
 
@@ -53,7 +72,7 @@ export async function listActiveCatalogServicesForUser(
   const rows = await prisma.professionalService.findMany({
     where: { userId: professionalUserId, active: true },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, defaultPriceCents: true },
+    select: { id: true, name: true, defaultPriceCents: true, serviceSpaceId: true },
   });
   return rows;
 }
@@ -61,7 +80,12 @@ export async function listActiveCatalogServicesForUser(
 export async function resolveCatalogServiceForAppointmentForUser(
   professionalUserId: string,
   input: { serviceNameGuess?: string | null; priceCents?: number | null },
-): Promise<{ id: string; name: string; defaultPriceCents: number } | null> {
+): Promise<{
+  id: string;
+  name: string;
+  defaultPriceCents: number;
+  serviceSpaceId: string | null;
+} | null> {
   const services = await listActiveCatalogServicesForUser(professionalUserId);
   return resolveCatalogServiceForAppointment({ ...input, services });
 }

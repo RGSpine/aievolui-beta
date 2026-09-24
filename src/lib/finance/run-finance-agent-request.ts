@@ -7,6 +7,7 @@ import { transcribeAgentMedia } from "@/lib/finance/agent-transcribe";
 import { runFinanceAgent } from "@/lib/finance/agent";
 import type { FinanceAgentProposal } from "@/lib/finance/agent";
 import { getFinancePeriodReportForUser } from "@/lib/finance/period-report";
+import { buildFinanceHealthNarrative } from "@/lib/finance/finance-health-narrative";
 import {
   buildPatientScopeWhere,
   type ActiveIntraUser,
@@ -138,7 +139,13 @@ export async function runFinanceAgentRequest(
       preset: result.proposal.model.reportPreset ?? "MONTH",
       offset: result.proposal.model.reportOffset ?? 0,
     });
-    if (rep.success) report = rep.data;
+    if (rep.success && rep.data) {
+      report = rep.data;
+      result.proposal.model.assistantMessage = buildFinanceHealthNarrative(
+        rep.data,
+        result.proposal.model.assistantMessage,
+      );
+    }
   }
 
   return {

@@ -16,7 +16,17 @@ import { createPatient } from "@/app/actions/patient";
 import type { FinancialTransactionMethod, RecurringExpenseFrequency } from "@prisma/client";
 import { centsToRawInput, rawMoneyToCents, todayInput, METHOD_PT } from "./finance-format";
 import { financeOutlineBtnClass, financeOutlineLabelBtnMdClass } from "./finance-outline-btn";
+import { ServiceSpaceSelect } from "./ServiceSpaceSelect";
 import { pollFinanceAgentUntilDone } from "@/lib/finance-agent-async-client";
+import {
+  formatPaymentNotes,
+  yyyyMmDdToSaoPauloNoon,
+} from "@/lib/finance/portuguese-payment";
+import {
+  type CardInterestMode,
+  resolveCardInstallmentFromForm,
+} from "@/lib/finance/card-installments";
+import { CardInstallmentOptions } from "./CardInstallmentOptions";
 
 const MAX_ATTACHMENTS = 5;
 
@@ -34,6 +44,8 @@ type AgentModel = {
   confidence: number;
   amountReais?: number | null;
   method?: FinancialTransactionMethod | null;
+  installmentCount?: number | null;
+  cardKind?: "CREDIT" | "DEBIT" | null;
   occurredDate?: string | null;
   patientNameGuess?: string | null;
   isNewPatient?: boolean | null;
@@ -56,6 +68,9 @@ type AgentProposal = {
   resolvedServiceId: string | null;
   suggestedAmountCents: number | null;
   suggestedOccurredYyyyMmDd: string | null;
+  suggestedInstallmentCount?: number | null;
+  suggestedPaymentNote?: string | null;
+  suggestedPerformedSessionYyyyMmDd?: string[];
   warnings: string[];
 };
 
@@ -80,6 +95,8 @@ type Draft = {
   category: string;
   patientId: string; // "" = nenhum; "__new__" = criar
   newPatientName: string;
+  /** Espaço (Consultório/Clínica); vazio = Geral. */
+  serviceSpaceId: string;
   // fixos
   name: string;
   frequency: RecurringExpenseFrequency;
@@ -90,6 +107,10 @@ type Draft = {
   packageSessions: string;
   registerPayment: boolean;
   notes: string;
+  installmentCount: string;
+  interestMode: CardInterestMode;
+  interestPercentRaw: string;
+  performedSessionDates: string[];
 };
 
 type FinanceAgentApiPayload = Partial<{
@@ -114,7 +135,13 @@ export function FinanceAgentBox({
   onPatientCreated,
 }: {
   patients: Array<{ id: string; name: string }>;
-  services: Array<{ id: string; name: string; defaultPriceCents: number; active: boolean }>;
+  services: Array<{
+    id: string;
+    name: string;
+    defaultPriceCents: number;
+    active: boolean;
+    serviceSpaceId?: string | null;
+  }>;
   allowImageUpload: boolean;
   maxAudioMinutes: number;
   /** MEMBER: só confirma entradas (INCOME); bloqueia venda/despesa/fixo/relatório. */
@@ -255,37 +282,97 @@ export function FinanceAgentBox({
 
   function draftFromProposal(p: AgentProposal): Draft | null {
     const m = p.model;
+    const resolvedSvc = p.resolvedServiceId
+      ? services.find((s) => s.id === p.resolvedServiceId)
+      : null;
+    const inferredInstallments = m.installmentCount ?? p.suggestedInstallmentCount ?? null;
+    const inferredMethod =
+      (m.method as FinancialTransactionMethod | null | undefined) ??
+      (inferredInstallments != null ? ("CARD" as const) : null) ??
+      (p.suggestedPaymentNote?.toLowerCase().includes("pix")
+        ? ("PIX" as const)
+        : p.suggestedPaymentNote?.toLowerCase().includes("dinheiro")
+          ? ("CASH" as const)
+          : null);
+    const paymentNote =
+      p.suggestedPaymentNote ??
+      formatPaymentNotes({
+        method: inferredMethod,
+        cardKind: m.cardKind ?? (inferredInstallments != null ? "CREDIT" : null),
+        installmentCount: inferredInstallments,
+      });
     const base = {
       amountRaw: p.suggestedAmountCents ? centsToRawInput(p.suggestedAmountCents) : "",
-      method: (m.method ?? "PIX") as FinancialTransactionMethod,
+      method: (inferredMethod ?? "PIX") as FinancialTransactionMethod,
       dateStr: p.suggestedOccurredYyyyMmDd ?? todayInput(),
-      description: m.description ?? "",
+      description: [m.description ?? "", paymentNote].filter(Boolean).join(m.description && paymentNote ? " · " : ""),
       category: m.category ?? "",
       patientId: p.resolvedPatientId ?? (m.isNewPatient && m.patientNameGuess ? "__new__" : ""),
       newPatientName: m.patientNameGuess ?? "",
       name: m.description || m.category || "Despesa fixa",
       frequency: (m.recurringFrequency ?? "MONTHLY") as RecurringExpenseFrequency,
       anchorDay: String(m.recurringAnchorDay ?? 1),
+      serviceSpaceId: resolvedSvc?.serviceSpaceId ?? "",
+      installmentCount: inferredInstallments != null ? String(inferredInstallments) : "",
+      interestMode: "none" as CardInterestMode,
+      interestPercentRaw: "",
+      performedSessionDates: p.suggestedPerformedSessionYyyyMmDd ?? [],
     };
-    if (m.intent === "register_income") return { kind: "income", ...base, serviceId: "", purchaseType: "SINGLE", packageSessions: "1", registerPayment: true, notes: "" };
+    if (m.intent === "register_income") {
+      return {
+        kind: "income",
+        ...base,
+        serviceId: "",
+        purchaseType: "SINGLE",
+        packageSessions: "1",
+        registerPayment: true,
+        notes: "",
+      };
+    }
     if (m.intent === "register_patient_sale") {
-      const purchaseType = m.purchaseType ?? "SINGLE";
-      const svc = p.resolvedServiceId ? services.find((s) => s.id === p.resolvedServiceId) : null;
-      const defaultCents = p.suggestedAmountCents ?? svc?.defaultPriceCents ?? null;
+      const purchaseType =
+        m.purchaseType ??
+        ((p.suggestedPerformedSessionYyyyMmDd?.length ?? 0) > 0 ? "PACKAGE" : "SINGLE");
+      const defaultCents = p.suggestedAmountCents ?? resolvedSvc?.defaultPriceCents ?? null;
       return {
         kind: "patient_sale",
         ...base,
         amountRaw: defaultCents ? centsToRawInput(defaultCents) : base.amountRaw,
         serviceId: p.resolvedServiceId ?? "",
         purchaseType,
-        packageSessions: String(m.packageSessions ?? (purchaseType === "PACKAGE" ? 10 : 1)),
-        registerPayment: m.registerIncomePaymentGuess !== false,
-        notes: m.description ?? "",
+        packageSessions: String(
+          m.packageSessions ??
+            (purchaseType === "PACKAGE"
+              ? Math.max(10, p.suggestedPerformedSessionYyyyMmDd?.length ?? 0)
+              : 1),
+        ),
+        registerPayment: m.registerIncomePaymentGuess !== false || Boolean(m.method),
+        notes: [m.description ?? "", paymentNote].filter(Boolean).join(m.description && paymentNote ? " · " : ""),
         patientId: p.resolvedPatientId ?? (m.isNewPatient && m.patientNameGuess ? "__new__" : ""),
       };
     }
-    if (m.intent === "register_expense") return { kind: "expense", ...base, serviceId: "", purchaseType: "SINGLE", packageSessions: "1", registerPayment: true, notes: "" };
-    if (m.intent === "define_fixed_expense") return { kind: "fixed", ...base, serviceId: "", purchaseType: "SINGLE", packageSessions: "1", registerPayment: true, notes: "" };
+    if (m.intent === "register_expense") {
+      return {
+        kind: "expense",
+        ...base,
+        serviceId: "",
+        purchaseType: "SINGLE",
+        packageSessions: "1",
+        registerPayment: true,
+        notes: "",
+      };
+    }
+    if (m.intent === "define_fixed_expense") {
+      return {
+        kind: "fixed",
+        ...base,
+        serviceId: "",
+        purchaseType: "SINGLE",
+        packageSessions: "1",
+        registerPayment: true,
+        notes: "",
+      };
+    }
     return null;
   }
 
@@ -392,8 +479,18 @@ export function FinanceAgentBox({
         );
         return;
       }
-      if (!draft.patientId || draft.patientId === "__new__") {
-        toast.error("Informe o paciente para registrar a entrada.");
+    }
+    if (draft.kind === "income") {
+      if (!draft.patientId || (draft.patientId === "__new__" && !draft.newPatientName.trim())) {
+        toast.error(
+          "Vincule a entrada a um paciente — selecione no menu ou crie a partir do nome citado no áudio.",
+        );
+        return;
+      }
+    }
+    if (draft.kind === "patient_sale") {
+      if (!draft.patientId && !draft.newPatientName.trim()) {
+        toast.error("Informe o paciente da venda.");
         return;
       }
     }
@@ -412,6 +509,9 @@ export function FinanceAgentBox({
           frequency: draft.frequency,
           anchorDay: Number(draft.anchorDay) || 1,
           method: draft.method,
+          ...(draft.serviceSpaceId.trim()
+            ? { serviceSpaceId: draft.serviceSpaceId.trim() }
+            : { serviceSpaceId: null }),
         });
         if (!res.success) {
           toast.error(res.error);
@@ -453,19 +553,78 @@ export function FinanceAgentBox({
           return;
         }
 
+        const installmentN = Number(draft.installmentCount) || 0;
+        let chargeCents = cents;
+        let payNote: string | null = null;
+        if (draft.registerPayment && draft.method === "CARD") {
+          const resolved = resolveCardInstallmentFromForm({
+            baseAmountCents: cents,
+            installmentCountRaw: draft.installmentCount,
+            interestMode: draft.interestMode,
+            interestPercentRaw: draft.interestPercentRaw,
+          });
+          if (!resolved.ok) {
+            toast.error(resolved.error);
+            return;
+          }
+          if (resolved.plan) {
+            chargeCents = resolved.plan.totalCents;
+            payNote = resolved.notes;
+          } else {
+            payNote = formatPaymentNotes({
+              method: "CARD",
+              cardKind: "CREDIT",
+              installmentCount: null,
+            });
+          }
+        } else if (draft.registerPayment && installmentN >= 2) {
+          payNote = formatPaymentNotes({
+            method: draft.method,
+            cardKind: "CREDIT",
+            installmentCount: installmentN,
+          });
+        }
+        if (chargeCents !== cents) {
+          const ok = window.confirm(
+            `Total no caixa: R$ ${(chargeCents / 100).toFixed(2).replace(".", ",")} (catálogo R$ ${(cents / 100).toFixed(2).replace(".", ",")} + juros). Confirmar?`,
+          );
+          if (!ok) return;
+        }
+        const notesMerged = [draft.notes.trim(), payNote]
+          .filter(Boolean)
+          .filter((v, i, a) => a.indexOf(v) === i)
+          .join(" · ");
+
         const res = await createPatientPurchase({
           patientId,
           professionalServiceId: draft.serviceId,
           type: draft.purchaseType,
           agreedPriceCents: cents,
+          ...(chargeCents !== cents ? { paymentAmountCents: chargeCents } : {}),
           sessionCountTotal: draft.purchaseType === "PACKAGE" ? sessions : undefined,
-          notes: draft.notes.trim() || undefined,
+          notes: notesMerged || undefined,
           registerIncomePayment: draft.registerPayment,
+          ...(draft.serviceSpaceId.trim()
+            ? { serviceSpaceId: draft.serviceSpaceId.trim() }
+            : {}),
           ...(draft.registerPayment
             ? {
                 paymentMethod: draft.method,
-                paymentOccurredAt: new Date(draft.dateStr + "T12:00:00"),
-                paymentDescription: draft.description.trim() || undefined,
+                paymentOccurredAt:
+                  yyyyMmDdToSaoPauloNoon(draft.dateStr) ??
+                  new Date(draft.dateStr + "T12:00:00-03:00"),
+                paymentDescription:
+                  payNote || draft.description.trim() || undefined,
+              }
+            : {}),
+          ...(draft.purchaseType === "PACKAGE" && draft.performedSessionDates.length > 0
+            ? {
+                preConsumedSessions: draft.performedSessionDates
+                  .map((ymd) => {
+                    const at = yyyyMmDdToSaoPauloNoon(ymd);
+                    return at ? { consumedAt: at } : null;
+                  })
+                  .filter((x): x is { consumedAt: Date } => Boolean(x)),
               }
             : {}),
         });
@@ -476,6 +635,95 @@ export function FinanceAgentBox({
         toast.success("Venda registrada.");
       } else {
         // income | expense
+        if (draft.kind === "income") {
+          let incomePatientId: string | undefined =
+            draft.patientId && draft.patientId !== "__new__" ? draft.patientId : undefined;
+
+          if (draft.patientId === "__new__" && draft.newPatientName.trim()) {
+            const created = await createPatient({ nome: draft.newPatientName.trim() });
+            if (!created.success || !created.patientId) {
+              toast.error(created.error || "Não foi possível criar o paciente.");
+              return;
+            }
+            incomePatientId = created.patientId;
+            onPatientCreated();
+          }
+
+          if (!incomePatientId) {
+            toast.error("Selecione ou crie o paciente da entrada.");
+            return;
+          }
+
+          const installmentN = Number(draft.installmentCount) || 0;
+          let chargeCents = cents;
+          let payNote: string | null = null;
+          if (draft.method === "CARD") {
+            const resolved = resolveCardInstallmentFromForm({
+              baseAmountCents: cents,
+              installmentCountRaw: draft.installmentCount,
+              interestMode: draft.interestMode,
+              interestPercentRaw: draft.interestPercentRaw,
+            });
+            if (!resolved.ok) {
+              toast.error(resolved.error);
+              return;
+            }
+            if (resolved.plan) {
+              chargeCents = resolved.plan.totalCents;
+              payNote = resolved.notes;
+            } else {
+              payNote = formatPaymentNotes({
+                method: "CARD",
+                cardKind: "CREDIT",
+                installmentCount: null,
+              });
+            }
+          } else {
+            payNote = formatPaymentNotes({
+              method: draft.method,
+              cardKind: null,
+              installmentCount: installmentN >= 2 ? installmentN : null,
+            });
+          }
+
+          if (chargeCents !== cents) {
+            const ok = window.confirm(
+              `Total no caixa: R$ ${(chargeCents / 100).toFixed(2).replace(".", ",")} (valor informado R$ ${(cents / 100).toFixed(2).replace(".", ",")} + juros). Confirmar?`,
+            );
+            if (!ok) return;
+          }
+
+          const descriptionMerged = [draft.description.trim(), payNote]
+            .filter(Boolean)
+            .filter((v, i, a) => a.indexOf(v) === i)
+            .join(" · ");
+
+          const res = await createFinancialTransaction({
+            kind: "INCOME",
+            amountCents: chargeCents,
+            occurredAt:
+              yyyyMmDdToSaoPauloNoon(draft.dateStr) ??
+              new Date(draft.dateStr + "T12:00:00-03:00"),
+            method: draft.method,
+            description: descriptionMerged || undefined,
+            patientId: incomePatientId,
+            category: draft.category || undefined,
+            source: "AGENT",
+            ...(draft.serviceSpaceId.trim()
+              ? { serviceSpaceId: draft.serviceSpaceId.trim() }
+              : {}),
+          });
+          if (!res.success) {
+            toast.error(res.error);
+            return;
+          }
+          toast.success(
+            res.data?.linkedPurchaseId
+              ? "Entrada registrada e vinculada à compra pendente do paciente."
+              : "Entrada registrada e vinculada ao paciente.",
+          );
+        } else {
+        // expense (sem paciente obrigatório)
         let patientId: string | undefined =
           draft.patientId && draft.patientId !== "__new__" ? draft.patientId : undefined;
 
@@ -489,22 +737,64 @@ export function FinanceAgentBox({
           onPatientCreated();
         }
 
+        const installmentN = Number(draft.installmentCount) || 0;
+        let chargeCents = cents;
+        let payNote: string | null = null;
+        if (draft.method === "CARD") {
+          const resolved = resolveCardInstallmentFromForm({
+            baseAmountCents: cents,
+            installmentCountRaw: draft.installmentCount,
+            interestMode: draft.interestMode,
+            interestPercentRaw: draft.interestPercentRaw,
+          });
+          if (!resolved.ok) {
+            toast.error(resolved.error);
+            return;
+          }
+          if (resolved.plan) {
+            chargeCents = resolved.plan.totalCents;
+            payNote = resolved.notes;
+          } else {
+            payNote = formatPaymentNotes({
+              method: "CARD",
+              cardKind: "CREDIT",
+              installmentCount: null,
+            });
+          }
+        } else {
+          payNote = formatPaymentNotes({
+            method: draft.method,
+            cardKind: null,
+            installmentCount: installmentN >= 2 ? installmentN : null,
+          });
+        }
+        const descriptionMerged = [draft.description.trim(), payNote]
+          .filter(Boolean)
+          .filter((v, i, a) => a.indexOf(v) === i)
+          .join(" · ");
+
         const res = await createFinancialTransaction({
-          kind: draft.kind === "income" ? "INCOME" : "EXPENSE",
-          amountCents: cents,
-          occurredAt: new Date(draft.dateStr + "T12:00:00"),
+          kind: "EXPENSE",
+          amountCents: chargeCents,
+          occurredAt:
+            yyyyMmDdToSaoPauloNoon(draft.dateStr) ??
+            new Date(draft.dateStr + "T12:00:00-03:00"),
           method: draft.method,
-          description: draft.description || undefined,
+          description: descriptionMerged || undefined,
           patientId,
           category: draft.category || undefined,
           source: "AGENT",
-          ...(draft.kind === "expense" ? { expenseNature: "VARIABLE" as const } : {}),
+          ...(draft.serviceSpaceId.trim()
+            ? { serviceSpaceId: draft.serviceSpaceId.trim() }
+            : {}),
+          expenseNature: "VARIABLE" as const,
         });
         if (!res.success) {
           toast.error(res.error);
           return;
         }
-        toast.success(draft.kind === "income" ? "Entrada registrada." : "Despesa registrada.");
+        toast.success("Despesa registrada.");
+        }
       }
       setProposal(null);
       setDraft(null);
@@ -521,7 +811,7 @@ export function FinanceAgentBox({
     register_patient_sale: "Venda ao paciente",
     register_expense: "Registrar despesa",
     define_fixed_expense: "Salvar gasto fixo",
-    report: "Relatório de período",
+    report: "Saúde financeira / relatório",
     unclear: "Preciso de mais detalhes",
   };
 
@@ -535,10 +825,10 @@ export function FinanceAgentBox({
           Assistente financeiro
         </CardTitle>
         <CardDescription>
-          Fale, escreva ou envie um comprovante. O agente entende entradas avulsas, vendas de consulta ou
-          pacote, despesas, gastos fixos e pedidos de relatório (ex.: &ldquo;Maria comprou pacote de 10
-          sessões por 1500&rdquo;, &ldquo;recebi 200 no pix hoje&rdquo;, &ldquo;aluguel de 1200 todo dia
-          5&rdquo;). Nada é gravado sem a sua confirmação.
+          Registre por voz/texto/comprovante ou pergunte sobre o caixa — o agente decide a
+          intenção. Exemplos: «Antônia comprou plano de 8 em 3x», «aluguel 2.500 todo dia 5»,
+          «gastei 400 no conserto», «como está meu líquido este mês?». Nada é gravado sem a sua
+          confirmação.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -546,7 +836,7 @@ export function FinanceAgentBox({
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={2}
-          placeholder="Escreva o que aconteceu, ou use o microfone / comprovante…"
+          placeholder="Ex.: registrei venda… / aluguel… / como está minha saúde financeira este mês?"
           disabled={thinking || saving}
         />
 
@@ -654,13 +944,27 @@ export function FinanceAgentBox({
 
             {/* Relatório */}
             {proposal.model.intent === "report" && report && (
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="mt-2 grid gap-2 rounded-lg border border-clinical/20 bg-clinical/5 p-3 sm:grid-cols-2">
                 <p className="text-sm font-semibold sm:col-span-2">{report.label}</p>
-                <p className="text-sm">Bruto: <strong className="text-clinical dark:text-clinical">{brl(report.totals.grossIncomeCents)}</strong></p>
-                <p className="text-sm">Líquido: <strong className="text-clinical">{brl(report.totals.netCents)}</strong></p>
+                <p className="text-sm">
+                  Bruto:{" "}
+                  <strong className="text-clinical dark:text-clinical">
+                    {brl(report.totals.grossIncomeCents)}
+                  </strong>
+                </p>
+                <p className="text-sm">
+                  Líquido:{" "}
+                  <strong
+                    className={
+                      report.totals.netCents < 0 ? "text-destructive" : "text-clinical"
+                    }
+                  >
+                    {brl(report.totals.netCents)}
+                  </strong>
+                </p>
                 <p className="text-xs text-muted-foreground sm:col-span-2">
-                  Fixas {brl(report.totals.fixedExpenseCents)} · Variáveis {brl(report.totals.variableExpenseCents)} ·
-                  veja o detalhe no cartão &ldquo;Relatório por período&rdquo; abaixo.
+                  Fixas {brl(report.totals.fixedExpenseCents)} · Variáveis{" "}
+                  {brl(report.totals.variableExpenseCents)} · detalhe completo na aba Analisar.
                 </p>
               </div>
             )}
@@ -668,6 +972,15 @@ export function FinanceAgentBox({
             {/* Confirmação editável de lançamento / gasto fixo / venda */}
             {draft && (
               <div className="grid gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <ServiceSpaceSelect
+                    id="d-space"
+                    value={draft.serviceSpaceId}
+                    onChange={(spaceId) => setDraft({ ...draft, serviceSpaceId: spaceId })}
+                    label="Espaço deste lançamento"
+                    disabled={saving}
+                  />
+                </div>
                 {draft.kind === "fixed" && (
                   <div className="sm:col-span-2">
                     <Label htmlFor="d-name">Nome do gasto fixo</Label>
@@ -709,6 +1022,9 @@ export function FinanceAgentBox({
                               !draft.amountRaw && svc
                                 ? centsToRawInput(svc.defaultPriceCents)
                                 : draft.amountRaw,
+                            ...(svc?.serviceSpaceId
+                              ? { serviceSpaceId: svc.serviceSpaceId }
+                              : {}),
                           });
                         }}
                       >
@@ -751,6 +1067,28 @@ export function FinanceAgentBox({
                         />
                       </div>
                     )}
+                    {draft.purchaseType === "PACKAGE" && draft.performedSessionDates.length > 0 ? (
+                      <div className="sm:col-span-2 rounded-md border border-border bg-muted/40 p-3 text-sm">
+                        <p className="font-medium">
+                          {draft.performedSessionDates.length} sessão(ões) já realizadas (do áudio)
+                        </p>
+                        <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+                          {draft.performedSessionDates.map((ymd) => {
+                            const [y, m, d] = ymd.split("-");
+                            return (
+                              <li key={ymd}>{y && m && d ? `${d}/${m}/${y}` : ymd}</li>
+                            );
+                          })}
+                        </ul>
+                        <button
+                          type="button"
+                          className="mt-2 text-xs underline text-muted-foreground"
+                          onClick={() => setDraft({ ...draft, performedSessionDates: [] })}
+                        >
+                          Limpar (deixar todas pendentes)
+                        </button>
+                      </div>
+                    ) : null}
                     <div className="sm:col-span-2">
                       <label className="flex items-center gap-2 text-sm">
                         <input
@@ -774,13 +1112,42 @@ export function FinanceAgentBox({
                   />
                 </div>
                 {(draft.kind !== "fixed" && (draft.kind !== "patient_sale" || draft.registerPayment)) && (
-                  <div>
+                  <div className="sm:col-span-2 space-y-2">
+                    {draft.method === "CARD" && Number(draft.installmentCount) >= 2 ? (
+                      <p className="rounded-md border border-clinical/30 bg-clinical/5 px-3 py-2 text-xs text-foreground">
+                        Detectado do áudio/texto:{" "}
+                        <strong>
+                          Cartão de crédito em {Number(draft.installmentCount)}x
+                        </strong>
+                        . Padrão: <strong>sem juros</strong> (valor do catálogo). Se
+                        houver juros, escolha «Com juros» e informe a %.
+                      </p>
+                    ) : draft.method !== "PIX" || draft.description.includes("PIX") ? (
+                      <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                        Forma de pagamento pré-preenchida a partir do áudio/texto. Ajuste
+                        manualmente só se estiver incorreta.
+                      </p>
+                    ) : null}
+                    <div>
                     <Label htmlFor="d-method">Forma</Label>
                     <select
                       id="d-method"
                       className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                       value={draft.method}
-                      onChange={(e) => setDraft({ ...draft, method: e.target.value as FinancialTransactionMethod })}
+                      onChange={(e) => {
+                        const next = e.target.value as FinancialTransactionMethod;
+                        setDraft({
+                          ...draft,
+                          method: next,
+                          ...(next !== "CARD"
+                            ? {
+                                installmentCount: "",
+                                interestMode: "none" as CardInterestMode,
+                                interestPercentRaw: "",
+                              }
+                            : {}),
+                        });
+                      }}
                     >
                       {(Object.entries(METHOD_PT) as Array<[FinancialTransactionMethod, string]>).map(([k, v]) => (
                         <option key={k} value={k}>
@@ -788,7 +1155,30 @@ export function FinanceAgentBox({
                         </option>
                       ))}
                     </select>
+                    </div>
                   </div>
+                )}
+
+                {draft.method === "CARD" &&
+                  (draft.kind === "income" ||
+                    draft.kind === "expense" ||
+                    (draft.kind === "patient_sale" && draft.registerPayment)) && (
+                  <CardInstallmentOptions
+                    idPrefix="agent-d"
+                    installmentCount={draft.installmentCount}
+                    onInstallmentCountChange={(v) =>
+                      setDraft({ ...draft, installmentCount: v })
+                    }
+                    interestMode={draft.interestMode}
+                    onInterestModeChange={(mode) =>
+                      setDraft({ ...draft, interestMode: mode })
+                    }
+                    interestPercentRaw={draft.interestPercentRaw}
+                    onInterestPercentRawChange={(v) =>
+                      setDraft({ ...draft, interestPercentRaw: v })
+                    }
+                    baseAmountCents={rawMoneyToCents(draft.amountRaw)}
+                  />
                 )}
 
                 {draft.kind !== "fixed" && (draft.kind !== "patient_sale" || draft.registerPayment) && (
@@ -827,22 +1217,38 @@ export function FinanceAgentBox({
                 )}
 
                 {draft.kind === "income" && (
-                  <div>
-                    <Label htmlFor="d-patient">Paciente</Label>
+                  <div className="sm:col-span-2 space-y-2">
+                    <Label htmlFor="d-patient">Paciente (obrigatório)</Label>
                     <select
                       id="d-patient"
                       className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:border-border dark:bg-card"
                       value={draft.patientId}
                       onChange={(e) => setDraft({ ...draft, patientId: e.target.value })}
+                      required
                     >
-                      <option value="">— Não vincular —</option>
-                      {draft.newPatientName && <option value="__new__">+ Criar &ldquo;{draft.newPatientName}&rdquo;</option>}
+                      <option value="">Selecione o paciente</option>
+                      {draft.newPatientName && (
+                        <option value="__new__">+ Criar &ldquo;{draft.newPatientName}&rdquo;</option>
+                      )}
                       {patients.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
                         </option>
                       ))}
                     </select>
+                    {draft.patientId === "__new__" ? (
+                      <Input
+                        placeholder="Nome do novo paciente"
+                        value={draft.newPatientName}
+                        onChange={(e) =>
+                          setDraft({ ...draft, newPatientName: e.target.value })
+                        }
+                      />
+                    ) : null}
+                    <p className="text-xs text-muted-foreground">
+                      Toda receita precisa estar vinculada a um paciente. Evolução não é obrigatória
+                      para registrar.
+                    </p>
                   </div>
                 )}
 

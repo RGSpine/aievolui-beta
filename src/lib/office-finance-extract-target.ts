@@ -70,6 +70,8 @@ FOCO DESTE PEDIDO: venda ao paciente OU atualização de sessões de plano já e
   Aceite listas de dias + mês ("07, 09, 14 e 30 de julho"), "08 de julho", "21/07", etc.
   Sessões ainda por fazer NÃO entram nessa lista — só as já executadas.
 - occurredDateGuess = data da CONTRATAÇÃO/pagamento do plano (não confundir com datas das sessões).
+- paymentMethodGuess e installmentCountGuess: se o áudio citar PIX, dinheiro, crédito, débito ou "em Nx"/"parcelado
+  em N vezes", preencha (CARD + installmentCountGuess para crédito parcelado).
 `.trim();
     case "standalone":
       return `

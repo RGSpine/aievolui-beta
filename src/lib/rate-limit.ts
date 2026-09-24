@@ -233,3 +233,15 @@ export const INTRA_USER_PIN_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 5,
   windowSeconds: 60,
 };
+
+/** Edição do cadastro clínico do paciente (ficha). */
+export const PATIENT_PROFILE_UPDATE_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 30,
+  windowSeconds: 60,
+};
+
+/** Geração/download de PDF de evolução já persistida (nativa ou importada). */
+export const EVOLUTION_PDF_DOWNLOAD_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 20,
+  windowSeconds: 60,
+};

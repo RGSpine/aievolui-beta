@@ -39,6 +39,10 @@ import {
   AgendaToolsMobileFab,
   AgendaToolsShell,
 } from "@/components/dashboard/agenda/AgendaToolsToolbar";
+import {
+  FinanceSpaceSwitcher,
+  type SpaceViewValue,
+} from "@/components/dashboard/finances/FinanceSpaceSwitcher";
 
 type WeekAppointment = AgendaCalendarAppointment;
 
@@ -146,6 +150,18 @@ function AgendaPageContent() {
   const [canUseAgendaFinanceProjection, setCanUseAgendaFinanceProjection] = useState<boolean | null>(null);
   const [currentPlan, setCurrentPlan] = useState<PlanType>("BASICO");
   const [maxAudioSeconds, setMaxAudioSeconds] = useState(120);
+  /** Visão por Espaço de Serviços (Consultório/Clínica). */
+  const [spaceView, setSpaceView] = useState<SpaceViewValue>("all");
+
+  const handleSpaceViewChange = useCallback((view: SpaceViewValue) => {
+    setSpaceView(view);
+    // Prefill nova marcação com o espaço filtrado (MEMBER e ADMIN).
+    if (view !== "all") {
+      setAppointmentMeta((prev) =>
+        prev.serviceSpaceId === view ? prev : { ...prev, serviceSpaceId: view },
+      );
+    }
+  }, []);
 
   // Menu lateral fixo na agenda — evita modo overlay que esconde a navegação.
   useEffect(() => {
@@ -214,6 +230,7 @@ function AgendaPageContent() {
         listAppointmentsInRange({
           start: start.toUTC().toJSDate(),
           end,
+          ...(spaceView !== "all" ? { serviceSpaceId: spaceView } : {}),
         }),
       ]);
 
@@ -230,7 +247,7 @@ function AgendaPageContent() {
     } finally {
       setLoading(false);
     }
-  }, [patientId]);
+  }, [patientId, spaceView]);
 
   useEffect(() => {
     void loadRangeData(weekStart, rangeEnd);
@@ -258,8 +275,11 @@ function AgendaPageContent() {
     } else {
       setSlotHint(null);
     }
+    if (spaceView !== "all") {
+      setAppointmentMeta((prev) => ({ ...prev, serviceSpaceId: spaceView }));
+    }
     setCreateOpen(true);
-  }, []);
+  }, [spaceView]);
 
   const appointmentsRef = useRef(appointments);
   appointmentsRef.current = appointments;
@@ -395,6 +415,12 @@ function AgendaPageContent() {
         canUseConfirmationColors={canUseAgendaConfirmationColors === true}
       >
         <div className="flex h-full min-h-0 flex-1 flex-col px-2 py-2 lg:px-4 lg:py-3">
+          <FinanceSpaceSwitcher
+            className="mb-2 shrink-0"
+            storageKey="aievolui_agenda_space_view"
+            label="Subespaço"
+            onChange={handleSpaceViewChange}
+          />
           <div className="relative flex min-h-0 flex-1 flex-col">
               {/* Overlay — NÃO desmontar AgendaScheduleXView no loading (recria calendário). */}
               {loading ? (

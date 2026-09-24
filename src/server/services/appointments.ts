@@ -37,6 +37,10 @@ import {
 } from "@/lib/intra-user/patient-scope";
 import { assertPatientAccessibleWithScope } from "@/lib/intra-user/patient-access";
 import { assertServiceSpaceOwned } from "@/app/actions/service-spaces";
+import {
+  parseServiceSpaceViewParam,
+  serviceSpaceWhere,
+} from "@/lib/service-spaces/access";
 
 const appointmentSourceSchema = z.enum(["MANUAL", "VOICE", "OCR", "GOOGLE_SYNC"]);
 const appointmentStatusSchema = z.enum(["SCHEDULED", "COMPLETED", "CANCELLED"]);
@@ -112,6 +116,8 @@ export const listAppointmentsRangeSchema = z
   .object({
     start: z.coerce.date(),
     end: z.coerce.date(),
+    /** Visão por Espaço de Serviços (Consultório/Clínica). Omitido = Todos. */
+    serviceSpaceId: z.string().min(1).optional(),
   })
   .refine((d) => d.end.getTime() > d.start.getTime(), {
     message: "Intervalo inválido.",
@@ -369,7 +375,15 @@ export async function createAppointmentForUser(
   if (options?.attendingIntraUserId) {
     const intra = await prisma.intraUser.findFirst({
       where: { id: options.attendingIntraUserId, userId },
-      select: { id: true, name: true, color: true, role: true, isOwner: true, pinHash: true },
+      select: {
+        id: true,
+        name: true,
+        color: true,
+        role: true,
+        isOwner: true,
+        pinHash: true,
+        canManagePatientServices: true,
+      },
     });
     if (!intra) {
       return {
@@ -384,6 +398,8 @@ export async function createAppointmentForUser(
       role: intra.role,
       isOwner: intra.isOwner,
       hasPin: intra.role === "ADMIN" && Boolean(intra.pinHash),
+      canManagePatientServices:
+        intra.role === "ADMIN" ? true : intra.canManagePatientServices !== false,
     };
   } else if (activeIntraUser) {
     attendingIntraUser = activeIntraUser;
@@ -921,7 +937,7 @@ export async function listAppointmentsInRangeForUser(
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((i) => i.message).join(" ") };
   }
-  const { start, end } = parsed.data;
+  const { start, end, serviceSpaceId } = parsed.data;
 
   /**
    * Segregação Intra User:
@@ -942,6 +958,8 @@ export async function listAppointmentsInRangeForUser(
         }
       : {};
 
+  const spaceClause = serviceSpaceWhere(parseServiceSpaceViewParam(serviceSpaceId));
+
   const rows = await prisma.appointment.findMany({
     where: {
       professionalUserId: userId,
@@ -949,6 +967,7 @@ export async function listAppointmentsInRangeForUser(
       startAt: { lt: end },
       endAt: { gt: start },
       ...memberScope,
+      ...(spaceClause ?? {}),
     },
     orderBy: { startAt: "asc" },
     select: {

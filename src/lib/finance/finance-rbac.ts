@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getIntraUserContext } from "@/lib/intra-user/context";
+import { canManagePatientServicesAccess } from "@/lib/intra-user/patient-scope";
 import { requireOfficeFinanceUser } from "@/lib/office-finance-access";
 import {
   resolveFinanceAccessRole,
@@ -54,4 +55,59 @@ export async function requireFinanceAdmin(): Promise<
     };
   }
   return { ok: true, userId: planAccess.userId };
+}
+
+const PATIENT_SERVICES_DENIED =
+  "Sem permissão para cadastrar planos ou baixar sessões neste paciente. Peça ao administrador da clínica.";
+
+/**
+ * Gate: pode vender/baixar sessões na ficha do paciente (Serviços / Fiscal).
+ * ADMIN sempre; MEMBER só se `canManagePatientServices` estiver ligado pelo ADMIN.
+ * Planos individuais (sem equipe) → liberado.
+ */
+export async function requirePatientServicesManage(): Promise<
+  { ok: true; userId: string } | { ok: false; error: string }
+> {
+  const planAccess = await requireOfficeFinanceUser();
+  if (!planAccess.ok) {
+    return planAccess;
+  }
+  const ctx = await getIntraUserContext();
+  if (!ctx) {
+    return { ok: false, error: "Não autenticado." };
+  }
+  if (ctx.isClinica && (ctx.requiresProfileSelection || !ctx.activeIntraUser)) {
+    return { ok: false, error: "Selecione o perfil profissional para continuar." };
+  }
+  if (!ctx.isClinica) {
+    return { ok: true, userId: planAccess.userId };
+  }
+  if (!canManagePatientServicesAccess(ctx.activeIntraUser)) {
+    return { ok: false, error: PATIENT_SERVICES_DENIED };
+  }
+  return { ok: true, userId: planAccess.userId };
+}
+
+/** Flag efetiva para a UI (true em planos individuais / ADMIN / MEMBER liberado). */
+export async function getPatientServicesManageAccess(): Promise<
+  { ok: true; canManage: boolean } | { ok: false; error: string }
+> {
+  const planAccess = await requireOfficeFinanceUser();
+  if (!planAccess.ok) {
+    return { ok: false, error: planAccess.error };
+  }
+  const ctx = await getIntraUserContext();
+  if (!ctx) {
+    return { ok: false, error: "Não autenticado." };
+  }
+  if (ctx.isClinica && (ctx.requiresProfileSelection || !ctx.activeIntraUser)) {
+    return { ok: false, error: "Selecione o perfil profissional para continuar." };
+  }
+  if (!ctx.isClinica) {
+    return { ok: true, canManage: true };
+  }
+  return {
+    ok: true,
+    canManage: canManagePatientServicesAccess(ctx.activeIntraUser),
+  };
 }

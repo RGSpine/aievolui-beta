@@ -1,11 +1,15 @@
 import { DateTime } from "luxon";
 import {
+  PatientServicePurchaseType,
   PatientServiceSessionStatus,
   Prisma,
   SessionConsumptionSource,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
+import type { EvolutionSessionConsumptionSummary } from "@/lib/finance/evolution-session-consumption";
+import { loadEvolutionSessionConsumptionSummary } from "@/lib/finance/evolution-session-consumption-load";
+import { shouldBlockSameDayAutoConsume } from "@/lib/finance/evolution-consume-same-day";
 
 function anchorCalendarDayLocal(anchorUtc: Date, timezoneIana: string): string {
   return DateTime.fromJSDate(anchorUtc, { zone: "utc" })
@@ -134,25 +138,29 @@ export async function tryConsumePendingSessionForPatient(params: {
         }
       }
 
-      const sameDayAuto = await tx.sessionConsumptionEvent.findFirst({
-        where: {
-          professionalUserId,
-          patientId,
-          calendarDayLocal,
-          source: {
-            in: [
-              SessionConsumptionSource.APPOINTMENT_COMPLETED,
-              SessionConsumptionSource.EVOLUTION_RECORDED,
-            ],
+      // Mesmo dia só bloqueia o par Agenda + Evolução da mesma visita.
+      // Duas evoluções no mesmo dia (dois atendimentos) baixam duas sessões.
+      if (shouldBlockSameDayAutoConsume({ appointmentId })) {
+        const sameDayAuto = await tx.sessionConsumptionEvent.findFirst({
+          where: {
+            professionalUserId,
+            patientId,
+            calendarDayLocal,
+            source: {
+              in: [
+                SessionConsumptionSource.APPOINTMENT_COMPLETED,
+                SessionConsumptionSource.EVOLUTION_RECORDED,
+              ],
+            },
           },
-        },
-        select: { id: true },
-      });
-      if (sameDayAuto) {
-        return {
-          consumed: false,
-          reason: "Já houve consumo automático neste paciente neste dia civil.",
-        };
+          select: { id: true },
+        });
+        if (sameDayAuto) {
+          return {
+            consumed: false,
+            reason: "Já houve consumo automático neste paciente neste dia civil.",
+          };
+        }
       }
 
       let resolvedSessionId = preferredSessionId ?? null;
@@ -179,19 +187,39 @@ export async function tryConsumePendingSessionForPatient(params: {
           null;
       }
 
-      const session = await tx.patientServiceSession.findFirst({
+      const sessionSelect = {
+        id: true,
+        purchaseId: true,
+        purchase: { select: { professionalUserId: true, patientId: true } },
+      } as const;
+
+      const preferPackage =
+        !resolvedSessionId && source === SessionConsumptionSource.EVOLUTION_RECORDED;
+
+      let session = await tx.patientServiceSession.findFirst({
         where: {
           ...(resolvedSessionId ? { id: resolvedSessionId } : {}),
           status: PatientServiceSessionStatus.PENDING,
-          purchase: { patientId, professionalUserId },
+          purchase: {
+            patientId,
+            professionalUserId,
+            ...(preferPackage ? { type: PatientServicePurchaseType.PACKAGE } : {}),
+          },
         },
         orderBy: [{ purchase: { purchasedAt: "asc" } }, { sequence: "asc" }],
-        select: {
-          id: true,
-          purchaseId: true,
-          purchase: { select: { professionalUserId: true, patientId: true } },
-        },
+        select: sessionSelect,
       });
+
+      if (!session && preferPackage) {
+        session = await tx.patientServiceSession.findFirst({
+          where: {
+            status: PatientServiceSessionStatus.PENDING,
+            purchase: { patientId, professionalUserId },
+          },
+          orderBy: [{ purchase: { purchasedAt: "asc" } }, { sequence: "asc" }],
+          select: sessionSelect,
+        });
+      }
 
       if (!session) {
         return {
@@ -242,9 +270,6 @@ export async function tryConsumePendingSessionForPatient(params: {
 }
 
 
-/** Timeout padrão para 1 baixa (pooler/DB lentos; default Prisma = 5s). */
-const MANUAL_CONSUME_TX_MS = 25_000;
-
 /** Espera longa pelo slot do pooler (`connection_limit=1` + access-session lento). */
 const POOL_MAX_WAIT_MS = 60_000;
 
@@ -267,8 +292,8 @@ export async function consumeSessionManually(
   professionalUserId: string,
   options?: {
     /**
-     * Validação de acesso ao paciente da compra — executada DENTRO da mesma
-     * transação que consome a sessão (evita TOCTOU entre check e mutate).
+     * Validação de acesso ao paciente — preferencialmente fora da tx curta.
+     * Ainda revalida o status PENDING no claim atómico.
      */
     assertPatientAccess?: (
       patientId: string | null,
@@ -277,38 +302,47 @@ export async function consumeSessionManually(
     consumedAt?: Date;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const session = await prisma.patientServiceSession.findFirst({
+    where: {
+      id: sessionId,
+      purchase: { professionalUserId },
+    },
+    select: {
+      id: true,
+      status: true,
+      purchaseId: true,
+      purchase: {
+        select: {
+          id: true,
+          patientId: true,
+          professionalUserId: true,
+        },
+      },
+    },
+  });
+  if (!session?.purchase) {
+    return { ok: false, error: "Sessão não encontrada." };
+  }
+  if (session.status !== PatientServiceSessionStatus.PENDING) {
+    return { ok: false, error: "Sessão não está pendente." };
+  }
+
+  if (options?.assertPatientAccess) {
+    const access = await options.assertPatientAccess(session.purchase.patientId);
+    if (!access.ok) {
+      return { ok: false, error: access.error };
+    }
+  }
+
+  const tz = DEFAULT_SCHEDULE_TIMEZONE;
+  const anchorUtc = options?.consumedAt ?? new Date();
+  const purchaseId = session.purchaseId;
+  const patientId = session.purchase.patientId;
+  const ownerId = session.purchase.professionalUserId;
+
   try {
-    return await prisma.$transaction(
+    const wrote = await prisma.$transaction(
       async (tx) => {
-        const session = await tx.patientServiceSession.findFirst({
-          where: {
-            id: sessionId,
-            purchase: { professionalUserId },
-          },
-          include: {
-            purchase: true,
-          },
-        });
-        if (!session) {
-          return { ok: false, error: "Sessão não encontrada." };
-        }
-        if (!session.purchase) {
-          return { ok: false, error: "Sessão sem compra associada." };
-        }
-        if (session.status !== PatientServiceSessionStatus.PENDING) {
-          return { ok: false, error: "Sessão não está pendente." };
-        }
-
-        if (options?.assertPatientAccess) {
-          const access = await options.assertPatientAccess(session.purchase.patientId);
-          if (!access.ok) {
-            return { ok: false, error: access.error };
-          }
-        }
-
-        const tz = DEFAULT_SCHEDULE_TIMEZONE;
-        const anchorUtc = options?.consumedAt ?? new Date();
-
         const claimed = await tx.patientServiceSession.updateMany({
           where: {
             id: session.id,
@@ -320,13 +354,13 @@ export async function consumeSessionManually(
           },
         });
         if (claimed.count !== 1) {
-          return { ok: false, error: "Sessão já foi consumida por outra operação." };
+          return { ok: false as const, error: "Sessão já foi consumida por outra operação." };
         }
 
         await tx.sessionConsumptionEvent.create({
           data: {
-            professionalUserId: session.purchase.professionalUserId,
-            patientId: session.purchase.patientId,
+            professionalUserId: ownerId,
+            patientId,
             sessionId: session.id,
             source: SessionConsumptionSource.MANUAL,
             consumedAtAnchor: anchorUtc,
@@ -336,12 +370,14 @@ export async function consumeSessionManually(
           },
         });
 
-        await reorderPurchaseSessionsChronologically(tx, session.purchaseId);
-
-        return { ok: true };
+        return { ok: true as const };
       },
-      { maxWait: POOL_MAX_WAIT_MS, timeout: MANUAL_CONSUME_TX_MS },
+      { maxWait: POOL_MAX_WAIT_MS, timeout: SINGLE_SESSION_WRITE_TX_MS },
     );
+
+    if (!wrote.ok) {
+      return wrote;
+    }
   } catch (e) {
     if (isExpiredTxError(e)) {
       return {
@@ -351,6 +387,23 @@ export async function consumeSessionManually(
     }
     throw e;
   }
+
+  // Reorder fora da tx de escrita — mesmo padrão do lote por datas (evita P2028).
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        await reorderPurchaseSessionsChronologically(tx, purchaseId);
+      },
+      { maxWait: POOL_MAX_WAIT_MS, timeout: REORDER_TX_MS },
+    );
+  } catch (e) {
+    // Baixa já commitada; falha de reorder não deve bloquear o utilizador.
+    if (!isExpiredTxError(e)) {
+      console.error("[consumeSessionManually] reorder falhou após baixa", e);
+    }
+  }
+
+  return { ok: true };
 }
 
 /**
@@ -616,7 +669,7 @@ export async function onEvolutionRecorded(params: {
   evolutionDate: Date;
   evolutionId: string;
   appointmentId?: string | null;
-}): Promise<ReconcileConsumptionResult> {
+}): Promise<EvolutionSessionConsumptionSummary> {
   let calendarTimezone = DEFAULT_SCHEDULE_TIMEZONE;
   let preferredSessionId: string | null = null;
 
@@ -637,7 +690,7 @@ export async function onEvolutionRecorded(params: {
     preferredSessionId = appt?.patientServiceSessionId ?? null;
   }
 
-  return tryConsumePendingSessionForPatient({
+  const result = await tryConsumePendingSessionForPatient({
     professionalUserId: params.professionalUserId,
     patientId: params.patientId,
     anchorUtc: params.evolutionDate,
@@ -647,6 +700,19 @@ export async function onEvolutionRecorded(params: {
     appointmentId: params.appointmentId ?? null,
     preferredSessionId,
   });
+
+  if (!result.consumed) {
+    return { consumed: false, reason: result.reason, patientId: params.patientId };
+  }
+
+  const summary = await loadEvolutionSessionConsumptionSummary(result.sessionId);
+  return (
+    summary ?? {
+      consumed: true,
+      sessionId: result.sessionId,
+      patientId: params.patientId,
+    }
+  );
 }
 
 export type AppointmentConsumptionHint = {

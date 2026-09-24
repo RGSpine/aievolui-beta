@@ -52,7 +52,7 @@ function deviceRegistrationCutoff(): Date {
 
 /**
  * Limites de acesso simultâneo por plano comercial.
- * CONSULTORIO = 3 · CLINICA = 6 · individuais (BASICO/PROFISSIONAL/PREMIUM) = 1
+ * CONSULTORIO = 5 · CLINICA = 10 · individuais (BASICO/PROFISSIONAL/PREMIUM) = 1
  * NONE/PENDING/incompleto: sem produto (login redireciona a /dashboard/planos).
  */
 export function getMaxConcurrentSessionsForPlan(
@@ -67,8 +67,8 @@ export function getMaxConcurrentSessionsForPlan(
   }
   const tier = normalizePlanTier(plan);
   if (!tier) return Number.POSITIVE_INFINITY;
-  if (tier === "CONSULTORIO") return 3;
-  if (tier === "CLINICA") return 6;
+  if (tier === "CONSULTORIO") return 5;
+  if (tier === "CLINICA") return 10;
   return 1;
 }
 
@@ -76,21 +76,21 @@ export function accessLimitExceededMessage(maxSessions: number): string {
   if (maxSessions === 1) {
     return "Esta conta já está em uso no número máximo de aparelhos (1 acesso simultâneo do seu plano). Encerre a sessão em outro dispositivo e tente novamente.";
   }
-  if (maxSessions === 3) {
-    return "Esta conta já está em uso no número máximo de aparelhos (3 acessos do plano Consultório). Encerre a sessão em outro dispositivo e tente novamente.";
+  if (maxSessions === 5) {
+    return "Esta conta já está em uso no número máximo de aparelhos (5 acessos do plano Consultório). Encerre a sessão em outro dispositivo e tente novamente.";
   }
-  if (maxSessions === 6) {
-    return "Esta conta já está em uso no número máximo de aparelhos (6 acessos do plano Clínica). Encerre a sessão em outro dispositivo e tente novamente.";
+  if (maxSessions === 10) {
+    return "Esta conta já está em uso no número máximo de aparelhos (10 acessos do plano Clínica). Encerre a sessão em outro dispositivo e tente novamente.";
   }
   return `Esta conta já está em uso no número máximo de aparelhos (${maxSessions} acessos simultâneos). Encerre a sessão em outro dispositivo e tente novamente.`;
 }
 
 /**
  * Modelo estilo Netflix (telas simultâneas):
- * - Teto fixo por plano (pré-configurado): Consultório=3, Clínica=6, individuais=1.
+ * - Teto fixo por plano (pré-configurado): Consultório=5, Clínica=10, individuais=1.
  * - Contagem em tempo real: só dispositivos com heartbeat recente.
  * - Se o teto está cheio, um aparelho NOVO (ou ocioso que tenta voltar) é BLOQUEADO.
- * - Não há “expulsar o mais ocioso” para liberar a 4ª tela em planos de equipe.
+ * - Não há “expulsar o mais ocioso” para liberar a próxima tela em planos de equipe.
  */
 
 export function detectAccessPlatform(userAgent: string | null | undefined): AccessPlatform {

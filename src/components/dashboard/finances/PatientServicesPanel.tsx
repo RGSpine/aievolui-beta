@@ -16,6 +16,8 @@ import {
   consumeServiceSessionManual,
   createFinancialTransaction,
   createPatientPurchase,
+  getFinanceAccess,
+  listPatientCashEntries,
   listPatientPurchases,
   listProfessionalServices,
 } from "@/app/actions/clinic-finances";
@@ -31,6 +33,15 @@ import {
 } from "@/lib/evolution-commercial-plan";
 import { buildFinanceDeepLink } from "@/lib/finance/finance-deep-link";
 import { ServiceSpaceSelect } from "./ServiceSpaceSelect";
+import {
+  formatPaymentNotes,
+  yyyyMmDdToSaoPauloNoon,
+} from "@/lib/finance/portuguese-payment";
+import {
+  type CardInterestMode,
+  resolveCardInstallmentFromForm,
+} from "@/lib/finance/card-installments";
+import { CardInstallmentOptions } from "./CardInstallmentOptions";
 
 const METHOD_LABELS: Record<FinancialTransactionMethod, string> = {
   PIX: "PIX",
@@ -51,7 +62,7 @@ type ServiceDraft = {
   sessionCount: string;
   priceRaw: string;
   notes: string;
-  /** yyyy-mm-dd das sessões já realizadas (áudio). */
+  /** yyyy-mm-dd das sessões já realizadas (áudio ou seletor manual). */
   performedSessionDates: string[];
 };
 
@@ -63,16 +74,24 @@ type PurchasesResult = NonNullable<Extract<
   Awaited<ReturnType<typeof listPatientPurchases>>,
   { success: true }
 >["data"]>;
+type CashEntriesResult = NonNullable<Extract<
+  Awaited<ReturnType<typeof listPatientCashEntries>>,
+  { success: true }
+>["data"]>;
 
 export function PatientServicesPanel({
   patientId,
   patientName,
+  highlightSessionId = null,
 }: {
   patientId: string;
   patientName: string;
+  /** Sessão recém-baixada pela evolução — destaca na lista. */
+  highlightSessionId?: string | null;
 }) {
   const [services, setServices] = useState<ServicesResult>([]);
   const [purchases, setPurchases] = useState<PurchasesResult>([]);
+  const [cashEntries, setCashEntries] = useState<CashEntriesResult>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [serviceToAddId, setServiceToAddId] = useState("");
@@ -86,11 +105,19 @@ export function PatientServicesPanel({
   const [sessionDates, setSessionDates] = useState<Record<string, string>>({});
   const [registerPayment, setRegisterPayment] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<FinancialTransactionMethod>("PIX");
-  const [paymentDate, setPaymentDate] = useState(todayInput);
+  const [installmentCount, setInstallmentCount] = useState<string>("");
+  const [interestMode, setInterestMode] = useState<CardInterestMode>("none");
+  const [interestPercentRaw, setInterestPercentRaw] = useState("");
+  const [paymentDate, setPaymentDate] = useState(todayInput());
+  /** Data avulsa a adicionar ao rascunho de sessões já realizadas. */
+  const [draftPerformedDateToAdd, setDraftPerformedDateToAdd] = useState(todayInput());
   /** Compra com pagamento pendente em modo «receber agora» (não mistura com nova venda). */
   const [collectingPurchaseId, setCollectingPurchaseId] = useState<string | null>(null);
   const [collectMethod, setCollectMethod] = useState<FinancialTransactionMethod>("PIX");
-  const [collectDate, setCollectDate] = useState(todayInput);
+  const [collectInstallmentCount, setCollectInstallmentCount] = useState("");
+  const [collectInterestMode, setCollectInterestMode] = useState<CardInterestMode>("none");
+  const [collectInterestPercentRaw, setCollectInterestPercentRaw] = useState("");
+  const [collectDate, setCollectDate] = useState(todayInput());
   const [collectPriceRaw, setCollectPriceRaw] = useState("");
   const [financePlan, setFinancePlan] = useState<{
     maxAudioMinutes: number;
@@ -99,6 +126,8 @@ export function PatientServicesPanel({
   } | null>(null);
   const [planReminder, setPlanReminder] = useState<CommercialPlanReminderPayload | null>(null);
   const [saleSpaceId, setSaleSpaceId] = useState("");
+  /** MEMBER sem flag: só leitura da lista de compras. */
+  const [canManagePatientServices, setCanManagePatientServices] = useState(true);
 
   const activeServices = useMemo(
     () =>
@@ -113,11 +142,20 @@ export function PatientServicesPanel({
   );
 
   const load = useCallback(async () => {
-    const [serviceResult, purchaseResult, planResult] = await Promise.all([
-      listProfessionalServices(),
-      listPatientPurchases(patientId),
-      getMyPlanLimits(),
-    ]);
+    const [serviceResult, purchaseResult, cashResult, planResult, accessResult] =
+      await Promise.all([
+        listProfessionalServices(),
+        listPatientPurchases(patientId),
+        listPatientCashEntries(patientId),
+        getMyPlanLimits(),
+        getFinanceAccess(),
+      ]);
+    if (accessResult.success && accessResult.data) {
+      setCanManagePatientServices(accessResult.data.canManagePatientServices);
+    } else if (!accessResult.success) {
+      // Sem acesso financeiro resolvido: fail-closed nas mutações.
+      setCanManagePatientServices(false);
+    }
     if (serviceResult.success) {
       setServices(serviceResult.data ?? []);
     } else {
@@ -127,6 +165,12 @@ export function PatientServicesPanel({
       setPurchases(purchaseResult.data ?? []);
     } else {
       toast.error(purchaseResult.error);
+    }
+    if (cashResult.success) {
+      setCashEntries(cashResult.data ?? []);
+    } else {
+      // Não bloquear a ficha se o extrato falhar — compras já carregaram.
+      setCashEntries([]);
     }
     if (planResult.success && planResult.limits) {
       setFinancePlan({
@@ -281,9 +325,14 @@ export function PatientServicesPanel({
               ...(type === "PACKAGE" && envelope.model.packageSessionsGuess
                 ? { sessionCount: String(envelope.model.packageSessionsGuess) }
                 : {}),
-              ...(envelope.model.narrativeSummaryPt
-                ? { notes: envelope.model.narrativeSummaryPt }
-                : {}),
+              ...(() => {
+                const paymentNote = envelope.suggestedPaymentNote;
+                const narrative = envelope.model.narrativeSummaryPt?.trim() || "";
+                const parts = [narrative, paymentNote].filter(Boolean) as string[];
+                if (parts.length === 0) return {};
+                const merged = parts.join(parts.length > 1 ? " · " : "");
+                return { notes: merged };
+              })(),
               ...(envelope.suggestedPerformedSessionYyyyMmDd.length > 0
                 ? { performedSessionDates: envelope.suggestedPerformedSessionYyyyMmDd }
                 : {}),
@@ -293,9 +342,15 @@ export function PatientServicesPanel({
     });
     if (envelope.model.registerSalePaymentGuess != null) {
       setRegisterPayment(envelope.model.registerSalePaymentGuess);
+    } else if (envelope.model.paymentMethodGuess) {
+      // Forma de pagamento citada no áudio → assume recebimento já feito.
+      setRegisterPayment(true);
     }
     if (envelope.model.paymentMethodGuess) {
       setPaymentMethod(envelope.model.paymentMethodGuess);
+    }
+    if (envelope.suggestedInstallmentCount != null) {
+      setInstallmentCount(String(envelope.suggestedInstallmentCount));
     }
     if (envelope.suggestedOccurredYyyyMmDd) {
       setPaymentDate(envelope.suggestedOccurredYyyyMmDd);
@@ -356,31 +411,109 @@ export function PatientServicesPanel({
       toast.error("Revise o valor e a quantidade de sessões dos serviços selecionados.");
       return;
     }
+    if (registerPayment && paymentMethod === "CARD" && installmentCount.trim()) {
+      const probe = resolveCardInstallmentFromForm({
+        baseAmountCents: prepared[0]!.cents!,
+        installmentCountRaw: installmentCount,
+        interestMode,
+        interestPercentRaw,
+      });
+      if (!probe.ok) {
+        toast.error(probe.error);
+        return;
+      }
+    }
+
+    if (registerPayment && paymentMethod === "CARD" && interestMode === "with") {
+      const samples = prepared.map(({ cents }) => {
+        const r = resolveCardInstallmentFromForm({
+          baseAmountCents: cents!,
+          installmentCountRaw: installmentCount,
+          interestMode,
+          interestPercentRaw,
+        });
+        return r.ok && r.plan ? r.plan.totalCents : cents!;
+      });
+      const baseSum = prepared.reduce((a, p) => a + (p.cents ?? 0), 0);
+      const chargeSum = samples.reduce((a, c) => a + c, 0);
+      if (chargeSum !== baseSum) {
+        const ok = window.confirm(
+          `Total a registrar no caixa: R$ ${(chargeSum / 100).toFixed(2).replace(".", ",")} (catálogo R$ ${(baseSum / 100).toFixed(2).replace(".", ",")} + juros). Confirmar?`,
+        );
+        if (!ok) return;
+      }
+    }
+
     setBusy(true);
     try {
       for (const { draft, cents, sessions } of prepared) {
+        let chargeCents = cents;
+        let paymentNote: string | null = null;
+
+        if (registerPayment && paymentMethod === "CARD") {
+          const resolved = resolveCardInstallmentFromForm({
+            baseAmountCents: cents,
+            installmentCountRaw: installmentCount,
+            interestMode,
+            interestPercentRaw,
+          });
+          if (!resolved.ok) {
+            toast.error(resolved.error);
+            return;
+          }
+          if (resolved.plan) {
+            chargeCents = resolved.plan.totalCents;
+            paymentNote = resolved.notes;
+          } else {
+            paymentNote = formatPaymentNotes({
+              method: "CARD",
+              cardKind: "CREDIT",
+              installmentCount: null,
+            });
+          }
+        } else if (registerPayment) {
+          paymentNote = formatPaymentNotes({
+            method: paymentMethod,
+            cardKind: null,
+            installmentCount: null,
+          });
+        }
+
+        const notesMerged = [draft.notes?.trim(), paymentNote]
+          .filter(Boolean)
+          .filter((v, i, a) => a.indexOf(v) === i)
+          .join(" · ");
+
+        const preConsumed =
+          draft.performedSessionDates.length > 0
+            ? draft.performedSessionDates
+                .map((ymd) => {
+                  const at = yyyyMmDdToSaoPauloNoon(ymd);
+                  return at ? { consumedAt: at } : null;
+                })
+                .filter((x): x is { consumedAt: Date } => Boolean(x))
+            : undefined;
+
+        const paymentAt = registerPayment
+          ? yyyyMmDdToSaoPauloNoon(paymentDate) ?? new Date(`${paymentDate}T12:00:00-03:00`)
+          : undefined;
+
         const result = await createPatientPurchase({
           patientId,
           professionalServiceId: draft.serviceId,
           type: draft.purchaseType,
           sessionCountTotal: sessions,
           agreedPriceCents: cents,
-          notes: draft.notes || undefined,
+          ...(chargeCents !== cents ? { paymentAmountCents: chargeCents } : {}),
+          notes: notesMerged || undefined,
           registerIncomePayment: registerPayment,
           paymentMethod: registerPayment ? paymentMethod : undefined,
-          paymentOccurredAt: registerPayment
-            ? new Date(`${paymentDate}T12:00:00`)
-            : undefined,
+          paymentOccurredAt: paymentAt,
+          paymentDescription: paymentNote ?? undefined,
           idempotencyKey: draft.key,
           // Omitir = herdar do serviço no server; id explícito sobrescreve.
           ...(saleSpaceId.trim() ? { serviceSpaceId: saleSpaceId.trim() } : {}),
-          ...(draft.performedSessionDates.length > 0
-            ? {
-                preConsumedSessions: draft.performedSessionDates.map((ymd) => ({
-                  consumedAt: new Date(`${ymd}T12:00:00`),
-                })),
-              }
-            : {}),
+          ...(preConsumed && preConsumed.length > 0 ? { preConsumedSessions: preConsumed } : {}),
         });
         if (!result.success) {
           const serviceName =
@@ -411,14 +544,18 @@ export function PatientServicesPanel({
 
   async function consumeSession(sessionId: string) {
     const selectedDate = sessionDates[sessionId] ?? todayInput();
+    const consumedAt =
+      yyyyMmDdToSaoPauloNoon(selectedDate) ?? new Date(`${selectedDate}T12:00:00-03:00`);
     setBusy(true);
     try {
       const result = await consumeServiceSessionManual({
         sessionId,
-        consumedAt: new Date(`${selectedDate}T12:00:00`),
+        consumedAt,
       });
       if (!result.success) {
         toast.error(result.error);
+        // Recarrega mesmo em falha (timeout) para limpar estado stale na UI.
+        await load();
         return;
       }
       toast.success("Sessão marcada como realizada na data informada.");
@@ -436,6 +573,9 @@ export function PatientServicesPanel({
   function openCollectPayment(row: PurchasesResult[number]) {
     setCollectingPurchaseId(row.purchase.id);
     setCollectMethod("PIX");
+    setCollectInstallmentCount("");
+    setCollectInterestMode("none");
+    setCollectInterestPercentRaw("");
     setCollectDate(todayInput());
     setCollectPriceRaw(
       row.purchase.agreedPriceCents > 0
@@ -455,16 +595,57 @@ export function PatientServicesPanel({
       toast.error("Informe um valor válido para o recebimento.");
       return;
     }
+
+    let chargeCents = cents;
+    let paymentNote: string | null = null;
+    if (collectMethod === "CARD") {
+      const resolved = resolveCardInstallmentFromForm({
+        baseAmountCents: cents,
+        installmentCountRaw: collectInstallmentCount,
+        interestMode: collectInterestMode,
+        interestPercentRaw: collectInterestPercentRaw,
+      });
+      if (!resolved.ok) {
+        toast.error(resolved.error);
+        return;
+      }
+      if (resolved.plan) {
+        chargeCents = resolved.plan.totalCents;
+        paymentNote = resolved.notes;
+      } else {
+        paymentNote = formatPaymentNotes({
+          method: "CARD",
+          cardKind: "CREDIT",
+          installmentCount: null,
+        });
+      }
+    }
+
+    if (chargeCents !== cents) {
+      const ok = window.confirm(
+        `Total no caixa: R$ ${(chargeCents / 100).toFixed(2).replace(".", ",")} (valor da compra R$ ${(cents / 100).toFixed(2).replace(".", ",")} + juros). Confirmar?`,
+      );
+      if (!ok) return;
+    }
+
     setBusy(true);
     try {
+      const description = [
+        `Recebimento — ${row.purchase.serviceName}`,
+        paymentNote,
+      ]
+        .filter(Boolean)
+        .join(" · ");
       const result = await createFinancialTransaction({
         kind: "INCOME",
-        amountCents: cents,
-        occurredAt: new Date(`${collectDate}T12:00:00`),
+        amountCents: chargeCents,
+        occurredAt:
+          yyyyMmDdToSaoPauloNoon(collectDate) ??
+          new Date(`${collectDate}T12:00:00-03:00`),
         method: collectMethod,
         patientId,
         purchaseId: row.purchase.id,
-        description: `Recebimento — ${row.purchase.serviceName}`,
+        description,
         source: "MANUAL",
       });
       if (!result.success) {
@@ -494,7 +675,8 @@ export function PatientServicesPanel({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {purchases.filter((r) => !r.hasIncomePayment).length > 0 && (
+        {purchases.filter((r) => !r.hasIncomePayment).length > 0 &&
+          canManagePatientServices && (
           <div
             className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground"
             role="status"
@@ -519,7 +701,7 @@ export function PatientServicesPanel({
             </p>
           </div>
         )}
-        {planReminder ? (
+        {canManagePatientServices && planReminder ? (
           <div
             className="relative rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 pr-10 text-sm text-foreground"
             role="status"
@@ -557,7 +739,18 @@ export function PatientServicesPanel({
           </div>
         ) : null}
 
-        {financePlan && (
+        {!canManagePatientServices ? (
+          <div
+            className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+            role="status"
+          >
+            Seu perfil de membro não tem permissão para cadastrar planos ou baixar sessões
+            nesta ficha. Peça ao administrador da clínica para liberar em{" "}
+            <span className="font-medium text-foreground">Meu Perfil → Equipe</span>.
+          </div>
+        ) : null}
+
+        {canManagePatientServices && financePlan && (
           <FinanceFormIntakeToolbar
             target="purchase"
             allowText
@@ -569,7 +762,7 @@ export function PatientServicesPanel({
           />
         )}
 
-        {sessionUpdateDraft ? (
+        {canManagePatientServices && sessionUpdateDraft ? (
           <div className="rounded-lg border border-clinical/40 bg-clinical/5 p-4 text-sm">
             <p className="font-medium text-foreground">Atualizar sessões de plano existente</p>
             <p className="mt-1 text-muted-foreground">
@@ -600,15 +793,61 @@ export function PatientServicesPanel({
                   ))}
               </select>
             </div>
-            <ul className="mt-3 list-disc space-y-1 pl-5 text-muted-foreground">
+            <ul className="mt-3 space-y-2 text-muted-foreground">
               {sessionUpdateDraft.dates.map((ymd) => {
                 const [y, m, d] = ymd.split("-");
                 const label = y && m && d ? `${d}/${m}/${y}` : ymd;
-                return <li key={ymd}>{label}</li>;
+                return (
+                  <li key={ymd} className="flex flex-wrap items-center gap-2">
+                    <span>{label}</span>
+                    <button
+                      type="button"
+                      className="text-xs text-destructive underline"
+                      disabled={busy}
+                      onClick={() =>
+                        setSessionUpdateDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                dates: current.dates.filter((x) => x !== ymd),
+                              }
+                            : current,
+                        )
+                      }
+                    >
+                      Remover
+                    </button>
+                  </li>
+                );
               })}
             </ul>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <Label htmlFor="session-update-add-date">Adicionar / corrigir data</Label>
+                <Input
+                  id="session-update-add-date"
+                  type="date"
+                  max={todayInput()}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const ymd = event.target.value;
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return;
+                    setSessionUpdateDraft((current) => {
+                      if (!current) return current;
+                      if (current.dates.includes(ymd)) return current;
+                      return { ...current, dates: [...current.dates, ymd].sort() };
+                    });
+                    event.target.value = "";
+                  }}
+                />
+              </div>
+            </div>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button type="button" disabled={busy} onClick={() => void confirmSessionUpdate()}>
+              <Button
+                type="button"
+                disabled={busy || sessionUpdateDraft.dates.length === 0}
+                onClick={() => void confirmSessionUpdate()}
+              >
                 Confirmar sessões realizadas
               </Button>
               <Button
@@ -623,6 +862,7 @@ export function PatientServicesPanel({
           </div>
         ) : null}
 
+        {canManagePatientServices ? (
         <form onSubmit={submitPurchase} className="space-y-5">
           <ServiceSpaceSelect
             id="patient-sale-space"
@@ -807,28 +1047,95 @@ export function PatientServicesPanel({
                           rows={2}
                         />
                       </div>
-                      {draft.performedSessionDates.length > 0 ? (
-                        <div className="md:col-span-2 rounded-md border border-clinical/30 bg-clinical/5 p-3 text-sm">
+                      {draft.purchaseType === "PACKAGE" ? (
+                        <div className="md:col-span-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
                           <p className="font-medium text-foreground">
-                            Sessões já realizadas (do áudio) — serão marcadas ao confirmar
+                            Sessões já realizadas (opcional)
                           </p>
-                          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-                            {draft.performedSessionDates.map((ymd) => {
-                              const [y, m, d] = ymd.split("-");
-                              const label =
-                                y && m && d ? `${d}/${m}/${y}` : ymd;
-                              return <li key={ymd}>{label}</li>;
-                            })}
-                          </ul>
-                          <button
-                            type="button"
-                            className="mt-2 text-xs text-clinical underline"
-                            onClick={() =>
-                              updateDraft(draft.key, { performedSessionDates: [] })
-                            }
-                          >
-                            Limpar datas realizadas (deixar todas pendentes)
-                          </button>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Do áudio ou manualmente: ao confirmar o plano, estas datas nascem
+                            marcadas como realizadas.
+                          </p>
+                          {draft.performedSessionDates.length > 0 ? (
+                            <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+                              {draft.performedSessionDates.map((ymd) => {
+                                const [y, m, d] = ymd.split("-");
+                                const label =
+                                  y && m && d ? `${d}/${m}/${y}` : ymd;
+                                return (
+                                  <li
+                                    key={ymd}
+                                    className="flex flex-wrap items-center gap-2"
+                                  >
+                                    <span>{label}</span>
+                                    <button
+                                      type="button"
+                                      className="text-xs text-destructive underline"
+                                      onClick={() =>
+                                        updateDraft(draft.key, {
+                                          performedSessionDates:
+                                            draft.performedSessionDates.filter(
+                                              (x) => x !== ymd,
+                                            ),
+                                        })
+                                      }
+                                    >
+                                      Remover
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          ) : (
+                            <p className="mt-2 text-xs text-muted-foreground">
+                              Nenhuma data ainda — todas as sessões ficarão pendentes.
+                            </p>
+                          )}
+                          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+                            <div className="flex-1">
+                              <Label htmlFor={`add-performed-${draft.key}`}>
+                                Data da sessão
+                              </Label>
+                              <Input
+                                id={`add-performed-${draft.key}`}
+                                type="date"
+                                max={todayInput()}
+                                value={draftPerformedDateToAdd}
+                                onChange={(event) =>
+                                  setDraftPerformedDateToAdd(event.target.value)
+                                }
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={!draftPerformedDateToAdd}
+                              onClick={() => {
+                                const ymd = draftPerformedDateToAdd;
+                                if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return;
+                                if (draft.performedSessionDates.includes(ymd)) {
+                                  toast.info("Essa data já está na lista.");
+                                  return;
+                                }
+                                const next = [...draft.performedSessionDates, ymd].sort();
+                                updateDraft(draft.key, { performedSessionDates: next });
+                              }}
+                            >
+                              Adicionar data realizada
+                            </Button>
+                          </div>
+                          {draft.performedSessionDates.length > 0 ? (
+                            <button
+                              type="button"
+                              className="mt-2 text-xs text-clinical underline"
+                              onClick={() =>
+                                updateDraft(draft.key, { performedSessionDates: [] })
+                              }
+                            >
+                              Limpar datas realizadas (deixar todas pendentes)
+                            </button>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>
@@ -856,9 +1163,15 @@ export function PatientServicesPanel({
                       id="patient-service-method"
                       className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:bg-card"
                       value={paymentMethod}
-                      onChange={(event) =>
-                        setPaymentMethod(event.target.value as FinancialTransactionMethod)
-                      }
+                      onChange={(event) => {
+                        const next = event.target.value as FinancialTransactionMethod;
+                        setPaymentMethod(next);
+                        if (next !== "CARD") {
+                          setInstallmentCount("");
+                          setInterestMode("none");
+                          setInterestPercentRaw("");
+                        }
+                      }}
                     >
                       {Object.entries(METHOD_LABELS).map(([value, label]) => (
                         <option key={value} value={value}>
@@ -867,6 +1180,21 @@ export function PatientServicesPanel({
                       ))}
                     </select>
                   </div>
+                  {paymentMethod === "CARD" ? (
+                    <CardInstallmentOptions
+                      idPrefix="patient-service"
+                      installmentCount={installmentCount}
+                      onInstallmentCountChange={setInstallmentCount}
+                      interestMode={interestMode}
+                      onInterestModeChange={setInterestMode}
+                      interestPercentRaw={interestPercentRaw}
+                      onInterestPercentRawChange={setInterestPercentRaw}
+                      baseAmountCents={drafts.reduce((acc, draft) => {
+                        const c = rawMoneyToCents(draft.priceRaw);
+                        return c != null && c > 0 ? acc + c : acc;
+                      }, 0) || null}
+                    />
+                  ) : null}
                   <div>
                     <Label htmlFor="patient-service-payment-date">Data do recebimento</Label>
                     <Input
@@ -890,9 +1218,19 @@ export function PatientServicesPanel({
             </div>
           )}
         </form>
+        ) : null}
 
         <div className="border-t pt-5">
           <h3 className="font-semibold">Histórico e sessões</h3>
+          {highlightSessionId &&
+            purchases.some((row) =>
+              row.sessions.some((s) => s.id === highlightSessionId && s.status === "CONSUMED"),
+            ) && (
+              <p className="mt-2 rounded-md border border-clinical/30 bg-clinical/5 px-3 py-2 text-sm text-foreground">
+                A última evolução baixou automaticamente a sessão destacada abaixo, na data do
+                atendimento.
+              </p>
+            )}
           {loading ? (
             <p className="mt-2 text-sm text-muted-foreground">Carregando serviços…</p>
           ) : !purchases?.length ? (
@@ -914,7 +1252,9 @@ export function PatientServicesPanel({
                     <Badge variant="outline">
                       {row.hasIncomePayment ? "Pago no caixa" : "Pagamento pendente"}
                     </Badge>
-                    {!row.hasIncomePayment && collectingPurchaseId !== row.purchase.id && (
+                    {!row.hasIncomePayment &&
+                      canManagePatientServices &&
+                      collectingPurchaseId !== row.purchase.id && (
                       <Button
                         type="button"
                         size="sm"
@@ -932,7 +1272,9 @@ export function PatientServicesPanel({
                     {row.pendingCount} pendente(s) ·{" "}
                     {new Date(row.purchase.purchasedAt).toLocaleDateString("pt-BR")}
                   </p>
-                  {!row.hasIncomePayment && collectingPurchaseId === row.purchase.id && (
+                  {!row.hasIncomePayment &&
+                    canManagePatientServices &&
+                    collectingPurchaseId === row.purchase.id && (
                     <div className="mt-3 space-y-3 rounded-md border border-dashed border-border bg-muted/40 p-3">
                       <p className="text-xs text-muted-foreground">
                         Registra uma entrada no Consultório Financeiro ligada a esta
@@ -958,11 +1300,15 @@ export function PatientServicesPanel({
                             id={`collect-method-${row.purchase.id}`}
                             className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:bg-card"
                             value={collectMethod}
-                            onChange={(event) =>
-                              setCollectMethod(
-                                event.target.value as FinancialTransactionMethod,
-                              )
-                            }
+                            onChange={(event) => {
+                              const next = event.target.value as FinancialTransactionMethod;
+                              setCollectMethod(next);
+                              if (next !== "CARD") {
+                                setCollectInstallmentCount("");
+                                setCollectInterestMode("none");
+                                setCollectInterestPercentRaw("");
+                              }
+                            }}
                           >
                             {Object.entries(METHOD_LABELS).map(([value, label]) => (
                               <option key={value} value={value}>
@@ -982,6 +1328,18 @@ export function PatientServicesPanel({
                           />
                         </div>
                       </div>
+                      {collectMethod === "CARD" ? (
+                        <CardInstallmentOptions
+                          idPrefix={`collect-${row.purchase.id}`}
+                          installmentCount={collectInstallmentCount}
+                          onInstallmentCountChange={setCollectInstallmentCount}
+                          interestMode={collectInterestMode}
+                          onInterestModeChange={setCollectInterestMode}
+                          interestPercentRaw={collectInterestPercentRaw}
+                          onInterestPercentRawChange={setCollectInterestPercentRaw}
+                          baseAmountCents={rawMoneyToCents(collectPriceRaw)}
+                        />
+                      ) : null}
                       <div className="flex flex-wrap gap-2">
                         <Button
                           type="button"
@@ -1007,7 +1365,11 @@ export function PatientServicesPanel({
                     {row.sessions.map((session) => (
                       <div
                         key={session.id}
-                        className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+                        className={
+                          session.id === highlightSessionId
+                            ? "flex flex-col gap-2 rounded-md border border-clinical/40 bg-clinical/10 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+                            : "flex flex-col gap-2 rounded-md bg-muted px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+                        }
                       >
                         <span className="font-medium">
                           Sessão {session.sequence}:{" "}
@@ -1018,8 +1380,17 @@ export function PatientServicesPanel({
                                   : "data não informada"
                               }`
                             : "pendente"}
+                          {session.consumptionSource === "EVOLUTION_RECORDED" ? (
+                            <span className="ml-1.5 font-normal text-muted-foreground">
+                              · via evolução
+                            </span>
+                          ) : session.consumptionSource === "APPOINTMENT_COMPLETED" ? (
+                            <span className="ml-1.5 font-normal text-muted-foreground">
+                              · via agenda
+                            </span>
+                          ) : null}
                         </span>
-                        {session.status === "PENDING" && (
+                        {session.status === "PENDING" && canManagePatientServices && (
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                             <Label
                               htmlFor={`session-date-${session.id}`}
@@ -1059,6 +1430,50 @@ export function PatientServicesPanel({
               ))}
             </ul>
           )}
+
+          {!loading && cashEntries.length > 0 ? (
+            <div className="mt-6 space-y-2">
+              <h4 className="text-sm font-semibold text-foreground">
+                Entradas no Consultório Financeiro
+              </h4>
+              <p className="text-xs text-muted-foreground">
+                Lançamentos deste paciente no caixa (incluindo entradas feitas em
+                Registrar / Analisar). Compras pagas também aparecem acima como «Pago no
+                caixa».
+              </p>
+              <ul className="space-y-2">
+                {cashEntries.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium">
+                        {formatBrlFromCents(entry.amountCents)} ·{" "}
+                        {METHOD_LABELS[entry.method]}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(entry.occurredAt).toLocaleDateString("pt-BR")}
+                        {entry.purchaseServiceName
+                          ? ` · ${entry.purchaseServiceName}`
+                          : " · Entrada avulsa"}
+                        {entry.description ? ` · ${entry.description}` : ""}
+                      </p>
+                    </div>
+                    <Link
+                      href={buildFinanceDeepLink({
+                        tab: "analisar",
+                        patientId,
+                      })}
+                      className="text-xs text-clinical underline shrink-0"
+                    >
+                      Ver no Analisar
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       </CardContent>
     </Card>

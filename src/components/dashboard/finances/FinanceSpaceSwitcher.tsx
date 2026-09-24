@@ -17,13 +17,22 @@ type Props = {
   /** Chamado quando o utilizador muda a visão (all | spaceId). */
   onChange: (view: SpaceViewValue) => void;
   className?: string;
+  /** Chave localStorage (default: financeiro). Agenda usa outra para não misturar. */
+  storageKey?: string;
+  /** Rótulo à esquerda dos chips. */
+  label?: string;
 };
 
 /**
- * Seletor Todos / Espaço no Consultório Financeiro.
+ * Seletor Todos / Espaço (Consultório Financeiro ou Agenda).
  * Só renderiza se o plano tiver Espaços activos.
  */
-export function FinanceSpaceSwitcher({ onChange, className }: Props) {
+export function FinanceSpaceSwitcher({
+  onChange,
+  className,
+  storageKey = STORAGE_KEY,
+  label = "Espaço",
+}: Props) {
   const [enabled, setEnabled] = useState(false);
   const [spaces, setSpaces] = useState<ServiceSpaceRow[]>([]);
   const [view, setView] = useState<SpaceViewValue>("all");
@@ -33,13 +42,13 @@ export function FinanceSpaceSwitcher({ onChange, className }: Props) {
     (next: SpaceViewValue) => {
       setView(next);
       try {
-        localStorage.setItem(STORAGE_KEY, next);
+        localStorage.setItem(storageKey, next);
       } catch {
         /* ignore */
       }
       onChange(next);
     },
-    [onChange],
+    [onChange, storageKey],
   );
 
   useEffect(() => {
@@ -61,7 +70,7 @@ export function FinanceSpaceSwitcher({ onChange, className }: Props) {
       }
       let initial: SpaceViewValue = "all";
       try {
-        const stored = localStorage.getItem(STORAGE_KEY);
+        const stored = localStorage.getItem(storageKey);
         if (stored === "all" || res.data.spaces.some((s) => s.id === stored)) {
           initial = stored as SpaceViewValue;
         }
@@ -74,14 +83,14 @@ export function FinanceSpaceSwitcher({ onChange, className }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [onChange]);
+  }, [onChange, storageKey]);
 
   if (loading || !enabled) return null;
 
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Espaço
+        {label}
       </span>
       <Button
         type="button"

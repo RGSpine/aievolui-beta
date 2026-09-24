@@ -1,8 +1,7 @@
-/** Converte fim exclusivo UTC do relatório em data inclusiva para filtros fiscais. */
-export function inclusiveEndFromExclusiveUtc(endIso: string): Date {
-  const endExclusive = new Date(endIso);
-  return new Date(endExclusive.getTime() - 1);
-}
+export {
+  exclusiveEndFromInclusiveUtc,
+  inclusiveEndFromExclusiveUtc,
+} from "@/lib/finance/period-bounds";
 
 export function toDateInputLocal(v: Date): string {
   const y = v.getFullYear();

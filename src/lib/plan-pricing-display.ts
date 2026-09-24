@@ -77,14 +77,14 @@ export function proPlanFeatures(limits: PlanLimits): string[] {
 export function starterClinicaPlanFeatures(limits: PlanLimits): string[] {
   return [
     ...proPlanFeatures(limits),
-    "Até 3 acessos simultâneos (equipe da clínica)",
+    "Até 5 acessos simultâneos (equipe da clínica)",
   ];
 }
 
 export function proClinicaPlanFeatures(limits: PlanLimits): string[] {
   return [
     ...proPlanFeatures(limits),
-    "Até 6 acessos simultâneos (equipe da clínica)",
+    "Até 10 acessos simultâneos (equipe da clínica)",
   ];
 }
 

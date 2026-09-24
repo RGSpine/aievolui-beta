@@ -69,11 +69,22 @@ export async function POST(request: NextRequest) {
     }
   };
 
+  const cookiesForSupabase = () => {
+    const byName = new Map<string, { name: string; value: string }>();
+    for (const c of request.cookies.getAll()) {
+      byName.set(c.name, { name: c.name, value: c.value });
+    }
+    for (const c of pendingCookies) {
+      byName.set(c.name, { name: c.name, value: c.value });
+    }
+    return Array.from(byName.values());
+  };
+
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
     cookieOptions: mergeAuthCookieOptions(),
     cookies: {
       getAll() {
-        return request.cookies.getAll();
+        return cookiesForSupabase();
       },
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value, options }) => {
@@ -201,26 +212,6 @@ export async function POST(request: NextRequest) {
     httpOnly: true,
     maxAge: 0,
   });
-
-  // Refresh getUser grava tokens atualizados se o Supabase emitir novos cookies.
-  const supabaseFinal = createServerClient(supabaseUrl, supabaseAnonKey, {
-    cookieOptions: mergeAuthCookieOptions(),
-    cookies: {
-      getAll() {
-        return [
-          ...request.cookies.getAll(),
-          ...pendingCookies.map((c) => ({ name: c.name, value: c.value })),
-        ];
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value, options }) => {
-          pendingCookies.push({ name, value, options });
-          response.cookies.set(name, value, mergeAuthCookieOptions(options));
-        });
-      },
-    },
-  });
-  await supabaseFinal.auth.getUser();
 
   return response;
 }

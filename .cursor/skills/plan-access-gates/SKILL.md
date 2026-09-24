@@ -13,31 +13,43 @@ description: >-
 
 ## Tiers comerciais
 
-| Plano | Código Prisma | Tier efetivo (`effectivePlanForFeatures`) | Sessões simultâneas |
-|-------|---------------|-------------------------------------------|---------------------|
+| Plano | Código Prisma | Tier efetivo (`effectivePlanForFeatures`) | Sessões simultâneas / Intra Users |
+|-------|---------------|-------------------------------------------|-----------------------------------|
 | Básico | `BASICO` | `BASICO` | 1 |
 | Profissional | `PROFISSIONAL` | `PROFISSIONAL` | 1 |
 | Premium | `PREMIUM` | `PREMIUM` | 1 |
-| Consultório | `CONSULTORIO` | `PREMIUM` (features) | **3** |
-| Clínica | `CLINICA` | `PREMIUM` (features) | **6** |
+| Consultório | `CONSULTORIO` | `PREMIUM` (features) | **5** |
+| Clínica | `CLINICA` | `PREMIUM` (features) | **10** |
 | Pré-pagamento | `PENDING` / `NONE` | limites zero + flags negadas | ∞ (não expulsar checkout) |
 
-**Regra:** Premium, Consultório e Clínica têm **todas** as features Premium. Consultório/Clínica diferem só no teto de dispositivos (`getMaxConcurrentSessionsForPlan` em `access-session.ts`).
+**Regra:** Premium, Consultório e Clínica têm **todas** as features Premium. Consultório/Clínica diferem no teto de dispositivos (`getMaxConcurrentSessionsForPlan` em `access-session.ts`) e no teto de Intra Users (`maxIntraUsersForPlan` em `intra-user/constants.ts`) — ambos **5 / 10**. Gestão da equipe continua só com perfil **ADMIN** (PIN).
 
 ### Sessões simultâneas — modelo Netflix (`access-session.ts`)
 
 Telas = dispositivos com **heartbeat recente** (~10 min), não registros antigos no banco.
 
-| Plano | Telas | 4ª / 7ª tentativa |
-|-------|-------|-------------------|
+| Plano | Telas | Tentativa acima do teto |
+|-------|-------|-------------------------|
 | Individuais | 1 | Bloqueia (login individual pode assumir a única tela) |
-| Consultório | 3 | **Bloqueia** — aviso “conta já em uso no máximo de aparelhos” |
-| Clínica | 6 | **Bloqueia** |
+| Consultório | 5 | **Bloqueia** — aviso “conta já em uso no máximo de aparelhos” |
+| Clínica | 10 | **Bloqueia** |
 
 - Contagem em tempo real (`ACCESS_SESSION_CONCURRENT_MS`).
 - Aparelho ocioso que tenta voltar **não** derruba quem está ativo.
 - Gerenciar/encerrar: Meu Perfil → Dispositivos ativos.
 - Ficheiro: `src/lib/access-session.ts`, API `/api/access-session`, UI `AccessSessionsPanel`.
+- Intra Users: `maxIntraUsersForPlan` + paleta `INTRA_USER_COLOR_PALETTE` (≥10 cores para Clínica); gestão só **ADMIN**.
+
+### Impacto operacional / storage do aumento 3→5 e 6→10
+
+| Recurso | Efeito | Risco storage |
+|---------|--------|---------------|
+| `UserAccessSession` | +2 / +4 slots ativos no pico por tenant | **Negligível** — linhas pequenas; TTL 30d + janela concorrente 10 min; índice `(userId, lastSeenAt)` |
+| `IntraUser` | +2 / +4 perfis máximos por tenant | **Negligível** — nome/cor/PIN hash |
+| Dados clínicos | Mais profissionais → mais pacientes/evoluções/agenda | **Crescimento de produto** (esperado), não overhead estrutural do limite |
+| Cores na agenda | `IntraUser.color` + `Patient.agendaColor` (VARCHAR 7) | Sem tabelas novas; paleta expandida só no app |
+
+**Não** exige migração Prisma de schema (limites são constantes de app). Comentários no `schema.prisma` documentam os tetos.
 
 ### Intra Users — onboarding da equipe
 

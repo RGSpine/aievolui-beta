@@ -26,6 +26,6 @@ export const LANDING_FAQ = [
   },
   {
     q: "É adequado para clínicas com equipe?",
-    a: "Sim. Os planos Consultório (até 3 acessos simultâneos) e Clínica (até 6 acessos) foram desenhados para equipes multiprofissionais que compartilham agenda, pacientes e fluxos administrativos.",
+    a: "Sim. Os planos Consultório (até 5 acessos simultâneos) e Clínica (até 10 acessos) foram desenhados para equipes multiprofissionais que compartilham agenda, pacientes e fluxos administrativos.",
   },
 ] as const;

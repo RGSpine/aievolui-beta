@@ -6,6 +6,7 @@ import {
   PAID_ACCESS_COOKIE,
 } from "@/lib/subscription-access";
 import { mergeAuthCookieOptions } from "@/lib/auth/cookie-options";
+import { isAuthSessionMutationPath } from "@/lib/auth/session-mutation-paths";
 
 // Rotas que requerem autenticação
 const PROTECTED_ROUTES = ["/dashboard", "/admin"];
@@ -88,6 +89,12 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(url);
     }
     console.warn("[Proxy] Supabase não configurado - variáveis de ambiente ausentes");
+    return supabaseResponse;
+  }
+
+  // login/refresh/exchange gerem a sessão no próprio handler.
+  // getUser() aqui com cookie stale apaga o Set-Cookie do login (401 no refresh).
+  if (isAuthSessionMutationPath(pathname)) {
     return supabaseResponse;
   }
 

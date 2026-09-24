@@ -41,6 +41,57 @@ export interface IntraUserDTO {
   isActive: boolean;
   /** ADMIN com PIN configurado (nunca o hash). */
   hasPin: boolean;
+  /**
+   * MEMBER: pode cadastrar planos/baixar sessões na ficha do paciente.
+   * ADMIN: sempre true na UI.
+   */
+  canManagePatientServices: boolean;
+}
+
+function toIntraUserDTO(
+  row: {
+    id: string;
+    name: string;
+    color: string;
+    role: "ADMIN" | "MEMBER";
+    isOwner: boolean;
+    pinHash?: string | null;
+    canManagePatientServices?: boolean;
+  },
+  activeId: string | null,
+): IntraUserDTO {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    role: row.role,
+    isOwner: row.isOwner,
+    isActive: row.id === activeId,
+    hasPin: row.role === "ADMIN" && Boolean(row.pinHash),
+    canManagePatientServices:
+      row.role === "ADMIN" ? true : Boolean(row.canManagePatientServices),
+  };
+}
+
+function toActiveIntraUserDTO(row: {
+  id: string;
+  name: string;
+  color: string;
+  role: "ADMIN" | "MEMBER";
+  isOwner: boolean;
+  pinHash?: string | null;
+  canManagePatientServices?: boolean;
+}): ActiveIntraUser {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    role: row.role,
+    isOwner: row.isOwner,
+    hasPin: row.role === "ADMIN" && Boolean(row.pinHash),
+    canManagePatientServices:
+      row.role === "ADMIN" ? true : Boolean(row.canManagePatientServices),
+  };
 }
 
 export interface TeamOverview {
@@ -73,6 +124,15 @@ export async function listIntraUsers(): Promise<IntraUserActionResult<TeamOvervi
   const rows = await prisma.intraUser.findMany({
     where: { userId: ctx.tenantId },
     orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      color: true,
+      role: true,
+      isOwner: true,
+      pinHash: true,
+      canManagePatientServices: true,
+    },
   });
 
   const activeId = ctx.activeIntraUser?.id ?? null;
@@ -87,15 +147,7 @@ export async function listIntraUsers(): Promise<IntraUserActionResult<TeamOvervi
       maxIntraUsers: ctx.maxIntraUsers,
       intraUserCount: rows.length,
       activeIntraUserId: activeId,
-      members: rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        color: r.color,
-        role: r.role,
-        isOwner: r.isOwner,
-        isActive: r.id === activeId,
-        hasPin: r.role === "ADMIN" && Boolean(r.pinHash),
-      })),
+      members: rows.map((r) => toIntraUserDTO(r, activeId)),
     },
   };
 }
@@ -106,6 +158,8 @@ const createSchema = z.object({
   role: z.enum(["ADMIN", "MEMBER"]).default("MEMBER"),
   /** Obrigatório ao criar perfil ADMIN (Opção B). */
   pin: z.string().optional(),
+  /** Só aplica a MEMBER; ADMIN ignora (sempre pode). Default true. */
+  canManagePatientServices: z.boolean().optional(),
 });
 
 export async function createIntraUser(
@@ -138,7 +192,7 @@ export async function createIntraUser(
     pinHash = await hashAdminPin(pin);
   }
 
-  // Limite por plano (inclui o dono). Consultório = 3, Clínica = 6.
+  // Limite por plano (inclui o dono). Consultório = 5, Clínica = 10.
   // Count + create na mesma transação para evitar corrida acima do teto.
   const max = maxIntraUsersForPlan(ctx.tier ?? "BASICO");
   const countBeforeCreate = await prisma.intraUser.count({
@@ -157,7 +211,13 @@ export async function createIntraUser(
     role: "ADMIN" | "MEMBER";
     isOwner: boolean;
     pinHash: string | null;
+    canManagePatientServices: boolean;
   } | null = null;
+
+  const canManagePatientServices =
+    parsed.data.role === "ADMIN"
+      ? true
+      : parsed.data.canManagePatientServices !== false;
 
   // SERIALIZABLE transforma inserções concorrentes no mesmo tenant em conflito.
   // O Prisma sinaliza esse conflito com P2034; o retry refaz count + create
@@ -180,6 +240,7 @@ export async function createIntraUser(
               isOwner: false,
               pinHash,
               pinUpdatedAt: pinHash ? new Date() : null,
+              canManagePatientServices,
             },
             select: {
               id: true,
@@ -188,6 +249,7 @@ export async function createIntraUser(
               role: true,
               isOwner: true,
               pinHash: true,
+              canManagePatientServices: true,
             },
           });
         },
@@ -232,15 +294,7 @@ export async function createIntraUser(
   revalidatePath("/dashboard/perfil");
   return {
     success: true,
-    data: {
-      id: created.id,
-      name: created.name,
-      color: created.color,
-      role: created.role,
-      isOwner: created.isOwner,
-      isActive: false,
-      hasPin: created.role === "ADMIN" && Boolean(created.pinHash),
-    },
+    data: toIntraUserDTO(created, null),
   };
 }
 
@@ -251,6 +305,8 @@ const updateSchema = z.object({
   role: z.enum(["ADMIN", "MEMBER"]).optional(),
   /** Obrigatório ao promover para ADMIN sem PIN prévio. */
   pin: z.string().optional(),
+  /** Só aplica a MEMBER (ADMIN sempre pode gerir serviços na ficha). */
+  canManagePatientServices: z.boolean().optional(),
 });
 
 export async function updateIntraUser(
@@ -289,12 +345,21 @@ export async function updateIntraUser(
     role?: "ADMIN" | "MEMBER";
     pinHash?: string | null;
     pinUpdatedAt?: Date | null;
+    canManagePatientServices?: boolean;
   } = {};
   if (parsed.data.name) data.name = sanitizeText(parsed.data.name).slice(0, 80) || target.name;
   if (parsed.data.color && isValidHexColor(parsed.data.color)) data.color = parsed.data.color.trim();
   if (parsed.data.role && !target.isOwner) data.role = parsed.data.role;
 
   const nextRole = data.role ?? target.role;
+  if (parsed.data.canManagePatientServices !== undefined) {
+    // ADMIN sempre true; MEMBER respeita o toggle do administrador.
+    data.canManagePatientServices =
+      nextRole === "ADMIN" ? true : parsed.data.canManagePatientServices;
+  } else if (data.role === "ADMIN") {
+    data.canManagePatientServices = true;
+  }
+
   if (nextRole === "ADMIN" && !target.pinHash) {
     const pin = parsed.data.pin?.trim() ?? "";
     if (!isValidAdminPinFormat(pin)) {
@@ -320,17 +385,10 @@ export async function updateIntraUser(
 
   revalidatePath("/dashboard/profile");
   revalidatePath("/dashboard/perfil");
+  revalidatePath("/dashboard/patients", "layout");
   return {
     success: true,
-    data: {
-      id: updated.id,
-      name: updated.name,
-      color: updated.color,
-      role: updated.role,
-      isOwner: updated.isOwner,
-      isActive: updated.id === ctx.activeIntraUser?.id,
-      hasPin: updated.role === "ADMIN" && Boolean(updated.pinHash),
-    },
+    data: toIntraUserDTO(updated, ctx.activeIntraUser?.id ?? null),
   };
 }
 
@@ -541,14 +599,7 @@ export async function switchActiveIntraUser(
   revalidatePath("/dashboard", "layout");
   return {
     success: true,
-    data: {
-      id: target.id,
-      name: target.name,
-      color: target.color,
-      role: target.role,
-      isOwner: target.isOwner,
-      hasPin: target.role === "ADMIN" && Boolean(target.pinHash),
-    },
+    data: toActiveIntraUserDTO(target),
   };
 }
 
@@ -588,6 +639,15 @@ export async function setAdminIntraUserPin(
 
   const target = await prisma.intraUser.findFirst({
     where: { id: intraUserId, userId: ctx.tenantId },
+    select: {
+      id: true,
+      name: true,
+      color: true,
+      role: true,
+      isOwner: true,
+      pinHash: true,
+      canManagePatientServices: true,
+    },
   });
   if (!target) return { success: false, error: "Perfil não encontrado." };
   if (target.role !== "ADMIN") {
@@ -641,14 +701,7 @@ export async function setAdminIntraUserPin(
 
   return {
     success: true,
-    data: {
-      id: target.id,
-      name: target.name,
-      color: target.color,
-      role: target.role,
-      isOwner: target.isOwner,
-      hasPin: true,
-    },
+    data: toActiveIntraUserDTO({ ...target, pinHash: "set" }),
   };
 }
 

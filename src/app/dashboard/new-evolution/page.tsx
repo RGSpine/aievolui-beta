@@ -14,6 +14,12 @@ import { getMyProfile } from "@/app/actions/profile";
 import { findSimilarPatients, getPatientNewEvolutionPrefill, resumeDeferredEvolutionSessionConsumption, type SimilarPatient } from "@/app/actions/patient";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import { createPatientPurchase } from "@/app/actions/clinic-finances";
+import {
+  formatEvolutionFinanceFollowUp,
+  formatEvolutionSessionConsumptionMessage,
+  type EvolutionSessionConsumptionSummary,
+} from "@/lib/finance/evolution-session-consumption";
+import { buildFinanceDeepLink } from "@/lib/finance/finance-deep-link";
 import { getAppointmentEvolutionBootstrap } from "@/app/actions/appointment";
 import type { AppointmentEvolutionBootstrap } from "@/server/services/appointment-evolution-link";
 import { AppointmentEvolutionContextBanner } from "@/components/dashboard/AppointmentEvolutionContextBanner";
@@ -299,6 +305,9 @@ function NewEvolutionPage() {
     useState<"SINGLE" | "PACKAGE">("SINGLE");
   const [suggestedSessionCount, setSuggestedSessionCount] = useState("10");
   const [suggestedPriceRaw, setSuggestedPriceRaw] = useState("");
+  const [lastSessionConsumption, setLastSessionConsumption] =
+    useState<EvolutionSessionConsumptionSummary | null>(null);
+  const [savedPatientIdForNav, setSavedPatientIdForNav] = useState<string | null>(null);
   const copyLastFromUrlRef = useRef(copyLastRequested);
   copyLastFromUrlRef.current = copyLastRequested;
 
@@ -2233,7 +2242,13 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         return;
       }
 
+      if (result.patientId) {
+        setSavedPatientIdForNav(result.patientId);
+      }
+
       let sessionConsumedViaPurchase = false;
+      let sessionConsumption: EvolutionSessionConsumptionSummary | null =
+        result.sessionConsumption ?? null;
       if (
         acceptFinancialSuggestion &&
         financialServiceSuggestion &&
@@ -2324,11 +2339,28 @@ ${examsText ? `Exames:\n${examsText}` : ""}
         result.evolutionId &&
         result.patientId
       ) {
-        await resumeDeferredEvolutionSessionConsumption({
+        const resumed = await resumeDeferredEvolutionSessionConsumption({
           patientId: result.patientId,
           evolutionId: result.evolutionId,
           attendanceDate: patientData.dataAtendimento,
         });
+        if (resumed.sessionConsumption) {
+          sessionConsumption = resumed.sessionConsumption;
+        }
+      }
+
+      if (sessionConsumption?.consumed) {
+        setLastSessionConsumption(sessionConsumption);
+        const sessionMsg = formatEvolutionSessionConsumptionMessage(sessionConsumption);
+        const financeMsg = formatEvolutionFinanceFollowUp(sessionConsumption);
+        if (sessionMsg && !sessionConsumedViaPurchase) {
+          toast.success(sessionMsg, {
+            description: financeMsg ?? undefined,
+            duration: 9000,
+          });
+        }
+      } else {
+        setLastSessionConsumption(sessionConsumption);
       }
 
       // Download só se a preferência do perfil estiver ativa
@@ -3611,7 +3643,57 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             <p className="text-center text-lg font-semibold text-foreground ">
               Evolução feita! Agora você deseja:
             </p>
+            {lastSessionConsumption?.consumed ? (
+              <p className="text-center text-sm text-muted-foreground">
+                {formatEvolutionSessionConsumptionMessage(lastSessionConsumption)}
+                {formatEvolutionFinanceFollowUp(lastSessionConsumption)
+                  ? ` ${formatEvolutionFinanceFollowUp(lastSessionConsumption)}`
+                  : ""}
+              </p>
+            ) : null}
             <div className="flex flex-col gap-3">
+              {savedPatientIdForNav && lastSessionConsumption?.consumed ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setShowEvolutionSuccessModal(false);
+                    const sessionQ = lastSessionConsumption.sessionId
+                      ? `&session=${encodeURIComponent(lastSessionConsumption.sessionId)}`
+                      : "";
+                    router.push(
+                      `/dashboard/patients/${savedPatientIdForNav}?tab=services${sessionQ}`,
+                    );
+                  }}
+                  className="w-full bg-clinical hover:bg-clinical/90 gap-2"
+                  size="lg"
+                >
+                  Ver Serviços / Fiscal
+                </Button>
+              ) : null}
+              {savedPatientIdForNav &&
+              lastSessionConsumption?.consumed &&
+              lastSessionConsumption.hasIncomePayment === false &&
+              lastSessionConsumption.purchaseId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setShowEvolutionSuccessModal(false);
+                    router.push(
+                      buildFinanceDeepLink({
+                        tab: "analisar",
+                        action: "collect",
+                        patientId: savedPatientIdForNav,
+                        purchaseId: lastSessionConsumption.purchaseId,
+                      }),
+                    );
+                  }}
+                  className="w-full gap-2"
+                  size="lg"
+                >
+                  Registrar entrada no caixa
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 onClick={() => {

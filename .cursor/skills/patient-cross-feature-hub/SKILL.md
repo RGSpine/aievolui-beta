@@ -91,7 +91,23 @@ registerAgendaAppointmentFinanceForUser
   → linkFirstPendingSessionFromPurchaseToAppointment (pacote)
 ```
 
-### 4. Evolução → Chat
+### 4. Evolução → plano ativo (Serviços/Fiscal + caixa)
+```
+saveEvolution({ attendanceDate = hoje ou data extraída (dataAtendimento) })
+  → onEvolutionRecorded(evolutionDate)
+       → tenta FIFO no plano PACKAGE com sessão pendente (senão qualquer compra)
+       → SessionConsumptionEvent(source=EVOLUTION_RECORDED, evolutionId)
+       → devolve sessão N de M + se o plano já tem INCOME
+  → UI: toast + modal «Ver Serviços/Fiscal» / «Registrar entrada» se pendente
+```
+Não cria receita automaticamente só por evoluir (pacote já pago não pode duplicar caixa).
+Se o plano não tem INCOME, a pendência já aparece em Serviços/Fiscal e em Analisar.
+
+Idempotente por `evolutionId` (e por `appointmentId` no par Agenda+Evolução). Duas evoluções no mesmo dia debitam duas sessões.
+
+Consultório/Clínica: `Evolution.attendingIntraUserId` + painel ADMIN «Atendimentos da equipe» no financeiro.
+
+### 5. Evolução → Chat
 ```
 saveEvolution → updatePatientSummary
   → Patient.clinicalSummary, clinicalCaseHighlights, metrics, lastVisit
@@ -115,6 +131,7 @@ Integração paciente:
 - [ ] Concluir marcação chama runAppointmentCompletionFinanceEffects (ou justificativa explícita)?
 - [ ] Evolução com appointmentId dispara onEvolutionRecorded + updatePatientSummary?
 - [ ] Consumo de pacote usa reconcile-session (FIFO, 1 auto/dia/paciente)?
+- [ ] Evolução com plano ativo devolve sessionConsumption (N de M + status do caixa)?
 - [ ] Receita avulsa não duplica (appointmentId único)?
 - [ ] Chat: se alterou campos lidos por buildPatientContextForChat, atualizou prompt/limites?
 - [ ] Placeholder agendaOnly não aparece em listas clínicas/financeiras?

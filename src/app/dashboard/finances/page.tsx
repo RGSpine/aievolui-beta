@@ -7,6 +7,7 @@ import { PremiumFeatureUpsellScreen } from "@/components/premium/PremiumFeatureU
 import { PREMIUM_FEATURES } from "@/lib/premium-feature-upsell";
 import { listAppointmentPatients } from "@/app/actions/appointment";
 import {
+  consumePatientPurchaseSessionsByDates,
   consumeServiceSessionManual,
   createFinancialTransaction,
   createPatientPurchase,
@@ -19,7 +20,6 @@ import {
 } from "@/app/actions/clinic-finances";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
-import type { OfficeFinanceExtractTarget } from "@/lib/office-finance-extract-target";
 import type { FinancialTransactionKind, FinancialTransactionMethod } from "@prisma/client";
 import { FinanceAnalyzePanel } from "@/components/dashboard/finances/FinanceAnalyzePanel";
 import { FinanceCatalogPanel } from "@/components/dashboard/finances/FinanceCatalogPanel";
@@ -34,6 +34,14 @@ import {
 import { toDateInputLocal } from "@/components/dashboard/finances/finance-period-bounds";
 import { parseFinanceDeepLink } from "@/lib/finance/finance-deep-link";
 import type { FinancePeriodPreset } from "@/lib/finance/period";
+import {
+  formatPaymentNotes,
+  yyyyMmDdToSaoPauloNoon,
+} from "@/lib/finance/portuguese-payment";
+import {
+  type CardInterestMode,
+  resolveCardInstallmentFromForm,
+} from "@/lib/finance/card-installments";
 
 /** Abas liberadas para MEMBER (clínica): só visualizar catálogo e registrar entradas. */
 const MEMBER_FINANCE_TABS: readonly FinanceTabId[] = ["catalogo", "registrar"];
@@ -79,6 +87,8 @@ function initialPeriodBounds() {
 export default function FinancesPage() {
   const [planAllowed, setPlanAllowed] = useState<boolean | null>(null);
   const [financeRole, setFinanceRole] = useState<"ADMIN" | "MEMBER" | null>(null);
+  const [canManagePatientServices, setCanManagePatientServices] = useState(true);
+  const [isTeamPlan, setIsTeamPlan] = useState(false);
   const [financeAccessError, setFinanceAccessError] = useState<string | null>(null);
   /** Só libera painéis de ADMIN após o papel ser confirmado — evita flash de conteúdo privilegiado. */
   const isFinanceAdmin = financeRole === "ADMIN";
@@ -104,7 +114,6 @@ export default function FinancesPage() {
       ? parseFinanceDeepLink(window.location.search)
       : parseFinanceDeepLink(""),
   );
-  const [intakeIntent, setIntakeIntent] = useState<OfficeFinanceExtractTarget>("auto");
 
   const [loadingPatients, setLoadingPatients] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -117,6 +126,8 @@ export default function FinancesPage() {
       defaultPriceCents: number;
       active: boolean;
       serviceSpaceId: string | null;
+      serviceSpaceName: string | null;
+      serviceSpaceColor: string | null;
     }>
   >([]);
 
@@ -126,9 +137,14 @@ export default function FinancesPage() {
   const [purchasePackageSessions, setPurchasePackageSessions] = useState("10");
   const [purchasePriceRaw, setPurchasePriceRaw] = useState("");
   const [purchaseNotes, setPurchaseNotes] = useState("");
+  const [purchasePerformedDates, setPurchasePerformedDates] = useState<string[]>([]);
   const [purchaseCommandKey, setPurchaseCommandKey] = useState(newPurchaseCommandKey);
   const [registerPayment, setRegisterPayment] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<FinancialTransactionMethod>("PIX");
+  const [purchaseInstallmentCount, setPurchaseInstallmentCount] = useState("");
+  const [purchaseInterestMode, setPurchaseInterestMode] =
+    useState<CardInterestMode>("none");
+  const [purchaseInterestPercentRaw, setPurchaseInterestPercentRaw] = useState("");
 
   const [txKind, setTxKind] = useState<FinancialTransactionKind>("INCOME");
   const [txAmountRaw, setTxAmountRaw] = useState("");
@@ -136,6 +152,10 @@ export default function FinancesPage() {
   const [txMethod, setTxMethod] = useState<FinancialTransactionMethod>("PIX");
   const [txDescription, setTxDescription] = useState("");
   const [txPatientId, setTxPatientId] = useState("");
+  /** Espaço do lançamento avulso (Consultório/Clínica). */
+  const [txSpaceId, setTxSpaceId] = useState("");
+  /** Espaço da venda no Registrar (filtra catálogo + grava na compra). */
+  const [purchaseSpaceId, setPurchaseSpaceId] = useState("");
 
   const [svcName, setSvcName] = useState("");
   const [svcDesc, setSvcDesc] = useState("");
@@ -158,6 +178,14 @@ export default function FinancesPage() {
   } | null>(null);
 
   const [purchaseHistory, setPurchaseHistory] = useState<PatientPurchasesPayload | null>(null);
+  /** Rascunho de baixa de sessões por áudio — só grava após confirmação humana. */
+  const [sessionMarkDraft, setSessionMarkDraft] = useState<{
+    patientId: string;
+    purchaseId: string;
+    dates: string[];
+    summary: string | null;
+    needsPurchasePick: boolean;
+  } | null>(null);
   const [reportReloadKey, setReportReloadKey] = useState(0);
 
   const bumpReports = useCallback(() => {
@@ -258,6 +286,8 @@ export default function FinancesPage() {
       }
       setFinanceAccessError(null);
       setFinanceRole(r.data.role);
+      setCanManagePatientServices(r.data.canManagePatientServices);
+      setIsTeamPlan(r.data.isTeamPlan === true);
       const deep = parseFinanceDeepLink(window.location.search);
       setDeepLink(deep);
       const requestedTab = deep.tab;
@@ -269,7 +299,9 @@ export default function FinancesPage() {
         (r.data.role === "ADMIN" || MEMBER_FINANCE_TABS.includes(validRequestedTab));
       // Cobrança de pendência: sempre Analisar (formulário inline) — não Registrar.
       const collectOnAnalyze =
-        deep.action === "collect" && Boolean(deep.purchaseId) && r.data.role === "ADMIN";
+        deep.action === "collect" &&
+        Boolean(deep.purchaseId) &&
+        (r.data.role === "ADMIN" || r.data.canManagePatientServices);
       setActiveTab(
         collectOnAnalyze
           ? "analisar"
@@ -298,10 +330,14 @@ export default function FinancesPage() {
   useEffect(() => {
     if (financeRole !== "MEMBER") return;
     setTxKind("INCOME");
-    setIntakeIntent("standalone");
   }, [financeRole]);
 
   const activeServices = services.filter((s) => s.active);
+  const registerActiveServices = purchaseSpaceId
+    ? activeServices.filter(
+        (s) => s.serviceSpaceId === purchaseSpaceId || s.serviceSpaceId == null,
+      )
+    : activeServices;
 
   function applyFinanceExtractionEnvelope(env: OfficeFinanceExtractionEnvelope, patientIdFallback: string) {
     env.warnings.forEach((msg) => toast.warning(msg, { duration: 7000 }));
@@ -324,9 +360,24 @@ export default function FinancesPage() {
       setPaymentMethod(paymentGuess);
       setTxMethod(paymentGuess);
     }
+    if (env.suggestedInstallmentCount != null) {
+      setPurchaseInstallmentCount(String(env.suggestedInstallmentCount));
+      setPurchaseInterestMode("none");
+      setPurchaseInterestPercentRaw("");
+    }
+    if (env.suggestedPaymentNote) {
+      setTxDescription((prev) => {
+        const cur = prev.trim();
+        if (!cur) return env.suggestedPaymentNote!;
+        if (cur.includes(env.suggestedPaymentNote!)) return cur;
+        return `${cur} · ${env.suggestedPaymentNote}`;
+      });
+    }
 
     if (m.registerSalePaymentGuess !== null && m.registerSalePaymentGuess !== undefined) {
       setRegisterPayment(m.registerSalePaymentGuess);
+    } else if (paymentGuess) {
+      setRegisterPayment(true);
     }
 
     if (m.recordType === "catalog_service" && env.suggestedCatalog) {
@@ -371,6 +422,87 @@ export default function FinancesPage() {
         });
         return;
       }
+
+      // Áudio só para baixar sessões de plano já existente — rascunho + confirmação (nunca grava na hora).
+      const saleAction =
+        env.suggestedSaleAction ??
+        (m.saleActionGuess === "mark_sessions_done" ? "mark_sessions_done" : "new_sale");
+      if (
+        saleAction === "mark_sessions_done" &&
+        env.suggestedPerformedSessionYyyyMmDd.length > 0
+      ) {
+        const pid = env.resolvedPatientId ?? patientIdFallback;
+        if (!pid) {
+          toast.error("Informe o paciente para marcar as sessões realizadas.");
+          return;
+        }
+        setPurchasePatientId(pid);
+        void (async () => {
+          const list = await listPatientPurchases(pid);
+          if (!list.success || !list.data?.length) {
+            toast.error("Paciente sem planos com sessões pendentes para atualizar.");
+            return;
+          }
+          const withPending = list.data.filter((row) => row.pendingCount > 0);
+          if (withPending.length === 0) {
+            toast.error("Não há sessões pendentes neste paciente.");
+            return;
+          }
+
+          const sid = env.resolvedProfessionalServiceId;
+          const serviceName =
+            sid && activeServices.find((s) => s.id === sid)?.name?.toLowerCase();
+          const nameMatches = serviceName
+            ? withPending.filter(
+                (row) =>
+                  row.purchase.serviceName.toLowerCase().includes(serviceName) ||
+                  serviceName.includes(row.purchase.serviceName.toLowerCase()),
+              )
+            : [];
+
+          let purchaseId = "";
+          let needsPurchasePick = false;
+          if (nameMatches.length === 1) {
+            purchaseId = nameMatches[0]!.purchase.id;
+          } else if (withPending.length === 1) {
+            purchaseId = withPending[0]!.purchase.id;
+          } else {
+            // Vários planos e sem match único — usuário escolhe; nunca default para o primeiro.
+            needsPurchasePick = true;
+            purchaseId = "";
+          }
+
+          const dates = env.suggestedPerformedSessionYyyyMmDd;
+          const dateLabels = dates
+            .map((ymd) => {
+              const [y, m, d] = ymd.split("-");
+              return y && m && d ? `${d}/${m}/${y}` : ymd;
+            })
+            .join(", ");
+          const summary = needsPurchasePick
+            ? `Há ${withPending.length} planos com pendência. Escolha o pacote e confirme as datas: ${dateLabels}.`
+            : `Marcar ${dates.length} sessão(ões) em «${
+                withPending.find((r) => r.purchase.id === purchaseId)?.purchase.serviceName ?? "plano"
+              }»: ${dateLabels}.`;
+
+          setSessionMarkDraft({
+            patientId: pid,
+            purchaseId,
+            dates,
+            summary,
+            needsPurchasePick,
+          });
+          await loadPatientPurchasesPanel(pid);
+          toast.info(
+            needsPurchasePick
+              ? "Selecione o plano e confirme as sessões — nada foi salvo ainda."
+              : "Revise o plano e as datas e confirme — nada foi salvo ainda.",
+            { duration: 7000 },
+          );
+        })().catch(() => toast.error("Falha ao preparar atualização de sessões."));
+        return;
+      }
+
       const pid = env.resolvedPatientId ?? patientIdFallback;
       if (pid) setPurchasePatientId(pid);
       const sid = env.resolvedProfessionalServiceId;
@@ -390,44 +522,78 @@ export default function FinancesPage() {
         if (sess && sess >= 2) {
           setPurchasePackageSessions(String(sess));
         }
+      } else if (env.suggestedPerformedSessionYyyyMmDd.length > 0) {
+        setPurchaseType("PACKAGE");
       } else {
         setPurchaseType("SINGLE");
       }
 
-      if (m.narrativeSummaryPt) {
+      if (env.suggestedPerformedSessionYyyyMmDd.length > 0) {
+        setPurchasePerformedDates(env.suggestedPerformedSessionYyyyMmDd);
+      }
+
+      const noteParts = [
+        m.narrativeSummaryPt?.trim(),
+        env.suggestedPaymentNote,
+      ].filter(Boolean) as string[];
+      if (noteParts.length > 0) {
         setPurchaseNotes((prev) =>
-          `${m.narrativeSummaryPt}${prev.trim() ? `\n\n${prev}` : ""}`.slice(0, 4000),
+          `${noteParts.join(" · ")}${prev.trim() ? `\n\n${prev}` : ""}`.slice(0, 4000),
         );
       }
-      toast.success("Formulário de venda atualizado — confira valores e paciente.");
+      toast.success(
+        env.suggestedPerformedSessionYyyyMmDd.length > 0
+          ? `Venda atualizada com ${env.suggestedPerformedSessionYyyyMmDd.length} sessão(ões) já realizadas — confira antes de guardar.`
+          : "Formulário de venda atualizado — confira valores e paciente.",
+      );
     } else if (m.recordType === "standalone_transaction") {
-      const cents = env.suggestedStandaloneAmountCents ?? null;
-      if (cents !== null && cents > 0) {
-        setTxAmountRaw((cents / 100).toFixed(2).replace(".", ","));
-      }
-      if (isFinanceMember) {
-        if (m.transactionKindGuess === "EXPENSE") {
+      if (m.transactionKindGuess === "EXPENSE") {
+        if (isFinanceMember) {
           toast.info("Despesa identificada — peça a um administrador para registrá-la.", {
             duration: 7000,
           });
           return;
         }
-        setTxKind("INCOME");
-      } else if (m.transactionKindGuess === "EXPENSE") {
-        setTxKind("EXPENSE");
-      } else {
-        setTxKind("INCOME");
+        toast.info(
+          "Despesa pontual: use a aba Configurar → Gastos variáveis / imprevistos (ou o assistente).",
+          { duration: 8000 },
+        );
+        goToTab("configurar");
+        return;
       }
+
+      // Receita: sempre exige paciente — preenche formulário de venda (ADMIN) ou entrada (MEMBER).
+      const cents = env.suggestedStandaloneAmountCents ?? null;
       const px = env.resolvedPatientId;
-      setTxPatientId(px ?? "");
-      if (m.narrativeSummaryPt) {
-        setTxDescription((m.narrativeSummaryPt ?? "").slice(0, 2000));
+      if (!px && !isFinanceMember) {
+        toast.warning(
+          "Informe o paciente (áudio ou menu) para registrar a receita. Entradas sem paciente não são permitidas.",
+          { duration: 8000 },
+        );
       }
-      toast.success(
-        isFinanceMember
-          ? "Entrada sugerida — confira paciente e valor antes de guardar."
-          : "Lançamento avulso sugerido — confira antes de guardar.",
-      );
+      if (isFinanceMember) {
+        setTxKind("INCOME");
+        if (cents !== null && cents > 0) {
+          setTxAmountRaw((cents / 100).toFixed(2).replace(".", ","));
+        }
+        setTxPatientId(px ?? "");
+        if (m.narrativeSummaryPt) {
+          setTxDescription((m.narrativeSummaryPt ?? "").slice(0, 2000));
+        }
+        toast.success("Entrada sugerida — confira o paciente e o valor antes de guardar.");
+      } else {
+        if (px) setPurchasePatientId(px);
+        if (cents !== null && cents > 0) {
+          setPurchasePriceRaw((cents / 100).toFixed(2).replace(".", ","));
+        }
+        if (m.narrativeSummaryPt) {
+          setPurchaseNotes((m.narrativeSummaryPt ?? "").slice(0, 4000));
+        }
+        setRegisterPayment(true);
+        toast.success(
+          "Receita sugerida no formulário «Venda ao paciente» — selecione o serviço e confirme o paciente.",
+        );
+      }
     } else if (m.recordType === "unclear") {
       toast.info(
         "A IA não teve informação suficiente. Grave com mais contexto ou anexe foto/PDF do comprovante.",
@@ -598,7 +764,11 @@ export default function FinancesPage() {
   async function handlePurchaseSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!purchasePatientId || !purchaseServiceId) {
-      toast.error("Selecione paciente e serviço.");
+      toast.error(
+        !purchasePatientId
+          ? "Selecione o paciente para vincular a venda."
+          : "Selecione paciente e serviço.",
+      );
       return;
     }
     const cents = rawMoneyToCents(purchasePriceRaw);
@@ -607,6 +777,46 @@ export default function FinancesPage() {
       return;
     }
 
+    let chargeCents = cents;
+    let paymentNote: string | undefined;
+    if (registerPayment && paymentMethod === "CARD") {
+      const resolved = resolveCardInstallmentFromForm({
+        baseAmountCents: cents,
+        installmentCountRaw: purchaseInstallmentCount,
+        interestMode: purchaseInterestMode,
+        interestPercentRaw: purchaseInterestPercentRaw,
+      });
+      if (!resolved.ok) {
+        toast.error(resolved.error);
+        return;
+      }
+      if (resolved.plan) {
+        chargeCents = resolved.plan.totalCents;
+        paymentNote = resolved.notes ?? undefined;
+      } else {
+        paymentNote =
+          formatPaymentNotes({
+            method: "CARD",
+            cardKind: "CREDIT",
+            installmentCount: null,
+          }) ?? undefined;
+      }
+    }
+
+    if (chargeCents !== cents) {
+      const baseLabel = (cents / 100).toFixed(2).replace(".", ",");
+      const chargeLabel = (chargeCents / 100).toFixed(2).replace(".", ",");
+      const ok = window.confirm(
+        `Total a registrar no caixa: R$ ${chargeLabel} (catálogo R$ ${baseLabel} + juros). Confirmar?`,
+      );
+      if (!ok) return;
+    }
+
+    const notesMerged = [purchaseNotes || undefined, paymentNote]
+      .filter(Boolean)
+      .filter((v, i, a) => a.indexOf(v) === i)
+      .join(" · ");
+
     setBusy(true);
     try {
       const res = await createPatientPurchase({
@@ -614,18 +824,36 @@ export default function FinancesPage() {
         professionalServiceId: purchaseServiceId,
         type: purchaseType,
         agreedPriceCents: cents,
+        ...(chargeCents !== cents ? { paymentAmountCents: chargeCents } : {}),
         sessionCountTotal: purchaseType === "PACKAGE" ? Number(purchasePackageSessions) || 0 : 1,
-        notes: purchaseNotes || undefined,
+        notes: notesMerged || undefined,
         registerIncomePayment: registerPayment,
         paymentMethod: registerPayment ? paymentMethod : undefined,
-        paymentOccurredAt: registerPayment ? new Date(txDateStr + "T12:00:00") : undefined,
-        paymentDescription: undefined,
+        paymentOccurredAt: registerPayment
+          ? yyyyMmDdToSaoPauloNoon(txDateStr) ?? new Date(`${txDateStr}T12:00:00-03:00`)
+          : undefined,
+        paymentDescription: paymentNote,
         idempotencyKey: purchaseCommandKey,
+        ...(purchaseSpaceId.trim() ? { serviceSpaceId: purchaseSpaceId.trim() } : {}),
+        ...(purchaseType === "PACKAGE" && purchasePerformedDates.length > 0
+          ? {
+              preConsumedSessions: purchasePerformedDates
+                .map((ymd) => {
+                  const at = yyyyMmDdToSaoPauloNoon(ymd);
+                  return at ? { consumedAt: at } : null;
+                })
+                .filter((x): x is { consumedAt: Date } => Boolean(x)),
+            }
+          : {}),
       });
       if (!res.success) toast.error(res.error);
       else {
         toast.success("Registro criado.");
         setPurchaseCommandKey(newPurchaseCommandKey());
+        setPurchasePerformedDates([]);
+        setPurchaseInstallmentCount("");
+        setPurchaseInterestMode("none");
+        setPurchaseInterestPercentRaw("");
         await loadPatientPurchasesPanel(purchasePatientId);
         bumpReports();
         if (isFinanceAdmin) goToTab("analisar");
@@ -637,6 +865,10 @@ export default function FinancesPage() {
 
   async function handleTxSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!txPatientId.trim()) {
+      toast.error("Selecione o paciente para registrar a entrada.");
+      return;
+    }
     const cents = rawMoneyToCents(txAmountRaw);
     if (cents === null || cents <= 0) {
       toast.error("Valor inválido.");
@@ -645,18 +877,25 @@ export default function FinancesPage() {
     setBusy(true);
     try {
       const res = await createFinancialTransaction({
-        kind: txKind,
+        kind: "INCOME",
         amountCents: cents,
-        occurredAt: new Date(txDateStr + "T12:00:00"),
+        occurredAt:
+          yyyyMmDdToSaoPauloNoon(txDateStr) ?? new Date(`${txDateStr}T12:00:00-03:00`),
         method: txMethod,
         description: txDescription || undefined,
-        patientId: txPatientId === "" ? undefined : txPatientId,
+        patientId: txPatientId,
+        ...(txSpaceId.trim() ? { serviceSpaceId: txSpaceId.trim() } : {}),
       });
       if (!res.success) toast.error(res.error);
       else {
-        toast.success("Lançamento criado.");
+        toast.success(
+          res.data?.linkedPurchaseId
+            ? "Entrada criada e vinculada à compra pendente do paciente."
+            : "Entrada criada e vinculada ao paciente.",
+        );
         setTxAmountRaw("");
         setTxDescription("");
+        await loadPatientPurchasesPanel(txPatientId);
         bumpReports();
         if (isFinanceAdmin) goToTab("analisar");
       }
@@ -666,6 +905,10 @@ export default function FinancesPage() {
   }
 
   async function handleConsumeSession(sessionId: string) {
+    if (!canManagePatientServices) {
+      toast.error("Sem permissão para baixar sessões. Peça ao administrador da clínica.");
+      return;
+    }
     setBusy(true);
     try {
       const res = await consumeServiceSessionManual({ sessionId });
@@ -680,10 +923,61 @@ export default function FinancesPage() {
     }
   }
 
+  async function confirmSessionMarkDraft() {
+    if (!sessionMarkDraft) return;
+    if (!sessionMarkDraft.purchaseId.trim()) {
+      toast.error("Selecione o plano / pacote antes de confirmar.");
+      return;
+    }
+    if (sessionMarkDraft.dates.length === 0) {
+      toast.error("Informe ao menos uma data de sessão realizada.");
+      return;
+    }
+    const { patientId, purchaseId, dates } = sessionMarkDraft;
+    setBusy(true);
+    try {
+      const result = await consumePatientPurchaseSessionsByDates({
+        purchaseId,
+        dates,
+      });
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      const { consumed, skipped } = result.data ?? { consumed: 0, skipped: 0 };
+      const serviceName =
+        purchaseHistory?.find((r) => r.purchase.id === purchaseId)?.purchase
+          .serviceName ?? "plano";
+      toast.success(
+        skipped > 0
+          ? `${consumed} sessão(ões) marcadas em «${serviceName}»; ${skipped} data(s) sem pendência.`
+          : `${consumed} sessão(ões) marcadas em «${serviceName}».`,
+      );
+      setSessionMarkDraft(null);
+      await loadPatientPurchasesPanel(patientId);
+      bumpReports();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function handlePurchaseServiceChange(serviceId: string) {
     setPurchaseServiceId(serviceId);
     const s = activeServices.find((x) => x.id === serviceId);
-    if (s) setPurchasePriceRaw((s.defaultPriceCents / 100).toFixed(2).replace(".", ","));
+    if (s) {
+      setPurchasePriceRaw((s.defaultPriceCents / 100).toFixed(2).replace(".", ","));
+      if (s.serviceSpaceId) setPurchaseSpaceId(s.serviceSpaceId);
+    }
+  }
+
+  function handlePurchaseSpaceChange(spaceId: string) {
+    setPurchaseSpaceId(spaceId);
+    if (!purchaseServiceId) return;
+    const s = activeServices.find((x) => x.id === purchaseServiceId);
+    if (!s) return;
+    const ok =
+      !spaceId || s.serviceSpaceId == null || s.serviceSpaceId === spaceId;
+    if (!ok) setPurchaseServiceId("");
   }
 
   if (planAllowed === null) {
@@ -762,6 +1056,7 @@ export default function FinancesPage() {
             highlightPending={
               deepLink.action === "pending" || deepLink.action === "collect"
             }
+            isTeamPlan={isTeamPlan}
             collectPurchaseId={
               deepLink.action === "collect" ? deepLink.purchaseId : null
             }
@@ -826,11 +1121,10 @@ export default function FinancesPage() {
             busy={busy}
             financePlan={financePlan}
             financeRole={financeRole ?? "ADMIN"}
-            intakeIntent={intakeIntent}
-            onIntakeIntentChange={setIntakeIntent}
+            canManagePatientServices={canManagePatientServices}
             patients={patients}
             services={services}
-            activeServices={activeServices}
+            activeServices={registerActiveServices}
             onEnvelope={(env) =>
               applyFinanceExtractionEnvelope(env, purchasePatientId || (patients[0]?.id ?? ""))
             }
@@ -842,35 +1136,48 @@ export default function FinancesPage() {
             onPatientCreated={() => void loadPatients()}
             purchasePatientId={purchasePatientId}
             purchaseServiceId={purchaseServiceId}
+            purchaseSpaceId={purchaseSpaceId}
             purchaseType={purchaseType}
             purchasePackageSessions={purchasePackageSessions}
             purchasePriceRaw={purchasePriceRaw}
             purchaseNotes={purchaseNotes}
+            purchasePerformedDates={purchasePerformedDates}
             registerPayment={registerPayment}
             paymentMethod={paymentMethod}
+            purchaseInstallmentCount={purchaseInstallmentCount}
+            purchaseInterestMode={purchaseInterestMode}
+            purchaseInterestPercentRaw={purchaseInterestPercentRaw}
             txDateStr={txDateStr}
             onPurchasePatientId={setPurchasePatientId}
             onPurchaseServiceId={handlePurchaseServiceChange}
+            onPurchaseSpaceId={handlePurchaseSpaceChange}
             onPurchaseType={setPurchaseType}
             onPurchasePackageSessions={setPurchasePackageSessions}
             onPurchasePriceRaw={setPurchasePriceRaw}
             onPurchaseNotes={setPurchaseNotes}
+            onPurchasePerformedDates={setPurchasePerformedDates}
             onRegisterPayment={setRegisterPayment}
             onPaymentMethod={setPaymentMethod}
+            onPurchaseInstallmentCount={setPurchaseInstallmentCount}
+            onPurchaseInterestMode={setPurchaseInterestMode}
+            onPurchaseInterestPercentRaw={setPurchaseInterestPercentRaw}
             onTxDateStr={setTxDateStr}
             onPurchaseSubmit={handlePurchaseSubmit}
-            txKind={txKind}
             txAmountRaw={txAmountRaw}
             txMethod={txMethod}
             txDescription={txDescription}
             txPatientId={txPatientId}
-            onTxKind={setTxKind}
+            txSpaceId={txSpaceId}
             onTxAmountRaw={setTxAmountRaw}
             onTxMethod={setTxMethod}
             onTxDescription={setTxDescription}
             onTxPatientId={setTxPatientId}
+            onTxSpaceId={setTxSpaceId}
             onTxSubmit={handleTxSubmit}
             purchaseHistory={purchaseHistory}
+            sessionMarkDraft={sessionMarkDraft}
+            onSessionMarkDraftChange={setSessionMarkDraft}
+            onConfirmSessionMarkDraft={() => void confirmSessionMarkDraft()}
             onConsumeSession={handleConsumeSession}
             formatBrl={formatBrlFromCents}
           />

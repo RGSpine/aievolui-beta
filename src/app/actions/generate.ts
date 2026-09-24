@@ -23,6 +23,8 @@ export interface GeneratePDFResult {
   /** Erro ao salvar evolução (ex: limite atingido) — frontend pode mostrar UpgradeModal */
   evolutionError?: string;
   error?: string;
+  /** Baixa automática da próxima sessão do plano ativo (se houver). */
+  sessionConsumption?: import("@/lib/finance/evolution-session-consumption").EvolutionSessionConsumptionSummary;
 }
 
 interface PatientData {
@@ -427,6 +429,7 @@ export async function generatePDF(
     let evolutionId: string | undefined;
     let savedPatientId: string | undefined;
     let evolutionError: string | undefined;
+    let sessionConsumption: GeneratePDFResult["sessionConsumption"];
     let pdfUrl: string | undefined = undefined;
     
     if (patientData.nome && patientData.nome.trim() !== "") {
@@ -490,6 +493,7 @@ export async function generatePDF(
           evolutionSaved = true;
           evolutionId = saveResult.evolutionId;
           savedPatientId = saveResult.patientId;
+          sessionConsumption = saveResult.sessionConsumption;
           console.log(`✅ [PDF] Evolução salva! ID: ${saveResult.evolutionId}`);
           if (saveResult.isNewPatient) {
             console.log(`✅ [PDF] Novo paciente criado: ${patientData.nome}`);
@@ -532,6 +536,7 @@ export async function generatePDF(
       evolutionId,
       patientId: savedPatientId,
       evolutionError,
+      sessionConsumption,
     };
   } catch (error) {
     console.error("Erro ao gerar PDF:", error);

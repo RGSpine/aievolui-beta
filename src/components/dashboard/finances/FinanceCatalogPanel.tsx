@@ -16,6 +16,8 @@ export type FinanceCatalogServiceRow = {
   defaultPriceCents: number;
   active: boolean;
   serviceSpaceId: string | null;
+  serviceSpaceName?: string | null;
+  serviceSpaceColor?: string | null;
 };
 
 export function FinanceCatalogPanel({
@@ -185,8 +187,17 @@ export function FinanceCatalogPanel({
                       <div className="flex flex-wrap items-center gap-2">
                         <span>{svc.name}</span>
                         {svc.serviceSpaceId ? (
-                          <Badge variant="secondary" className="font-normal">
-                            Espaço
+                          <Badge
+                            variant="secondary"
+                            className="gap-1.5 font-normal"
+                            style={{ borderColor: svc.serviceSpaceColor ?? undefined }}
+                          >
+                            <span
+                              className="inline-block h-2 w-2 rounded-full"
+                              style={{ backgroundColor: svc.serviceSpaceColor ?? "#888" }}
+                              aria-hidden
+                            />
+                            {svc.serviceSpaceName ?? "Espaço"}
                           </Badge>
                         ) : null}
                       </div>

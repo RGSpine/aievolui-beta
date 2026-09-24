@@ -17,6 +17,8 @@ import {
   RefreshCw,
   Bot,
   Copy,
+  UserRound,
+  Pencil,
 } from "lucide-react";
 import { PatientClinicalCaseHighlights } from "@/components/dashboard/PatientClinicalCaseHighlights";
 import { PatientAgendaColorPicker } from "@/components/dashboard/PatientAgendaColorPicker";
@@ -50,6 +52,9 @@ import { PatientEvolutionArtifacts } from "@/components/dashboard/PatientEvoluti
 import { PatientExamFolder } from "@/components/dashboard/PatientExamFolder";
 import { EsterBrandName } from "@/components/dashboard/clinical-chat/EsterBrandName";
 import { getPatientDocumentsAccess } from "@/app/actions/patient-exams";
+import { PatientProfileEditPanel } from "@/components/dashboard/PatientProfileEditPanel";
+import { downloadPatientEvolutionPdf } from "@/app/actions/evolution-download";
+import { downloadPdfFromBase64 } from "@/lib/pdf-client";
 
 export default function PatientDetailsPage() {
   const params = useParams();
@@ -67,13 +72,31 @@ export default function PatientDetailsPage() {
   const [examTabAllowed, setExamTabAllowed] = useState(false);
   const [examUploadAllowed, setExamUploadAllowed] = useState(false);
   const isStarterPlus = userPlan === "PROFISSIONAL" || userPlan === "PREMIUM";
-  const [activeTab, setActiveTab] = useState<"history" | "visual" | "exams" | "services">(
-    "history"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "cadastro" | "history" | "visual" | "exams" | "services"
+  >("history");
+  const [cadastroEditorOpen, setCadastroEditorOpen] = useState(false);
+  const [downloadingEvolutionId, setDownloadingEvolutionId] = useState<string | null>(null);
+  const [highlightSessionId, setHighlightSessionId] = useState<string | null>(null);
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
   const chartColors = getClinicalCalmChartColors(isDark);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const tab = q.get("tab");
+    if (tab === "cadastro") {
+      setCadastroEditorOpen(true);
+      setActiveTab("history");
+    } else if (tab === "services" || tab === "history" || tab === "visual" || tab === "exams") {
+      setActiveTab(tab);
+    }
+    const sessionId = q.get("session")?.trim();
+    if (sessionId) {
+      setHighlightSessionId(sessionId);
+    }
+  }, []);
 
   const reloadPatientDetails = useCallback(async () => {
     const result = await getPatientDetails(patientId);
@@ -221,6 +244,64 @@ export default function PatientDetailsPage() {
     }
   };
 
+  const openCadastroEditor = () => {
+    setCadastroEditorOpen(true);
+  };
+
+  useEffect(() => {
+    if (!cadastroEditorOpen) return;
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById("patient-cadastro")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [cadastroEditorOpen]);
+
+  const handleDownloadEvolution = async (
+    evolutionId: string,
+    existingPdfUrl: string | null,
+    source: "NATIVE" | "IMPORTED",
+  ) => {
+    if (existingPdfUrl && source !== "IMPORTED") {
+      window.open(existingPdfUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    setDownloadingEvolutionId(evolutionId);
+    try {
+      const result = await downloadPatientEvolutionPdf(evolutionId);
+      if (!result.success) {
+        toast.error(result.error || "Não foi possível gerar o PDF.");
+        return;
+      }
+
+      if (result.pdfUrl) {
+        setPatient((prev) =>
+          prev
+            ? {
+                ...prev,
+                evolutions: prev.evolutions.map((item) =>
+                  item.id === evolutionId ? { ...item, pdfUrl: result.pdfUrl ?? item.pdfUrl } : item,
+                ),
+              }
+            : prev,
+        );
+      }
+
+      if (result.pdfBase64 && result.fileName) {
+        downloadPdfFromBase64(result.pdfBase64, result.fileName, result.pdfUrl);
+      } else if (result.pdfUrl) {
+        window.open(result.pdfUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error("Erro ao baixar a evolução.");
+    } finally {
+      setDownloadingEvolutionId(null);
+    }
+  };
+
   // Preparar dados para gráfico de métricas (se houver EVA)
   const getMetricsChartData = () => {
     if (!patient?.metrics?.eva || !Array.isArray(patient.metrics.eva)) {
@@ -346,7 +427,10 @@ export default function PatientDetailsPage() {
             >
               <Button className="h-auto w-full gap-2 whitespace-normal bg-success px-3 py-2.5 text-left text-sm font-semibold leading-tight hover:bg-success/90 sm:text-center">
                 <Bot className="h-4 w-4 shrink-0" />
-                <EsterBrandName className="border-success-foreground/50 text-inherit hover:border-success-foreground" />
+                <EsterBrandName
+                  as="span"
+                  className="border-success-foreground/50 text-inherit hover:border-success-foreground"
+                />
               </Button>
             </Link>
           ) : null}
@@ -359,8 +443,45 @@ export default function PatientDetailsPage() {
                 Gerar Documento
               </Button>
             </Link>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-auto w-full gap-2 whitespace-normal px-3 py-2.5 text-left text-sm font-semibold leading-tight sm:w-auto sm:min-w-[11rem] sm:text-center"
+              onClick={openCadastroEditor}
+            >
+              <Pencil className="h-4 w-4 shrink-0" />
+              Editar cadastro
+            </Button>
           </div>
         </div>
+
+        {cadastroEditorOpen ? (
+          <div id="patient-cadastro" className="mb-8 scroll-mt-24">
+            <PatientProfileEditPanel
+              key={patient.id}
+              patientId={patient.id}
+              name={patient.name}
+              age={patient.age}
+              diagnosis={patient.diagnosis}
+              history={patient.history}
+              onSaved={(next) => {
+                setPatient((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        name: next.name,
+                        age: next.age,
+                        diagnosis: next.diagnosis,
+                        history: next.history,
+                      }
+                    : prev,
+                );
+                setCadastroEditorOpen(false);
+                setActiveTab("history");
+              }}
+            />
+          </div>
+        ) : null}
 
         {/* Cards de Estatísticas */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -468,6 +589,20 @@ export default function PatientDetailsPage() {
         <div className="clinical-grouped-inset mb-4 flex flex-wrap items-center gap-2 p-1.5">
           <button
             type="button"
+            onClick={() => setActiveTab("cadastro")}
+            className={`min-h-[2.75rem] rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
+              activeTab === "cadastro"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-transparent bg-transparent text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <UserRound className="h-4 w-4" />
+              Cadastro
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("history")}
             className={`min-h-[2.75rem] rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
               activeTab === "history"
@@ -513,10 +648,19 @@ export default function PatientDetailsPage() {
         </div>
 
         <div className="clinical-grouped mb-8 overflow-hidden p-4 sm:p-6">
-        {activeTab === "services" ? (
+        {activeTab === "cadastro" ? (
+          <p className="text-sm text-muted-foreground">
+            Para alterar nome, idade e histórico, clique em <strong>Editar cadastro</strong> no
+            topo da ficha.
+          </p>
+        ) : activeTab === "services" ? (
           <div className="space-y-6">
             <PatientFiscalPanel patientId={patient.id} />
-            <PatientServicesPanel patientId={patient.id} patientName={patient.name} />
+            <PatientServicesPanel
+              patientId={patient.id}
+              patientName={patient.name}
+              highlightSessionId={highlightSessionId}
+            />
           </div>
         ) : activeTab === "exams" ? (
           <PatientExamFolder
@@ -666,17 +810,25 @@ export default function PatientDetailsPage() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end">
-                              {evolution.pdfUrl && (
-                                <a
-                                  href={evolution.pdfUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary/20 px-2.5 py-1.5 text-sm text-primary transition-colors hover:bg-primary/30"
-                                >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleDownloadEvolution(
+                                    evolution.id,
+                                    evolution.pdfUrl,
+                                    evolution.source,
+                                  )
+                                }
+                                disabled={downloadingEvolutionId === evolution.id}
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary/20 px-2.5 py-1.5 text-sm text-primary transition-colors hover:bg-primary/30 disabled:opacity-60"
+                              >
+                                {downloadingEvolutionId === evolution.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
                                   <Download className="h-3.5 w-3.5" />
-                                  Baixar
-                                </a>
-                              )}
+                                )}
+                                Baixar
+                              </button>
                               <ShareButton
                                 title={`Evolução - ${patient?.name || "Paciente"} - ${formatDate(evolution.date)}`}
                                 url={evolution.pdfUrl || (typeof window !== "undefined" ? window.location.href : "")}

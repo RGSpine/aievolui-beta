@@ -10,6 +10,8 @@ import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
 import { matchSimilarPatients } from "@/lib/similar-patient-match";
+import { emptyToNull, updatePatientProfileSchema } from "@/lib/patient-profile";
+import { enforceRateLimit, PATIENT_PROFILE_UPDATE_RATE_LIMIT } from "@/lib/rate-limit";
 import {
   formatMedicationsAndSupplementsForDocument,
   medicationsAndSupplementsStoredSchema,
@@ -26,6 +28,7 @@ import {
   parseClinicalCaseHighlightsStored,
 } from "@/lib/clinical-case-highlights";
 import { onEvolutionRecorded } from "@/lib/finance/reconcile-session";
+import type { EvolutionSessionConsumptionSummary } from "@/lib/finance/evolution-session-consumption";
 import { runAppointmentCompletionFinanceEffects } from "@/lib/finance/appointment-income";
 import {
   assertAppointmentReadyForNewEvolution,
@@ -349,6 +352,8 @@ export interface SaveEvolutionResult {
   patientId?: string;
   isNewPatient?: boolean;
   error?: string;
+  /** Baixa automática da próxima sessão do plano ativo (data da evolução). */
+  sessionConsumption?: EvolutionSessionConsumptionSummary;
 }
 
 // Salvar evolução (cria paciente se não existir)
@@ -747,6 +752,7 @@ export async function saveEvolution(
         data: {
           patientId: patient.id,
           appointmentId: appointmentIdTrimmed,
+          attendingIntraUserId: activeIntraUserId,
           content: fullContent,
           pdfUrl: data.pdfUrl || null,
           date: evolutionDate,
@@ -834,6 +840,8 @@ export async function saveEvolution(
       revalidatePath("/dashboard/agenda");
     }
 
+    let sessionConsumption: EvolutionSessionConsumptionSummary | undefined;
+
     if (appointmentMarkedCompleted && linkedAppointment) {
       scheduleGoogleCalendarPush(dbUser.id, linkedAppointment.id);
       // P1: sequencial — primeiro efeitos da marcação, depois tentativa da evolução
@@ -853,7 +861,7 @@ export async function saveEvolution(
       }
       if (!data.deferAutomaticSessionConsumption) {
         try {
-          await onEvolutionRecorded({
+          sessionConsumption = await onEvolutionRecorded({
             professionalUserId: dbUser.id,
             patientId: patient.id,
             evolutionDate: evolution.date,
@@ -866,7 +874,7 @@ export async function saveEvolution(
       }
     } else if (!data.deferAutomaticSessionConsumption) {
       try {
-        await onEvolutionRecorded({
+        sessionConsumption = await onEvolutionRecorded({
           professionalUserId: dbUser.id,
           patientId: patient.id,
           evolutionDate: evolution.date,
@@ -893,6 +901,7 @@ export async function saveEvolution(
       evolutionId: evolution.id,
       patientId: patient.id,
       isNewPatient,
+      sessionConsumption,
     };
   } catch (error) {
     console.error("❌ [saveEvolution] Erro ao salvar evolução:", error);
@@ -914,7 +923,12 @@ export async function resumeDeferredEvolutionSessionConsumption(input: {
   patientId: string;
   evolutionId: string;
   attendanceDate?: string;
-}): Promise<{ success: boolean; consumed?: boolean; error?: string }> {
+}): Promise<{
+  success: boolean;
+  consumed?: boolean;
+  sessionConsumption?: EvolutionSessionConsumptionSummary;
+  error?: string;
+}> {
   try {
     const dbUserId = await getAuthenticatedDbUserId();
     if (!dbUserId) {
@@ -964,7 +978,11 @@ export async function resumeDeferredEvolutionSessionConsumption(input: {
 
     revalidatePath("/dashboard/finances");
     revalidatePath(`/dashboard/patients/${patientId}`);
-    return { success: true, consumed: result.consumed };
+    return {
+      success: true,
+      consumed: result.consumed,
+      sessionConsumption: result,
+    };
   } catch (error) {
     console.error("[resumeDeferredEvolutionSessionConsumption]", error);
     return {
@@ -1683,6 +1701,80 @@ export async function updatePatientAgendaColor(
   return {
     success: true,
     resolvedAgendaColor: resolvePatientAgendaColor(parsed.data.patientId, normalized),
+  };
+}
+
+export type UpdatePatientProfileResult = {
+  success: boolean;
+  error?: string;
+  patient?: {
+    name: string;
+    age: string | null;
+    diagnosis: string | null;
+    history: string | null;
+  };
+};
+
+/** Atualiza dados do cadastro clínico (nome, idade, diagnóstico, histórico). */
+export async function updatePatientProfile(input: unknown): Promise<UpdatePatientProfileResult> {
+  const dbUser = await getAuthenticatedUser();
+  if (!dbUser) {
+    return { success: false, error: "Usuário não autenticado" };
+  }
+
+  const rl = await enforceRateLimit(
+    `patient-profile:${dbUser.id}`,
+    PATIENT_PROFILE_UPDATE_RATE_LIMIT,
+  );
+  if (!rl.allowed) {
+    return { success: false, error: `Tente novamente em ${rl.resetIn}s.` };
+  }
+
+  const parsed = updatePatientProfileSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+    };
+  }
+
+  const profileScope = await getPatientAccessScope();
+  if (!profileScope || profileScope.denied) {
+    return { success: false, error: PROFILE_REQUIRED_ERROR };
+  }
+
+  const name = sanitizeText(parsed.data.name.trim());
+  if (name.length < 2) {
+    return { success: false, error: "Informe o nome do paciente." };
+  }
+
+  const age = emptyToNull(parsed.data.age) ? sanitizeText(parsed.data.age!.trim()) : null;
+  const diagnosis = emptyToNull(parsed.data.diagnosis)
+    ? sanitizeText(parsed.data.diagnosis!.trim())
+    : null;
+  const history = emptyToNull(parsed.data.history)
+    ? sanitizeText(parsed.data.history!.trim())
+    : null;
+
+  const updated = await prisma.patient.updateMany({
+    where: {
+      ...buildPatientScopeWhere(profileScope),
+      id: parsed.data.patientId,
+      ...clinicalPatientWhere,
+    },
+    data: { name, age, diagnosis, history },
+  });
+  if (updated.count === 0) {
+    return { success: false, error: "Paciente não encontrado." };
+  }
+
+  revalidatePath("/dashboard/patients");
+  revalidatePath(`/dashboard/patients/${parsed.data.patientId}`);
+  revalidatePath("/dashboard/agenda");
+
+  return {
+    success: true,
+    patient: { name, age, diagnosis, history },
   };
 }
 

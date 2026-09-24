@@ -85,6 +85,28 @@ export function ServiceSpacesConfigPanel({ enabled, readOnly }: Props) {
     await reload();
   }
 
+  async function handleReactivate(s: ServiceSpaceRow) {
+    if (readOnly) return;
+    setSaving(true);
+    try {
+      const res = await upsertServiceSpace({
+        id: s.id,
+        name: s.name,
+        color: s.color,
+        active: true,
+        sortOrder: s.sortOrder,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Espaço «${s.name}» reactivado.`);
+      await reload();
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <Card className="border-border bg-white shadow-sm dark:bg-card">
       <CardHeader>
@@ -123,6 +145,18 @@ export function ServiceSpacesConfigPanel({ enabled, readOnly }: Props) {
                     onClick={() => void handleDeactivate(s.id)}
                   >
                     Desactivar
+                  </Button>
+                )}
+                {!s.active && !readOnly && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto h-7 text-xs text-clinical"
+                    disabled={saving}
+                    onClick={() => void handleReactivate(s)}
+                  >
+                    Reactivar
                   </Button>
                 )}
               </li>

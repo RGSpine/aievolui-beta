@@ -10,6 +10,11 @@ export const createPurchaseSchema = z
     professionalServiceId: z.string().min(1),
     type: z.enum(["SINGLE", "PACKAGE"]),
     agreedPriceCents: z.coerce.number().int().min(0).max(500_000_000),
+    /**
+     * Valor efetivamente recebido no caixa (ex.: catálogo + juros no crédito).
+     * Se omitido, usa agreedPriceCents. A compra / rateio de sessões permanece no valor acordado.
+     */
+    paymentAmountCents: z.coerce.number().int().min(1).max(500_000_000).optional(),
     sessionCountTotal: z.coerce.number().int().optional(),
     notes: z.string().max(4000).optional(),
     registerIncomePayment: z.boolean().optional(),
@@ -61,6 +66,16 @@ export const createPurchaseSchema = z
         code: z.ZodIssueCode.custom,
         message: "Informe um valor maior que zero para registrar o pagamento no caixa.",
         path: ["agreedPriceCents"],
+      });
+    }
+    if (
+      data.paymentAmountCents != null &&
+      data.paymentAmountCents < data.agreedPriceCents
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "O valor recebido não pode ser menor que o valor acordado da compra.",
+        path: ["paymentAmountCents"],
       });
     }
     if (

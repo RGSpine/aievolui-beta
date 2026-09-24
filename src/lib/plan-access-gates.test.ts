@@ -48,12 +48,12 @@ describe("gates Profissional+ (agenda, metas, stats avançadas)", () => {
 });
 
 describe("sessões simultâneas por plano", () => {
-  it("Premium/Básico/Profissional = 1; Consultório = 3; Clínica = 6", () => {
+  it("Premium/Básico/Profissional = 1; Consultório = 5; Clínica = 10", () => {
     assert.equal(getMaxConcurrentSessionsForPlan("BASICO"), 1);
     assert.equal(getMaxConcurrentSessionsForPlan("PROFISSIONAL"), 1);
     assert.equal(getMaxConcurrentSessionsForPlan("PREMIUM"), 1);
-    assert.equal(getMaxConcurrentSessionsForPlan("CONSULTORIO"), 3);
-    assert.equal(getMaxConcurrentSessionsForPlan("CLINICA"), 6);
+    assert.equal(getMaxConcurrentSessionsForPlan("CONSULTORIO"), 5);
+    assert.equal(getMaxConcurrentSessionsForPlan("CLINICA"), 10);
   });
 
   it("PENDING não aplica teto (fluxo checkout)", () => {

@@ -165,8 +165,8 @@ export function RecurringExpensesPanel({
       <CardHeader>
         <CardTitle>Gastos fixos</CardTitle>
         <CardDescription>
-          Despesas recorrentes (aluguel, software, contador…). São lançadas automaticamente em cada
-          período e descontadas do bruto para compor o líquido.
+          Despesas recorrentes (aluguel, software, contador…). Ao salvar, o lançamento do mês
+          atual é criado no caixa e passa a descontar do líquido em Analisar.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">

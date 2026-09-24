@@ -216,6 +216,7 @@ export function AgendaAppointmentMetaFields({
         value={state.serviceSpaceId}
         onChange={handleSpaceChange}
         allowGeneral
+        label="Subespaço desta marcação"
       />
 
       <div className="space-y-2">

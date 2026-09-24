@@ -179,12 +179,12 @@ export function planosPageJsonLdGraph(): JsonLd {
           planOffer(
             "Consultório",
             PRICING.CONSULTORIO.monthly,
-            "Plano para equipes com até 3 acessos simultâneos.",
+            "Plano para equipes com até 5 acessos simultâneos.",
           ),
           planOffer(
             "Clínica",
             PRICING.CLINICA.monthly,
-            "Plano para equipes com até 6 acessos simultâneos.",
+            "Plano para equipes com até 10 acessos simultâneos.",
           ),
         ],
       },
