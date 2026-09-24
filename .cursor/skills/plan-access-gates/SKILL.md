@@ -15,27 +15,30 @@ description: >-
 
 | Plano | Código Prisma | Tier efetivo (`effectivePlanForFeatures`) | Sessões simultâneas / Intra Users |
 |-------|---------------|-------------------------------------------|-----------------------------------|
-| Básico | `BASICO` | `BASICO` | 1 |
-| Profissional | `PROFISSIONAL` | `PROFISSIONAL` | 1 |
-| Premium | `PREMIUM` | `PREMIUM` | 1 |
+| Básico | `BASICO` | `BASICO` | 1 (Stripe ou influencer — último login vence) |
+| Profissional | `PROFISSIONAL` | `PROFISSIONAL` | 1 (Stripe ou influencer — último login vence) |
+| Premium | `PREMIUM` | `PREMIUM` | 1 (Stripe ou influencer — último login vence) |
 | Consultório | `CONSULTORIO` | `PREMIUM` (features) | **5** |
 | Clínica | `CLINICA` | `PREMIUM` (features) | **10** |
 | Pré-pagamento | `PENDING` / `NONE` | limites zero + flags negadas | ∞ (não expulsar checkout) |
 
 **Regra:** Premium, Consultório e Clínica têm **todas** as features Premium. Consultório/Clínica diferem no teto de dispositivos (`getMaxConcurrentSessionsForPlan` em `access-session.ts`) e no teto de Intra Users (`maxIntraUsersForPlan` em `intra-user/constants.ts`) — ambos **5 / 10**. Gestão da equipe continua só com perfil **ADMIN** (PIN).
 
-### Sessões simultâneas — modelo Netflix (`access-session.ts`)
+### Sessões simultâneas (`access-session.ts`)
 
 Telas = dispositivos com **heartbeat recente** (~10 min), não registros antigos no banco.
 
 | Plano | Telas | Tentativa acima do teto |
 |-------|-------|-------------------------|
-| Individuais | 1 | Bloqueia (login individual pode assumir a única tela) |
+| Individuais (Básico / Profissional / Premium) | 1 | **Último login vence** — o outro aparelho é desconectado (PWA, notebook, app). Vale Stripe **e** influencer. |
 | Consultório | 5 | **Bloqueia** — aviso “conta já em uso no máximo de aparelhos” |
 | Clínica | 10 | **Bloqueia** |
 
 - Contagem em tempo real (`ACCESS_SESSION_CONCURRENT_MS`).
-- Aparelho ocioso que tenta voltar **não** derruba quem está ativo.
+- **Influencer não fura o teto de aparelhos.** Features Premium sim; 2º dispositivo no plano individual = o primeiro cai.
+- Heartbeat (`PATCH`) **não** reassume o slot depois de ser desconectado.
+- Claim (`POST claim:true`) no login e no boot do dashboard assume o único slot individual e grava o IP (`x-forwarded-for`).
+- Dono da plataforma (`isPlatformOwnerEmail`): sem teto.
 - Gerenciar/encerrar: Meu Perfil → Dispositivos ativos.
 - Ficheiro: `src/lib/access-session.ts`, API `/api/access-session`, UI `AccessSessionsPanel`.
 - Intra Users: `maxIntraUsersForPlan` + paleta `INTRA_USER_COLOR_PALETTE` (≥10 cores para Clínica); gestão só **ADMIN**.

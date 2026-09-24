@@ -1,20 +1,55 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import type { FinancialTransactionMethod } from "@prisma/client";
-import { createFinancialTransaction } from "@/app/actions/clinic-finances";
+import {
+  createFinancialTransaction,
+  listFinancialTransactions,
+  voidFinancialTransaction,
+} from "@/app/actions/clinic-finances";
 import { FinanceFormIntakeToolbar } from "@/components/dashboard/finances/FinanceFormIntakeToolbar";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 import { yyyyMmDdToSaoPauloNoon } from "@/lib/finance/portuguese-payment";
+import {
+  occurredAtInPeriod,
+  resolveFinancePeriod,
+  type ResolvedFinancePeriod,
+} from "@/lib/finance/period";
 import { formatBrlFromCents, rawMoneyToCents, todayInput, METHOD_PT } from "./finance-format";
+import { inclusiveEndFromExclusiveUtc } from "./finance-period-bounds";
 import { financeOutlineBtnClass } from "./finance-outline-btn";
 import { ServiceSpaceSelect } from "./ServiceSpaceSelect";
+
+const VARIABLE_VOID_REASON = "Gasto variável excluído pelo profissional.";
+
+type VariableRow = {
+  id: string;
+  amountCents: number;
+  occurredAt: Date;
+  method: FinancialTransactionMethod;
+  description: string | null;
+  category: string | null;
+  canVoid: boolean;
+};
+
+type VariableMonthWindows = {
+  current: ResolvedFinancePeriod;
+  previous: ResolvedFinancePeriod;
+};
+
+function variableMonthWindows(): VariableMonthWindows {
+  return {
+    current: resolveFinancePeriod({ preset: "MONTH", offset: 0 }),
+    previous: resolveFinancePeriod({ preset: "MONTH", offset: -1 }),
+  };
+}
 
 /**
  * Gastos variáveis / imprevistos do mês (conserto, aparelho, material…).
@@ -39,6 +74,36 @@ export function VariableExpensesPanel({
   const [dateStr, setDateStr] = useState(todayInput());
   const [spaceId, setSpaceId] = useState("");
   const [lastSaved, setLastSaved] = useState<string | null>(null);
+  const [rows, setRows] = useState<VariableRow[]>([]);
+  const [windows, setWindows] = useState<VariableMonthWindows>(variableMonthWindows);
+
+  const load = useCallback(async () => {
+    const next = variableMonthWindows();
+    const res = await listFinancialTransactions({
+      start: next.previous.startUtc,
+      end: inclusiveEndFromExclusiveUtc(next.current.endUtc),
+      kind: "EXPENSE",
+      expenseNature: "VARIABLE",
+    });
+    if (res.success && res.data) {
+      setWindows(next);
+      setRows(
+        res.data.map((r) => ({
+          id: r.id,
+          amountCents: r.amountCents,
+          occurredAt: new Date(r.occurredAt),
+          method: r.method,
+          description: r.description,
+          category: r.category,
+          canVoid: r.canVoid,
+        })),
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   function resetForm() {
     setDescription("");
@@ -118,21 +183,49 @@ export function VariableExpensesPanel({
       setLastSaved(
         `${description.trim()} · ${formatBrlFromCents(cents)} em ${occurredAt.toLocaleDateString("pt-BR")}`,
       );
-      toast.success("Gasto variável lançado no caixa — já entra no líquido em Analisar.");
+      toast.success("Gasto variável lançado — vale só neste mês em Analisar.");
       resetForm();
+      await load();
       onChanged?.();
     } finally {
       setBusy(false);
     }
   }
 
+  async function removeRow(row: VariableRow) {
+    const label = row.description?.trim() || "este gasto variável";
+    const confirmed = window.confirm(
+      `Excluir «${label}»?\n\nEle deixa de descontar do líquido em Analisar. Esta ação não pode ser desfeita.`,
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    try {
+      const res = await voidFinancialTransaction({
+        transactionId: row.id,
+        reason: VARIABLE_VOID_REASON,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Gasto variável excluído — saiu da análise.");
+      await load();
+      onChanged?.();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const currentRows = rows.filter((r) => occurredAtInPeriod(r.occurredAt, windows.current));
+  const previousRows = rows.filter((r) => occurredAtInPeriod(r.occurredAt, windows.previous));
+
   return (
     <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card">
       <CardHeader>
         <CardTitle>Gastos variáveis / imprevistos</CardTitle>
         <CardDescription>
-          Saídas pontuais do mês — conserto, aparelho novo, material, taxa avulsa. Não se
-          repetem automaticamente; entram no total líquido da aba Analisar.
+          Saída pontual com duração de um mês civil. Lançado em 24/09 entra só em setembro;
+          em outubro some sozinho da análise mensal. Se precisar corrigir, exclua abaixo.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -224,7 +317,86 @@ export function VariableExpensesPanel({
             <p className="text-xs text-muted-foreground">Último lançamento: {lastSaved}</p>
           ) : null}
         </form>
+
+        <VariableMonthList
+          title={windows.current.label}
+          hint="Entra no líquido deste mês."
+          rows={currentRows}
+          busy={busy}
+          onRemove={removeRow}
+        />
+        <VariableMonthList
+          title={windows.previous.label}
+          hint="Mês encerrado — não entra mais na análise do mês atual."
+          rows={previousRows}
+          busy={busy}
+          onRemove={removeRow}
+          past
+        />
       </CardContent>
     </Card>
+  );
+}
+
+function VariableMonthList({
+  title,
+  hint,
+  rows,
+  busy,
+  onRemove,
+  past = false,
+}: {
+  title: string;
+  hint: string;
+  rows: VariableRow[];
+  busy: boolean;
+  onRemove: (row: VariableRow) => void;
+  past?: boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <p className="text-sm font-medium capitalize">{title}</p>
+        {past ? (
+          <Badge variant="secondary">Encerrado</Badge>
+        ) : (
+          <Badge variant="outline">Mês vigente</Badge>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">{hint}</p>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nenhum gasto variável neste mês.</p>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((row) => (
+            <li
+              key={row.id}
+              className="flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div>
+                <p className="font-medium">{row.description?.trim() || "Gasto variável"}</p>
+                <p className="text-sm text-warning">
+                  {formatBrlFromCents(row.amountCents)} ·{" "}
+                  {row.occurredAt.toLocaleDateString("pt-BR")}
+                  {row.category ? ` · ${row.category}` : ""} · {METHOD_PT[row.method]}
+                </p>
+              </div>
+              {row.canVoid ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  disabled={busy}
+                  onClick={() => onRemove(row)}
+                >
+                  Excluir
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

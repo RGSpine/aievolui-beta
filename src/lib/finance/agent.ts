@@ -133,7 +133,7 @@ Decide a intenção (intent):
 - "register_income": entrada no caixa vinculada a um paciente (sem criar venda/pacote de sessões).
   Exige patientNameGuess (paciente existente ou novo). NÃO uses serviceGuess aqui.
   Nunca registre receita sem paciente.
-- "register_expense": registrar uma SAÍDA pontual (despesa flutuante / imprevisto) — usa expenseNature="VARIABLE".
+- "register_expense": registrar uma SAÍDA pontual (despesa flutuante / imprevisto) — usa expenseNature="VARIABLE". Vale só o mês civil da data; no mês seguinte some da análise mensal. Nunca trate como gasto fixo recorrente.
 - "define_fixed_expense": salvar um GASTO FIXO recorrente (ex.: aluguel mensal) — preenche recurringFrequency e recurringAnchorDay; expenseNature="FIXED".
 - "report": o profissional pergunta sobre o CAIXA / saúde financeira OU pede números de um período.
   Exemplos: "como está meu líquido?", "quanto entrou este mês?", "saúde financeira", "mês passado", "este trimestre".

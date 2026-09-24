@@ -59,6 +59,10 @@ describe("sessões simultâneas por plano", () => {
   it("PENDING não aplica teto (fluxo checkout)", () => {
     assert.equal(getMaxConcurrentSessionsForPlan("PENDING"), Number.POSITIVE_INFINITY);
   });
+
+  it("influencer individual também é 1 aparelho", () => {
+    assert.equal(getMaxConcurrentSessionsForPlan("PREMIUM", null, true), 1);
+  });
 });
 
 describe("cotas de importação de histórico (distintas das evoluções)", () => {

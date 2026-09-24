@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import {
   ACCESS_SESSION_COOKIE,
   accessLimitExceededMessage,
+  clientIpFromHeaders,
   registerAccessSession,
   releaseAccessSession,
   touchAccessSession,
@@ -104,6 +105,7 @@ export async function POST(request: NextRequest) {
     userAgent,
     platform: parsed.data.platform as AccessPlatform | undefined,
     claimSlot: parsed.data.claim === true,
+    ipAddress: clientIpFromHeaders(request.headers),
   });
 
   if (!result.ok) {
@@ -156,32 +158,15 @@ export async function PATCH(request: NextRequest) {
 
   const alive = await touchAccessSession({ userId, deviceId });
   if (!alive) {
-    const userAgent = request.headers.get("user-agent");
-    const recovered = await registerAccessSession({
-      userId,
-      deviceId,
-      userAgent,
-      claimSlot: false,
-    });
-    if (!recovered.ok) {
-      const errorCode =
-        recovered.reason === "limit_exceeded"
-          ? "ACCESS_LIMIT_EXCEEDED"
-          : "ACCESS_SESSION_INVALID";
-      return NextResponse.json(
-        {
-          error:
-            recovered.reason === "limit_exceeded"
-              ? accessLimitExceededMessage(recovered.maxSessions ?? 1)
-              : "Sessão de acesso expirada ou inválida.",
-          errorCode,
-          maxSessions: recovered.maxSessions,
-          activeSessions: recovered.activeSessions,
-        },
-        { status: 409 },
-      );
-    }
-    return withDeviceCookie(NextResponse.json({ ok: true, recovered: true }), deviceId);
+    // Heartbeat não reassume o slot: outro aparelho (último login) ficou com a conta.
+    return NextResponse.json(
+      {
+        error:
+          "Sua sessão foi encerrada porque outro dispositivo assumiu o acesso desta conta.",
+        errorCode: "ACCESS_LIMIT_EXCEEDED",
+      },
+      { status: 409 },
+    );
   }
 
   return withDeviceCookie(NextResponse.json({ ok: true }), deviceId);

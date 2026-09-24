@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
+  deleteRecurringExpense,
   listRecurringExpenses,
   upsertRecurringExpense,
   setRecurringExpenseActive,
@@ -131,10 +132,36 @@ export function RecurringExpensesPanel({
       const res = await setRecurringExpenseActive({ id: row.id, active: !row.active });
       if (!res.success) toast.error(res.error);
       else {
-        toast.success(row.active ? "Despesa fixa desativada." : "Despesa fixa reativada.");
+        toast.success(
+          row.active
+            ? "Despesa desativada. Este mês e os próximos deixam de entrar em Analisar."
+            : "Despesa fixa reativada.",
+        );
         await load();
         onChanged?.();
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeExpense(row: RecurringRow) {
+    const confirmed = window.confirm(
+      `Excluir «${row.name}» de vez?\n\nOs lançamentos automáticos deste gasto saem de Analisar. Esta ação não pode ser desfeita.`,
+    );
+    if (!confirmed) return;
+
+    setBusy(true);
+    try {
+      const res = await deleteRecurringExpense({ id: row.id });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Gasto fixo excluído e retirado do caixa.");
+      if (editingId === row.id) resetForm();
+      await load();
+      onChanged?.();
     } finally {
       setBusy(false);
     }
@@ -166,7 +193,8 @@ export function RecurringExpensesPanel({
         <CardTitle>Gastos fixos</CardTitle>
         <CardDescription>
           Despesas recorrentes (aluguel, software, contador…). Ao salvar, o lançamento do mês
-          atual é criado no caixa e passa a descontar do líquido em Analisar.
+          atual entra no caixa. Desativar estorna este período e os próximos; Excluir remove o
+          cadastro e tira o valor de Analisar.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -306,8 +334,19 @@ export function RecurringExpensesPanel({
                     variant="outline"
                     className={outlineBtnClass ?? financeOutlineBtnClass}
                     onClick={() => toggleActive(row)}
+                    disabled={busy}
                   >
                     {row.active ? "Desativar" : "Reativar"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => void removeExpense(row)}
+                    disabled={busy}
+                  >
+                    Excluir
                   </Button>
                 </div>
               </li>

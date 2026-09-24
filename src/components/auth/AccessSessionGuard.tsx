@@ -93,7 +93,8 @@ export function AccessSessionGuard({ children }: Props) {
       const deviceId = getOrCreateDeviceId();
       if (!deviceId) return onPlanos;
 
-      const claim = Boolean(onPlanos);
+      // Sempre claim no boot: em plano individual o último aparelho que entra vence.
+      const claim = true;
       let res: Response;
       try {
         res = await fetchAccessSession("POST", {

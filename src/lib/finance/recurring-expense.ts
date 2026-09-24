@@ -22,7 +22,10 @@ const MAX_OCCURRENCES_PER_EXPENSE = 400;
 
 type Occurrence = { occurredAtUtc: Date; periodKey: string };
 
-function occurrenceKey(
+export const RECURRING_DEACTIVATED_VOID_REASON = "recurring:deactivated";
+export const RECURRING_DELETED_VOID_REASON = "recurring:deleted";
+
+export function occurrenceKey(
   freq: RecurringExpenseFrequency,
   localDate: DateTime,
 ): string {
@@ -168,4 +171,105 @@ export async function materializeRecurringExpensesForRange(params: {
     skipDuplicates: true,
   });
   return result.count;
+}
+
+/** Chave do período que contém `at` (mesmo formato da materialização). */
+export function recurringPeriodKeyAt(
+  freq: RecurringExpenseFrequency,
+  at: Date,
+  timezone?: string,
+): string {
+  const tz = timezone?.trim() || DEFAULT_SCHEDULE_TIMEZONE;
+  const local = DateTime.fromJSDate(at, { zone: "utc" }).setZone(tz);
+  return occurrenceKey(freq, local);
+}
+
+/**
+ * Estorna lançamentos automáticos (source=RECURRING) deste gasto a partir do
+ * período de `fromUtc` (mês/semana/ano corrente inclusive). Histórico anterior
+ * permanece. Não mexe em linhas com NFS-e emitida/em fila.
+ */
+export async function voidRecurringTransactionsFromPeriod(params: {
+  professionalUserId: string;
+  recurringExpenseId: string;
+  frequency: RecurringExpenseFrequency;
+  fromUtc: Date;
+  timezone?: string;
+  reason: string;
+}): Promise<number> {
+  const cutoffKey = recurringPeriodKeyAt(
+    params.frequency,
+    params.fromUtc,
+    params.timezone,
+  );
+  const result = await prisma.financialTransaction.updateMany({
+    where: {
+      professionalUserId: params.professionalUserId,
+      recurringExpenseId: params.recurringExpenseId,
+      source: FinancialEntrySource.RECURRING,
+      voidedAt: null,
+      periodKey: { gte: cutoffKey },
+      OR: [
+        { fiscalDocument: { is: null } },
+        { fiscalDocument: { is: { status: { notIn: ["ISSUED", "QUEUED", "PROCESSING"] } } } },
+      ],
+    },
+    data: {
+      voidedAt: new Date(),
+      voidReason: params.reason,
+    },
+  });
+  return result.count;
+}
+
+/** Reabre estornos feitos ao desativar, para a rematerialização voltar a contar. */
+export async function restoreDeactivatedRecurringTransactions(params: {
+  professionalUserId: string;
+  recurringExpenseId: string;
+}): Promise<number> {
+  const result = await prisma.financialTransaction.updateMany({
+    where: {
+      professionalUserId: params.professionalUserId,
+      recurringExpenseId: params.recurringExpenseId,
+      source: FinancialEntrySource.RECURRING,
+      voidReason: RECURRING_DEACTIVATED_VOID_REASON,
+      voidedAt: { not: null },
+    },
+    data: {
+      voidedAt: null,
+      voidReason: null,
+    },
+  });
+  return result.count;
+}
+
+/**
+ * Gastos já inativos deixam de contar a partir de `fromUtc` (início do período
+ * analisado) e nos períodos seguintes. Sem `fromUtc`, usa agora — só para
+ * caminhos que não são relatório (desativar no mês corrente).
+ */
+export async function voidInactiveRecurringFromCurrentPeriod(params: {
+  professionalUserId: string;
+  fromUtc?: Date;
+  timezone?: string;
+}): Promise<number> {
+  const fromUtc = params.fromUtc ?? new Date();
+  const inactive = await prisma.recurringExpense.findMany({
+    where: { professionalUserId: params.professionalUserId, active: false },
+    select: { id: true, frequency: true },
+  });
+  if (inactive.length === 0) return 0;
+
+  let total = 0;
+  for (const exp of inactive) {
+    total += await voidRecurringTransactionsFromPeriod({
+      professionalUserId: params.professionalUserId,
+      recurringExpenseId: exp.id,
+      frequency: exp.frequency,
+      fromUtc,
+      timezone: params.timezone,
+      reason: RECURRING_DEACTIVATED_VOID_REASON,
+    });
+  }
+  return total;
 }

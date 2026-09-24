@@ -438,13 +438,15 @@ model IntraUser {
 }
 
 /// Sessões ativas por dispositivo (controle de acessos simultâneos por plano).
-/// Tetos: individuais=1, Consultório=5, Clínica=10 — ver `getMaxConcurrentSessionsForPlan`.
+/// Tetos: individuais (Stripe ou influencer)=1 último login vence; Consultório=5; Clínica=10.
 model UserAccessSession {
   id          String   @id @default(cuid())
   userId      String   @map("user_id")
   deviceId    String   @map("device_id")
   platform    String   @default("web") // web | mobile | desktop
   deviceLabel String?  @map("device_label")
+  /** IP do último claim/login neste aparelho (x-forwarded-for). */
+  ipAddress   String?  @map("ip_address")
   lastSeenAt  DateTime @default(now()) @map("last_seen_at")
   createdAt   DateTime @default(now()) @map("created_at")
 

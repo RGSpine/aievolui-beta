@@ -38,9 +38,24 @@ export type AccessSessionPublic = {
   id: string;
   platform: string;
   deviceLabel: string | null;
+  ipAddress: string | null;
   lastSeenAt: string;
   isCurrent: boolean;
 };
+
+/** IP do cliente (Vercel/proxy). Só o primeiro hop; truncado. */
+export function clientIpFromHeaders(headers: {
+  get(name: string): string | null;
+}): string | null {
+  const forwarded = headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  const real = headers.get("x-real-ip")?.trim();
+  if (real) return real.slice(0, 64);
+  return null;
+}
 
 function concurrentCutoff(): Date {
   return new Date(Date.now() - ACCESS_SESSION_CONCURRENT_MS);
@@ -53,15 +68,16 @@ function deviceRegistrationCutoff(): Date {
 /**
  * Limites de acesso simultâneo por plano comercial.
  * CONSULTORIO = 5 · CLINICA = 10 · individuais (BASICO/PROFISSIONAL/PREMIUM) = 1
+ * Influencer no plano individual também = 1 (parceria não fura o teto de aparelhos).
  * NONE/PENDING/incompleto: sem produto (login redireciona a /dashboard/planos).
+ * Dono da plataforma: sem teto.
  */
 export function getMaxConcurrentSessionsForPlan(
   plan: string | null | undefined,
   email?: string | null,
-  isInfluencer?: boolean,
+  _isInfluencer?: boolean,
 ): number {
   if (isPlatformOwnerEmail(email)) return Number.POSITIVE_INFINITY;
-  if (isInfluencer) return Number.POSITIVE_INFINITY;
   if (isIncompletePlan(plan)) {
     return Number.POSITIVE_INFINITY;
   }
@@ -70,6 +86,45 @@ export function getMaxConcurrentSessionsForPlan(
   if (tier === "CONSULTORIO") return 5;
   if (tier === "CLINICA") return 10;
   return 1;
+}
+
+/** Plano individual: um aparelho; o último claim/login desconecta os demais. */
+export function isLastLoginWinsSessionPlan(maxSessions: number): boolean {
+  return maxSessions === 1;
+}
+
+export type AccessSessionRecency = {
+  id: string;
+  lastSeenAt: Date;
+  createdAt: Date;
+};
+
+/** Um único vencedor mesmo com `lastSeenAt` idêntico (mesmo ms). */
+export const ACCESS_SESSION_RECENCY_ORDER = [
+  { lastSeenAt: "desc" as const },
+  { createdAt: "desc" as const },
+  { id: "desc" as const },
+];
+
+/** Negativo = `a` é mais recente (vence). Empate de relógio: createdAt, depois id. */
+export function compareAccessSessionRecency(
+  a: AccessSessionRecency,
+  b: AccessSessionRecency,
+): number {
+  const seen = b.lastSeenAt.getTime() - a.lastSeenAt.getTime();
+  if (seen !== 0) return seen;
+  const created = b.createdAt.getTime() - a.createdAt.getTime();
+  if (created !== 0) return created;
+  if (b.id > a.id) return 1;
+  if (b.id < a.id) return -1;
+  return 0;
+}
+
+export function isWinningAccessSession(
+  self: AccessSessionRecency,
+  others: AccessSessionRecency[],
+): boolean {
+  return others.every((other) => compareAccessSessionRecency(self, other) < 0);
 }
 
 export function accessLimitExceededMessage(maxSessions: number): string {
@@ -86,11 +141,12 @@ export function accessLimitExceededMessage(maxSessions: number): string {
 }
 
 /**
- * Modelo estilo Netflix (telas simultâneas):
- * - Teto fixo por plano (pré-configurado): Consultório=5, Clínica=10, individuais=1.
+ * Modelo de telas simultâneas:
+ * - Individuais (Básico/Profissional/Premium, Stripe ou influencer): 1 aparelho.
+ *   Último login/claim vence — o outro dispositivo é desconectado.
+ * - Consultório=5, Clínica=10: teto rígido estilo Netflix (não expulsa quem já está).
  * - Contagem em tempo real: só dispositivos com heartbeat recente.
- * - Se o teto está cheio, um aparelho NOVO (ou ocioso que tenta voltar) é BLOQUEADO.
- * - Não há “expulsar o mais ocioso” para liberar a próxima tela em planos de equipe.
+ * - Heartbeat NÃO reassume o slot depois de ser desconectado.
  */
 
 export function detectAccessPlatform(userAgent: string | null | undefined): AccessPlatform {
@@ -178,6 +234,7 @@ export async function registerAccessSession(input: {
   platform?: AccessPlatform;
   /** No login: planos individuais (1) assumem o único slot; equipe respeita o teto. */
   claimSlot?: boolean;
+  ipAddress?: string | null;
 }): Promise<AccessSessionRegisterResult> {
   const deviceId = input.deviceId.trim();
   if (!deviceId || deviceId.length > 128) {
@@ -226,7 +283,7 @@ export async function registerAccessSession(input: {
     if (!alreadyStreaming && Number.isFinite(maxSessions)) {
       const activeSessions = await countActiveSessions(user.id);
       if (activeSessions >= maxSessions) {
-        if (input.claimSlot && maxSessions === 1) {
+        if (input.claimSlot && isLastLoginWinsSessionPlan(maxSessions)) {
           await reclaimForIndividualClaim(user.id);
         } else {
           return { ok: false, reason: "limit_exceeded", maxSessions, activeSessions };
@@ -236,10 +293,15 @@ export async function registerAccessSession(input: {
 
     const updated = await prisma.userAccessSession.update({
       where: { id: existing.id },
-      data: { lastSeenAt: new Date(), platform, deviceLabel },
+      data: {
+        lastSeenAt: new Date(),
+        platform,
+        deviceLabel,
+        ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}),
+      },
     });
 
-    if (input.claimSlot && maxSessions === 1) {
+    if (input.claimSlot && isLastLoginWinsSessionPlan(maxSessions)) {
       await prisma.userAccessSession.deleteMany({
         where: { userId: user.id, id: { not: updated.id } },
       });
@@ -255,7 +317,7 @@ export async function registerAccessSession(input: {
 
   const activeSessions = await countActiveSessions(user.id);
   if (Number.isFinite(maxSessions) && activeSessions >= maxSessions) {
-    if (input.claimSlot && maxSessions === 1) {
+    if (input.claimSlot && isLastLoginWinsSessionPlan(maxSessions)) {
       // Individual (1 tela): novo login assume a única transmissão.
       await reclaimForIndividualClaim(user.id);
     } else {
@@ -270,6 +332,7 @@ export async function registerAccessSession(input: {
       deviceId,
       platform,
       deviceLabel,
+      ipAddress: input.ipAddress ?? null,
       lastSeenAt: new Date(),
     },
   });
@@ -376,6 +439,7 @@ export async function listConcurrentAccessSessions(input: {
       deviceId: true,
       platform: true,
       deviceLabel: true,
+      ipAddress: true,
       lastSeenAt: true,
     },
   });
@@ -388,6 +452,7 @@ export async function listConcurrentAccessSessions(input: {
       id: r.id,
       platform: r.platform,
       deviceLabel: r.deviceLabel,
+      ipAddress: r.ipAddress,
       lastSeenAt: r.lastSeenAt.toISOString(),
       isCurrent: Boolean(current) && r.deviceId === current,
     })),
@@ -411,12 +476,34 @@ export async function isAccessSessionActive(input: {
   const deviceId = input.deviceId.trim();
   if (!deviceId) return false;
 
-  // Presença neste dispositivo: registro ainda válido (TTL longo) —
-  // a concorrência entre aparelhos usa a janela curta em count/register.
-  const cutoff = deviceRegistrationCutoff();
   const session = await prisma.userAccessSession.findUnique({
     where: { userId_deviceId: { userId: input.userId, deviceId } },
-    select: { lastSeenAt: true },
+    select: { id: true, lastSeenAt: true },
   });
-  return Boolean(session && session.lastSeenAt >= cutoff);
+  if (!session) return false;
+
+  const user = await prisma.user.findUnique({
+    where: { id: input.userId },
+    select: { plan: true, email: true, isInfluencer: true },
+  });
+  if (!user) return false;
+
+  const maxSessions = getMaxConcurrentSessionsForPlan(
+    user.plan,
+    user.email,
+    user.isInfluencer,
+  );
+
+  // Individual: só o aparelho mais recente. Empate no mesmo ms → createdAt, depois id.
+  if (isLastLoginWinsSessionPlan(maxSessions)) {
+    const winner = await prisma.userAccessSession.findFirst({
+      where: { userId: input.userId },
+      orderBy: ACCESS_SESSION_RECENCY_ORDER,
+      select: { id: true },
+    });
+    return winner?.id === session.id;
+  }
+
+  const cutoff = deviceRegistrationCutoff();
+  return session.lastSeenAt >= cutoff;
 }

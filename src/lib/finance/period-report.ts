@@ -19,7 +19,10 @@ import {
   previousFinancePeriod,
   type ResolvedFinancePeriod,
 } from "@/lib/finance/period";
-import { materializeRecurringExpensesForRange } from "@/lib/finance/recurring-expense";
+import {
+  materializeRecurringExpensesForRange,
+  voidInactiveRecurringFromCurrentPeriod,
+} from "@/lib/finance/recurring-expense";
 import {
   parseServiceSpaceViewParam,
   serviceSpaceWhere,
@@ -225,6 +228,11 @@ export async function getFinancePeriodReportForUser(
       professionalUserId,
       startUtc: prev.startUtc,
       endUtc: prev.endUtc,
+      timezone: tz,
+    }),
+    voidInactiveRecurringFromCurrentPeriod({
+      professionalUserId,
+      fromUtc: period.startUtc,
       timezone: tz,
     }),
   ]);

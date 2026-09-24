@@ -207,6 +207,20 @@ Heurística: sem valor/pacote novo + datas de realização → `mark_sessions_do
 - `materializeRecurringExpensesForRange` gera **uma `FinancialTransaction` por ocorrência** dentro do período (e do período anterior, para o delta), `source=RECURRING`, `expenseNature=FIXED`.
 - **Idempotência**: índice único `(recurringExpenseId, periodKey)` + `createMany({ skipDuplicates: true })`. Não duplica e **não sobrescreve** linhas existentes/editadas. Por isso o **líquido bate com a lista de lançamentos**.
 - `periodKey` por ocorrência: `rec-M:yyyy-LL` (mensal), `rec-W:weekYear-Www` (semanal), `rec-Y:yyyy` (anual).
+- **Desativar** (`setRecurringExpenseActive(false)`): estorna lançamentos `RECURRING` do período corrente em diante (`voidReason=recurring:deactivated`). Reativar reabre esses estornos e rematerializa.
+- **Excluir** (`deleteRecurringExpense`): estorna todos os lançamentos automáticos (`recurring:deleted`) e apaga o cadastro. Bloqueia se houver NFS-e emitida/em fila.
+- Relatório chama `voidInactiveRecurringFromCurrentPeriod({ fromUtc: period.startUtc })` para gastos já inativos deixarem de somar **no período analisado** (não a partir de hoje).
+
+## Despesas variáveis (duração obrigatória = 1 mês civil)
+
+Regra inegociável: **todo gasto variável vale só no mês civil de `occurredAt`** (fuso `America/Sao_Paulo`). Não é template, não rematerializa, não atravessa o mês seguinte.
+
+- Lançado em 24/09 → entra em **Analisar → Mês → setembro**. Em **outubro** some sozinho do relatório mensal (filtro `occurredAt ∈ [startUtc, endUtc)`).
+- Trimestre/semestre/ano ainda somam o mês em que ocorreu, porque esses presets incluem setembro — nunca “carregam” o valor para outubro como se fosse fixo.
+- **Não** criar `RecurringExpense` nem `source=RECURRING` para imprevisto. Sempre `FinancialTransaction` EXPENSE + `expenseNature=VARIABLE`.
+- **Excluir** (`voidFinancialTransaction`): estorna e sai de Analisar no mesmo instante (correção se o valor estava errado ou o problema durou além do previsto).
+- UI: `VariableExpensesPanel` lista o mês vigente + o mês anterior (já encerrado, não entra no líquido atual) com botão Excluir.
+- Nunca inventar “desativar até certo dia” com duração > 1 mês. Se o imprevisto se repetir em outubro, o profissional lança **de novo** naquele mês.
 
 ## Períodos (`src/lib/finance/period.ts`)
 
@@ -249,6 +263,7 @@ Caixa:
 | Worker extract assíncrono | `src/lib/office-finance-job-worker.ts` |
 | Relatório por período (UI) | `src/components/dashboard/finances/FinancePeriodReport.tsx` |
 | Gastos fixos CRUD (UI) | `src/components/dashboard/finances/RecurringExpensesPanel.tsx` |
+| Gastos variáveis (1 mês) | `src/components/dashboard/finances/VariableExpensesPanel.tsx` |
 | Helpers de formato/centavos (UI) | `src/components/dashboard/finances/finance-format.ts` |
 | Página | `src/app/dashboard/finances/page.tsx` |
 | Rota do agente | `src/app/api/finance-agent/route.ts` |
@@ -329,9 +344,11 @@ Env úteis: `FINANCE_DAILY_FORCE`, `FINANCE_DAILY_AUTO=0`, `FINANCE_SMOKE_STAGIN
 ## Server actions (contrato a não quebrar)
 
 - `getFinancePeriodReport({ preset, anchorIso?, offset? })` → `{ totals(grossIncome/fixedExpense/variableExpense/totalExpense/net), previous(delta%), byCategory, byMethod, topPatients, timeseries }`. Materializa fixos **antes** de somar. **ADMIN only.**
-- `upsertRecurringExpense | listRecurringExpenses | setRecurringExpenseActive` — ADMIN.
+- `upsertRecurringExpense | listRecurringExpenses | setRecurringExpenseActive | deleteRecurringExpense` — ADMIN.
 - `createPatientPurchase` — `requirePatientServicesManage` (ADMIN ou MEMBER liberado); opcional `registerIncomePayment`, `consumeFirstSessionAt` + `evolutionId`.
 - `createFinancialTransaction` aceita `expenseNature/category/source` (despesa default = VARIABLE; receita ignora natureza). Com `purchaseId`+INCOME: valor = `agreedPriceCents`, no máximo uma entrada.
+- `listFinancialTransactions` aceita `kind` + `expenseNature` (ADMIN) para listar só variáveis do mês.
+- Gasto variável: duração **obrigatória de 1 mês civil** — ver secção acima. Não persistir vigência maior.
 
 ## Segurança (alinhado a `security-gold-standard`)
 

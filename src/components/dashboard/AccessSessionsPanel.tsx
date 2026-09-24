@@ -87,9 +87,9 @@ export function AccessSessionsPanel() {
               Dispositivos ativos
             </CardTitle>
             <CardDescription>
-              Modelo estilo Netflix: só contam aparelhos com atividade nos últimos{" "}
-              {data?.concurrentWindowMinutes ?? 10} min. Se o plano já está no máximo, um
-              novo acesso é bloqueado até alguém sair ou o slot expirar.
+              {data && Number.isFinite(data.maxSessions) && data.maxSessions === 1
+                ? "Plano individual: um aparelho por vez. O último login desconecta o anterior (vale o IP mais recente)."
+                : `Planos de equipe: só contam aparelhos com atividade nos últimos ${data?.concurrentWindowMinutes ?? 10} min. Acima do teto, um novo acesso é bloqueado.`}
             </CardDescription>
           </div>
           <Button
@@ -135,6 +135,7 @@ export function AccessSessionsPanel() {
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Última atividade: {formatSeenAt(s.lastSeenAt)}
+                        {s.ipAddress ? ` · IP ${s.ipAddress}` : ""}
                       </p>
                     </div>
                     {!s.isCurrent ? (

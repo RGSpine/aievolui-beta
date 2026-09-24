@@ -7,7 +7,9 @@ import {
 } from "@/lib/auth/session-user";
 import {
   ACCESS_SESSION_COOKIE,
+  getMaxConcurrentSessionsForPlan,
   isAccessSessionActive,
+  isLastLoginWinsSessionPlan,
   registerAccessSession,
   touchAccessSession,
 } from "@/lib/access-session";
@@ -90,6 +92,16 @@ async function enforceAccessSession(
   if (active) {
     await touchAccessSession({ userId: ctx.dbUser.id, deviceId });
     return null;
+  }
+
+  const maxSessions = getMaxConcurrentSessionsForPlan(
+    ctx.dbUser.plan,
+    ctx.email,
+    ctx.dbUser.isInfluencer,
+  );
+  // Individual: API não reassume o slot — só login/claim explícito.
+  if (isLastLoginWinsSessionPlan(maxSessions)) {
+    return { ok: false, reason: "access_session_invalid" };
   }
 
   const registration = await registerAccessSession({

@@ -77,6 +77,7 @@ FOCO DESTE PEDIDO: venda ao paciente OU atualização de sessões de plano já e
       return `
 FOCO DESTE PEDIDO: lançamento avulso de receita ou despesa (sem venda de pacote/catálogo).
 - recordType DEVE ser "standalone_transaction" para entradas/saídas gerais de caixa.
+- Gasto variável/imprevisto vale SÓ o mês civil da data (occurredDateGuess). Não invente recorrência.
 `.trim();
     case "recurring":
       return `

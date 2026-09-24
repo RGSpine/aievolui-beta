@@ -41,7 +41,13 @@ import {
   getFinancePeriodReportForUser,
   type FinancePeriodReport,
 } from "@/lib/finance/period-report";
-import { materializeRecurringExpensesForRange } from "@/lib/finance/recurring-expense";
+import {
+  materializeRecurringExpensesForRange,
+  RECURRING_DEACTIVATED_VOID_REASON,
+  RECURRING_DELETED_VOID_REASON,
+  restoreDeactivatedRecurringTransactions,
+  voidRecurringTransactionsFromPeriod,
+} from "@/lib/finance/recurring-expense";
 import {
   defaultRecurringStartedAt,
   materializeRecurringAroundNow,
@@ -1252,6 +1258,8 @@ const listTxSchema = z.object({
   patientId: z.string().min(1).optional(),
   /** "all" ou id do espaço — visão consolidada vs filtrada. */
   serviceSpaceId: z.string().min(1).optional(),
+  kind: z.enum(["INCOME", "EXPENSE"]).optional(),
+  expenseNature: z.enum(["FIXED", "VARIABLE"]).optional(),
 });
 
 export async function listFinancialTransactions(
@@ -1269,6 +1277,7 @@ export async function listFinancialTransactions(
       patientName: string | null;
       purchaseId: string | null;
       category: string | null;
+      expenseNature: ExpenseNature | null;
       serviceSpaceId: string | null;
       serviceSpaceName: string | null;
       serviceSpaceColor: string | null;
@@ -1356,6 +1365,11 @@ export async function listFinancialTransactions(
     where.patientId = patientId;
   }
 
+  if (role === "ADMIN") {
+    if (parsed.data.kind) where.kind = parsed.data.kind;
+    if (parsed.data.expenseNature) where.expenseNature = parsed.data.expenseNature;
+  }
+
   const rows = await prisma.financialTransaction.findMany({
     where,
     orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
@@ -1370,6 +1384,7 @@ export async function listFinancialTransactions(
       patient: { select: { name: true } },
       purchaseId: true,
       category: true,
+      expenseNature: true,
       serviceSpaceId: true,
       serviceSpace: { select: { name: true, color: true } },
       fiscalExportStatus: true,
@@ -1391,6 +1406,7 @@ export async function listFinancialTransactions(
       patientName: r.patient?.name ?? null,
       purchaseId: r.purchaseId,
       category: r.category,
+      expenseNature: r.expenseNature,
       serviceSpaceId: r.serviceSpaceId,
       serviceSpaceName: r.serviceSpace?.name ?? null,
       serviceSpaceColor: r.serviceSpace?.color ?? null,
@@ -1784,21 +1800,106 @@ export async function setRecurringExpenseActive(
   }
   const existing = await prisma.recurringExpense.findFirst({
     where: { id: parsed.data.id, professionalUserId: userId },
+    select: { id: true, frequency: true },
+  });
+  if (!existing) {
+    return { success: false, error: "Despesa fixa não encontrada." };
+  }
+  const now = new Date();
+  await prisma.recurringExpense.update({
+    where: { id: parsed.data.id },
+    data: {
+      active: parsed.data.active,
+      endedAt: parsed.data.active ? null : now,
+    },
+  });
+  if (parsed.data.active) {
+    await restoreDeactivatedRecurringTransactions({
+      professionalUserId: userId,
+      recurringExpenseId: parsed.data.id,
+    });
+    await materializeRecurringAroundNow({ professionalUserId: userId });
+  } else {
+    await voidRecurringTransactionsFromPeriod({
+      professionalUserId: userId,
+      recurringExpenseId: parsed.data.id,
+      frequency: existing.frequency,
+      fromUtc: now,
+      reason: RECURRING_DEACTIVATED_VOID_REASON,
+    });
+  }
+  revalidatePath("/dashboard/finances");
+  return { success: true };
+}
+
+const deleteRecurringSchema = z.object({
+  id: z.string().min(1),
+});
+
+/**
+ * Remove o cadastro do gasto fixo e estorna todos os lançamentos automáticos
+ * ainda ativos (histórico some de Analisar). Bloqueia se houver NFS-e emitida/em fila.
+ */
+export async function deleteRecurringExpense(
+  input: unknown,
+): Promise<ClinicFinanceActionResult> {
+  const access = await requireOfficeFinanceUser();
+  if (!access.ok) {
+    return { success: false, error: access.error };
+  }
+  const userId = access.userId;
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) {
+    return { success: false, error: admin.error };
+  }
+  const parsed = deleteRecurringSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues.map((i) => i.message).join(" ") };
+  }
+
+  const existing = await prisma.recurringExpense.findFirst({
+    where: { id: parsed.data.id, professionalUserId: userId },
     select: { id: true },
   });
   if (!existing) {
     return { success: false, error: "Despesa fixa não encontrada." };
   }
-  await prisma.recurringExpense.update({
-    where: { id: parsed.data.id },
-    data: {
-      active: parsed.data.active,
-      endedAt: parsed.data.active ? null : new Date(),
+
+  const nfseBlocked = await prisma.financialTransaction.findFirst({
+    where: {
+      professionalUserId: userId,
+      recurringExpenseId: parsed.data.id,
+      source: FinancialEntrySource.RECURRING,
+      voidedAt: null,
+      fiscalDocument: { is: { status: { in: ["ISSUED", "QUEUED", "PROCESSING"] } } },
     },
+    select: { id: true },
   });
-  if (parsed.data.active) {
-    await materializeRecurringAroundNow({ professionalUserId: userId });
+  if (nfseBlocked) {
+    return {
+      success: false,
+      error:
+        "Não é possível excluir: há lançamento com NFS-e emitida ou em fila. Cancele a nota ou desative o gasto.",
+    };
   }
+
+  const now = new Date();
+  await prisma.$transaction(async (db) => {
+    await db.financialTransaction.updateMany({
+      where: {
+        professionalUserId: userId,
+        recurringExpenseId: parsed.data.id,
+        source: FinancialEntrySource.RECURRING,
+        voidedAt: null,
+      },
+      data: {
+        voidedAt: now,
+        voidReason: RECURRING_DELETED_VOID_REASON,
+      },
+    });
+    await db.recurringExpense.delete({ where: { id: parsed.data.id } });
+  });
+
   revalidatePath("/dashboard/finances");
   return { success: true };
 }

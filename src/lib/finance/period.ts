@@ -197,6 +197,12 @@ export function previousFinancePeriod(period: ResolvedFinancePeriod): ResolvedFi
   });
 }
 
+/** Lançamento conta no período se `occurredAt` ∈ [startUtc, endUtc). */
+export function occurredAtInPeriod(occurredAt: Date, period: ResolvedFinancePeriod): boolean {
+  const t = occurredAt.getTime();
+  return t >= period.startUtc.getTime() && t < period.endUtc.getTime();
+}
+
 export function isFinancePeriodPreset(value: unknown): value is FinancePeriodPreset {
   return (
     typeof value === "string" &&
