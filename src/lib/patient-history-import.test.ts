@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   extractJsonObject,
-  parseImportSessionDate,
-  validateHistoryImportFilesMeta,
+  historyImportAttachSchema,
   historyImportCommitSchema,
   historyImportPreviewSchema,
+  parseImportSessionDate,
+  sortHistoryImportSessions,
+  validateHistoryImportFilesMeta,
 } from "./patient-history-import";
 import { MAX_HISTORY_IMPORT_FILES } from "./plan-limits";
 
@@ -64,5 +66,38 @@ describe("patient-history-import helpers", () => {
       sessions: [{ content: "Evolução clínica com conduta e exame físico." }],
     });
     assert.equal(commitOk.success, true);
+  });
+
+  it("historyImportAttachSchema exige data YYYY-MM-DD em cada sessão", () => {
+    const missingDate = historyImportAttachSchema.safeParse({
+      patientId: "p1",
+      platform: "OUTRO",
+      sessions: [{ content: "Evolução clínica com conduta e exame físico." }],
+    });
+    assert.equal(missingDate.success, false);
+
+    const ok = historyImportAttachSchema.safeParse({
+      patientId: "p1",
+      platform: "OUTRO",
+      sessions: [
+        {
+          date: "2024-03-15",
+          content: "Evolução clínica com conduta e exame físico.",
+        },
+      ],
+    });
+    assert.equal(ok.success, true);
+  });
+
+  it("sortHistoryImportSessions ordena por data e deixa sem data no fim", () => {
+    const sorted = sortHistoryImportSessions([
+      { date: "2024-06-01", content: "b" },
+      { date: null, content: "c" },
+      { date: "2024-01-10", content: "a" },
+    ]);
+    assert.deepEqual(
+      sorted.map((s) => s.content),
+      ["a", "b", "c"],
+    );
   });
 });

@@ -17,10 +17,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   analyzePatientHistoryImport,
+  commitPatientExistingHistoryImport,
   commitPatientHistoryImport,
   getHistoryImportQuota,
 } from "@/app/actions/patient-history-import";
 import {
+  isImportSessionDate,
   MAX_HISTORY_IMPORT_FILE_BYTES,
   MAX_HISTORY_IMPORT_FILES,
   type HistoryImportPreview,
@@ -32,6 +34,11 @@ type Props = {
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
   onPlanLimitHit?: (kind: PlanLimitKind) => void;
+  /** create = cadastra paciente novo; attach = anexa à ficha aberta. */
+  variant?: "create" | "attach";
+  patientId?: string;
+  patientName?: string;
+  onAttached?: () => void;
 };
 
 function formatQuota(used: number, limit: number | null | undefined): string {
@@ -43,7 +50,12 @@ export function PatientHistoryImportPanel({
   enabled,
   onEnabledChange,
   onPlanLimitHit,
+  variant = "create",
+  patientId,
+  patientName,
+  onAttached,
 }: Props) {
+  const isAttach = variant === "attach";
   const router = useRouter();
   const [files, setFiles] = useState<File[]>([]);
   const [fileInputKey, setFileInputKey] = useState(0);
@@ -135,6 +147,9 @@ export function PatientHistoryImportPanel({
     try {
       const formData = new FormData();
       formData.set("platform", "OUTRO");
+      if (isAttach && patientName) {
+        formData.set("existingPatientName", patientName);
+      }
       for (const f of files) {
         formData.append("files", f);
       }
@@ -159,14 +174,81 @@ export function PatientHistoryImportPanel({
     }
   };
 
+  const sessionsMissingDate = preview
+    ? preview.sessions.filter((s) => !isImportSessionDate(s.date)).length
+    : 0;
+
+  const applyDateToUndated = (date: string) => {
+    if (!isImportSessionDate(date)) return;
+    setPreview((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          isImportSessionDate(s.date) ? s : { ...s, date },
+        ),
+      };
+    });
+  };
+
   const handleCommit = async () => {
     if (!preview) return;
-    if (!preview.patient.name.trim()) {
-      toast.error("Informe o nome do paciente.");
-      return;
-    }
     if (preview.sessions.length === 0) {
       toast.error("Mantenha ao menos uma evolução no histórico.");
+      return;
+    }
+
+    if (isAttach) {
+      if (!patientId) {
+        toast.error("Paciente inválido.");
+        return;
+      }
+      if (sessionsMissingDate > 0) {
+        toast.error(
+          `Informe a data das ${sessionsMissingDate} evolução(ões) sem data extraída.`,
+        );
+        return;
+      }
+
+      setCommitting(true);
+      try {
+        const res = await commitPatientExistingHistoryImport({
+          patientId,
+          platform: "OUTRO",
+          sessions: preview.sessions.map((s) => ({
+            date: s.date as string,
+            title: s.title || null,
+            content: s.content,
+          })),
+        });
+
+        if (!res.success) {
+          const kind = detectPlanLimitKindFromError(res.error || "");
+          if (kind) onPlanLimitHit?.(kind);
+          toast.error(res.error || "Falha ao importar evoluções.");
+          return;
+        }
+
+        toast.success(
+          `${res.evolutionCount} evolução(ões) importadas e organizadas por data na ficha.`,
+        );
+        refreshQuota();
+        setPreview(null);
+        setFiles([]);
+        setFileInputKey((k) => k + 1);
+        onAttached?.();
+        onEnabledChange(false);
+      } catch (err) {
+        console.error(err);
+        toast.error("Erro inesperado ao confirmar importação.");
+      } finally {
+        setCommitting(false);
+      }
+      return;
+    }
+
+    if (!preview.patient.name.trim()) {
+      toast.error("Informe o nome do paciente.");
       return;
     }
 
@@ -216,12 +298,14 @@ export function PatientHistoryImportPanel({
           <div className="space-y-1 min-w-0">
             <Label className="text-foreground/90 text-xl font-semibold flex items-center gap-2">
               <FolderInput className="h-5 w-5 text-primary shrink-0" />
-              Importar paciente de outra plataforma
+              {isAttach
+                ? "Importar evoluções para esta ficha"
+                : "Importar paciente de outra plataforma"}
             </Label>
             <p className="text-sm text-muted-foreground">
-              A AI.Evolui não tem vínculo direto com outras plataformas. Baixe as evoluções e o
-              prontuário em PDF no sistema de origem e envie-os aqui para cadastrar o paciente com
-              histórico contínuo.
+              {isAttach
+                ? `Envie uma evolução avulsa ou várias de uma vez. A IA extrai as datas; se faltar, informe você. Elas entram no histórico de ${patientName || "este paciente"}, junto com as demais, ordenadas por data.`
+                : "A AI.Evolui não tem vínculo direto com outras plataformas. Baixe as evoluções e o prontuário em PDF no sistema de origem e envie-os aqui para cadastrar o paciente com histórico contínuo."}
             </p>
           </div>
           <button
@@ -321,6 +405,7 @@ export function PatientHistoryImportPanel({
 
             {preview && (
               <div className="space-y-4">
+                {!isAttach ? (
                 <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-3">
                   <p className="text-sm font-semibold text-foreground">
                     Dados do paciente (editáveis)
@@ -395,11 +480,34 @@ export function PatientHistoryImportPanel({
                     </p>
                   ) : null}
                 </div>
+                ) : preview.notes ? (
+                  <p className="text-xs text-muted-foreground">
+                    Nota da IA: {preview.notes}
+                  </p>
+                ) : null}
 
                 <div className="space-y-3">
                   <p className="text-sm font-semibold text-foreground">
                     Evoluções a cadastrar ({preview.sessions.length})
                   </p>
+                  {isAttach && sessionsMissingDate > 0 ? (
+                    <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 space-y-2">
+                      <p className="text-sm text-foreground">
+                        {sessionsMissingDate} evolução(ões) sem data extraída. Informe no
+                        campo de cada uma ou aplique a mesma data às que faltam.
+                      </p>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div className="space-y-1">
+                          <Label htmlFor="undatedBatchDate">Data para as sem data</Label>
+                          <Input
+                            id="undatedBatchDate"
+                            type="date"
+                            onChange={(e) => applyDateToUndated(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
                   {preview.sessions.map((session, index) => (
                     <div
                       key={index}
@@ -407,8 +515,9 @@ export function PatientHistoryImportPanel({
                     >
                       <div className="flex flex-wrap items-end gap-2">
                         <div className="space-y-1 flex-1 min-w-[8rem]">
-                          <Label>Data (AAAA-MM-DD)</Label>
+                          <Label>Data {isAttach ? "(obrigatória)" : "(AAAA-MM-DD)"}</Label>
                           <Input
+                            type="date"
                             value={session.date ?? ""}
                             placeholder="2024-03-15"
                             onChange={(e) =>
@@ -466,13 +575,19 @@ export function PatientHistoryImportPanel({
                   <Button
                     type="button"
                     className="flex-1 gap-2"
-                    disabled={committing}
+                    disabled={committing || (isAttach && sessionsMissingDate > 0)}
                     onClick={() => void handleCommit()}
                   >
                     {committing ? (
                       <>
                         <Loader2 className="h-5 w-5 animate-spin" />
-                        Cadastrando…
+                        {isAttach ? "Importando…" : "Cadastrando…"}
+                      </>
+                    ) : isAttach ? (
+                      <>
+                        Confirmar e juntar ao histórico (
+                        {preview.sessions.length}{" "}
+                        {preview.sessions.length === 1 ? "evolução" : "evoluções"})
                       </>
                     ) : (
                       <>

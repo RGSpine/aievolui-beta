@@ -53,6 +53,10 @@ import { PatientExamFolder } from "@/components/dashboard/PatientExamFolder";
 import { EsterBrandName } from "@/components/dashboard/clinical-chat/EsterBrandName";
 import { getPatientDocumentsAccess } from "@/app/actions/patient-exams";
 import { PatientProfileEditPanel } from "@/components/dashboard/PatientProfileEditPanel";
+import {
+  PatientFichaHistoryImport,
+  PatientFichaHistoryImportButton,
+} from "@/components/dashboard/PatientFichaHistoryImport";
 import { downloadPatientEvolutionPdf } from "@/app/actions/evolution-download";
 import { downloadPdfFromBase64 } from "@/lib/pdf-client";
 
@@ -76,6 +80,7 @@ export default function PatientDetailsPage() {
     "cadastro" | "history" | "visual" | "exams" | "services"
   >("history");
   const [cadastroEditorOpen, setCadastroEditorOpen] = useState(false);
+  const [historyImportOpen, setHistoryImportOpen] = useState(false);
   const [downloadingEvolutionId, setDownloadingEvolutionId] = useState<string | null>(null);
   const [highlightSessionId, setHighlightSessionId] = useState<string | null>(null);
   const { resolvedTheme } = useTheme();
@@ -452,6 +457,12 @@ export default function PatientDetailsPage() {
               <Pencil className="h-4 w-4 shrink-0" />
               Editar cadastro
             </Button>
+            <PatientFichaHistoryImportButton
+              onClick={() => {
+                setActiveTab("history");
+                setHistoryImportOpen(true);
+              }}
+            />
           </div>
         </div>
 
@@ -740,6 +751,17 @@ export default function PatientDetailsPage() {
                 </CardContent>
               </Card>
             )}
+
+            <PatientFichaHistoryImport
+              patientId={patient.id}
+              patientName={patient.name}
+              userPlan={userPlan}
+              enabled={historyImportOpen}
+              onEnabledChange={setHistoryImportOpen}
+              onAttached={() => {
+                void reloadPatientDetails();
+              }}
+            />
 
             {/* Histórico de Evoluções (Timeline) */}
             <Card className="bg-card border-border">

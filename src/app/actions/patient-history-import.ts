@@ -23,12 +23,15 @@ import {
   getPatientAccessScope,
   PROFILE_REQUIRED_ERROR,
 } from "@/lib/intra-user/patient-access";
+import { buildPatientScopeWhere } from "@/lib/intra-user/patient-scope";
+import { clinicalPatientWhere } from "@/lib/patient-clinical-scope";
 import { updatePatientSummary } from "@/app/actions/patient";
 import {
   ALLOWED_HISTORY_IMPORT_MIME,
   HISTORY_IMPORT_SESSION_CONTENT_MIN,
   buildHistoryImportSystemPrompt,
   extractJsonObject,
+  historyImportAttachSchema,
   historyImportCommitSchema,
   historyImportPlatformSchema,
   historyImportPreviewSchema,
@@ -36,6 +39,7 @@ import {
   MAX_HISTORY_IMPORT_FILES,
   MAX_HISTORY_IMPORT_TOTAL_BYTES,
   parseImportSessionDate,
+  sortHistoryImportSessions,
   validateHistoryImportFilesMeta,
   type HistoryImportFilePayload,
   type HistoryImportPlatform,
@@ -169,7 +173,9 @@ class HistoryImportQuotaExceededError extends Error {
 async function claimHistoryImportSlotInTx(
   tx: Prisma.TransactionClient,
   dbUser: HistoryImportUserQuotaCtx,
+  options?: { incrementPatientCount?: boolean },
 ): Promise<{ usedAfter: number; max: number }> {
+  const incrementPatientCount = options?.incrementPatientCount !== false;
   const now = new Date();
   const row = await tx.user.findUnique({
     where: { id: dbUser.id },
@@ -197,13 +203,17 @@ async function claimHistoryImportSlotInTx(
     countBeforeIncrement = 0;
   }
 
+  const incrementData = incrementPatientCount
+    ? {
+        historyImportCount: { increment: 1 },
+        patientCount: { increment: 1 },
+      }
+    : { historyImportCount: { increment: 1 } };
+
   if (!Number.isFinite(max)) {
     await tx.user.update({
       where: { id: dbUser.id },
-      data: {
-        historyImportCount: { increment: 1 },
-        patientCount: { increment: 1 },
-      },
+      data: incrementData,
     });
     return { usedAfter: countBeforeIncrement + 1, max };
   }
@@ -213,10 +223,7 @@ async function claimHistoryImportSlotInTx(
       id: dbUser.id,
       historyImportCount: { lt: max },
     },
-    data: {
-      historyImportCount: { increment: 1 },
-      patientCount: { increment: 1 },
-    },
+    data: incrementData,
   });
 
   if (claimed.count === 0) {
@@ -301,12 +308,13 @@ async function analyzeChunk(
   chunk: HistoryImportFilePayload[],
   chunkIndex: number,
   totalChunks: number,
+  existingPatientName?: string,
 ): Promise<HistoryImportPreview> {
   const { generateContentSafeWithModelFallback } = await import("@/lib/gemini");
 
   const parts: Part[] = [
     {
-      text: `${buildHistoryImportSystemPrompt(platform)}
+      text: `${buildHistoryImportSystemPrompt(platform, { existingPatientName })}
 
 Lote ${chunkIndex + 1}/${totalChunks}. Analise os anexos abaixo e devolva o JSON.`,
     },
@@ -441,6 +449,7 @@ export async function analyzePatientHistoryImport(
       return { success: false, error: "Plataforma de origem inválida." };
     }
     const platform = platformParsed.data;
+    const existingPatientName = String(formData.get("existingPatientName") || "").trim();
 
     const filesResult = await filesFromFormData(formData);
     if (filesResult.ok === false) {
@@ -460,7 +469,15 @@ export async function analyzePatientHistoryImport(
     const chunks = chunkArray(filesResult.files, FILES_PER_CHUNK);
     const chunkResults: HistoryImportPreview[] = [];
     for (let i = 0; i < chunks.length; i++) {
-      chunkResults.push(await analyzeChunk(platform, chunks[i]!, i, chunks.length));
+      chunkResults.push(
+        await analyzeChunk(
+          platform,
+          chunks[i]!,
+          i,
+          chunks.length,
+          existingPatientName || undefined,
+        ),
+      );
     }
 
     const preview = mergePreviews(chunkResults);
@@ -556,16 +573,7 @@ export async function commitPatientHistoryImport(
       ? sanitizeText(patientDraft.history.trim())
       : null;
 
-    const preparedSessions = sessions
-      .map((s) => {
-        const content = sanitizeText(s.content.trim());
-        if (content.length < HISTORY_IMPORT_SESSION_CONTENT_MIN) return null;
-        const title = s.title ? sanitizeText(s.title.trim()) : null;
-        const date = parseImportSessionDate(s.date);
-        const body = title ? `${title}\n\n${content}` : content;
-        return { content: body, date };
-      })
-      .filter((s): s is { content: string; date: Date } => s !== null);
+    const preparedSessions = prepareImportedEvolutionRows(sessions);
 
     if (preparedSessions.length === 0) {
       return { success: false, error: "Nenhuma sessão válida para gravar." };
@@ -653,6 +661,139 @@ export interface HistoryImportQuotaResult {
   limit?: number | null;
   canImport?: boolean;
   error?: string;
+}
+
+function prepareImportedEvolutionRows(
+  sessions: { date?: string | null; title?: string | null; content: string }[],
+): { content: string; date: Date }[] {
+  return sortHistoryImportSessions(sessions)
+    .map((s) => {
+      const content = sanitizeText(s.content.trim());
+      if (content.length < HISTORY_IMPORT_SESSION_CONTENT_MIN) return null;
+      const title = s.title ? sanitizeText(s.title.trim()) : null;
+      const date = parseImportSessionDate(s.date);
+      const body = title ? `${title}\n\n${content}` : content;
+      return { content: body, date };
+    })
+    .filter((s): s is { content: string; date: Date } => s !== null);
+}
+
+export interface AttachHistoryImportResult {
+  success: boolean;
+  patientId?: string;
+  evolutionCount?: number;
+  importBatchId?: string;
+  error?: string;
+}
+
+/**
+ * Anexa evoluções IMPORTED a um paciente já cadastrado.
+ * Não cria ficha nem incrementa patientCount; consome 1 slot da cota mensal.
+ */
+export async function commitPatientExistingHistoryImport(
+  input: z.infer<typeof historyImportAttachSchema>,
+): Promise<AttachHistoryImportResult> {
+  try {
+    const parsed = historyImportAttachSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+      };
+    }
+
+    const dbUser = await getDbUserForImport();
+    if (!dbUser) {
+      return { success: false, error: "Usuário não autenticado." };
+    }
+
+    const scope = await getPatientAccessScope();
+    if (!scope || scope.denied || !scope.activeIntraUser) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+
+    const quota = await ensureHistoryImportQuota(dbUser);
+    if (quota.ok === false) {
+      return { success: false, error: quota.error };
+    }
+
+    const { patientId, platform, sessions } = parsed.data;
+    const preparedSessions = prepareImportedEvolutionRows(sessions);
+    if (preparedSessions.length === 0) {
+      return { success: false, error: "Nenhuma sessão válida para gravar." };
+    }
+
+    const importBatchId = randomUUID();
+
+    const result = await prisma.$transaction(async (tx) => {
+      const patient = await tx.patient.findFirst({
+        where: {
+          ...buildPatientScopeWhere(scope),
+          id: patientId,
+          ...clinicalPatientWhere,
+        },
+        select: { id: true, lastVisit: true },
+      });
+      if (!patient) {
+        throw new Error("Paciente não encontrado.");
+      }
+
+      await tx.evolution.createMany({
+        data: preparedSessions.map((s) => ({
+          patientId: patient.id,
+          content: s.content,
+          date: s.date,
+          source: EvolutionSource.IMPORTED,
+          importBatchId,
+          importedFrom: platform,
+          tags: ["importado"],
+        })),
+      });
+
+      const latestDate = preparedSessions.reduce(
+        (maxDate, s) => (s.date > maxDate ? s.date : maxDate),
+        preparedSessions[0]!.date,
+      );
+
+      if (!patient.lastVisit || latestDate > patient.lastVisit) {
+        await tx.patient.update({
+          where: { id: patient.id },
+          data: { lastVisit: latestDate },
+        });
+      }
+
+      await claimHistoryImportSlotInTx(tx, dbUser, { incrementPatientCount: false });
+
+      return { evolutionCount: preparedSessions.length };
+    });
+
+    updatePatientSummary(patientId).catch((err) => {
+      console.error("[commitPatientExistingHistoryImport] updatePatientSummary:", err);
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/patients");
+    revalidatePath(`/dashboard/patients/${patientId}`);
+
+    return {
+      success: true,
+      patientId,
+      evolutionCount: result.evolutionCount,
+      importBatchId,
+    };
+  } catch (error) {
+    if (error instanceof HistoryImportQuotaExceededError) {
+      return { success: false, error: error.message };
+    }
+    console.error("[commitPatientExistingHistoryImport]", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Erro ao importar evoluções para este paciente.",
+    };
+  }
 }
 
 /** Quota mensal de importações para a UI. */

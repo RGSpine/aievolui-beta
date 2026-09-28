@@ -84,9 +84,28 @@ export const historyImportCommitSchema = z.object({
   sessions: z.array(historyImportCommitSessionSchema).min(1).max(60),
 });
 
+/** Anexo à ficha já existente: cada evolução precisa de data (extraída ou informada). */
+export const historyImportAttachSessionSchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe a data de cada evolução (AAAA-MM-DD)."),
+  title: z.string().max(200).optional().nullable(),
+  content: z
+    .string()
+    .min(HISTORY_IMPORT_SESSION_CONTENT_MIN)
+    .max(HISTORY_IMPORT_SESSION_CONTENT_MAX),
+});
+
+export const historyImportAttachSchema = z.object({
+  patientId: z.string().min(1, "Paciente inválido."),
+  platform: historyImportPlatformSchema,
+  sessions: z.array(historyImportAttachSessionSchema).min(1).max(60),
+});
+
 export type HistoryImportSession = z.infer<typeof historyImportSessionSchema>;
 export type HistoryImportPatient = z.infer<typeof historyImportPatientSchema>;
 export type HistoryImportPreview = z.infer<typeof historyImportPreviewSchema>;
+export type HistoryImportAttachInput = z.infer<typeof historyImportAttachSchema>;
 
 export type HistoryImportFilePayload = {
   base64: string;
@@ -133,11 +152,18 @@ export function validateHistoryImportFilesMeta(
 }
 
 /** Prompt de sistema para segmentar documentos externos em evoluções datadas. */
-export function buildHistoryImportSystemPrompt(platform: HistoryImportPlatform): string {
+export function buildHistoryImportSystemPrompt(
+  platform: HistoryImportPlatform,
+  options?: { existingPatientName?: string },
+): string {
   const platformLabel = HISTORY_IMPORT_PLATFORM_LABELS[platform];
+  const existing = options?.existingPatientName?.trim();
+  const context = existing
+    ? `CONTEXTO: O profissional está a anexar evoluções avulsas ou em lote à ficha JÁ CADASTRADA de "${existing}", vindas de "${platformLabel}" (ou similar). Ignore cadastro de paciente novo. Foque em segmentar sessões e extrair a data de cada atendimento.`
+    : `CONTEXTO: O profissional está a importar o histórico de um paciente vindo de "${platformLabel}" (ou similar). Os anexos são PDFs/imagens de evoluções, prontuários ou relatórios.`;
   return `Você é um assistente clínico que migra prontuários/evoluções de outra plataforma para o AI Evolui.
 
-CONTEXTO: O profissional está a importar o histórico de um paciente vindo de "${platformLabel}" (ou similar). Os anexos são PDFs/imagens de evoluções, prontuários ou relatórios.
+${context}
 
 TAREFA:
 1. Identificar o paciente (nome completo, idade se houver, diagnóstico/queixa principal se houver, breve histórico se houver).
@@ -188,4 +214,19 @@ export function parseImportSessionDate(raw: string | null | undefined): Date {
   const dt = new Date(y!, m! - 1, d!, 12, 0, 0, 0);
   if (Number.isNaN(dt.getTime())) return new Date();
   return dt;
+}
+
+export function isImportSessionDate(raw: string | null | undefined): raw is string {
+  return typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw);
+}
+
+/** Ordena sessões pela data extraída/informada; sem data ficam no fim. */
+export function sortHistoryImportSessions<T extends { date?: string | null }>(
+  sessions: T[],
+): T[] {
+  return [...sessions].sort((a, b) => {
+    const ad = isImportSessionDate(a.date) ? a.date : "9999-12-31";
+    const bd = isImportSessionDate(b.date) ? b.date : "9999-12-31";
+    return ad.localeCompare(bd);
+  });
 }
