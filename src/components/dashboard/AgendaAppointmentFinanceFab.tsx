@@ -13,6 +13,7 @@ import {
   AgendaCardButtonLabel,
   agendaCardActionBtnClass,
 } from "@/components/dashboard/agenda-card-actions";
+import type { AppointmentStatusValue } from "@/lib/appointment-status";
 import type { AppointmentVisitKindValue } from "@/lib/appointment-fields-schema";
 import type { FinancialTransactionMethod } from "@prisma/client";
 
@@ -22,7 +23,7 @@ type Props = {
   priceCents: number | null;
   professionalServiceId: string | null;
   hasFinanceIncome: boolean;
-  status: "SCHEDULED" | "COMPLETED" | "CANCELLED";
+  status: AppointmentStatusValue;
   disabled?: boolean;
   onChanged: () => void | Promise<void>;
   buttonClassName?: string;
@@ -53,7 +54,7 @@ export function AgendaAppointmentFinanceFab({
   const isCashKind = visitKind === "UNIQUE_CONSULTATION" || visitKind === "RETURN";
   const canRegisterIncome = isCashKind && !hasFinanceIncome && (priceCents ?? 0) > 0;
   const canSell = !hasFinanceIncome && Boolean(professionalServiceId);
-  const visible = status !== "CANCELLED" && (canRegisterIncome || canSell || isCashKind);
+  const visible = status !== "CANCELLED" && status !== "NO_SHOW" && (canRegisterIncome || canSell || isCashKind);
 
   const showMenu = visible && (open || pinned);
 

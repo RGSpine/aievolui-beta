@@ -22,6 +22,8 @@ export function serializeAppointmentRow(row: AppointmentListItem) {
     confirmationStatus: row.confirmationStatus,
     evolutionId: row.evolutionId,
     hasEvolution: row.hasEvolution,
+    noShowReason: row.noShowReason,
+    recurrenceSeriesId: row.recurrenceSeriesId,
   };
 }
 

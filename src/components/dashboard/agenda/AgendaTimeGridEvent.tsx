@@ -58,6 +58,8 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
     (calendarEvent._confirmationStatus as string | undefined) ??
     item?.confirmationStatus ??
     "PENDING_CONFIRMATION";
+  const status = (calendarEvent._status as string | undefined) ?? item?.status ?? "SCHEDULED";
+  const isNoShow = status === "NO_SHOW";
   const patientName = resolvePatientName(title, item?.patientName);
   const timeText = title.includes("·") ? title.split("·")[0]!.trim() : null;
 
@@ -65,39 +67,45 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
   /** 1h (e menores): layout compacto em 2 linhas para não cortar “Falta confirmar”. */
   const isHourOrShorter = durationMinutes <= 60;
 
-  const fill = appointmentGridFillClasses(
-    confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED",
-    canUseConfirmationColors,
-  );
+  const fill = isNoShow
+    ? "bg-destructive/15 text-destructive dark:bg-destructive/20"
+    : appointmentGridFillClasses(
+        confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED",
+        canUseConfirmationColors,
+      );
 
   const isPending =
+    !isNoShow &&
     canUseConfirmationColors &&
     isPendingConfirmation(confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED");
 
-  const pendingLabel = formatConfirmationStatusLabel(
-    confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED",
-  );
+  const pendingLabel = isNoShow
+    ? "Faltou"
+    : formatConfirmationStatusLabel(
+        confirmationStatus as "PENDING_CONFIRMATION" | "CONFIRMED",
+      );
 
-  const metaLine = [timeText, isPending ? pendingLabel : null].filter(Boolean).join(" · ");
+  const showStatusLabel = isNoShow || isPending;
 
-  const tooltip = [patientName, timeText, isPending ? pendingLabel : null]
+  const metaLine = [timeText, showStatusLabel ? pendingLabel : null].filter(Boolean).join(" · ");
+
+  const tooltip = [patientName, timeText, showStatusLabel ? pendingLabel : null]
     .filter(Boolean)
     .join(" · ");
 
   return (
     <div
-      className={cn(
-        "agenda-time-grid-event flex h-full min-h-0 min-w-0 w-full max-w-full flex-col justify-start overflow-hidden rounded-sm border-0 text-foreground",
-        fill,
-      )}
+      className="agenda-time-grid-event relative flex h-full min-h-0 min-w-0 w-full max-w-full flex-col justify-start overflow-hidden rounded-sm border-0 bg-card text-foreground"
       style={{
-        boxShadow: `inset 3px 0 0 0 ${barColor}`,
+        boxShadow: `inset 3px 0 0 0 ${barColor}, 0 1px 2px rgb(0 0 0 / 0.08)`,
       }}
       title={tooltip}
     >
+      {/* Tint por cima do fundo opaco: cobre as linhas da grade sem perder a cor de status. */}
+      <div className={cn("pointer-events-none absolute inset-0", fill)} aria-hidden />
       <div
         className={cn(
-          "flex min-h-0 min-w-0 w-full flex-1 flex-col justify-start overflow-hidden py-0.5 pl-2 pr-1",
+          "relative z-[1] flex min-h-0 min-w-0 w-full flex-1 flex-col justify-start overflow-hidden py-0.5 pl-2 pr-1",
           isHourOrShorter ? "gap-0" : "gap-0.5",
           "max-lg:items-center max-lg:justify-center max-lg:px-0.5 max-lg:text-center",
           "lg:items-stretch lg:text-left",
@@ -118,13 +126,13 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
               {timeText ? (
                 <span className="shrink-0 font-medium opacity-80">{timeText}</span>
               ) : null}
-              {timeText && isPending ? (
+              {timeText && showStatusLabel ? (
                 <span className="shrink-0 opacity-40" aria-hidden>
                   ·
                 </span>
               ) : null}
-              {isPending ? (
-                <span className="min-w-0 truncate font-medium text-warning">{pendingLabel}</span>
+              {showStatusLabel ? (
+                <span className={cn("min-w-0 truncate font-medium", isNoShow ? "text-destructive" : "text-warning")}>{pendingLabel}</span>
               ) : null}
             </span>
           ) : null
@@ -135,8 +143,8 @@ export function AgendaTimeGridEvent({ calendarEvent }: Props) {
                 {timeText}
               </span>
             ) : null}
-            {isPending ? (
-              <span className="min-w-0 shrink-0 truncate text-[9px] font-medium leading-snug text-warning max-lg:text-center">
+            {showStatusLabel ? (
+              <span className={cn("min-w-0 shrink-0 truncate text-[9px] font-medium leading-snug max-lg:text-center", isNoShow ? "text-destructive" : "text-warning")}>
                 {pendingLabel}
               </span>
             ) : null}

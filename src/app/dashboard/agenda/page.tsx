@@ -10,7 +10,8 @@ import type { Temporal } from "temporal-polyfill";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useDashboardSidebar } from "@/components/dashboard/DashboardSidebarProvider";
-import { listAppointmentPatients, listAppointmentsInRange } from "@/app/actions/appointment";
+import { listAppointmentPatients, listAppointmentsInRange, updateAppointment } from "@/app/actions/appointment";
+import { Button } from "@/components/ui/button";
 import {
   DEFAULT_SCHEDULE_TIMEZONE,
   resolveAppointmentWindow,
@@ -33,7 +34,9 @@ import { agendaTopOutlineBtnClass } from "@/components/dashboard/agenda-card-act
 import { ClinicalCalmModal } from "@/components/ui/ClinicalCalmModal";
 import { AgendaCalendarProvider } from "@/components/dashboard/agenda/AgendaCalendarContext";
 import { AgendaScheduleXView } from "@/components/dashboard/agenda/AgendaScheduleXView";
+import { formatSlotHint, snapTimeValue } from "@/lib/agenda/agenda-time-edit";
 import { AgendaManualBookingForm } from "@/components/dashboard/agenda/AgendaManualBookingForm";
+import type { AgendaRecurrenceFormState } from "@/components/dashboard/agenda/AgendaRecurrenceFields";
 import {
   AGENDA_MODAL_Z_INDEX_CLASS,
   AgendaToolsMobileFab,
@@ -54,6 +57,12 @@ const DEFAULT_APPOINTMENT_META: AppointmentMetaFormState = {
   patientServiceSessionId: "",
   professionalServiceId: "",
   serviceSpaceId: "",
+};
+
+const DEFAULT_RECURRENCE: AgendaRecurrenceFormState = {
+  enabled: false,
+  sessionCount: "10",
+  weekdays: [DateTime.now().setZone(DEFAULT_SCHEDULE_TIMEZONE).weekday],
 };
 
 const TZ = DEFAULT_SCHEDULE_TIMEZONE;
@@ -139,6 +148,7 @@ function AgendaPageContent() {
   const [timeValue, setTimeValue] = useState("09:00");
   const [durationMinutes, setDurationMinutes] = useState("60");
   const [appointmentMeta, setAppointmentMeta] = useState<AppointmentMetaFormState>(DEFAULT_APPOINTMENT_META);
+  const [recurrence, setRecurrence] = useState<AgendaRecurrenceFormState>(DEFAULT_RECURRENCE);
   const [dateExpression, setDateExpression] = useState("");
   const [editingAppointment, setEditingAppointment] = useState<WeekAppointment | null>(null);
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
@@ -236,10 +246,10 @@ function AgendaPageContent() {
 
       if (!patientsRes.success) toast.error(patientsRes.error);
       else {
-        setPatients(patientsRes.data ?? []);
-        if (!patientId && patientsRes.data?.length) {
-          setPatientId(patientsRes.data[0].id);
-        }
+        const sorted = [...(patientsRes.data ?? [])].sort((a, b) =>
+          a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }),
+        );
+        setPatients(sorted);
       }
 
       if (!appointmentsRes.success) toast.error(appointmentsRes.error);
@@ -247,7 +257,7 @@ function AgendaPageContent() {
     } finally {
       setLoading(false);
     }
-  }, [patientId, spaceView]);
+  }, [spaceView]);
 
   useEffect(() => {
     void loadRangeData(weekStart, rangeEnd);
@@ -264,20 +274,29 @@ function AgendaPageContent() {
 
   const openCreateModal = useCallback((slot?: { dateValue: string; timeValue: string }) => {
     if (slot) {
+      const snappedTime = snapTimeValue(slot.timeValue, 5);
       setDateValue(slot.dateValue);
-      setTimeValue(slot.timeValue);
-      const pretty = DateTime.fromFormat(
-        `${slot.dateValue} ${slot.timeValue}`,
+      setTimeValue(snappedTime);
+      const slotDt = DateTime.fromFormat(
+        `${slot.dateValue} ${snappedTime}`,
         "yyyy-LL-dd HH:mm",
         { zone: TZ },
-      ).toFormat("cccc, dd/LL 'às' HH:mm");
-      setSlotHint(`Horário selecionado no calendário: ${pretty}. Você pode ajustar data e hora abaixo.`);
+      );
+      setSlotHint(formatSlotHint(slot.dateValue, snappedTime, TZ));
+      if (slotDt.isValid) {
+        setRecurrence((prev) => ({ ...prev, weekdays: [slotDt.weekday] }));
+      }
     } else {
       setSlotHint(null);
+      setRecurrence(DEFAULT_RECURRENCE);
     }
-    if (spaceView !== "all") {
-      setAppointmentMeta((prev) => ({ ...prev, serviceSpaceId: spaceView }));
-    }
+    setPatientPickMode("existing");
+    setPatientId("");
+    setNewPatientName("");
+    setAppointmentMeta({
+      ...DEFAULT_APPOINTMENT_META,
+      ...(spaceView !== "all" ? { serviceSpaceId: spaceView } : {}),
+    });
     setCreateOpen(true);
   }, [spaceView]);
 
@@ -296,9 +315,50 @@ function AgendaPageContent() {
     if (item) setEditingAppointment(item);
   }, []);
 
+  const handleEventTimeChange = useCallback(
+    async (change: { appointmentId: string; startAt: Date; endAt: Date }) => {
+      const item = appointmentsRef.current.find((a) => a.id === change.appointmentId);
+      if (!item) return false;
+      if (item.status === "CANCELLED" || item.status === "NO_SHOW") {
+        toast.error("Não é possível remarcar uma marcação cancelada ou com falta.");
+        return false;
+      }
+
+      const result = await updateAppointment({
+        appointmentId: change.appointmentId,
+        patientId: item.patientId,
+        startAt: change.startAt,
+        endAt: change.endAt,
+        timezoneAtBooking: TZ,
+      });
+
+      if (!result.success) {
+        toast.error(result.error);
+        return false;
+      }
+
+      setAppointments((prev) =>
+        prev.map((a) =>
+          a.id === change.appointmentId
+            ? { ...a, startAt: change.startAt, endAt: change.endAt }
+            : a,
+        ),
+      );
+      if (editingAppointment?.id === change.appointmentId) {
+        setEditingAppointment((prev) =>
+          prev ? { ...prev, startAt: change.startAt, endAt: change.endAt } : prev,
+        );
+      }
+      toast.success("Horário atualizado.");
+      return true;
+    },
+    [editingAppointment?.id],
+  );
+
   const reloadCurrentRange = useCallback(() => {
     void loadRangeData(weekStart, rangeEnd);
   }, [loadRangeData, weekStart, rangeEnd]);
+
 
   function handleResolveExpression() {
     const text = dateExpression.trim();
@@ -335,6 +395,18 @@ function AgendaPageContent() {
       return;
     }
 
+    if (recurrence.enabled) {
+      const count = Number(recurrence.sessionCount);
+      if (!Number.isFinite(count) || count < 2) {
+        toast.error("Informe pelo menos 2 sessões para a série.");
+        return;
+      }
+      if (recurrence.weekdays.length === 0) {
+        toast.error("Selecione pelo menos um dia da semana.");
+        return;
+      }
+    }
+
     const startUtc = combineDateTime(dateValue, timeValue);
     const endUtc = DateTime.fromJSDate(startUtc, { zone: "utc" }).plus({ minutes }).toJSDate();
     const priceCents = parsePriceReaisToCents(appointmentMeta.priceReais);
@@ -360,6 +432,12 @@ function AgendaPageContent() {
             : null,
         source: "MANUAL" as const,
         timezoneAtBooking: TZ,
+        ...(recurrence.enabled
+          ? {
+              recurrenceSessionCount: Number(recurrence.sessionCount),
+              recurrenceWeekdays: recurrence.weekdays,
+            }
+          : {}),
       };
 
       const res = await fetch("/api/agenda/appointments", {
@@ -367,21 +445,35 @@ function AgendaPageContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { success?: boolean; error?: string; createdPatient?: boolean };
+      const data = (await res.json()) as {
+        success?: boolean;
+        error?: string;
+        createdPatient?: boolean;
+        createdCount?: number;
+      };
 
       if (!res.ok) {
         toast.error(data.error ?? "Falha ao criar marcação.");
         return;
       }
 
-      toast.success(
-        data.createdPatient
-          ? "Marcação criada. Compromisso na agenda (sem ficha clínica)."
-          : "Marcação criada com sucesso.",
-      );
+      if (data.createdCount && data.createdCount > 1) {
+        toast.success(
+          data.createdPatient
+            ? `Série criada (${data.createdCount} sessões). Compromisso na agenda (sem ficha clínica).`
+            : `Série criada com sucesso (${data.createdCount} sessões).`,
+        );
+      } else {
+        toast.success(
+          data.createdPatient
+            ? "Marcação criada. Compromisso na agenda (sem ficha clínica)."
+            : "Marcação criada com sucesso.",
+        );
+      }
       setTitle("");
       setDateExpression("");
       setAppointmentMeta(DEFAULT_APPOINTMENT_META);
+      setRecurrence(DEFAULT_RECURRENCE);
       if (patientPickMode === "new") setNewPatientName("");
       setCreateOpen(false);
       setSlotHint(null);
@@ -435,6 +527,7 @@ function AgendaPageContent() {
                 timeZone={TZ}
                 onSlotClick={handleSlotClick}
                 onEventClick={handleEventClick}
+                onEventTimeChange={handleEventTimeChange}
                 onRangeUpdate={handleRangeUpdate}
               />
 
@@ -475,8 +568,10 @@ function AgendaPageContent() {
             onResolveExpression={handleResolveExpression}
             appointmentMeta={appointmentMeta}
             onAppointmentMetaChange={(patch) => setAppointmentMeta((prev) => ({ ...prev, ...patch }))}
+            recurrence={recurrence}
+            onRecurrenceChange={(patch) => setRecurrence((prev) => ({ ...prev, ...patch }))}
             submitting={submitting}
-            onSubmit={handleCreate}
+            onSubmit={(e) => void handleCreate(e)}
             slotHint={slotHint}
           />
         </ClinicalCalmModal>

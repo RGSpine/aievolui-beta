@@ -51,6 +51,7 @@ enum AppointmentStatus {
   SCHEDULED
   COMPLETED
   CANCELLED
+  NO_SHOW
 }
 
 /**
@@ -983,6 +984,14 @@ model Appointment {
    * `updated` do evento Google (resolução de conflitos na importação).
    */
   googleCalendarUpdatedAt DateTime?         @map("google_calendar_updated_at") @db.Timestamptz(6)
+  /**
+   * Justificativa quando status = NO_SHOW (falta com paciente que havia confirmado).
+   */
+  noShowReason            String?           @map("no_show_reason") @db.Text
+  /**
+   * Agrupa marcações geradas como série fixa (mesma recorrência).
+   */
+  recurrenceSeriesId      String?           @map("recurrence_series_id")
   createdAt               DateTime          @default(now()) @map("created_at")
   updatedAt               DateTime          @updatedAt @map("updated_at")
 
@@ -1001,6 +1010,7 @@ model Appointment {
   @@index([intraUserId])
   @@index([patientId])
   @@index([serviceSpaceId])
+  @@index([recurrenceSeriesId])
   @@map("Appointment")
 }
 

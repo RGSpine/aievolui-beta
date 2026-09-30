@@ -129,6 +129,28 @@ describe("updateAppointmentInputSchema (PATCH /api/v1/agenda/appointments/[id])"
     });
     assert.equal(r.success, true);
   });
+
+  it("exige justificativa ao marcar falta", () => {
+    const missing = updateAppointmentInputSchema.safeParse({
+      appointmentId: "apt_1",
+      status: "NO_SHOW",
+    });
+    assert.equal(missing.success, false);
+
+    const short = updateAppointmentInputSchema.safeParse({
+      appointmentId: "apt_1",
+      status: "NO_SHOW",
+      noShowReason: "ab",
+    });
+    assert.equal(short.success, false);
+
+    const ok = updateAppointmentInputSchema.safeParse({
+      appointmentId: "apt_1",
+      status: "NO_SHOW",
+      noShowReason: "Paciente desmarcou no mesmo dia por imprevisto familiar.",
+    });
+    assert.equal(ok.success, true);
+  });
 });
 
 describe("cancelAppointmentInputSchema (POST .../cancel)", () => {

@@ -48,6 +48,10 @@ export function appointmentToCalendarEvent(
     start: luxonToZonedDateTime(start, timeZone),
     end: luxonToZonedDateTime(end, timeZone),
     calendarId: "appointment",
+    _options: {
+      disableDND: appointment.status === "CANCELLED" || appointment.status === "NO_SHOW",
+      disableResize: appointment.status === "CANCELLED" || appointment.status === "NO_SHOW" || appointment.status === "COMPLETED",
+    },
     _patientAgendaColor: appointment.patientAgendaColor,
     _professionalColor: appointment.professionalColor ?? undefined,
     _serviceSpaceColor: appointment.serviceSpaceColor ?? undefined,

@@ -52,6 +52,12 @@ type Props = {
   onChange: (patch: Partial<AppointmentMetaFormState>) => void;
   patientId: string;
   appointmentId?: string;
+  /**
+   * Na criação (ou ao trocar paciente na edição), preenche plano/cobrança/sessão
+   * automaticamente a partir do pacote pendente do paciente cadastrado.
+   * Default: true quando não há appointmentId.
+   */
+  syncActivePlan?: boolean;
 };
 
 const BILLING_OPTIONS = Object.entries(SERVICE_BILLING_LABELS) as Array<
@@ -80,6 +86,7 @@ export function AgendaAppointmentMetaFields({
   onChange,
   patientId,
   appointmentId,
+  syncActivePlan = !appointmentId,
 }: Props) {
   const [services, setServices] = useState<CatalogService[]>([]);
   const [loadingServices, setLoadingServices] = useState(true);
@@ -113,6 +120,14 @@ export function AgendaAppointmentMetaFields({
   useEffect(() => {
     if (!patientId) {
       setSessions([]);
+      setLoadingSessions(false);
+      // Paciente novo / sem ficha: não herdar plano de outro paciente.
+      if (syncActivePlan) {
+        onChange({
+          visitKind: "UNIQUE_CONSULTATION",
+          patientServiceSessionId: "",
+        });
+      }
       return;
     }
 
@@ -124,42 +139,51 @@ export function AgendaAppointmentMetaFields({
       const pending = res.success && res.data ? res.data : [];
       setSessions(pending);
 
-      if (pending.length === 0) return;
-
-      const first = pending[0]!;
-      // Memória do plano: com sessões pendentes, prefere TREATMENT_PLAN + 1.ª sessão FIFO.
-      const spacePatch = first.serviceSpaceId
-        ? { serviceSpaceId: first.serviceSpaceId }
-        : {};
-
-      if (state.visitKind !== "TREATMENT_PLAN") {
+      if (!syncActivePlan) {
+        // Edição sem troca de paciente: só corrige sessão inválida se já for pacote.
+        if (state.visitKind !== "TREATMENT_PLAN") return;
+        const linkedOk = pending.some((s) => s.id === state.patientServiceSessionId);
+        if (linkedOk || pending.length === 0) return;
+        const first = pending[0]!;
         onChange({
-          visitKind: "TREATMENT_PLAN",
           patientServiceSessionId: first.id,
           professionalServiceId: first.professionalServiceId,
           priceReais: formatCentsToPriceReais(first.allocatedPriceCents),
-          ...spacePatch,
+          ...(first.serviceSpaceId ? { serviceSpaceId: first.serviceSpaceId } : {}),
         });
         return;
       }
 
-      if (!state.patientServiceSessionId) {
+      // Criação / troca de paciente cadastrado: preenche plano ativo automaticamente.
+      if (pending.length === 0) {
         onChange({
-          patientServiceSessionId: first.id,
-          professionalServiceId: first.professionalServiceId,
-          priceReais: formatCentsToPriceReais(first.allocatedPriceCents),
-          ...spacePatch,
+          visitKind: "UNIQUE_CONSULTATION",
+          patientServiceSessionId: "",
         });
+        return;
       }
+
+      const first = pending[0]!;
+      onChange({
+        visitKind: "TREATMENT_PLAN",
+        patientServiceSessionId: first.id,
+        professionalServiceId: first.professionalServiceId,
+        priceReais: formatCentsToPriceReais(first.allocatedPriceCents),
+        ...(first.serviceSpaceId ? { serviceSpaceId: first.serviceSpaceId } : {}),
+      });
     });
 
     return () => {
       cancelled = true;
     };
+    // Intencional: reagir só à troca de paciente/marcação (não a cada tecla do formulário).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [patientId, appointmentId]);
+  }, [patientId, appointmentId, syncActivePlan]);
 
   const notesPlaceholder = CARE_SETTING_NOTES_PLACEHOLDER[state.careSetting];
+
+  const selectedPendingSession =
+    sessions.find((s) => s.id === state.patientServiceSessionId) ?? sessions[0] ?? null;
 
   const filteredServices = state.serviceSpaceId
     ? services.filter(
@@ -291,19 +315,29 @@ export function AgendaAppointmentMetaFields({
               Nenhuma sessão pendente no financeiro para este paciente.
             </p>
           ) : (
-            <select
-              id="planSession"
-              value={state.patientServiceSessionId}
-              onChange={(e) => handleSessionChange(e.target.value)}
-              className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-            >
-              <option value="">Automático (mais antiga pendente)</option>
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.serviceName} — sessão {s.sequence}/{s.totalSessions}
-                </option>
-              ))}
-            </select>
+            <>
+              {selectedPendingSession ? (
+                <p className="rounded-md border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground">
+                  Plano ativo: <strong>{selectedPendingSession.serviceName}</strong>
+                  {" — "}
+                  próxima sessão {selectedPendingSession.sequence}/
+                  {selectedPendingSession.totalSessions}
+                </p>
+              ) : null}
+              <select
+                id="planSession"
+                value={state.patientServiceSessionId}
+                onChange={(e) => handleSessionChange(e.target.value)}
+                className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+              >
+                <option value="">Automático (mais antiga pendente)</option>
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.serviceName} — sessão {s.sequence}/{s.totalSessions}
+                  </option>
+                ))}
+              </select>
+            </>
           )}
         </div>
       )}

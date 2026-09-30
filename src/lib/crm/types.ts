@@ -23,7 +23,7 @@ export type CrmFeaturesActivated = {
 export const CRM_FEATURE_LABELS: Record<keyof CrmFeaturesActivated, string> = {
   evolution: "Evolução por voz/texto",
   patients: "Pacientes cadastrados",
-  agenda: "Agenda semanal",
+  agenda: "Agenda Profissional",
   finance: "Consultório financeiro",
   chat: "Ester — agente clínica de pesquisa",
   documents: "Documentos / exames",

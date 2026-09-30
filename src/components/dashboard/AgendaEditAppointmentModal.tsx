@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { updateAppointment } from "@/app/actions/appointment";
+import { generateAppointmentSeries, updateAppointment } from "@/app/actions/appointment";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
 import { ClinicalCalmModal } from "@/components/ui/ClinicalCalmModal";
 import { AGENDA_MODAL_Z_INDEX_CLASS } from "@/components/dashboard/agenda/AgendaToolsToolbar";
@@ -15,11 +15,17 @@ import { AgendaAppointmentQuickActions } from "@/components/dashboard/agenda/Age
 import type { AgendaCalendarAppointment } from "@/lib/agenda/schedule-x-mappers";
 import { cn } from "@/lib/utils";
 import {
+  AgendaRecurrenceFields,
+  type AgendaRecurrenceFormState,
+} from "@/components/dashboard/agenda/AgendaRecurrenceFields";
+import {
   AgendaAppointmentMetaFields,
   formatCentsToPriceReais,
   parsePriceReaisToCents,
   type AppointmentMetaFormState,
 } from "@/components/dashboard/AgendaAppointmentMetaFields";
+import { shiftTimeValue, snapTimeValue } from "@/lib/agenda/agenda-time-edit";
+import { AgendaPatientSearchSelect } from "@/components/dashboard/agenda/AgendaPatientSearchSelect";
 
 export type AgendaEditAppointmentTarget = AgendaCalendarAppointment;
 
@@ -81,6 +87,12 @@ export function AgendaEditAppointmentModal({
   const [timeValue, setTimeValue] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("60");
   const [meta, setMeta] = useState<AppointmentMetaFormState>(DEFAULT_META);
+  const [recurrence, setRecurrence] = useState<AgendaRecurrenceFormState>({
+    enabled: true,
+    sessionCount: "10",
+    weekdays: [1, 3, 5],
+  });
+  const [generatingSeries, setGeneratingSeries] = useState(false);
 
   useEffect(() => {
     if (!open || !appointment) return;
@@ -94,6 +106,11 @@ export function AgendaEditAppointmentModal({
     setDateValue(toDateInputValue(startLocal));
     setTimeValue(startLocal.toFormat("HH:mm"));
     setDurationMinutes(String(duration));
+    setRecurrence({
+      enabled: true,
+      sessionCount: "10",
+      weekdays: [startLocal.weekday],
+    });
     setMeta({
       visitKind: appointment.visitKind,
       careSetting: appointment.careSetting,
@@ -108,7 +125,56 @@ export function AgendaEditAppointmentModal({
   if (!appointment) return null;
 
   const effectivePatientId = linkMode === "existing" ? patientId : appointment.patientId;
-  const canSave = !saving && !(linkMode === "rename" && patientName.trim().length < 2);
+  const canSave = !saving && !generatingSeries && !(linkMode === "rename" && patientName.trim().length < 2);
+  const inSeries = Boolean(appointment.recurrenceSeriesId);
+  const canGenerateSeries = appointment.status === "SCHEDULED" && !inSeries;
+
+  async function handleGenerateSeries() {
+    if (!appointment) return;
+    const minutes = Number(durationMinutes);
+    const count = Number(recurrence.sessionCount);
+    if (!Number.isFinite(minutes) || minutes < 15) {
+      toast.error("Duração inválida.");
+      return;
+    }
+    if (!Number.isFinite(count) || count < 2) {
+      toast.error("Informe pelo menos 2 sessões para gerar a série.");
+      return;
+    }
+    if (recurrence.weekdays.length === 0) {
+      toast.error("Selecione pelo menos um dia da semana.");
+      return;
+    }
+
+    const startUtc = combineDateTime(dateValue, timeValue);
+    setGeneratingSeries(true);
+    try {
+      const result = await generateAppointmentSeries({
+        appointmentId: appointment.id,
+        sessionCount: count,
+        weekdays: recurrence.weekdays,
+        durationMinutes: minutes,
+        startAt: startUtc,
+        timezoneAtBooking: TZ,
+      });
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      const created = result.data?.createdCount ?? 0;
+      const total = result.data?.totalCount ?? count;
+      toast.success(
+        created > 0
+          ? `Série fixa gerada: ${total} sessões (${created} novas).`
+          : "Série atualizada.",
+      );
+      await onChanged();
+      onSaved(startUtc);
+      onClose();
+    } finally {
+      setGeneratingSeries(false);
+    }
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -188,7 +254,7 @@ export function AgendaEditAppointmentModal({
             variant="outline"
             className={cn("flex-1", outlineBtnClass)}
             onClick={onClose}
-            disabled={saving}
+            disabled={saving || generatingSeries}
           >
             Cancelar
           </Button>
@@ -211,21 +277,113 @@ export function AgendaEditAppointmentModal({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
-        <AgendaAppointmentQuickActions
-          item={appointment}
-          canUseConfirmationColors={canUseConfirmationColors}
-          statusUpdatingId={statusUpdatingId}
-          onStatusChangeStart={onStatusChangeStart}
-          onStatusChangeEnd={onStatusChangeEnd}
-          onChanged={onChanged}
-          onDeleted={onClose}
-        />
-
-        <div className="my-4 border-t border-border" />
-
-        <h3 className="mb-3 text-sm font-semibold">Editar dados</h3>
-
         <form id={EDIT_FORM_ID} onSubmit={(e) => void handleSave(e)} className="space-y-4">
+          <div className="space-y-3 rounded-md border border-border/80 bg-muted/30 p-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground">Horário da marcação</p>
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                Altere data e hora aqui, ou arraste o card na grade (segure um instante e mova).
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="edit-date">Data</Label>
+                <Input
+                  id="edit-date"
+                  type="date"
+                  value={dateValue}
+                  onChange={(e) => setDateValue(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-time">Horário</Label>
+                <Input
+                  id="edit-time"
+                  type="time"
+                  step={300}
+                  value={timeValue}
+                  onChange={(e) => setTimeValue(e.target.value)}
+                  onBlur={() => setTimeValue(snapTimeValue(timeValue, 5))}
+                  required
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={cn("h-8 text-xs", outlineBtnClass)}
+                onClick={() => setTimeValue(shiftTimeValue(timeValue, -15))}
+              >
+                −15 min
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={cn("h-8 text-xs", outlineBtnClass)}
+                onClick={() => setTimeValue(shiftTimeValue(timeValue, -5))}
+              >
+                −5 min
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={cn("h-8 text-xs", outlineBtnClass)}
+                onClick={() => setTimeValue(snapTimeValue(timeValue, 15))}
+              >
+                :00/:15/:30/:45
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={cn("h-8 text-xs", outlineBtnClass)}
+                onClick={() => setTimeValue(shiftTimeValue(timeValue, 5))}
+              >
+                +5 min
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={cn("h-8 text-xs", outlineBtnClass)}
+                onClick={() => setTimeValue(shiftTimeValue(timeValue, 15))}
+              >
+                +15 min
+              </Button>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-duration-top">Duração (min)</Label>
+              <Input
+                id="edit-duration-top"
+                type="number"
+                min={15}
+                step={5}
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(e.target.value)}
+                className="max-w-[8rem]"
+              />
+            </div>
+          </div>
+
+          <AgendaAppointmentQuickActions
+            item={appointment}
+            canUseConfirmationColors={canUseConfirmationColors}
+            statusUpdatingId={statusUpdatingId}
+            onStatusChangeStart={onStatusChangeStart}
+            onStatusChangeEnd={onStatusChangeEnd}
+            onChanged={onChanged}
+            onDeleted={onClose}
+          />
+
+          <div className="border-t border-border" />
+
+          <h3 className="text-sm font-semibold">Editar dados</h3>
+
           <div className="space-y-2">
             <Label>Paciente</Label>
             <div className="grid grid-cols-2 gap-2">
@@ -256,17 +414,12 @@ export function AgendaEditAppointmentModal({
                 placeholder="Nome no agendamento"
               />
             ) : (
-              <select
+              <AgendaPatientSearchSelect
+                patients={patients}
                 value={patientId}
-                onChange={(e) => setPatientId(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
-              >
-                {patients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setPatientId}
+                placeholder="Digite o nome para buscar…"
+              />
             )}
           </div>
 
@@ -275,42 +428,43 @@ export function AgendaEditAppointmentModal({
             onChange={(patch) => setMeta((prev) => ({ ...prev, ...patch }))}
             patientId={effectivePatientId}
             appointmentId={appointment.id}
+            syncActivePlan={linkMode === "existing" && patientId !== appointment.patientId}
           />
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="edit-date">Data</Label>
-              <Input
-                id="edit-date"
-                type="date"
-                value={dateValue}
-                onChange={(e) => setDateValue(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-time">Horário</Label>
-              <Input
-                id="edit-time"
-                type="time"
-                value={timeValue}
-                onChange={(e) => setTimeValue(e.target.value)}
-                required
-              />
-            </div>
-          </div>
+          <AgendaRecurrenceFields
+            durationMinutes={durationMinutes}
+            onDurationMinutesChange={setDurationMinutes}
+            recurrence={recurrence}
+            onRecurrenceChange={(patch) => setRecurrence((prev) => ({ ...prev, ...patch }))}
+            outlineBtnClass={outlineBtnClass}
+            showSeriesControls={canGenerateSeries}
+            seriesTitle="Fixar repetição"
+            seriesDescription="Gera as próximas sessões no mesmo horário, nos dias escolhidos. Esta marcação conta como a primeira."
+          />
 
-          <div className="space-y-2">
-            <Label htmlFor="edit-duration">Duração (min)</Label>
-            <Input
-              id="edit-duration"
-              type="number"
-              min={15}
-              step={15}
-              value={durationMinutes}
-              onChange={(e) => setDurationMinutes(e.target.value)}
-            />
-          </div>
+          {canGenerateSeries && recurrence.enabled ? (
+            <Button
+              type="button"
+              className="w-full"
+              disabled={generatingSeries || saving}
+              onClick={() => void handleGenerateSeries()}
+            >
+              {generatingSeries ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Gerando série…
+                </>
+              ) : (
+                "Gerar série"
+              )}
+            </Button>
+          ) : null}
+
+          {inSeries ? (
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              Esta marcação já faz parte de uma série fixa.
+            </p>
+          ) : null}
         </form>
       </div>
     </ClinicalCalmModal>

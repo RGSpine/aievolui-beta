@@ -74,6 +74,8 @@ export async function POST(request: NextRequest) {
       success: true,
       id: result.data?.id,
       createdPatient: result.createdPatient ?? false,
+      createdCount: result.data?.createdCount ?? 1,
+      seriesId: result.data?.seriesId ?? null,
     },
     { status: 201 },
   );

@@ -1,6 +1,7 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { Clock, Loader2 } from "lucide-react";
+import { DateTime } from "luxon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,8 +9,15 @@ import {
   AgendaAppointmentMetaFields,
   type AppointmentMetaFormState,
 } from "@/components/dashboard/AgendaAppointmentMetaFields";
+import {
+  AgendaRecurrenceFields,
+  type AgendaRecurrenceFormState,
+} from "@/components/dashboard/agenda/AgendaRecurrenceFields";
 import { cn } from "@/lib/utils";
 import { agendaTopOutlineBtnClass } from "@/components/dashboard/agenda-card-actions";
+import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
+import { shiftTimeValue, snapTimeValue } from "@/lib/agenda/agenda-time-edit";
+import { AgendaPatientSearchSelect } from "@/components/dashboard/agenda/AgendaPatientSearchSelect";
 
 export type PatientOption = { id: string; name: string };
 
@@ -34,6 +42,8 @@ type Props = {
   onResolveExpression: () => void;
   appointmentMeta: AppointmentMetaFormState;
   onAppointmentMetaChange: (patch: Partial<AppointmentMetaFormState>) => void;
+  recurrence: AgendaRecurrenceFormState;
+  onRecurrenceChange: (patch: Partial<AgendaRecurrenceFormState>) => void;
   submitting: boolean;
   onSubmit: (e: React.FormEvent) => void;
   slotHint?: string | null;
@@ -60,6 +70,8 @@ export function AgendaManualBookingForm({
   onResolveExpression,
   appointmentMeta,
   onAppointmentMetaChange,
+  recurrence,
+  onRecurrenceChange,
   submitting,
   onSubmit,
   slotHint,
@@ -69,10 +81,97 @@ export function AgendaManualBookingForm({
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       {slotHint ? (
-        <p className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground">
-          {slotHint}
-        </p>
+        <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground">
+          <p>{slotHint}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            O horário abaixo é editável — use os botões ou digite outro valor.
+          </p>
+        </div>
       ) : null}
+
+      <div className="space-y-3 rounded-md border border-border/80 bg-muted/30 p-3">
+        <div className="flex items-center gap-2">
+          <Clock className="h-4 w-4 text-muted-foreground" aria-hidden />
+          <h3 className="text-sm font-semibold">Data e horário</h3>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label htmlFor="manual-date">Data</Label>
+            <Input
+              id="manual-date"
+              type="date"
+              value={dateValue}
+              onChange={(e) => {
+                onDateValueChange(e.target.value);
+                const dt = DateTime.fromISO(e.target.value, { zone: DEFAULT_SCHEDULE_TIMEZONE });
+                if (dt.isValid && !recurrence.enabled) {
+                  onRecurrenceChange({ weekdays: [dt.weekday] });
+                }
+              }}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="manual-time">Horário</Label>
+            <Input
+              id="manual-time"
+              type="time"
+              step={300}
+              value={timeValue}
+              onChange={(e) => onTimeValueChange(e.target.value)}
+              onBlur={() => onTimeValueChange(snapTimeValue(timeValue, 5))}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn("h-8 text-xs", outlineBtn)}
+            onClick={() => onTimeValueChange(shiftTimeValue(timeValue, -15))}
+          >
+            −15 min
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn("h-8 text-xs", outlineBtn)}
+            onClick={() => onTimeValueChange(shiftTimeValue(timeValue, -5))}
+          >
+            −5 min
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn("h-8 text-xs", outlineBtn)}
+            onClick={() => onTimeValueChange(snapTimeValue(timeValue, 15))}
+          >
+            Ajustar :00/:15/:30/:45
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn("h-8 text-xs", outlineBtn)}
+            onClick={() => onTimeValueChange(shiftTimeValue(timeValue, 5))}
+          >
+            +5 min
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn("h-8 text-xs", outlineBtn)}
+            onClick={() => onTimeValueChange(shiftTimeValue(timeValue, 15))}
+          >
+            +15 min
+          </Button>
+        </div>
+      </div>
 
       <div className="space-y-3">
         <Label>Paciente ou compromisso</Label>
@@ -103,18 +202,12 @@ export function AgendaManualBookingForm({
           </Button>
         </div>
         {patientPickMode === "existing" ? (
-          <select
+          <AgendaPatientSearchSelect
+            patients={patients}
             value={patientId}
-            onChange={(e) => onPatientIdChange(e.target.value)}
-            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
-          >
-            <option value="">Selecione</option>
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            onChange={onPatientIdChange}
+            placeholder="Digite o nome para buscar…"
+          />
         ) : (
           <div className="space-y-1">
             <Input
@@ -162,38 +255,15 @@ export function AgendaManualBookingForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-2">
-          <Label htmlFor="manual-date">Data</Label>
-          <Input
-            id="manual-date"
-            type="date"
-            value={dateValue}
-            onChange={(e) => onDateValueChange(e.target.value)}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="manual-time">Horário</Label>
-          <Input
-            id="manual-time"
-            type="time"
-            value={timeValue}
-            onChange={(e) => onTimeValueChange(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="manual-duration">Duração (min)</Label>
-        <Input
-          id="manual-duration"
-          type="number"
-          min={15}
-          step={15}
-          value={durationMinutes}
-          onChange={(e) => onDurationMinutesChange(e.target.value)}
-        />
-      </div>
+      <AgendaRecurrenceFields
+        durationMinutes={durationMinutes}
+        onDurationMinutesChange={onDurationMinutesChange}
+        recurrence={recurrence}
+        onRecurrenceChange={onRecurrenceChange}
+        outlineBtnClass={outlineBtn}
+        seriesTitle="Repetir nesta marcação"
+        seriesDescription="Define quantidade, dias da semana e duração já na criação — funciona com paciente cadastrado ou só nome na agenda."
+      />
 
       <Button type="submit" className="w-full bg-primary hover:bg-primary/90" disabled={submitting}>
         {submitting ? (
@@ -201,6 +271,8 @@ export function AgendaManualBookingForm({
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Salvando...
           </>
+        ) : recurrence.enabled ? (
+          "Criar série de marcações"
         ) : (
           "Criar marcação"
         )}

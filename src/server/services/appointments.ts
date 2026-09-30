@@ -41,9 +41,16 @@ import {
   parseServiceSpaceViewParam,
   serviceSpaceWhere,
 } from "@/lib/service-spaces/access";
+import { appointmentFreesSlot } from "@/lib/appointment-status";
+import {
+  assertSlotsAvailable,
+  buildRecurrenceSlots,
+  createAppointmentSeriesRows,
+  createRecurrenceFieldsSchema,
+} from "@/server/services/appointment-recurrence";
 
 const appointmentSourceSchema = z.enum(["MANUAL", "VOICE", "OCR", "GOOGLE_SYNC"]);
-const appointmentStatusSchema = z.enum(["SCHEDULED", "COMPLETED", "CANCELLED"]);
+const appointmentStatusSchema = z.enum(["SCHEDULED", "COMPLETED", "CANCELLED", "NO_SHOW"]);
 
 export const createAppointmentInputSchema = z
   .object({
@@ -62,6 +69,8 @@ export const createAppointmentInputSchema = z
     professionalServiceId: appointmentMetaFieldsSchema.shape.professionalServiceId,
     serviceSpaceId: appointmentMetaFieldsSchema.shape.serviceSpaceId,
     confirmationStatus: appointmentConfirmationStatusSchema.optional(),
+    recurrenceSessionCount: createRecurrenceFieldsSchema.shape.recurrenceSessionCount,
+    recurrenceWeekdays: createRecurrenceFieldsSchema.shape.recurrenceWeekdays,
   })
   .refine((d) => d.endAt.getTime() > d.startAt.getTime(), {
     message: "endAt deve ser posterior a startAt.",
@@ -76,6 +85,17 @@ export const createAppointmentInputSchema = z
     {
       message: "Selecione um paciente existente ou informe o nome de um novo paciente.",
       path: ["patientId"],
+    },
+  )
+  .refine(
+    (d) => {
+      const hasCount = d.recurrenceSessionCount != null;
+      const hasDays = d.recurrenceWeekdays != null && d.recurrenceWeekdays.length > 0;
+      return hasCount === hasDays;
+    },
+    {
+      message: "Para repetir, informe quantidade de sessões e dias da semana.",
+      path: ["recurrenceWeekdays"],
     },
   );
 
@@ -97,6 +117,7 @@ export const updateAppointmentInputSchema = z
     professionalServiceId: appointmentMetaFieldsSchema.shape.professionalServiceId,
     serviceSpaceId: appointmentMetaFieldsSchema.shape.serviceSpaceId,
     confirmationStatus: appointmentConfirmationStatusSchema.optional(),
+    noShowReason: z.string().max(2000).optional(),
   })
   .refine(
     (d) => {
@@ -106,6 +127,15 @@ export const updateAppointmentInputSchema = z
       return true;
     },
     { message: "endAt deve ser posterior a startAt.", path: ["endAt"] },
+  )
+  .refine(
+    (d) =>
+      d.status !== "NO_SHOW" ||
+      (typeof d.noShowReason === "string" && d.noShowReason.trim().length >= 3),
+    {
+      message: "Informe a justificativa da falta (mínimo 3 caracteres).",
+      path: ["noShowReason"],
+    },
   );
 
 export const cancelAppointmentInputSchema = z.object({
@@ -160,6 +190,8 @@ export type AppointmentListItem = {
   confirmationStatus: AppointmentConfirmationStatus;
   evolutionId: string | null;
   hasEvolution: boolean;
+  noShowReason: string | null;
+  recurrenceSeriesId: string | null;
 };
 
 type ResolvedAppointmentMeta = {
@@ -357,7 +389,14 @@ export async function createAppointmentForUser(
   userId: string,
   input: unknown,
   options?: AppointmentIntraOptions,
-): Promise<AppointmentServiceResult<{ id: string }>> {
+): Promise<
+  AppointmentServiceResult<{
+    id: string;
+    seriesId?: string;
+    createdCount?: number;
+    createdIds?: string[];
+  }>
+> {
   const parsed = createAppointmentInputSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues.map((i) => i.message).join(" ") };
@@ -422,6 +461,8 @@ export async function createAppointmentForUser(
     professionalServiceId,
     serviceSpaceId,
     confirmationStatus,
+    recurrenceSessionCount,
+    recurrenceWeekdays,
   } = parsed.data;
   const tz = timezoneAtBooking ?? DEFAULT_SCHEDULE_TIMEZONE;
   let createdPatient = false;
@@ -530,7 +571,9 @@ export async function createAppointmentForUser(
     }
   }
 
-  const overlap = await findAppointmentOverlap(userId, startAt, endAt);
+  const overlap = await findAppointmentOverlap(userId, startAt, endAt, {
+    intraUserId: attendingIntraUserId,
+  });
   if (overlap.overlapping) {
     const durationMin = Math.round((endAt.getTime() - startAt.getTime()) / 60_000);
     const suggestions = await suggestAlternativeSlots({
@@ -548,6 +591,7 @@ export async function createAppointmentForUser(
     };
   }
 
+
   const metaRes = await resolveAppointmentMetaForWrite({
     professionalUserId: userId,
     patientId: resolvedPatientId,
@@ -563,31 +607,106 @@ export async function createAppointmentForUser(
     return { success: false, error: metaRes.error };
   }
 
-  const row = await prisma.appointment.create({
-    data: {
-      professionalUserId: userId,
-      intraUserId: attendingIntraUserId,
-      patientId: resolvedPatientId,
-      startAt,
-      endAt,
-      timezoneAtBooking: tz,
-      source: source ?? AppointmentSource.MANUAL,
-      title: title ? sanitizeText(title) : null,
-      visitKind: metaRes.data.visitKind,
-      careSetting: metaRes.data.careSetting,
-      priceCents: metaRes.data.priceCents,
-      notes: metaRes.data.notes,
-      patientServiceSessionId: metaRes.data.patientServiceSessionId,
-      professionalServiceId: metaRes.data.professionalServiceId,
-      serviceSpaceId: metaRes.data.serviceSpaceId,
-      confirmationStatus: resolveConfirmationStatusFromGuess(confirmationStatus),
-    },
-    select: { id: true },
-  });
+  {
+    const wantsSeries =
+      recurrenceSessionCount != null &&
+      recurrenceWeekdays != null &&
+      recurrenceWeekdays.length > 0 &&
+      recurrenceSessionCount >= 2;
 
-  scheduleGoogleCalendarPush(userId, row.id);
+    if (wantsSeries) {
+      const durationMinutes = Math.max(
+        15,
+        Math.round((endAt.getTime() - startAt.getTime()) / 60_000),
+      );
+      let slots;
+      try {
+        slots = buildRecurrenceSlots({
+          firstStartAt: startAt,
+          durationMinutes,
+          sessionCount: recurrenceSessionCount,
+          weekdays: recurrenceWeekdays,
+          timezone: tz,
+        });
+      } catch (err) {
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : "Não foi possível montar a série.",
+        };
+      }
 
-  return { success: true, data: { id: row.id }, createdPatient };
+      const blocked = await assertSlotsAvailable({
+        userId,
+        slots,
+        durationMinutes,
+        timezone: tz,
+        intraUserId: attendingIntraUserId,
+        serviceSpaceId: metaRes.data.serviceSpaceId,
+      });
+      if (blocked) return blocked;
+
+      const { seriesId, ids } = await createAppointmentSeriesRows({
+        userId,
+        slots,
+        meta: {
+          professionalUserId: userId,
+          intraUserId: attendingIntraUserId,
+          patientId: resolvedPatientId,
+          timezoneAtBooking: tz,
+          source: source ?? AppointmentSource.MANUAL,
+          title: title ? sanitizeText(title) : null,
+          visitKind: metaRes.data.visitKind,
+          careSetting: metaRes.data.careSetting,
+          priceCents: metaRes.data.priceCents,
+          notes: metaRes.data.notes,
+          professionalServiceId: metaRes.data.professionalServiceId,
+          serviceSpaceId: metaRes.data.serviceSpaceId,
+          patientServiceSessionId: metaRes.data.patientServiceSessionId,
+          confirmationStatus: resolveConfirmationStatusFromGuess(confirmationStatus),
+        },
+      });
+
+      for (const id of ids) {
+        scheduleGoogleCalendarPush(userId, id);
+      }
+
+      return {
+        success: true,
+        data: {
+          id: ids[0]!,
+          seriesId,
+          createdCount: ids.length,
+          createdIds: ids,
+        },
+        createdPatient,
+      };
+    }
+
+    const row = await prisma.appointment.create({
+      data: {
+        professionalUserId: userId,
+        intraUserId: attendingIntraUserId,
+        patientId: resolvedPatientId,
+        startAt,
+        endAt,
+        timezoneAtBooking: tz,
+        source: source ?? AppointmentSource.MANUAL,
+        title: title ? sanitizeText(title) : null,
+        visitKind: metaRes.data.visitKind,
+        careSetting: metaRes.data.careSetting,
+        priceCents: metaRes.data.priceCents,
+        notes: metaRes.data.notes,
+        patientServiceSessionId: metaRes.data.patientServiceSessionId,
+        professionalServiceId: metaRes.data.professionalServiceId,
+        serviceSpaceId: metaRes.data.serviceSpaceId,
+        confirmationStatus: resolveConfirmationStatusFromGuess(confirmationStatus),
+      },
+      select: { id: true },
+    });
+
+    scheduleGoogleCalendarPush(userId, row.id);
+    return { success: true, data: { id: row.id }, createdPatient };
+  }
 }
 
 export async function updateAppointmentForUser(
@@ -630,6 +749,7 @@ export async function updateAppointmentForUser(
     professionalServiceId,
     serviceSpaceId,
     confirmationStatus,
+    noShowReason,
   } = parsed.data;
 
   const existing = await prisma.appointment.findFirst({
@@ -639,8 +759,17 @@ export async function updateAppointmentForUser(
     return { success: false, error: "Marcação não encontrada." };
   }
 
-  if (existing.status === AppointmentStatus.CANCELLED && (startAt || endAt || patientId)) {
-    return { success: false, error: "Marcação cancelada não pode ser alterada." };
+  if (
+    appointmentFreesSlot(existing.status) &&
+    (startAt || endAt || patientId)
+  ) {
+    return {
+      success: false,
+      error:
+        existing.status === AppointmentStatus.NO_SHOW
+          ? "Marcação marcada como falta não pode ser reagendada. Crie uma nova."
+          : "Marcação cancelada não pode ser alterada.",
+    };
   }
 
   // Sempre valida o paciente atual (ou o novo) no escopo Intra User —
@@ -691,7 +820,19 @@ export async function updateAppointmentForUser(
     return { success: false, error: "endAt deve ser posterior a startAt." };
   }
 
-  const willBeActive = effectiveStatus !== AppointmentStatus.CANCELLED;
+  const willBeActive = !appointmentFreesSlot(effectiveStatus);
+  const becameNoShow =
+    existing.status !== AppointmentStatus.NO_SHOW &&
+    effectiveStatus === AppointmentStatus.NO_SHOW;
+
+  let sanitizedNoShowReason: string | undefined;
+  if (status === AppointmentStatus.NO_SHOW || (noShowReason !== undefined && existing.status === AppointmentStatus.NO_SHOW)) {
+    const reason = sanitizeText(noShowReason ?? existing.noShowReason ?? "");
+    if (reason.length < 3) {
+      return { success: false, error: "Informe a justificativa da falta (mínimo 3 caracteres)." };
+    }
+    sanitizedNoShowReason = reason;
+  }
 
   if (willBeActive) {
     const overlap = await findAppointmentOverlap(userId, nextStart, nextEnd, {
@@ -785,6 +926,8 @@ export async function updateAppointmentForUser(
         : becameCompleted
           ? { confirmationStatus: AppointmentConfirmationStatus.CONFIRMED }
           : {}),
+      ...(sanitizedNoShowReason !== undefined ? { noShowReason: sanitizedNoShowReason } : {}),
+      ...(becameNoShow ? { patientServiceSessionId: null } : {}),
     },
   });
 
@@ -924,7 +1067,6 @@ export async function cancelAppointmentForUser(
       appointmentId,
     });
   }
-
   return { success: true, data: { id: appointmentId, removal: "system" } };
 }
 
@@ -997,6 +1139,8 @@ export async function listAppointmentsInRangeForUser(
         },
       },
       confirmationStatus: true,
+      noShowReason: true,
+      recurrenceSeriesId: true,
       evolution: { select: { id: true } },
       financialTransaction: { select: { id: true } },
       originatedPurchase: {
@@ -1050,6 +1194,8 @@ export async function listAppointmentsInRangeForUser(
       confirmationStatus: r.confirmationStatus,
       evolutionId: r.evolution?.id ?? null,
       hasEvolution: Boolean(r.evolution),
+      noShowReason: r.noShowReason,
+      recurrenceSeriesId: r.recurrenceSeriesId,
     })),
   };
 }

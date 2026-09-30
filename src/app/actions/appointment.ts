@@ -18,6 +18,7 @@ import {
   generateTreatmentPlanAppointmentsForUser,
   listTreatmentPlanBatchCandidatesForUser,
 } from "@/server/services/appointment-batch";
+import { generateAppointmentSeriesForUser } from "@/server/services/appointment-recurrence";
 import type { TreatmentPlanBatchCandidate } from "@/lib/appointment-treatment-plan-batch";
 import type { SuggestedSlot } from "@/lib/appointment-suggested-slots";
 import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
@@ -231,6 +232,7 @@ export async function listPendingTreatmentPlanSessions(
       serviceName: string;
       allocatedPriceCents: number;
       professionalServiceId: string;
+      serviceSpaceId: string | null;
     }>
   >
 > {
@@ -271,6 +273,7 @@ export async function listPendingTreatmentPlanSessions(
       serviceName: s.serviceName,
       allocatedPriceCents: s.allocatedPriceCents,
       professionalServiceId: s.professionalServiceId,
+      serviceSpaceId: s.serviceSpaceId,
     })),
   };
 }
@@ -313,6 +316,47 @@ export async function generateTreatmentPlanAppointments(
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/agenda");
   revalidatePath("/dashboard/finances");
+
+  return { success: true, data: result.data };
+}
+
+export async function generateAppointmentSeries(
+  input: unknown,
+): Promise<
+  AppointmentActionResult<{
+    seriesId: string;
+    createdIds: string[];
+    createdCount: number;
+    totalCount: number;
+    firstStartAt: Date;
+    lastStartAt: Date;
+  }>
+> {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return { success: false, error: "Não autenticado." };
+  }
+
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return { success: false, error: "Selecione o perfil profissional para continuar." };
+  }
+
+  const result = await generateAppointmentSeriesForUser(
+    userId,
+    input,
+    scope.activeIntraUser ?? null,
+  );
+  if (!result.success) {
+    return {
+      success: false,
+      error: result.error,
+      suggestedSlots: result.suggestedSlots,
+    };
+  }
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/agenda");
 
   return { success: true, data: result.data };
 }

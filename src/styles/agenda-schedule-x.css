@@ -41,6 +41,17 @@
   min-width: 0;
   overflow: hidden;
   position: relative;
+  /* Acima do time-axis (linhas horárias), para a grade receber clique/arraste. */
+  z-index: 1;
+}
+
+/*
+ * Linhas horizontais ficam na camada de fundo: visíveis na grade vazia,
+ * cobertas pelos cards de marcação (que “flutuam” por cima).
+ */
+.agenda-schedule-x-root .sx__week-grid__time-axis {
+  z-index: 0;
+  pointer-events: none;
 }
 
 .agenda-schedule-x-root .sx__week-grid__date {
@@ -49,6 +60,8 @@
 
 .agenda-schedule-x-root .sx__time-grid-event {
   box-sizing: border-box !important;
+  cursor: grab;
+  z-index: 2;
   /* Anula borda/inline style do tema Schedule-X (contorno azul do calendarId) */
   border: 0 !important;
   border-width: 0 !important;
@@ -62,6 +75,14 @@
   overflow: hidden !important;
   max-width: 100%;
   width: 100% !important; /* tema usa calc(100% - 10px) e deixa “faixa” lateral */
+}
+
+.agenda-schedule-x-root .sx__time-grid-event.is-event-copy {
+  z-index: 4;
+}
+
+.agenda-schedule-x-root .sx__time-grid-event:active {
+  cursor: grabbing;
 }
 
 .agenda-schedule-x-root .sx__time-grid-event-inner {
@@ -88,11 +109,35 @@
   max-width: 100%;
   border: none !important;
   outline: none !important;
+  /* Fundo opaco (bg-card no componente) cobre as linhas sob o card. */
+  isolation: isolate;
 }
 
 .agenda-schedule-x-root .agenda-time-grid-event p,
 .agenda-schedule-x-root .agenda-time-grid-event span {
   flex-shrink: 0;
+}
+
+.agenda-schedule-x-root .sx__month-grid-wrapper,
+.agenda-schedule-x-root .sx__month-grid {
+  min-height: 0;
+  height: 100%;
+}
+
+.agenda-schedule-x-root .sx__month-grid-day {
+  min-height: 5.5rem;
+}
+
+.agenda-schedule-x-root .sx__month-grid-event {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.agenda-schedule-x-root .agenda-month-grid-event {
+  display: block;
+  max-width: 100%;
 }
 
 .agenda-schedule-x-root .sx__week-grid__day.is-today .sx__week-grid__day-name {

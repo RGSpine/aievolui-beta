@@ -28,6 +28,7 @@ import {
   agendaCardActionBtnClass,
   agendaWeekBadgeClass,
 } from "@/components/dashboard/agenda-card-actions";
+import { formatAppointmentStatusLabel, type AppointmentStatusValue } from "@/lib/appointment-status";
 import { AgendaAppointmentFinanceFab } from "@/components/dashboard/AgendaAppointmentFinanceFab";
 
 /** Badge de status (Agendada / Realizada) legível sobre fundo amarelo/verde. */
@@ -47,6 +48,9 @@ export function agendaStatusBadgeClasses(
   if (status === "COMPLETED") {
     return cn(base, "dark:border-white dark:text-white");
   }
+  if (status === "NO_SHOW") {
+    return cn(base, "border-destructive/40 text-destructive bg-destructive/10", "dark:border-destructive/50 dark:text-destructive");
+  }
   return cn(base, "dark:border-white/80 dark:text-white/90");
 }
 
@@ -63,7 +67,7 @@ export type AgendaWeekAppointmentItem = {
   intraUserId?: string | null;
   startAt: Date;
   endAt: Date;
-  status: "SCHEDULED" | "COMPLETED" | "CANCELLED";
+  status: AppointmentStatusValue;
   title: string | null;
   visitKind: AppointmentVisitKindValue;
   careSetting: AppointmentCareSettingValue;
@@ -78,6 +82,8 @@ export type AgendaWeekAppointmentItem = {
   serviceSpaceId?: string | null;
   serviceSpaceName?: string | null;
   serviceSpaceColor?: string | null;
+  noShowReason?: string | null;
+  recurrenceSeriesId?: string | null;
 };
 
 type Props = {
@@ -393,7 +399,7 @@ export function AgendaWeekAppointmentCard({
 
       <div className="min-w-0 space-y-2" onClick={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-1.5">
-          {canUseConfirmationColors && item.status !== "CANCELLED" && (
+          {canUseConfirmationColors && item.status !== "CANCELLED" && item.status !== "NO_SHOW" && (
             <Badge
               variant="outline"
               className={cn(confirmationBadgeClasses(displayConfirmationStatus), agendaWeekBadgeClass)}
@@ -405,17 +411,13 @@ export function AgendaWeekAppointmentCard({
             variant={
               item.status === "COMPLETED"
                 ? "default"
-                : item.status === "CANCELLED"
+                : item.status === "CANCELLED" || item.status === "NO_SHOW"
                   ? "secondary"
                   : "outline"
             }
             className={cn(agendaStatusBadgeClasses(item.status, canUseConfirmationColors), agendaWeekBadgeClass)}
           >
-            {item.status === "SCHEDULED"
-              ? "Agendada"
-              : item.status === "COMPLETED"
-                ? "Realizada"
-                : "Cancelada"}
+            {formatAppointmentStatusLabel(item.status)}
           </Badge>
           {item.hasEvolution && (
             <Badge

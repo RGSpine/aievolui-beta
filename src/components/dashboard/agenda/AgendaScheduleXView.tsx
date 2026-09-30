@@ -4,22 +4,27 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createCalendar,
   createViewDay,
+  createViewMonthGrid,
   createViewWeek,
   type CalendarApp,
   type CalendarEventExternal,
 } from "@schedule-x/calendar";
 import { createEventsServicePlugin } from "@schedule-x/events-service";
+import { createResizePlugin } from "@schedule-x/resize";
 import "temporal-polyfill/global";
 import "@schedule-x/theme-default/dist/index.css";
 import "@/styles/agenda-schedule-x.css";
 import { AgendaCalendarErrorBoundary } from "@/components/dashboard/agenda/AgendaCalendarErrorBoundary";
 import { AgendaTimeGridEvent } from "@/components/dashboard/agenda/AgendaTimeGridEvent";
+import { AgendaMonthGridEvent } from "@/components/dashboard/agenda/AgendaMonthGridEvent";
 import { StableScheduleXCalendar } from "@/components/dashboard/agenda/StableScheduleXCalendar";
 import { appointmentToCalendarEvent } from "@/lib/agenda/schedule-x-mappers";
 import type {
   AgendaCalendarAppointment,
   ScheduleXDateRange,
 } from "@/lib/agenda/schedule-x-mappers";
+import { scheduleXDateTimeToUtcDate, snapTimeValue } from "@/lib/agenda/agenda-time-edit";
+import { createAgendaDragAndDropPlugin } from "@/lib/agenda/schedule-x-dnd-compat";
 import { logger } from "@/lib/logger";
 
 /**
@@ -30,12 +35,13 @@ import { logger } from "@/lib/logger";
  */
 const SCHEDULE_X_CUSTOM_COMPONENTS = {
   timeGridEvent: AgendaTimeGridEvent,
+  monthGridEvent: AgendaMonthGridEvent,
 };
 
 /**
- * Semana (grade) + Dia. A grade Semana do Schedule-X vem com
+ * Semana (grade) + Dia + Mês. A grade Semana do Schedule-X vem com
  * hasSmallScreenCompat=false e some no mobile — forçamos true para o seletor
- * mostrar Semana também em telas estreitas.
+ * mostrar Semana e Mês também em telas estreitas.
  */
 function createPortugueseViews() {
   const week = createViewWeek();
@@ -43,7 +49,10 @@ function createPortugueseViews() {
   week.hasSmallScreenCompat = true;
   const day = createViewDay();
   day.label = "Dia";
-  return [week, day] as const;
+  const month = createViewMonthGrid();
+  month.label = "Mês";
+  month.hasSmallScreenCompat = true;
+  return [week, day, month] as const;
 }
 
 /**
@@ -87,12 +96,20 @@ export type AgendaSlotSelection = {
   timeValue: string;
 };
 
+export type AgendaEventTimeChange = {
+  appointmentId: string;
+  startAt: Date;
+  endAt: Date;
+};
+
 type Props = {
   appointments: AgendaCalendarAppointment[];
   timeZone: string;
   onSlotClick: (slot: AgendaSlotSelection) => void;
   onEventClick: (appointmentId: string) => void;
   onRangeUpdate: (range: ScheduleXDateRange) => void;
+  /** Persistir remarcação por arraste/redimensionamento. Return false cancela. */
+  onEventTimeChange?: (change: AgendaEventTimeChange) => boolean | Promise<boolean>;
 };
 
 /**
@@ -111,6 +128,7 @@ export function AgendaScheduleXView({
   onSlotClick,
   onEventClick,
   onRangeUpdate,
+  onEventTimeChange,
 }: Props) {
   const [calendar, setCalendar] = useState<CalendarApp | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
@@ -118,9 +136,13 @@ export function AgendaScheduleXView({
   /** Evita createCalendar no SSR; não usar resolvedTheme==="light"|"dark" (tema "auto" trava). */
   const [clientReady, setClientReady] = useState(false);
   const eventsService = useMemo(() => createEventsServicePlugin(), []);
+  /** Free DnD@3.x + calendar@4.6: precisa do bridge start*Drag (ver schedule-x-dnd-compat). */
+  const dragAndDrop = useMemo(() => createAgendaDragAndDropPlugin(15), []);
+  const resizePlugin = useMemo(() => createResizePlugin(15), []);
   const onSlotClickRef = useRef(onSlotClick);
   const onEventClickRef = useRef(onEventClick);
   const onRangeUpdateRef = useRef(onRangeUpdate);
+  const onEventTimeChangeRef = useRef(onEventTimeChange);
   const timeZoneRef = useRef(timeZone);
   const appointmentsRef = useRef(appointments);
 
@@ -132,7 +154,8 @@ export function AgendaScheduleXView({
     onSlotClickRef.current = onSlotClick;
     onEventClickRef.current = onEventClick;
     onRangeUpdateRef.current = onRangeUpdate;
-  }, [onSlotClick, onEventClick, onRangeUpdate]);
+    onEventTimeChangeRef.current = onEventTimeChange;
+  }, [onSlotClick, onEventClick, onRangeUpdate, onEventTimeChange]);
 
   useEffect(() => {
     timeZoneRef.current = timeZone;
@@ -190,7 +213,7 @@ export function AgendaScheduleXView({
           views: [...views],
           dayBoundaries: { start: "07:00", end: "21:00" },
           weekOptions: {
-            gridStep: 30,
+            gridStep: 15,
             gridHeight: computeWeekGridHeight(),
             eventWidth: 95,
             eventOverlap: false,
@@ -221,9 +244,16 @@ export function AgendaScheduleXView({
             onClickDateTime(dateTime) {
               const tz = timeZoneRef.current;
               const dt = dateTime.withTimeZone(tz);
+              const rawTime = `${String(dt.hour).padStart(2, "0")}:${String(dt.minute).padStart(2, "0")}`;
               onSlotClickRef.current({
                 dateValue: `${String(dt.year).padStart(4, "0")}-${String(dt.month).padStart(2, "0")}-${String(dt.day).padStart(2, "0")}`,
-                timeValue: `${String(dt.hour).padStart(2, "0")}:${String(dt.minute).padStart(2, "0")}`,
+                timeValue: snapTimeValue(rawTime, 5),
+              });
+            },
+            onClickDate(date) {
+              onSlotClickRef.current({
+                dateValue: `${String(date.year).padStart(4, "0")}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`,
+                timeValue: "09:00",
               });
             },
             onEventClick(event) {
@@ -232,9 +262,31 @@ export function AgendaScheduleXView({
             onRangeUpdate(range) {
               onRangeUpdateRef.current(range);
             },
+            async onBeforeEventUpdateAsync(_oldEvent, newEvent) {
+              const handler = onEventTimeChangeRef.current;
+              if (!handler) return false;
+              try {
+                const tz = timeZoneRef.current;
+                const startAt = scheduleXDateTimeToUtcDate(newEvent.start, tz);
+                const endAt = scheduleXDateTimeToUtcDate(newEvent.end, tz);
+                if (!(endAt.getTime() > startAt.getTime())) return false;
+                const ok = await handler({
+                  appointmentId: String(newEvent.id),
+                  startAt,
+                  endAt,
+                });
+                return ok !== false;
+              } catch (e) {
+                logger.error("onBeforeEventUpdateAsync failed", {
+                  feature: "agenda-calendar",
+                  error: e instanceof Error ? e.message : String(e),
+                });
+                return false;
+              }
+            },
           },
         },
-        [eventsService],
+        [eventsService, dragAndDrop, resizePlugin],
       );
     } catch (e) {
       logger.error("createCalendar failed", {
@@ -256,7 +308,7 @@ export function AgendaScheduleXView({
     };
     // appointments / loading / plano propositalmente fora das deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pushEvents usa refs
-  }, [eventsService, timeZone, clientReady, remountKey]);
+  }, [eventsService, dragAndDrop, resizePlugin, timeZone, clientReady, remountKey]);
 
   useEffect(() => {
     if (!eventsService || !calendar) return;

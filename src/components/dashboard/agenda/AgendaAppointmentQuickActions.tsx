@@ -3,11 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { DateTime } from "luxon";
 import { Loader2, Mic } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { updateAppointment, cancelAppointment } from "@/app/actions/appointment";
 import { formatBrlFromCents } from "@/components/dashboard/finances/finance-format";
 import type { AppointmentCompletionEffects } from "@/lib/finance/appointment-income";
@@ -27,11 +27,9 @@ import {
 } from "@/components/dashboard/agenda-card-actions";
 import { agendaStatusBadgeClasses } from "@/components/dashboard/AgendaWeekAppointmentCard";
 import type { AgendaWeekAppointmentItem } from "@/components/dashboard/AgendaWeekAppointmentCard";
+import { formatAppointmentStatusLabel } from "@/lib/appointment-status";
 import { AgendaAppointmentFinanceFab } from "@/components/dashboard/AgendaAppointmentFinanceFab";
 import { useAgendaCalendarContext } from "@/components/dashboard/agenda/AgendaCalendarContext";
-import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
-
-const TZ = DEFAULT_SCHEDULE_TIMEZONE;
 
 type Props = {
   item: AgendaWeekAppointmentItem;
@@ -42,10 +40,6 @@ type Props = {
   onChanged: () => void | Promise<void>;
   onDeleted?: () => void;
 };
-
-function formatLocalHour(date: Date): string {
-  return DateTime.fromJSDate(date, { zone: "utc" }).setZone(TZ).toFormat("HH:mm");
-}
 
 function buildCompletionToastMessage(
   effects: AppointmentCompletionEffects | undefined,
@@ -82,6 +76,8 @@ export function AgendaAppointmentQuickActions({
   const liveItem = appointmentsById.get(item.id) ?? item;
   const [acting, setActing] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [noShowOpen, setNoShowOpen] = useState(false);
+  const [noShowReason, setNoShowReason] = useState("");
 
   const displayConfirmationStatus: AppointmentConfirmationStatusValue =
     liveItem.status === "COMPLETED" ? "CONFIRMED" : liveItem.confirmationStatus;
@@ -168,12 +164,39 @@ export function AgendaAppointmentQuickActions({
     }
   }
 
+  async function handleMarkNoShow() {
+    const reason = noShowReason.trim();
+    if (reason.length < 3) {
+      toast.error("Informe a justificativa da falta (mínimo 3 caracteres).");
+      return;
+    }
+    setActing(true);
+    onStatusChangeStart(liveItem.id);
+    try {
+      const result = await updateAppointment({
+        appointmentId: liveItem.id,
+        patientId: liveItem.patientId,
+        status: "NO_SHOW",
+        noShowReason: reason,
+      });
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Falta registrada. O horário ficou livre para remarcar.");
+      setNoShowOpen(false);
+      setNoShowReason("");
+      await onChanged();
+    } finally {
+      setActing(false);
+      onStatusChangeEnd();
+    }
+  }
+
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-sm font-semibold">
-          {formatLocalHour(liveItem.startAt)}–{formatLocalHour(liveItem.endAt)} · {liveItem.patientName}
-        </p>
+        <p className="text-sm font-semibold">{liveItem.patientName}</p>
         <p className="text-xs text-muted-foreground">
           {formatAppointmentMetaSubtitle({
             visitKind: liveItem.visitKind,
@@ -184,7 +207,7 @@ export function AgendaAppointmentQuickActions({
         </p>
       </div>
 
-      {liveItem.status !== "CANCELLED" && (
+      {liveItem.status !== "CANCELLED" && liveItem.status !== "NO_SHOW" && (
         <div className="relative rounded-md border border-border/80 bg-muted/40 p-3">
           {eligibleForConfirm && (
             <p className="mb-2 text-xs font-medium leading-snug">
@@ -267,8 +290,119 @@ export function AgendaAppointmentQuickActions({
         </div>
       )}
 
+      {liveItem.status === "SCHEDULED" && (
+        <div className="rounded-md border border-border/80 bg-muted/40 p-3">
+          {!noShowOpen ? (
+            <>
+              <p className="mb-2 text-xs leading-snug text-muted-foreground">
+                Paciente confirmou e desmarcou em cima da hora? Registre a falta com a causa relatada.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 w-full text-xs"
+                disabled={busy}
+                onClick={() => {
+                  setDeleteConfirmOpen(false);
+                  setNoShowOpen(true);
+                }}
+              >
+                Marcar falta
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="mb-2 text-xs font-medium leading-snug">
+                Justificativa de não comparecimento
+              </p>
+              <Textarea
+                value={noShowReason}
+                onChange={(e) => setNoShowReason(e.target.value)}
+                maxLength={2000}
+                rows={3}
+                placeholder="Ex.: imprevisto familiar, atraso no transporte, desistência no dia…"
+                className="mb-2 min-h-[4.5rem] text-sm"
+              />
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 flex-1 text-xs"
+                  disabled={busy}
+                  onClick={() => void handleMarkNoShow()}
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Confirmar falta"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 flex-1 text-xs"
+                  disabled={busy}
+                  onClick={() => {
+                    setNoShowOpen(false);
+                    setNoShowReason("");
+                  }}
+                >
+                  Voltar
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {liveItem.status === "NO_SHOW" && (
+        <div className="rounded-md border border-destructive/20 bg-destructive/5 p-3">
+          <p className="text-xs font-medium text-destructive">Falta registrada</p>
+          {liveItem.noShowReason ? (
+            <p className="mt-1 text-xs leading-snug text-muted-foreground">{liveItem.noShowReason}</p>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            className="mt-2 h-8 w-full text-xs"
+            disabled={busy}
+            onClick={() => setDeleteConfirmOpen(true)}
+          >
+            Excluir marcação
+          </Button>
+          {deleteConfirmOpen && (
+            <div className="mt-2 rounded-lg border border-border bg-card p-3 shadow-[var(--shadow-elevation-3)]">
+              <p className="mb-2 text-center text-xs font-medium leading-snug">
+                Apagar o registro desta falta da agenda e do sistema?
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  className="h-8 flex-1 text-xs"
+                  disabled={busy}
+                  onClick={() => void handleDeleteYes()}
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Sim"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 flex-1 text-xs"
+                  disabled={busy}
+                  onClick={() => setDeleteConfirmOpen(false)}
+                >
+                  Não
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-1.5">
-        {canUseConfirmationColors && liveItem.status !== "CANCELLED" && (
+        {canUseConfirmationColors && liveItem.status !== "CANCELLED" && liveItem.status !== "NO_SHOW" && (
           <Badge
             variant="outline"
             className={cn(confirmationBadgeClasses(displayConfirmationStatus), agendaWeekBadgeClass)}
@@ -280,17 +414,13 @@ export function AgendaAppointmentQuickActions({
           variant={
             liveItem.status === "COMPLETED"
               ? "default"
-              : liveItem.status === "CANCELLED"
+              : liveItem.status === "CANCELLED" || liveItem.status === "NO_SHOW"
                 ? "secondary"
                 : "outline"
           }
           className={cn(agendaStatusBadgeClasses(liveItem.status, canUseConfirmationColors), agendaWeekBadgeClass)}
         >
-          {liveItem.status === "SCHEDULED"
-            ? "Agendada"
-            : liveItem.status === "COMPLETED"
-              ? "Realizada"
-              : "Cancelada"}
+          {formatAppointmentStatusLabel(liveItem.status)}
         </Badge>
         {liveItem.hasEvolution && (
           <Badge variant="outline" className={cn(agendaWeekBadgeClass, "border-success/40 text-success")}>
