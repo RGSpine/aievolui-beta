@@ -34,8 +34,14 @@ interface PatientData {
   diagnostico: string;
   conduta: string;
   dataAtendimento: string;
+  dataNascimento?: string;
   transcription: string;
   examsAnalysis?: string; // Análise de exames complementares (separada)
+  telefone?: string;
+  nomePai?: string;
+  nomeMae?: string;
+  nomeAcompanhante?: string;
+  telefoneAcompanhante?: string;
   professionalName?: string;
   profession?: string;
   councilType?: string;
@@ -472,7 +478,13 @@ export async function generatePDF(
         const saveResult = await saveEvolution({
           patientName: patientData.nome,
           patientAge: patientData.idade || undefined,
+          patientDateOfBirth: patientData.dataNascimento || undefined,
           patientDiagnosis: patientData.diagnostico || undefined,
+          telefone: patientData.telefone || undefined,
+          nomePai: patientData.nomePai || undefined,
+          nomeMae: patientData.nomeMae || undefined,
+          nomeAcompanhante: patientData.nomeAcompanhante || undefined,
+          telefoneAcompanhante: patientData.telefoneAcompanhante || undefined,
           patientQueixa: patientData.queixa || undefined,
           patientConduta: patientData.conduta || undefined,
           attendanceDate: patientData.dataAtendimento || undefined,

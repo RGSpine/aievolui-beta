@@ -29,6 +29,8 @@ import {
   type HistoryImportSession,
 } from "@/lib/patient-history-import";
 import { detectPlanLimitKindFromError, type PlanLimitKind } from "@/lib/plan-limit-upgrade";
+import { PatientOptionalContactsFields } from "@/components/dashboard/PatientOptionalContactsFields";
+import { contactsToFormFields } from "@/lib/patient-optional-contacts";
 
 type Props = {
   enabled: boolean;
@@ -120,6 +122,37 @@ export function PatientHistoryImportPanel({
         i === index ? { ...s, ...patch } : s,
       );
       return { ...prev, sessions };
+    });
+  };
+
+  const patchPreviewContacts = (patch: {
+    telefone?: string | null;
+    nomePai?: string | null;
+    nomeMae?: string | null;
+    nomeAcompanhante?: string | null;
+    telefoneAcompanhante?: string | null;
+  }) => {
+    setPreview((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        patient: {
+          ...prev.patient,
+          phone: patch.telefone !== undefined ? patch.telefone || null : prev.patient.phone,
+          fatherName:
+            patch.nomePai !== undefined ? patch.nomePai || null : prev.patient.fatherName,
+          motherName:
+            patch.nomeMae !== undefined ? patch.nomeMae || null : prev.patient.motherName,
+          companionName:
+            patch.nomeAcompanhante !== undefined
+              ? patch.nomeAcompanhante || null
+              : prev.patient.companionName,
+          companionPhone:
+            patch.telefoneAcompanhante !== undefined
+              ? patch.telefoneAcompanhante || null
+              : prev.patient.companionPhone,
+        },
+      };
     });
   };
 
@@ -220,6 +253,13 @@ export function PatientHistoryImportPanel({
             title: s.title || null,
             content: s.content,
           })),
+          patient: {
+            phone: preview.patient.phone || null,
+            fatherName: preview.patient.fatherName || null,
+            motherName: preview.patient.motherName || null,
+            companionName: preview.patient.companionName || null,
+            companionPhone: preview.patient.companionPhone || null,
+          },
         });
 
         if (!res.success) {
@@ -261,6 +301,11 @@ export function PatientHistoryImportPanel({
           age: preview.patient.age || null,
           diagnosis: preview.patient.diagnosis || null,
           history: preview.patient.history || null,
+          phone: preview.patient.phone || null,
+          fatherName: preview.patient.fatherName || null,
+          motherName: preview.patient.motherName || null,
+          companionName: preview.patient.companionName || null,
+          companionPhone: preview.patient.companionPhone || null,
         },
         sessions: preview.sessions.map((s) => ({
           date: s.date || null,
@@ -474,17 +519,34 @@ export function PatientHistoryImportPanel({
                       />
                     </div>
                   </div>
+                  <PatientOptionalContactsFields
+                    idPrefix="import-patient"
+                    values={contactsToFormFields(preview.patient)}
+                    onChange={patchPreviewContacts}
+                  />
                   {preview.notes ? (
                     <p className="text-xs text-muted-foreground">
                       Nota da IA: {preview.notes}
                     </p>
                   ) : null}
                 </div>
-                ) : preview.notes ? (
-                  <p className="text-xs text-muted-foreground">
-                    Nota da IA: {preview.notes}
-                  </p>
-                ) : null}
+                ) : (
+                  <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-3">
+                    <p className="text-sm font-semibold text-foreground">
+                      Contatos extraídos (só preenchem o que estiver vazio na ficha)
+                    </p>
+                    <PatientOptionalContactsFields
+                      idPrefix="import-attach"
+                      values={contactsToFormFields(preview.patient)}
+                      onChange={patchPreviewContacts}
+                    />
+                    {preview.notes ? (
+                      <p className="text-xs text-muted-foreground">
+                        Nota da IA: {preview.notes}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
 
                 <div className="space-y-3">
                   <p className="text-sm font-semibold text-foreground">

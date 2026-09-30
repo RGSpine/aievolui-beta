@@ -383,10 +383,31 @@ export default function PatientDetailsPage() {
                 <span className="min-w-0 flex-1 text-pretty leading-snug">{patient.diagnosis}</span>
               </p>
             )}
-            {patient.age && (
+            {(patient.age || patient.dateOfBirth) && (
               <p className="text-sm text-muted-foreground">
-                {/\b(ano|anos)\b/i.test(patient.age.trim()) ? patient.age.trim() : `${patient.age.trim()} anos`}
+                {patient.dateOfBirth
+                  ? `${patient.age ?? ""}${patient.age ? " · " : ""}nasc. ${patient.dateOfBirth.split("-").reverse().join("/")}`
+                  : /\b(ano|anos)\b/i.test((patient.age ?? "").trim())
+                    ? patient.age!.trim()
+                    : `${patient.age!.trim()} anos`}
               </p>
+            )}
+            {(patient.phone ||
+              patient.fatherName ||
+              patient.motherName ||
+              patient.companionName ||
+              patient.companionPhone) && (
+              <div className="mt-2 space-y-0.5 text-sm text-muted-foreground">
+                {patient.phone ? <p>Tel.: {patient.phone}</p> : null}
+                {patient.fatherName ? <p>Pai: {patient.fatherName}</p> : null}
+                {patient.motherName ? <p>Mãe: {patient.motherName}</p> : null}
+                {patient.companionName || patient.companionPhone ? (
+                  <p>
+                    Contato:{" "}
+                    {[patient.companionName, patient.companionPhone].filter(Boolean).join(" · ")}
+                  </p>
+                ) : null}
+              </div>
             )}
             <PatientAgendaColorPicker
               patientId={patient.id}
@@ -473,8 +494,14 @@ export default function PatientDetailsPage() {
               patientId={patient.id}
               name={patient.name}
               age={patient.age}
+              dateOfBirth={patient.dateOfBirth}
               diagnosis={patient.diagnosis}
               history={patient.history}
+              phone={patient.phone}
+              fatherName={patient.fatherName}
+              motherName={patient.motherName}
+              companionName={patient.companionName}
+              companionPhone={patient.companionPhone}
               onSaved={(next) => {
                 setPatient((prev) =>
                   prev
@@ -482,8 +509,14 @@ export default function PatientDetailsPage() {
                         ...prev,
                         name: next.name,
                         age: next.age,
+                        dateOfBirth: next.dateOfBirth,
                         diagnosis: next.diagnosis,
                         history: next.history,
+                        phone: next.phone,
+                        fatherName: next.fatherName,
+                        motherName: next.motherName,
+                        companionName: next.companionName,
+                        companionPhone: next.companionPhone,
                       }
                     : prev,
                 );

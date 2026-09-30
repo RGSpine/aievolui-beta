@@ -9,34 +9,71 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { updatePatientProfile } from "@/app/actions/patient";
+import { ageLabelFromBirthAndAttendance } from "@/lib/patient-age";
+import { PatientOptionalContactsFields } from "@/components/dashboard/PatientOptionalContactsFields";
+
+type ProfileSaved = {
+  name: string;
+  age: string | null;
+  dateOfBirth: string | null;
+  diagnosis: string | null;
+  history: string | null;
+  phone: string | null;
+  fatherName: string | null;
+  motherName: string | null;
+  companionName: string | null;
+  companionPhone: string | null;
+};
 
 type Props = {
   patientId: string;
   name: string;
   age: string | null;
+  dateOfBirth: string | null;
   diagnosis: string | null;
   history: string | null;
-  onSaved: (next: {
-    name: string;
-    age: string | null;
-    diagnosis: string | null;
-    history: string | null;
-  }) => void;
+  phone: string | null;
+  fatherName: string | null;
+  motherName: string | null;
+  companionName: string | null;
+  companionPhone: string | null;
+  onSaved: (next: ProfileSaved) => void;
 };
 
 export function PatientProfileEditPanel({
   patientId,
   name,
   age,
+  dateOfBirth,
   diagnosis,
   history,
+  phone,
+  fatherName,
+  motherName,
+  companionName,
+  companionPhone,
   onSaved,
 }: Props) {
   const [nome, setNome] = useState(name);
-  const [idade, setIdade] = useState(age ?? "");
+  const [nascimento, setNascimento] = useState(dateOfBirth ?? "");
+  const [idade, setIdade] = useState(
+    ageLabelFromBirthAndAttendance(dateOfBirth, null) ?? age ?? "",
+  );
   const [diagnostico, setDiagnostico] = useState(diagnosis ?? "");
   const [historico, setHistorico] = useState(history ?? "");
+  const [telefone, setTelefone] = useState(phone ?? "");
+  const [nomePai, setNomePai] = useState(fatherName ?? "");
+  const [nomeMae, setNomeMae] = useState(motherName ?? "");
+  const [nomeAcompanhante, setNomeAcompanhante] = useState(companionName ?? "");
+  const [telefoneAcompanhante, setTelefoneAcompanhante] = useState(companionPhone ?? "");
   const [saving, setSaving] = useState(false);
+  const idadeFromBirth = Boolean(nascimento);
+
+  const handleBirthChange = (value: string) => {
+    setNascimento(value);
+    const derived = ageLabelFromBirthAndAttendance(value, null);
+    if (derived) setIdade(derived);
+  };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -46,8 +83,14 @@ export function PatientProfileEditPanel({
         patientId,
         name: nome,
         age: idade,
+        dateOfBirth: nascimento,
         diagnosis: diagnostico,
         history: historico,
+        telefone,
+        nomePai,
+        nomeMae,
+        nomeAcompanhante,
+        telefoneAcompanhante,
       });
       if (!result.success || !result.patient) {
         toast.error(result.error || "Não foi possível salvar o cadastro.");
@@ -71,8 +114,8 @@ export function PatientProfileEditPanel({
           Cadastro do paciente
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          Edite nome, idade e demais dados da ficha. Vale para pacientes criados na Evolui e
-          para os importados de outra plataforma.
+          Informe a data de nascimento para a idade atualizar sozinha com o tempo e em cada
+          evolução. Telefone e nomes de pai, mãe ou acompanhante são opcionais.
         </p>
       </CardHeader>
       <CardContent>
@@ -91,17 +134,28 @@ export function PatientProfileEditPanel({
               />
             </div>
             <div className="space-y-2">
+              <Label htmlFor="patient-profile-dob">Data de nascimento</Label>
+              <Input
+                id="patient-profile-dob"
+                type="date"
+                value={nascimento}
+                onChange={(e) => handleBirthChange(e.target.value)}
+                className="bg-card border-border text-foreground"
+              />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="patient-profile-age">Idade</Label>
               <Input
                 id="patient-profile-age"
                 value={idade}
                 onChange={(e) => setIdade(e.target.value)}
                 maxLength={40}
-                placeholder="Ex.: 42 anos"
+                readOnly={idadeFromBirth}
+                placeholder={idadeFromBirth ? "Calculada pela data de nascimento" : "Ex.: 42 anos"}
                 className="bg-card border-border text-foreground"
               />
             </div>
-            <div className="space-y-2">
+            <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="patient-profile-diagnosis">Diagnóstico / queixa principal</Label>
               <Input
                 id="patient-profile-diagnosis"
@@ -123,6 +177,19 @@ export function PatientProfileEditPanel({
               />
             </div>
           </div>
+          <PatientOptionalContactsFields
+            idPrefix="patient-profile"
+            values={{ telefone, nomePai, nomeMae, nomeAcompanhante, telefoneAcompanhante }}
+            onChange={(patch) => {
+              if (patch.telefone !== undefined) setTelefone(patch.telefone);
+              if (patch.nomePai !== undefined) setNomePai(patch.nomePai);
+              if (patch.nomeMae !== undefined) setNomeMae(patch.nomeMae);
+              if (patch.nomeAcompanhante !== undefined) setNomeAcompanhante(patch.nomeAcompanhante);
+              if (patch.telefoneAcompanhante !== undefined) {
+                setTelefoneAcompanhante(patch.telefoneAcompanhante);
+              }
+            }}
+          />
           <Button type="submit" disabled={saving} className="gap-2">
             {saving ? (
               <>

@@ -45,6 +45,30 @@ import {
   type HistoryImportPlatform,
   type HistoryImportPreview,
 } from "@/lib/patient-history-import";
+import {
+  contactsFromEnglishDraft,
+  mergeOptionalContactsKeepExisting,
+  parseOptionalContactsFromAi,
+  type PatientOptionalContacts,
+} from "@/lib/patient-optional-contacts";
+
+function persistImportedContacts(draft: {
+  phone?: string | null;
+  fatherName?: string | null;
+  motherName?: string | null;
+  companionName?: string | null;
+  companionPhone?: string | null;
+}): PatientOptionalContacts {
+  const c = contactsFromEnglishDraft(draft);
+  const name = (v: string | null) => (v ? sanitizeText(v) || null : null);
+  return {
+    phone: c.phone,
+    fatherName: name(c.fatherName),
+    motherName: name(c.motherName),
+    companionName: name(c.companionName),
+    companionPhone: c.companionPhone,
+  };
+}
 
 const ANALYZE_TIMEOUT_MS = 120_000;
 const FILES_PER_CHUNK = 4;
@@ -345,13 +369,37 @@ Lote ${chunkIndex + 1}/${totalChunks}. Analise os anexos abaixo e devolva o JSON
 
   const text = result.response.text();
   const raw = extractJsonObject(text);
-  const parsed = historyImportPreviewSchema.safeParse(raw);
+  const parsed = historyImportPreviewSchema.safeParse(normalizeHistoryImportPatientJson(raw));
   if (!parsed.success) {
     throw new Error(
       `Resposta da IA inválida no lote ${chunkIndex + 1}: ${parsed.error.issues[0]?.message ?? "formato"}`,
     );
   }
   return parsed.data;
+}
+
+function normalizeHistoryImportPatientJson(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = raw as Record<string, unknown>;
+  const patient = obj.patient;
+  if (!patient || typeof patient !== "object") return raw;
+  const p = patient as Record<string, unknown>;
+  const contacts = parseOptionalContactsFromAi(p);
+  return {
+    ...obj,
+    patient: {
+      ...p,
+      phone: typeof p.phone === "string" ? p.phone : contacts.telefone ?? null,
+      fatherName: typeof p.fatherName === "string" ? p.fatherName : contacts.nomePai ?? null,
+      motherName: typeof p.motherName === "string" ? p.motherName : contacts.nomeMae ?? null,
+      companionName:
+        typeof p.companionName === "string" ? p.companionName : contacts.nomeAcompanhante ?? null,
+      companionPhone:
+        typeof p.companionPhone === "string"
+          ? p.companionPhone
+          : contacts.telefoneAcompanhante ?? null,
+    },
+  };
 }
 
 function mergePatientHistoryFields(
@@ -378,12 +426,22 @@ function mergePreviews(parts: HistoryImportPreview[]): HistoryImportPreview {
   const bestPatient = parts.reduce((acc, p) => {
     const name = p.patient.name?.trim() || "";
     const mergedHistory = mergePatientHistoryFields(acc.history, p.patient.history);
+    const pick = (next?: string | null, prev?: string | null) =>
+      (next && next.trim()) || prev || null;
+    const contacts = {
+      phone: pick(p.patient.phone, acc.phone),
+      fatherName: pick(p.patient.fatherName, acc.fatherName),
+      motherName: pick(p.patient.motherName, acc.motherName),
+      companionName: pick(p.patient.companionName, acc.companionName),
+      companionPhone: pick(p.patient.companionPhone, acc.companionPhone),
+    };
     if (!acc.name || (name.length > acc.name.length && name.toLowerCase() !== "desconhecido")) {
       return {
         name: name || acc.name,
         age: p.patient.age || acc.age,
         diagnosis: p.patient.diagnosis || acc.diagnosis,
         history: mergedHistory,
+        ...contacts,
       };
     }
     return {
@@ -391,6 +449,11 @@ function mergePreviews(parts: HistoryImportPreview[]): HistoryImportPreview {
       age: acc.age || p.patient.age,
       diagnosis: acc.diagnosis || p.patient.diagnosis,
       history: mergedHistory,
+      phone: pick(acc.phone, p.patient.phone),
+      fatherName: pick(acc.fatherName, p.patient.fatherName),
+      motherName: pick(acc.motherName, p.patient.motherName),
+      companionName: pick(acc.companionName, p.patient.companionName),
+      companionPhone: pick(acc.companionPhone, p.patient.companionPhone),
     };
   }, parts[0]!.patient);
 
@@ -572,6 +635,7 @@ export async function commitPatientHistoryImport(
     const history = patientDraft.history
       ? sanitizeText(patientDraft.history.trim())
       : null;
+    const contacts = persistImportedContacts(patientDraft);
 
     const preparedSessions = prepareImportedEvolutionRows(sessions);
 
@@ -586,6 +650,7 @@ export async function commitPatientHistoryImport(
           age: age || null,
           diagnosis: diagnosis || null,
           history: history || null,
+          ...contacts,
           userId: dbUser.id,
           ownerId: activeIntraUserId,
           isShared: false,
@@ -717,7 +782,7 @@ export async function commitPatientExistingHistoryImport(
       return { success: false, error: quota.error };
     }
 
-    const { patientId, platform, sessions } = parsed.data;
+    const { patientId, platform, sessions, patient: contactDraft } = parsed.data;
     const preparedSessions = prepareImportedEvolutionRows(sessions);
     if (preparedSessions.length === 0) {
       return { success: false, error: "Nenhuma sessão válida para gravar." };
@@ -732,7 +797,15 @@ export async function commitPatientExistingHistoryImport(
           id: patientId,
           ...clinicalPatientWhere,
         },
-        select: { id: true, lastVisit: true },
+        select: {
+          id: true,
+          lastVisit: true,
+          phone: true,
+          fatherName: true,
+          motherName: true,
+          companionName: true,
+          companionPhone: true,
+        },
       });
       if (!patient) {
         throw new Error("Paciente não encontrado.");
@@ -755,12 +828,28 @@ export async function commitPatientExistingHistoryImport(
         preparedSessions[0]!.date,
       );
 
-      if (!patient.lastVisit || latestDate > patient.lastVisit) {
-        await tx.patient.update({
-          where: { id: patient.id },
-          data: { lastVisit: latestDate },
-        });
-      }
+      const mergedContacts = persistImportedContacts(
+        mergeOptionalContactsKeepExisting(
+          {
+            telefone: contactDraft?.phone,
+            nomePai: contactDraft?.fatherName,
+            nomeMae: contactDraft?.motherName,
+            nomeAcompanhante: contactDraft?.companionName,
+            telefoneAcompanhante: contactDraft?.companionPhone,
+          },
+          patient,
+        ),
+      );
+
+      await tx.patient.update({
+        where: { id: patient.id },
+        data: {
+          ...mergedContacts,
+          ...(!patient.lastVisit || latestDate > patient.lastVisit
+            ? { lastVisit: latestDate }
+            : {}),
+        },
+      });
 
       await claimHistoryImportSlotInTx(tx, dbUser, { incrementPatientCount: false });
 

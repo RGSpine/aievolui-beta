@@ -39,7 +39,11 @@ import {
   type PatientHandoutStored,
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
-import { stripCommercialRegistrationActions } from "@/lib/evolution-commercial-plan";
+import {
+  PATIENT_OPTIONAL_CONTACTS_JSON_FIELDS,
+  PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE,
+  parseOptionalContactsFromAi,
+} from "@/lib/patient-optional-contacts";
 
 /** Alinhado a .cursor/skills/evolution-professional-action-items/SKILL.md — manter sincronizado. */
 const EVOLUTION_ARTEFACTOS_PROMPT_BLOCK = `
@@ -112,6 +116,11 @@ export interface ExtractedPatientData {
   queixa: string;
   diagnostico: string;
   conduta: string;
+  telefone?: string;
+  nomePai?: string;
+  nomeMae?: string;
+  nomeAcompanhante?: string;
+  telefoneAcompanhante?: string;
   transcricao_corrigida: string;
   technicalTranscription?: string; // Transcricao tecnica (evolucao)
   examsAnalysis?: string; // Analise de exames complementares
@@ -134,6 +143,20 @@ export interface ExtractedPatientData {
 }
 
 /** Extrai o primeiro objeto JSON balanceado (evita regex gananciosa com chaves dentro de strings). */
+function attachOptionalContacts<T extends ExtractedPatientData & Record<string, unknown>>(
+  raw: T,
+): T {
+  const contacts = parseOptionalContactsFromAi(raw);
+  return {
+    ...raw,
+    telefone: contacts.telefone ?? "",
+    nomePai: contacts.nomePai ?? "",
+    nomeMae: contacts.nomeMae ?? "",
+    nomeAcompanhante: contacts.nomeAcompanhante ?? "",
+    telefoneAcompanhante: contacts.telefoneAcompanhante ?? "",
+  };
+}
+
 function extractFirstJsonObject(text: string): string | null {
   const start = text.indexOf("{");
   if (start === -1) return null;
@@ -227,7 +250,7 @@ TEXTO ORIGINAL:
 ${content}
 
 TAREFAS:
-1. Extraia informacoes estruturadas (nome, idade, queixa, diagnostico, conduta)
+1. Extraia informacoes estruturadas (nome, idade, queixa, diagnostico, conduta, contatos opcionais se mencionados)
 2. Reescreva o texto de forma organizada e profissional
 3. Adicione codigos CID-10 quando aplicavel
 4. Mantenha TODAS as informacoes originais
@@ -239,6 +262,7 @@ Responda APENAS com um objeto JSON valido:
 {
   "nome": "string ou vazio",
   "idade": "string ou vazio",
+  ${PATIENT_OPTIONAL_CONTACTS_JSON_FIELDS},
   "queixa": "string ou vazio",
   "diagnostico": "string ou vazio — OBRIGATORIO incluir CID-10 entre parenteses apos cada condicao (ex: Ruptura do LCA (S83.5); Lesao meniscal (S83.2))",
   "conduta": "string ou vazio",
@@ -248,7 +272,8 @@ Responda APENAS com um objeto JSON valido:
   "clinicalMeta": { ... metadados clinicos ... },
   ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
-${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}`;
+${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
+${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}`;
 
     let responseText: string;
     try {
@@ -281,7 +306,7 @@ ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}`;
     }
 
     const raw = JSON.parse(cleanedText) as ExtractedPatientData & Record<string, unknown>;
-    const data = postProcessEvolutionTranscriptionFields(raw);
+    const data = attachOptionalContacts(postProcessEvolutionTranscriptionFields(raw));
     
     if (!data.examsAnalysis) {
       data.examsAnalysis = '';
@@ -663,6 +688,7 @@ TAREFAS:
 1. EXTRAIR INFORMAÇÕES ESTRUTURADAS DOS EXAMES:
    - Nome do paciente (se mencionado nos laudos)
    - Idade do paciente (se mencionada)
+   - Telefone, nome do pai/mãe/acompanhante se constarem
    - Queixa Principal (baseada na indicação clínica do exame, se houver)
    - Diagnóstico (baseado nos achados e conclusões dos exames)
    - Conduta Sugerida (se houver recomendações nos laudos)
@@ -685,6 +711,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
 {
   "nome": "string ou vazio (extraido dos exames)",
   "idade": "string ou vazio (extraido dos exames)",
+  ${PATIENT_OPTIONAL_CONTACTS_JSON_FIELDS},
   "dataAtendimento": "DD/MM/AAAA (data mencionada nos exames/relato; se ausente, use ${currentDateBr})",
   "queixa": "string ou vazio (indicacao clinica do exame)",
   "diagnostico": "string ou vazio (conclusao dos exames)",
@@ -696,6 +723,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
+${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}
 REGRA DE TEXTO LIMPO:
 - NAO use Markdown (negrito **, titulos ##, listas com -, etc.)
 - Use texto limpo e profissional
@@ -714,6 +742,7 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" qu
 {
   "nome": "",
   "idade": "",
+  ${PATIENT_OPTIONAL_CONTACTS_JSON_FIELDS},
   "dataAtendimento": "DD/MM/AAAA (data do atendimento mencionada nos anexos/conteudo; se ausente, use ${currentDateBr})",
   "queixa": "",
   "diagnostico": "",
@@ -725,6 +754,7 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" qu
   ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
+${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}
 Garimpe professionalActions, patientHandout e medicationsAndSupplements a partir do CONTEUDO EXISTENTE e do que extraiu dos anexos (nao invente).`;
 
     const promptWithAudio = `${mergeInstruction}Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
@@ -736,6 +766,7 @@ TAREFAS:
 1. EXTRAIR INFORMAÇÕES ESTRUTURADAS:
    - Nome do paciente (se mencionado)
    - Idade do paciente (se mencionada)
+   - Telefone do paciente, nome do pai/mãe/acompanhante e telefone de contato, se ditos
    - Queixa Principal (o motivo da consulta ou sintoma principal)
    - Diagnóstico Sugerido (se houver menção a diagnóstico, hipótese ou impressão diagnóstica) — **com CID-10 entre parênteses em cada condição**
    - Conduta Sugerida (se houver menção a tratamento, prescrição ou orientação)
@@ -779,6 +810,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
 {
   "nome": "string ou vazio",
   "idade": "string ou vazio",
+  ${PATIENT_OPTIONAL_CONTACTS_JSON_FIELDS},
   "dataAtendimento": "DD/MM/AAAA (se houver data mencionada no audio/anexos; senao, use ${currentDateBr})",
   "queixa": "string ou vazio",
   "diagnostico": "string ou vazio — OBRIGATORIO incluir CID-10 entre parenteses apos cada condicao (ex: Ruptura do LCA (S83.5); Lesao meniscal (S83.2))",
@@ -790,6 +822,7 @@ Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem
   ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
 ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
+${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}
 REGRA DE TEXTO LIMPO:
 - NAO use Markdown (negrito **, titulos ##, listas com -, etc.)
 - Use texto limpo e profissional
@@ -978,7 +1011,7 @@ Audio fornecido`;
       data.technicalTranscription = data.transcricao_corrigida;
     }
 
-    data = postProcessEvolutionTranscriptionFields(data);
+    data = attachOptionalContacts(postProcessEvolutionTranscriptionFields(data));
 
     // Áudio longo: se a IA devolveu JSON sem transcrição útil, tentar pipeline 2 fases uma vez.
     if (
@@ -1008,7 +1041,7 @@ Audio fornecido`;
         try {
           const retryData = JSON.parse(retrySlice) as ExtractedPatientData & Record<string, unknown>;
           if (hasUsableEvolutionTranscription(retryData)) {
-            data = postProcessEvolutionTranscriptionFields(retryData);
+            data = attachOptionalContacts(postProcessEvolutionTranscriptionFields(retryData));
           }
         } catch {
           /* mantém data original */

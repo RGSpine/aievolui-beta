@@ -9,7 +9,11 @@ import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
 
 export const SaveEvolutionApiSchema = z.object({
   patientName: z.string().trim().min(1).max(200),
-  patientAge: z.string().max(20).optional(),
+  patientAge: z.string().max(40).optional(),
+  patientDateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
   patientDiagnosis: z.string().max(2000).optional(),
   attendanceDate: z.string().max(30).optional(),
   content: z.string().trim().min(1).max(200_000),
@@ -19,6 +23,11 @@ export const SaveEvolutionApiSchema = z.object({
   clinicalMeta: z.record(z.string(), z.string().max(4000).optional()).optional(),
   patientQueixa: z.string().max(4000).optional(),
   patientConduta: z.string().max(4000).optional(),
+  telefone: z.string().max(40).optional(),
+  nomePai: z.string().max(200).optional(),
+  nomeMae: z.string().max(200).optional(),
+  nomeAcompanhante: z.string().max(200).optional(),
+  telefoneAcompanhante: z.string().max(40).optional(),
   professionalActions: professionalActionsStoredSchema.optional(),
   patientHandout: patientHandoutStoredSchema.optional(),
   medicationsAndSupplements: medicationsAndSupplementsStoredSchema.optional(),
@@ -47,9 +56,15 @@ export async function saveEvolutionForUser(
   const payload: SaveEvolutionInput = {
     patientName: input.patientName,
     patientAge: input.patientAge,
+    patientDateOfBirth: input.patientDateOfBirth,
     patientDiagnosis: input.patientDiagnosis,
     patientQueixa: input.patientQueixa,
     patientConduta: input.patientConduta,
+    telefone: input.telefone,
+    nomePai: input.nomePai,
+    nomeMae: input.nomeMae,
+    nomeAcompanhante: input.nomeAcompanhante,
+    telefoneAcompanhante: input.telefoneAcompanhante,
     attendanceDate: input.attendanceDate,
     content: input.content,
     examsAnalysis: input.examsAnalysis,

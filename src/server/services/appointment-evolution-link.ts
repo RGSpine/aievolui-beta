@@ -34,7 +34,13 @@ export type AppointmentEvolutionBootstrap = {
   requiresPatientLinkChoice: boolean;
   similarSearchName: string;
   patientAge: string | null;
+  patientDateOfBirth: string | null;
   patientDiagnosis: string | null;
+  patientPhone: string | null;
+  patientFatherName: string | null;
+  patientMotherName: string | null;
+  patientCompanionName: string | null;
+  patientCompanionPhone: string | null;
   startAt: string;
   endAt: string;
   timezoneAtBooking: string;
@@ -82,7 +88,13 @@ type AppointmentWithPatient = Appointment & {
     id: string;
     name: string;
     age: string | null;
+    dateOfBirth: Date | null;
     diagnosis: string | null;
+    phone: string | null;
+    fatherName: string | null;
+    motherName: string | null;
+    companionName: string | null;
+    companionPhone: string | null;
     userId: string | null;
     agendaOnly: boolean;
   };
@@ -146,7 +158,15 @@ function toBootstrap(row: AppointmentWithPatient): AppointmentEvolutionBootstrap
       row.patient.name,
     ),
     patientAge: row.patient.age,
+    patientDateOfBirth: row.patient.dateOfBirth
+      ? row.patient.dateOfBirth.toISOString().slice(0, 10)
+      : null,
     patientDiagnosis: row.patient.diagnosis,
+    patientPhone: row.patient.phone,
+    patientFatherName: row.patient.fatherName,
+    patientMotherName: row.patient.motherName,
+    patientCompanionName: row.patient.companionName,
+    patientCompanionPhone: row.patient.companionPhone,
     startAt: row.startAt.toISOString(),
     endAt: row.endAt.toISOString(),
     timezoneAtBooking: row.timezoneAtBooking,
@@ -183,7 +203,13 @@ export async function loadAppointmentForEvolutionLink(
           id: true,
           name: true,
           age: true,
+          dateOfBirth: true,
           diagnosis: true,
+          phone: true,
+          fatherName: true,
+          motherName: true,
+          companionName: true,
+          companionPhone: true,
           userId: true,
           agendaOnly: true,
         },

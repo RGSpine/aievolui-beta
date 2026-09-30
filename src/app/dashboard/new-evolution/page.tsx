@@ -104,6 +104,12 @@ import {
   saveCommercialPlanReminder,
 } from "@/lib/evolution-commercial-plan";
 import { rawMoneyToCents } from "@/components/dashboard/finances/finance-format";
+import { ageLabelFromBirthAndAttendance } from "@/lib/patient-age";
+import {
+  emptyContactsForm,
+  mergeFormContactsKeepExisting,
+} from "@/lib/patient-optional-contacts";
+import { PatientOptionalContactsFields } from "@/components/dashboard/PatientOptionalContactsFields";
 
 type AppState = "initial" | "recording" | "processing" | "review";
 type EvolutionApiSuccess = {
@@ -113,6 +119,11 @@ type EvolutionApiSuccess = {
   queixa?: string;
   diagnostico?: string;
   conduta?: string;
+  telefone?: string;
+  nomePai?: string;
+  nomeMae?: string;
+  nomeAcompanhante?: string;
+  telefoneAcompanhante?: string;
   technicalTranscription?: string;
   transcricao_corrigida?: string;
   examsAnalysis?: string;
@@ -156,6 +167,34 @@ function requireEvolutionTranscription(data: EvolutionApiSuccess): void {
       "A transcrição do áudio não foi gerada. Tente gravar novamente ou divida a consulta em partes menores.",
     );
   }
+}
+
+function contactsFromEvolutionApi(
+  prev: {
+    telefone?: string;
+    nomePai?: string;
+    nomeMae?: string;
+    nomeAcompanhante?: string;
+    telefoneAcompanhante?: string;
+  },
+  data: EvolutionApiSuccess,
+) {
+  return mergeFormContactsKeepExisting(
+    {
+      telefone: prev.telefone,
+      nomePai: prev.nomePai,
+      nomeMae: prev.nomeMae,
+      nomeAcompanhante: prev.nomeAcompanhante,
+      telefoneAcompanhante: prev.telefoneAcompanhante,
+    },
+    {
+      telefone: data.telefone,
+      nomePai: data.nomePai,
+      nomeMae: data.nomeMae,
+      nomeAcompanhante: data.nomeAcompanhante,
+      telefoneAcompanhante: data.telefoneAcompanhante,
+    },
+  );
 }
 
 function isoToPtBrDate(isoDate: string): string {
@@ -397,6 +436,8 @@ function NewEvolutionPage() {
   const [patientData, setPatientData] = useState({
     nome: "",
     idade: "",
+    dataNascimento: "",
+    ...emptyContactsForm(),
     queixa: "",
     diagnostico: "",
     conduta: "",
@@ -406,6 +447,16 @@ function NewEvolutionPage() {
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
   const lastMainRecordingDurationSecRef = useRef(0);
   const lastAdditionalRecordingDurationSecRef = useRef(0);
+
+  useEffect(() => {
+    const derived = ageLabelFromBirthAndAttendance(
+      patientData.dataNascimento,
+      patientData.dataAtendimento,
+    );
+    if (derived && derived !== patientData.idade) {
+      setPatientData((prev) => ({ ...prev, idade: derived }));
+    }
+  }, [patientData.dataNascimento, patientData.dataAtendimento, patientData.idade]);
 
   // Pré-preencher por patientId (ficha do paciente — preferível ao ?patient=nome)
   useEffect(() => {
@@ -447,8 +498,20 @@ function NewEvolutionPage() {
       setPatientData((prev) => ({
         ...prev,
         nome: data.name,
-        idade: data.age || prev.idade,
+        dataNascimento: data.dateOfBirth || prev.dataNascimento,
+        idade:
+          ageLabelFromBirthAndAttendance(
+            data.dateOfBirth || prev.dataNascimento,
+            prev.dataAtendimento,
+          ) ||
+          data.age ||
+          prev.idade,
         diagnostico: data.diagnosis || prev.diagnostico,
+        telefone: data.phone || prev.telefone,
+        nomePai: data.fatherName || prev.nomePai,
+        nomeMae: data.motherName || prev.nomeMae,
+        nomeAcompanhante: data.companionName || prev.nomeAcompanhante,
+        telefoneAcompanhante: data.companionPhone || prev.telefoneAcompanhante,
       }));
     });
   }, [searchParams]);
@@ -515,9 +578,21 @@ function NewEvolutionPage() {
       setPatientData((prev) => ({
         ...prev,
         nome: data.patientName,
-        idade: data.patientAge || prev.idade,
+        dataNascimento: data.patientDateOfBirth || prev.dataNascimento,
+        idade:
+          ageLabelFromBirthAndAttendance(
+            data.patientDateOfBirth || prev.dataNascimento,
+            data.attendanceDatePtBr,
+          ) ||
+          data.patientAge ||
+          prev.idade,
         diagnostico: data.patientDiagnosis || prev.diagnostico,
         dataAtendimento: data.attendanceDatePtBr,
+        telefone: data.patientPhone || prev.telefone,
+        nomePai: data.patientFatherName || prev.nomePai,
+        nomeMae: data.patientMotherName || prev.nomeMae,
+        nomeAcompanhante: data.patientCompanionName || prev.nomeAcompanhante,
+        telefoneAcompanhante: data.patientCompanionPhone || prev.telefoneAcompanhante,
       }));
 
       if (data.requiresPatientLinkChoice) {
@@ -1123,6 +1198,7 @@ function NewEvolutionPage() {
           ? prev.diagnostico
           : data.diagnostico || prev.diagnostico,
       conduta: data.conduta || prev.conduta,
+      ...contactsFromEvolutionApi(prev, data),
     }));
     setTranscription(evolutionTranscriptionFromApi(data));
     setExamsText(data.examsAnalysis || "");
@@ -1150,6 +1226,7 @@ function NewEvolutionPage() {
       queixa: prev.queixa || data.queixa || "",
       diagnostico: prev.diagnostico || data.diagnostico || "",
       conduta: prev.conduta || data.conduta || "",
+      ...contactsFromEvolutionApi(prev, data),
     }));
     const newTranscription = evolutionTranscriptionFromApi(data);
     if (newTranscription) {
@@ -1420,7 +1497,8 @@ function NewEvolutionPage() {
         dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
         queixa: data.queixa || prev.queixa,
         diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
-        conduta: data.conduta || prev.conduta
+        conduta: data.conduta || prev.conduta,
+        ...contactsFromEvolutionApi(prev, data),
       }));
       
       // Preencher transcrição técnica (evolução)
@@ -1534,7 +1612,8 @@ function NewEvolutionPage() {
         dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
         queixa: data.queixa || prev.queixa,
         diagnostico: (cameFromPatientPage.current && prev.diagnostico) ? prev.diagnostico : (data.diagnostico || prev.diagnostico),
-        conduta: data.conduta || prev.conduta
+        conduta: data.conduta || prev.conduta,
+        ...contactsFromEvolutionApi(prev, data),
       }));
       
       // Preencher transcrição técnica (evolução baseada nos exames)
@@ -1921,7 +2000,8 @@ function NewEvolutionPage() {
         dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
         queixa: prev.queixa || data.queixa || "",
         diagnostico: prev.diagnostico || data.diagnostico || "",
-        conduta: prev.conduta || data.conduta || ""
+        conduta: prev.conduta || data.conduta || "",
+        ...contactsFromEvolutionApi(prev, data),
       }));
       
       // Mesclar transcrição (adicionar ao existente)
@@ -2036,7 +2116,8 @@ function NewEvolutionPage() {
         dataAtendimento: normalizeDateToPtBr(data.dataAtendimento) || prev.dataAtendimento,
         queixa: prev.queixa || data.queixa || "",
         diagnostico: prev.diagnostico || data.diagnostico || "",
-        conduta: prev.conduta || data.conduta || ""
+        conduta: prev.conduta || data.conduta || "",
+        ...contactsFromEvolutionApi(prev, data),
       }));
       
       const mergeChunks: string[] = [];
@@ -2124,6 +2205,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       if (data.queixa) setPatientData(prev => ({ ...prev, queixa: data.queixa }));
       if (data.diagnostico) setPatientData(prev => ({ ...prev, diagnostico: data.diagnostico }));
       if (data.conduta) setPatientData(prev => ({ ...prev, conduta: data.conduta }));
+      setPatientData((prev) => ({ ...prev, ...contactsFromEvolutionApi(prev, data) }));
       const revisedDate = normalizeDateToPtBr(data.dataAtendimento);
       if (revisedDate) setPatientData(prev => ({ ...prev, dataAtendimento: revisedDate }));
       
@@ -2212,9 +2294,15 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       const result = await generatePDF({
         nome: patientData.nome,
         idade: patientData.idade,
+        dataNascimento: patientData.dataNascimento || undefined,
         queixa: patientData.queixa,
         diagnostico: patientData.diagnostico,
         conduta: patientData.conduta,
+        telefone: patientData.telefone || undefined,
+        nomePai: patientData.nomePai || undefined,
+        nomeMae: patientData.nomeMae || undefined,
+        nomeAcompanhante: patientData.nomeAcompanhante || undefined,
+        telefoneAcompanhante: patientData.telefoneAcompanhante || undefined,
         dataAtendimento: patientData.dataAtendimento,
         transcription: transcription,
         examsAnalysis: examsText || undefined, // Análise de exames (separada)
@@ -2888,6 +2976,8 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     setPatientData({
                       nome: "",
                       idade: "",
+                      dataNascimento: "",
+                      ...emptyContactsForm(),
                       queixa: "",
                       diagnostico: "",
                       conduta: "",
@@ -2947,6 +3037,8 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   setPatientData({
                     nome: "",
                     idade: "",
+                    dataNascimento: "",
+                    ...emptyContactsForm(),
                     queixa: "",
                     diagnostico: "",
                     conduta: "",
@@ -3180,15 +3272,45 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     )}
                   </div>
                   <div className="space-y-2">
+                    <Label htmlFor="dataNascimento" className="text-foreground/90">
+                      Data de nascimento
+                    </Label>
+                    <Input
+                      id="dataNascimento"
+                      type="date"
+                      value={patientData.dataNascimento}
+                      onChange={(e) =>
+                        setPatientData({
+                          ...patientData,
+                          dataNascimento: e.target.value,
+                        })
+                      }
+                      className="bg-card border-border text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-2">
                     <Label htmlFor="idade" className="text-foreground/90">Idade</Label>
                     <Input
                       id="idade"
                       value={patientData.idade}
                       onChange={(e) => setPatientData({...patientData, idade: e.target.value})}
+                      readOnly={Boolean(patientData.dataNascimento)}
+                      placeholder={
+                        patientData.dataNascimento
+                          ? "Calculada pela data de nascimento e do atendimento"
+                          : undefined
+                      }
                       className="bg-card border-border text-foreground"
                     />
                   </div>
                 </div>
+                <PatientOptionalContactsFields
+                  idPrefix="evolucao-paciente"
+                  values={patientData}
+                  onChange={(patch) =>
+                    setPatientData((prev) => ({ ...prev, ...patch }))
+                  }
+                />
                 <div className="space-y-2">
                   <Label htmlFor="queixa" className="text-foreground/90">Queixa Principal</Label>
                   <Input

@@ -586,6 +586,18 @@ model Patient {
    * Consentimento LGPD para uso dos dados em exportação fiscal.
    */
   fiscalDataConsentAt     DateTime?                @map("fiscal_data_consent_at") @db.Timestamptz(6)
+  /**
+   * Contatos opcionais da ficha clínica (telefone, pais, acompanhante).
+   */
+  phone                   String?
+  fatherName              String?                  @map("father_name") @db.VarChar(200)
+  motherName              String?                  @map("mother_name") @db.VarChar(200)
+  companionName           String?                  @map("companion_name") @db.VarChar(200)
+  companionPhone          String?                  @map("companion_phone") @db.VarChar(40)
+  /**
+   * Data de nascimento (fonte da idade automática na ficha e nas evoluções).
+   */
+  dateOfBirth             DateTime?                @map("date_of_birth") @db.Date
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   user                    User?                    @relation(fields: [userId], references: [id], onDelete: Cascade)

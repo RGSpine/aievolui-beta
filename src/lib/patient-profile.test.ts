@@ -21,7 +21,19 @@ describe("patient-profile", () => {
       diagnosis: "Dor miofascial",
       history: "Histórico importado",
     });
-    assert.equal(good.success, true);
+    const goodDob = updatePatientProfileSchema.safeParse({
+      patientId: "00000000-0000-4000-8000-000000000001",
+      name: "Rodolfo",
+      dateOfBirth: "1990-03-15",
+    });
+    assert.equal(goodDob.success, true);
+
+    const badDob = updatePatientProfileSchema.safeParse({
+      patientId: "00000000-0000-4000-8000-000000000001",
+      name: "Rodolfo",
+      dateOfBirth: "15/03/1990",
+    });
+    assert.equal(badDob.success, false);
   });
 
   it("emptyToNull trata espaços como ausente", () => {

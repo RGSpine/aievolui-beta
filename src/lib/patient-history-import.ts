@@ -70,6 +70,19 @@ export const historyImportPatientSchema = z.object({
   age: z.string().max(40).optional().nullable(),
   diagnosis: z.string().max(500).optional().nullable(),
   history: z.string().max(8000).optional().nullable(),
+  phone: z.string().max(40).optional().nullable(),
+  fatherName: z.string().max(200).optional().nullable(),
+  motherName: z.string().max(200).optional().nullable(),
+  companionName: z.string().max(200).optional().nullable(),
+  companionPhone: z.string().max(40).optional().nullable(),
+});
+
+export const historyImportPatientContactsSchema = historyImportPatientSchema.pick({
+  phone: true,
+  fatherName: true,
+  motherName: true,
+  companionName: true,
+  companionPhone: true,
 });
 
 export const historyImportPreviewSchema = z.object({
@@ -100,6 +113,7 @@ export const historyImportAttachSchema = z.object({
   patientId: z.string().min(1, "Paciente inválido."),
   platform: historyImportPlatformSchema,
   sessions: z.array(historyImportAttachSessionSchema).min(1).max(60),
+  patient: historyImportPatientContactsSchema.optional(),
 });
 
 export type HistoryImportSession = z.infer<typeof historyImportSessionSchema>;
@@ -166,7 +180,7 @@ export function buildHistoryImportSystemPrompt(
 ${context}
 
 TAREFA:
-1. Identificar o paciente (nome completo, idade se houver, diagnóstico/queixa principal se houver, breve histórico se houver).
+1. Identificar o paciente (nome completo, idade se houver, diagnóstico/queixa principal se houver, breve histórico se houver, telefone, nome do pai/mãe/acompanhante se constarem).
 2. Segmentar o material em SESSÕES/EVOLUÇÕES clínicas distintas (idealmente uma por data de atendimento).
 3. Para cada sessão: data (YYYY-MM-DD se legível; senão null), título curto opcional, e conteúdo clínico em português (texto corrido, sem markdown).
 
@@ -183,7 +197,12 @@ REGRAS:
     "name": "Nome Completo",
     "age": "45" | null,
     "diagnosis": "..." | null,
-    "history": "resumo curto do caso se disponível" | null
+    "history": "resumo curto do caso se disponível" | null,
+    "phone": "telefone do paciente ou null",
+    "fatherName": "nome do pai ou null",
+    "motherName": "nome da mãe ou null",
+    "companionName": "acompanhante/responsável ou null",
+    "companionPhone": "telefone do acompanhante ou null"
   },
   "sessions": [
     { "date": "2024-03-15" | null, "title": "Sessão / Evolução" | null, "content": "texto clínico..." }

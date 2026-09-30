@@ -11,6 +11,13 @@ import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } fro
 import { sanitizeText } from "@/lib/sanitize";
 import { matchSimilarPatients } from "@/lib/similar-patient-match";
 import { emptyToNull, updatePatientProfileSchema } from "@/lib/patient-profile";
+import { resolveBirthAndAgeForPersist, resolvePatientAgeLabel, dateOfBirthToIso } from "@/lib/patient-age";
+import {
+  contactsFromProfileForm,
+  mergeOptionalContactsKeepExisting,
+  type PatientOptionalContacts,
+  type PatientOptionalContactsInput,
+} from "@/lib/patient-optional-contacts";
 import { enforceRateLimit, PATIENT_PROFILE_UPDATE_RATE_LIMIT } from "@/lib/rate-limit";
 import {
   formatMedicationsAndSupplementsForDocument,
@@ -56,6 +63,24 @@ import {
   PROFILE_REQUIRED_ERROR,
 } from "@/lib/intra-user/patient-access";
 import { buildPatientScopeWhere, scopedPatientWhereOrEmpty, type ActiveIntraUser } from "@/lib/intra-user/patient-scope";
+
+function persistOptionalContacts(c: PatientOptionalContacts): PatientOptionalContacts {
+  const name = (v: string | null) => (v ? sanitizeText(v) || null : null);
+  return {
+    phone: c.phone,
+    fatherName: name(c.fatherName),
+    motherName: name(c.motherName),
+    companionName: name(c.companionName),
+    companionPhone: c.companionPhone,
+  };
+}
+
+function optionalContactsFromEvolutionInput(
+  data: PatientOptionalContactsInput,
+  existing?: PatientOptionalContacts | null,
+): PatientOptionalContacts {
+  return persistOptionalContacts(mergeOptionalContactsKeepExisting(data, existing));
+}
 
 export type { PatientWithLastEvolution };
 
@@ -229,8 +254,14 @@ export async function getPatientEvolutions(patientId: string): Promise<GetPatien
 export interface CreatePatientInput {
   nome: string;
   idade?: string;
+  dataNascimento?: string;
   diagnostico?: string;
   historico?: string;
+  telefone?: string;
+  nomePai?: string;
+  nomeMae?: string;
+  nomeAcompanhante?: string;
+  telefoneAcompanhante?: string;
 }
 
 export interface CreatePatientResult {
@@ -285,14 +316,30 @@ export async function createPatient(
     if (!scope || scope.denied || !scope.activeIntraUser) {
       return { success: false, error: PROFILE_REQUIRED_ERROR };
     }
+    const ownerId = ownerIdForNewPatient(scope);
+    const birthAge = resolveBirthAndAgeForPersist({
+      incomingBirthIso: data.dataNascimento,
+      incomingAge: data.idade,
+    });
+    const contacts = persistOptionalContacts(
+      contactsFromProfileForm({
+        telefone: data.telefone,
+        nomePai: data.nomePai,
+        nomeMae: data.nomeMae,
+        nomeAcompanhante: data.nomeAcompanhante,
+        telefoneAcompanhante: data.telefoneAcompanhante,
+      }),
+    );
     const patient = await prisma.patient.create({
       data: {
         name: data.nome.trim(),
-        age: data.idade?.trim() || null,
+        age: birthAge.age,
+        dateOfBirth: birthAge.dateOfBirth,
         diagnosis: data.diagnostico?.trim() || null,
         history: data.historico?.trim() || null,
+        ...contacts,
         userId: dbUser.id, // Vincula ao Tenant (conta pagante)
-        ownerId: ownerIdForNewPatient(scope), // Profissional dono (segregação intra-tenant)
+        ownerId, // Profissional dono (segregação intra-tenant)
       },
     });
 
@@ -319,7 +366,14 @@ export async function createPatient(
 export interface SaveEvolutionInput {
   patientName: string;
   patientAge?: string;
+  /** YYYY-MM-DD — fonte da idade automática na ficha. */
+  patientDateOfBirth?: string;
   patientDiagnosis?: string;
+  telefone?: string;
+  nomePai?: string;
+  nomeMae?: string;
+  nomeAcompanhante?: string;
+  telefoneAcompanhante?: string;
   /** Queixa principal do formulário (persistida em clinicalMeta.formQueixa). */
   patientQueixa?: string;
   /** Conduta do formulário (persistida em clinicalMeta.formConduta). */
@@ -495,7 +549,7 @@ export async function saveEvolution(
     let isNewPatient = false;
 
     // Se há um linkedPatientId, usar diretamente o paciente existente
-    let patient: { id: string; name: string; age: string | null; diagnosis: string | null; history: string | null; clinicalSummary: string | null; metrics: unknown; lastVisit: Date | null; createdAt: Date; updatedAt: Date; userId: string | null; } | null = null;
+    let patient = null;
 
     if (appointmentIdTrimmed) {
       const apptLoaded = await loadAppointmentForEvolutionLink(
@@ -630,8 +684,23 @@ export async function saveEvolution(
           data: {
             agendaOnly: false,
             name: patientName,
-            age: data.patientAge?.trim() || placeholder.age,
+            ...resolveBirthAndAgeForPersist({
+              incomingBirthIso: data.patientDateOfBirth,
+              existingBirth: placeholder.dateOfBirth,
+              incomingAge: data.patientAge,
+              existingAge: placeholder.age,
+            }),
             diagnosis: data.patientDiagnosis?.trim() || placeholder.diagnosis,
+            ...optionalContactsFromEvolutionInput(
+              {
+                telefone: data.telefone,
+                nomePai: data.nomePai,
+                nomeMae: data.nomeMae,
+                nomeAcompanhante: data.nomeAcompanhante,
+                telefoneAcompanhante: data.telefoneAcompanhante,
+              },
+              placeholder,
+            ),
             ...(activeIntraUserId && !placeholder.ownerId
               ? { ownerId: activeIntraUserId }
               : {}),
@@ -663,11 +732,24 @@ export async function saveEvolution(
           error: "Limite de pacientes atingido. Faça upgrade para cadastrar mais pacientes.",
         };
       }
+      const createdBirthAge = resolveBirthAndAgeForPersist({
+        incomingBirthIso: data.patientDateOfBirth,
+        incomingAge: data.patientAge,
+      });
+      const createdContacts = optionalContactsFromEvolutionInput({
+        telefone: data.telefone,
+        nomePai: data.nomePai,
+        nomeMae: data.nomeMae,
+        nomeAcompanhante: data.nomeAcompanhante,
+        telefoneAcompanhante: data.telefoneAcompanhante,
+      });
       patient = await prisma.patient.create({
         data: {
           name: patientName,
-          age: data.patientAge?.trim() || null,
+          age: createdBirthAge.age,
+          dateOfBirth: createdBirthAge.dateOfBirth,
           diagnosis: data.patientDiagnosis?.trim() || null,
+          ...createdContacts,
           userId: dbUser.id,
           ownerId: activeIntraUserId,
           isShared: false,
@@ -681,16 +763,31 @@ export async function saveEvolution(
       isNewPatient = true;
       console.log(`✅ [saveEvolution] Novo paciente criado: ${patientName}`);
     } else {
-      // Atualizar dados do paciente se fornecidos
-      if (data.patientAge || data.patientDiagnosis) {
-        patient = await prisma.patient.update({
-          where: { id: patient.id },
-          data: {
-            age: data.patientAge?.trim() || patient.age,
-            diagnosis: data.patientDiagnosis?.trim() || patient.diagnosis,
-          },
-        });
-      }
+      const persisted = resolveBirthAndAgeForPersist({
+        incomingBirthIso: data.patientDateOfBirth,
+        existingBirth: patient.dateOfBirth,
+        incomingAge: data.patientAge,
+        existingAge: patient.age,
+      });
+      const persistedContacts = optionalContactsFromEvolutionInput(
+        {
+          telefone: data.telefone,
+          nomePai: data.nomePai,
+          nomeMae: data.nomeMae,
+          nomeAcompanhante: data.nomeAcompanhante,
+          telefoneAcompanhante: data.telefoneAcompanhante,
+        },
+        patient,
+      );
+      patient = await prisma.patient.update({
+        where: { id: patient.id },
+        data: {
+          age: persisted.age,
+          dateOfBirth: persisted.dateOfBirth,
+          diagnosis: data.patientDiagnosis?.trim() || patient.diagnosis,
+          ...persistedContacts,
+        },
+      });
       console.log(`✅ [saveEvolution] Paciente existente encontrado: ${patientName}`);
     }
 
@@ -1372,8 +1469,14 @@ export interface PatientDetails {
   id: string;
   name: string;
   age: string | null;
+  dateOfBirth: string | null;
   diagnosis: string | null;
   history: string | null;
+  phone: string | null;
+  fatherName: string | null;
+  motherName: string | null;
+  companionName: string | null;
+  companionPhone: string | null;
   clinicalSummary: string | null;
   /** Tópicos principais do caso (bullets), persistidos com o resumo. */
   clinicalCaseHighlights: string[] | null;
@@ -1450,8 +1553,14 @@ export async function getPatientDetails(
         id: true,
         name: true,
         age: true,
+        dateOfBirth: true,
         diagnosis: true,
         history: true,
+        phone: true,
+        fatherName: true,
+        motherName: true,
+        companionName: true,
+        companionPhone: true,
         clinicalSummary: true,
         metrics: true,
         lastVisit: true,
@@ -1521,9 +1630,18 @@ export async function getPatientDetails(
       patient: {
         id: patient.id,
         name: patient.name,
-        age: patient.age,
+        age: resolvePatientAgeLabel({
+          dateOfBirth: patient.dateOfBirth,
+          fallbackAge: patient.age,
+        }),
+        dateOfBirth: dateOfBirthToIso(patient.dateOfBirth),
         diagnosis: patient.diagnosis,
         history: patient.history,
+        phone: patient.phone,
+        fatherName: patient.fatherName,
+        motherName: patient.motherName,
+        companionName: patient.companionName,
+        companionPhone: patient.companionPhone,
         clinicalSummary: patient.clinicalSummary,
         clinicalCaseHighlights:
           parseClinicalCaseHighlightsStored(highlightsJson)?.bullets ?? null,
@@ -1569,7 +1687,13 @@ export type PatientNewEvolutionPrefill = {
   patientId: string;
   name: string;
   age: string | null;
+  dateOfBirth: string | null;
   diagnosis: string | null;
+  phone: string | null;
+  fatherName: string | null;
+  motherName: string | null;
+  companionName: string | null;
+  companionPhone: string | null;
 };
 
 export async function getPatientNewEvolutionPrefill(
@@ -1595,7 +1719,18 @@ export async function getPatientNewEvolutionPrefill(
       id: parsed.data,
       ...clinicalPatientWhere,
     },
-    select: { id: true, name: true, age: true, diagnosis: true },
+    select: {
+      id: true,
+      name: true,
+      age: true,
+      dateOfBirth: true,
+      diagnosis: true,
+      phone: true,
+      fatherName: true,
+      motherName: true,
+      companionName: true,
+      companionPhone: true,
+    },
   });
   if (!patient) {
     return { success: false, error: "Paciente não encontrado." };
@@ -1606,8 +1741,17 @@ export async function getPatientNewEvolutionPrefill(
     data: {
       patientId: patient.id,
       name: patient.name,
-      age: patient.age,
+      age: resolvePatientAgeLabel({
+        dateOfBirth: patient.dateOfBirth,
+        fallbackAge: patient.age,
+      }),
+      dateOfBirth: dateOfBirthToIso(patient.dateOfBirth),
       diagnosis: patient.diagnosis,
+      phone: patient.phone,
+      fatherName: patient.fatherName,
+      motherName: patient.motherName,
+      companionName: patient.companionName,
+      companionPhone: patient.companionPhone,
     },
   };
 }
@@ -1710,8 +1854,14 @@ export type UpdatePatientProfileResult = {
   patient?: {
     name: string;
     age: string | null;
+    dateOfBirth: string | null;
     diagnosis: string | null;
     history: string | null;
+    phone: string | null;
+    fatherName: string | null;
+    motherName: string | null;
+    companionName: string | null;
+    companionPhone: string | null;
   };
 };
 
@@ -1748,13 +1898,40 @@ export async function updatePatientProfile(input: unknown): Promise<UpdatePatien
     return { success: false, error: "Informe o nome do paciente." };
   }
 
-  const age = emptyToNull(parsed.data.age) ? sanitizeText(parsed.data.age!.trim()) : null;
+  const current = await prisma.patient.findFirst({
+    where: {
+      ...buildPatientScopeWhere(profileScope),
+      id: parsed.data.patientId,
+      ...clinicalPatientWhere,
+    },
+    select: { dateOfBirth: true, age: true },
+  });
+  if (!current) {
+    return { success: false, error: "Paciente não encontrado." };
+  }
+
+  const persisted = resolveBirthAndAgeForPersist({
+    incomingBirthIso: parsed.data.dateOfBirth,
+    existingBirth: current.dateOfBirth,
+    incomingAge: emptyToNull(parsed.data.age),
+    existingAge: current.age,
+  });
+  const age = persisted.age ? sanitizeText(persisted.age) : null;
   const diagnosis = emptyToNull(parsed.data.diagnosis)
     ? sanitizeText(parsed.data.diagnosis!.trim())
     : null;
   const history = emptyToNull(parsed.data.history)
     ? sanitizeText(parsed.data.history!.trim())
     : null;
+  const contacts = persistOptionalContacts(
+    contactsFromProfileForm({
+      telefone: parsed.data.telefone,
+      nomePai: parsed.data.nomePai,
+      nomeMae: parsed.data.nomeMae,
+      nomeAcompanhante: parsed.data.nomeAcompanhante,
+      telefoneAcompanhante: parsed.data.telefoneAcompanhante,
+    }),
+  );
 
   const updated = await prisma.patient.updateMany({
     where: {
@@ -1762,7 +1939,14 @@ export async function updatePatientProfile(input: unknown): Promise<UpdatePatien
       id: parsed.data.patientId,
       ...clinicalPatientWhere,
     },
-    data: { name, age, diagnosis, history },
+    data: {
+      name,
+      age,
+      dateOfBirth: persisted.dateOfBirth,
+      diagnosis,
+      history,
+      ...contacts,
+    },
   });
   if (updated.count === 0) {
     return { success: false, error: "Paciente não encontrado." };
@@ -1774,7 +1958,18 @@ export async function updatePatientProfile(input: unknown): Promise<UpdatePatien
 
   return {
     success: true,
-    patient: { name, age, diagnosis, history },
+    patient: {
+      name,
+      age,
+      dateOfBirth: dateOfBirthToIso(persisted.dateOfBirth),
+      diagnosis,
+      history,
+      phone: contacts.phone,
+      fatherName: contacts.fatherName,
+      motherName: contacts.motherName,
+      companionName: contacts.companionName,
+      companionPhone: contacts.companionPhone,
+    },
   };
 }
 
