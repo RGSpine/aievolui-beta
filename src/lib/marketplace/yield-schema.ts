@@ -106,7 +106,7 @@ export type YieldMarketplaceSlotRow = {
 export type YieldDashboardData = {
   config: YieldConfigData;
   windows: YieldOfferWindowData[];
-  slots: YieldMarketplaceSlotView[];
+  slots: YieldMarketplaceSlotRow[];
 };
 
 export const WEEKDAY_OPTIONS = [

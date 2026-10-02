@@ -29,7 +29,7 @@ import {
   formatWeekdaysLabel,
   type YieldConfigData,
   type YieldDashboardData,
-  type YieldMarketplaceSlotView,
+  type YieldMarketplaceSlotRow,
   type YieldOfferWindowData,
 } from "@/lib/marketplace/yield-schema";
 import {
@@ -84,7 +84,7 @@ function formatSlotWhen(iso: string): string {
     .toFormat("ccc dd/LL · HH:mm");
 }
 
-function slotStatusLabel(slot: YieldMarketplaceSlotView): string {
+function slotStatusLabel(slot: YieldMarketplaceSlotRow): string {
   if (slot.status === "BOOKED") return "Reservado (paciente)";
   if (slot.yieldActive) return "Em oferta (opt-in)";
   return "Ofertado (aguardando destaque)";
@@ -122,7 +122,7 @@ export function YieldScheduleConfigCard({ initial }: Props) {
     String(seedConfig.discountPercentage),
   );
   const [windows, setWindows] = useState<YieldOfferWindowData[]>(initial.windows);
-  const [slots, setSlots] = useState<YieldMarketplaceSlotView[]>(initial.slots);
+  const [slots, setSlots] = useState<YieldMarketplaceSlotRow[]>(initial.slots);
   const [draft, setDraft] = useState<WindowDraft>(EMPTY_DRAFT);
   const [isPending, startTransition] = useTransition();
   const [windowPending, startWindowTransition] = useTransition();

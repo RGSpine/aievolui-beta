@@ -30,7 +30,7 @@ import {
   yieldOfferWindowSchema,
   type YieldConfigData,
   type YieldDashboardData,
-  type YieldMarketplaceSlotView,
+  type YieldMarketplaceSlotRow,
   type YieldOfferWindowData,
 } from "@/lib/marketplace/yield-schema";
 
@@ -262,7 +262,7 @@ export async function getYieldDashboard(): Promise<YieldDashboardResult> {
         })
       : [];
 
-    const slots: YieldMarketplaceSlotView[] = slotsRaw.map((slot) => ({
+    const slots: YieldMarketplaceSlotRow[] = slotsRaw.map((slot) => ({
       id: slot.id,
       startAt: slot.datetime.toISOString(),
       endAt: slot.endAt.toISOString(),

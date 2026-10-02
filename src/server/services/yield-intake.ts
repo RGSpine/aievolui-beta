@@ -8,7 +8,10 @@ import { canUseYieldManagement, YIELD_MANAGEMENT_PLAN_ERROR } from "@/lib/plan-l
 import { getYieldDashboard } from "@/app/actions/yield-config";
 import { extractYieldVoiceIntent } from "@/lib/marketplace/yield-voice-extract";
 import { applyYieldVoiceIntent } from "@/lib/marketplace/yield-voice-apply";
-import { DEFAULT_YIELD_CONFIG } from "@/lib/marketplace/yield-schema";
+import {
+  DEFAULT_YIELD_CONFIG,
+  type YieldDashboardData,
+} from "@/lib/marketplace/yield-schema";
 import type { DocumentsUserContext } from "@/server/services/clinical-documents";
 
 const IntakeFormSchema = z.object({
@@ -32,9 +35,7 @@ export type YieldIntakeResult =
       errors: string[];
       summary: string | null;
       confidenceOverall: number | null;
-      dashboard: Awaited<ReturnType<typeof getYieldDashboard>> extends { success: true; data: infer D }
-        ? D
-        : null;
+      dashboard: YieldDashboardData | null;
     }
   | {
       ok: false;
