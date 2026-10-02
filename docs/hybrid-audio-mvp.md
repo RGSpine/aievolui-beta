@@ -1,6 +1,8 @@
 # MVP Híbrido de Áudio Longo + Fase 2 (worker)
 
 > 🔗 **Pipeline completo de Nova Evolução (síncrono + assíncrono):** ver a skill [`.cursor/skills/nova-evolucao-audio-api/SKILL.md`](../.cursor/skills/nova-evolucao-audio-api/SKILL.md), que cobre `generateEvolution`, prompts Gemini, merge, artefatos e limites de plano. Este documento aprofunda **apenas o caminho assíncrono** (threshold, `202 + jobId`, worker, kick).
+>
+> 🔗 **Sessão inteira 30–60 min (legado):** [`SESSION-RECORDING-PLAN.md`](./SESSION-RECORDING-PLAN.md) e skill `gravar-sessao`. Palavra-chave `gravar sessão`; implementar só com `ativar gravar sessão`.
 
 ## Objetivo
 

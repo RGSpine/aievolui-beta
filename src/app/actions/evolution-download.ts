@@ -15,6 +15,7 @@ import {
   type HistoryImportPlatform,
 } from "@/lib/patient-history-import";
 import { formatEvolutionAttendanceDatePtBr } from "@/lib/patient-profile";
+import { resolvePatientAgeLabel } from "@/lib/patient-age";
 import { enforceRateLimit, EVOLUTION_PDF_DOWNLOAD_RATE_LIMIT } from "@/lib/rate-limit";
 import { generateEvolutionPdfForUser } from "@/server/services/evolution-pdf";
 import { extractLegacyFormFieldsFromContent } from "@/lib/evolution-copy-draft";
@@ -149,7 +150,7 @@ export async function downloadPatientEvolutionPdf(
       clinicalMeta: true,
       medicationsAndSupplements: true,
       patient: {
-        select: { name: true, age: true, diagnosis: true },
+        select: { name: true, age: true, dateOfBirth: true, diagnosis: true },
       },
     },
   });
@@ -196,7 +197,12 @@ export async function downloadPatientEvolutionPdf(
 
   const generated = await generateEvolutionPdfForUser(dbUserId, {
     patientName: evolution.patient.name,
-    patientAge: evolution.patient.age ?? undefined,
+    patientAge:
+      resolvePatientAgeLabel({
+        dateOfBirth: evolution.patient.dateOfBirth,
+        fallbackAge: evolution.patient.age,
+        at: evolution.date,
+      }) ?? undefined,
     patientDiagnosis: evolution.patient.diagnosis ?? undefined,
     attendanceDate,
     queixa: queixaMeta || legacy.queixa || undefined,

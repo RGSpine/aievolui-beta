@@ -1,8 +1,8 @@
 /**
  * Next.js Middleware — ponto de entrada obrigatório para o framework.
  *
- * A lógica completa (proteção de rotas, refresh de sessão Supabase e
- * redirecionamentos de auth) está centralizada em proxy.ts.
+ * A lógica completa (proteção B2B, vitrine B2C pública, refresh de
+ * sessão Supabase, rate limit Edge e redirecionamentos) está em proxy.ts.
  *
  * O objeto `config` deve ser declarado e exportado **neste arquivo** (não
  * reexportado de outro módulo), para o Next.js/Turbopack analisá-lo em build time.

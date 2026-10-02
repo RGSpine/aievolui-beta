@@ -19,6 +19,7 @@ import {
   Sparkles,
   Lightbulb,
   Wallet,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { logoutAction } from "@/app/actions/auth";
@@ -49,6 +50,7 @@ const NAV_ICONS: Record<
   bot: Bot,
   sparkles: Sparkles,
   lightbulb: Lightbulb,
+  zap: Zap,
 };
 
 export function DashboardPagesMenu() {

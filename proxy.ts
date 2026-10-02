@@ -7,8 +7,14 @@ import {
 } from "@/lib/subscription-access";
 import { mergeAuthCookieOptions } from "@/lib/auth/cookie-options";
 import { isAuthSessionMutationPath } from "@/lib/auth/session-mutation-paths";
+import {
+  isB2bProtectedPath,
+  isB2cAuthPath,
+  isB2cPublicPath,
+  safeMarketplaceRedirect,
+} from "@/lib/marketplace/paths";
 
-// Rotas que requerem autenticação
+// B2B: sessão Supabase obrigatória. /buscar (B2C) fica público de propósito.
 const PROTECTED_ROUTES = ["/dashboard", "/admin"];
 
 const SENSITIVE_API_PREFIXES = [
@@ -98,8 +104,14 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse;
   }
 
+  // Vitrine B2C: sem getUser() — busca pública; rate limit já rodou na borda.
+  if (isB2cPublicPath(pathname)) {
+    return supabaseResponse;
+  }
+
   const needsAuthCheck =
-    pathname.startsWith("/dashboard") ||
+    isB2bProtectedPath(pathname) ||
+    isB2cAuthPath(pathname) ||
     pathname.startsWith("/api/auth") ||
     pathname.startsWith("/api/access-session") ||
     pathname.startsWith("/api/agenda") ||
@@ -150,7 +162,7 @@ export async function proxy(request: NextRequest) {
       if (onCheckoutPath) {
         return supabaseResponse;
       }
-      if (pathname.startsWith("/dashboard") || pathname.startsWith("/admin")) {
+      if (isB2bProtectedPath(pathname)) {
         const url = new URL("/login", request.url);
         url.searchParams.set("redirect", pathname);
         url.searchParams.set("reason", "session_expired");
@@ -166,7 +178,14 @@ export async function proxy(request: NextRequest) {
       return supabaseResponse;
     }
 
-    const isProtectedRoute = PROTECTED_ROUTES.some((route) => pathname.startsWith(route));
+    const isProtectedRoute = isB2bProtectedPath(pathname);
+    const isPatientAuthRoute = isB2cAuthPath(pathname);
+
+    if (isPatientAuthRoute && (!user || error)) {
+      const url = new URL("/login", request.url);
+      url.searchParams.set("redirect", `${pathname}${request.nextUrl.search}`);
+      return NextResponse.redirect(url);
+    }
 
     if (isProtectedRoute && (!user || error)) {
       // Em /planos: layout decide (uma redirect). Edge 307 aqui alimenta o loop.
@@ -210,6 +229,13 @@ export async function proxy(request: NextRequest) {
       if (reason === "session_expired") {
         return supabaseResponse;
       }
+      // Paciente voltando da vitrine B2C: não empurrar para o dashboard clínico.
+      const b2cReturn = safeMarketplaceRedirect(
+        request.nextUrl.searchParams.get("redirect"),
+      );
+      if (b2cReturn) {
+        return NextResponse.redirect(new URL(b2cReturn, request.url));
+      }
       // Sem assinatura: manda direto a planos (evita hub → redirect → planos).
       const paidCookie = request.cookies.get(PAID_ACCESS_COOKIE)?.value;
       if (paidCookie === "0") {
@@ -221,7 +247,7 @@ export async function proxy(request: NextRequest) {
     }
   } catch (err) {
     console.error("[Proxy] Erro ao atualizar sessão:", err);
-    const isProtectedRoute = PROTECTED_ROUTES.some((route) => pathname.startsWith(route));
+    const isProtectedRoute = isB2bProtectedPath(pathname);
     if (isProtectedRoute && !isCheckoutAllowedDashboardPath(pathname)) {
       const redirectRes = NextResponse.redirect(new URL("/login", request.url));
       clearSupabaseAuthCookies(redirectRes, request);

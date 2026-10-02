@@ -30,8 +30,8 @@ export type AgendaIntakeUser = Pick<
 export type AgendaIntakeResult =
   | {
       ok: true;
-      /** Operação reconhecida no áudio: criar, remarcar, desmarcar ou renomear. */
-      action: "create" | "reschedule" | "cancel" | "rename" | null;
+      /** Operação reconhecida no áudio: criar, remarcar, desmarcar, falta, renomear ou yield. */
+      action: "create" | "reschedule" | "cancel" | "no_show" | "rename" | "yield" | null;
       created: Array<{ id: string; patientName: string; startAt: string; endAt: string }>;
       rescheduled: Array<{
         id: string;
@@ -46,6 +46,12 @@ export type AgendaIntakeResult =
         previousName: string;
         patientName: string;
         startAt: string;
+      }>;
+      noShows: Array<{
+        id: string;
+        patientName: string;
+        startAt: string;
+        noShowReason: string;
       }>;
       errors: string[];
       newPatientNames: string[];
@@ -129,9 +135,16 @@ export async function processAgendaIntakeForUser(
     select: { id: true, name: true, defaultPriceCents: true },
   });
 
+  const resources = await prisma.serviceSpace.findMany({
+    where: { userId: user.id, active: true },
+    orderBy: { sortOrder: "asc" },
+    select: { id: true, name: true },
+  });
+
   const extracted = await extractSchedulingIntent({
     patients,
     services: catalogServices,
+    resources,
     audio,
   });
   if (!extracted.ok) {
@@ -147,6 +160,7 @@ export async function processAgendaIntakeForUser(
       rescheduled: [],
       cancelled: [],
       renamed: [],
+      noShows: [],
       errors: [],
       newPatientNames: [],
       issues: [],
@@ -161,6 +175,7 @@ export async function processAgendaIntakeForUser(
     model,
     source: AppointmentSource.VOICE,
     catalogServices,
+    resources,
     activeIntraUser,
   });
 
@@ -200,6 +215,12 @@ export async function processAgendaIntakeForUser(
       previousName: r.previousName,
       patientName: r.patientName,
       startAt: r.startAt.toISOString(),
+    })),
+    noShows: outcome.noShows.map((n) => ({
+      id: n.id,
+      patientName: n.patientName,
+      startAt: n.startAt.toISOString(),
+      noShowReason: n.noShowReason,
     })),
     errors: outcome.errors,
     newPatientNames: outcome.newPatientNames,

@@ -9,6 +9,7 @@ import {
   canUseServiceSpaces,
   canUsePatientClinicalChat,
   canUsePrioritySupport,
+  canUseYieldManagement,
   canUseVisionInDocumentMerge,
   canUseAgendaIntake,
   canUseAgendaConfirmationColors,
@@ -358,6 +359,8 @@ export interface GetMyPlanLimitsResult {
   canUsePatientClinicalChat?: boolean;
   /** PRO — suporte prioritário via WhatsApp. */
   canUsePrioritySupport?: boolean;
+  /** Premium+ — Gestão Inteligente / marketplace de ociosidade. */
+  canUseYieldManagement?: boolean;
   userName?: string | null;
   userEmail?: string | null;
   error?: string;
@@ -549,6 +552,11 @@ export async function getMyPlanLimits(): Promise<GetMyPlanLimitsResult> {
         dbUser.isInfluencer,
       ),
       canUsePrioritySupport: canUsePrioritySupport(
+        dbUser.plan,
+        dbUser.email,
+        dbUser.isInfluencer,
+      ),
+      canUseYieldManagement: canUseYieldManagement(
         dbUser.plan,
         dbUser.email,
         dbUser.isInfluencer,

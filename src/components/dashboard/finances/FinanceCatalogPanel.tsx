@@ -14,6 +14,7 @@ export type FinanceCatalogServiceRow = {
   name: string;
   description: string | null;
   defaultPriceCents: number;
+  billingMode?: "SESSION" | "MONTHLY";
   active: boolean;
   serviceSpaceId: string | null;
   serviceSpaceName?: string | null;
@@ -34,11 +35,13 @@ export function FinanceCatalogPanel({
   svcDesc,
   svcPriceRaw,
   svcSpaceId,
+  svcBillingMode,
   editingSvcId,
   onSvcName,
   onSvcDesc,
   onSvcPriceRaw,
   onSvcSpaceId,
+  onSvcBillingMode,
   onSaveService,
   onCancelEditSvc,
   onCatalogEnvelope,
@@ -60,11 +63,13 @@ export function FinanceCatalogPanel({
   svcDesc: string;
   svcPriceRaw: string;
   svcSpaceId: string;
+  svcBillingMode: "SESSION" | "MONTHLY";
   editingSvcId: string | null;
   onSvcName: (value: string) => void;
   onSvcDesc: (value: string) => void;
   onSvcPriceRaw: (value: string) => void;
   onSvcSpaceId: (value: string) => void;
+  onSvcBillingMode: (value: "SESSION" | "MONTHLY") => void;
   onSaveService: (event: React.FormEvent) => void;
   onCancelEditSvc: () => void;
   onCatalogEnvelope: (envelope: OfficeFinanceExtractionEnvelope) => void;
@@ -84,11 +89,13 @@ export function FinanceCatalogPanel({
           svcDesc={svcDesc}
           svcPriceRaw={svcPriceRaw}
           svcSpaceId={svcSpaceId}
+          svcBillingMode={svcBillingMode}
           editingSvcId={editingSvcId}
           onSvcName={onSvcName}
           onSvcDesc={onSvcDesc}
           onSvcPriceRaw={onSvcPriceRaw}
           onSvcSpaceId={onSvcSpaceId}
+          onSvcBillingMode={onSvcBillingMode}
           onSaveService={onSaveService}
           onCancelEditSvc={onCancelEditSvc}
           onCatalogEnvelope={onCatalogEnvelope}
@@ -198,6 +205,11 @@ export function FinanceCatalogPanel({
                               aria-hidden
                             />
                             {svc.serviceSpaceName ?? "Espaço"}
+                          </Badge>
+                        ) : null}
+                        {svc.billingMode === "MONTHLY" ? (
+                          <Badge variant="outline" className="font-normal">
+                            Mensalidade
                           </Badge>
                         ) : null}
                       </div>

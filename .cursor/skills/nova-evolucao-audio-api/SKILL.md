@@ -13,6 +13,8 @@ description: >-
 # Nova Evolução — áudio, API e `generateEvolution`
 
 > 🔗 **Caminho assíncrono (áudios longos):** o detalhamento do contrato HTTP `202 + jobId`, threshold (`EVOLUTION_ASYNC_AUDIO_THRESHOLD_*`), worker (`/api/cron/evolution-jobs`), `CRON_SECRET` e `kickEvolutionWorkerBestEffort` está em [`docs/hybrid-audio-mvp.md`](../../../docs/hybrid-audio-mvp.md). Esta skill cobre o pipeline ponta-a-ponta (síncrono + assíncrono); aquele documento aprofunda apenas o assíncrono.
+>
+> 🔗 **Sessão inteira 30–60 min (legado, não implementar):** skill [`gravar-sessao`](../gravar-sessao/SKILL.md) — palavra-chave `gravar sessão`; construir só com `ativar gravar sessão`.
 
 ## Objetivo
 
@@ -48,18 +50,33 @@ Persistência de evolução em PDF/paciente (`saveEvolution`, e-mail) é **fora*
 ## Sugestão financeira pelo catálogo dinâmico
 
 Após `generateEvolution`, `runEvolutionFromPayload` carrega os serviços ativos do
-tenant e compara os nomes com a transcrição já produzida. Não existe treino por
-usuário e não há segunda chamada de IA. O retorno opcional
-`financialServiceSuggestion` contém apenas serviço e preço padrão.
+tenant e cruza com a transcrição + `commercialCarePlan` (LLM e heurística).
+Não existe treino por usuário e não há segunda chamada de IA só para financeiro.
 
-- Correspondência ambígua não gera sugestão.
-- A sugestão nunca registra venda ou pagamento automaticamente.
-- Na revisão, o profissional pode confirmar avulso/pacote; a gravação usa
-  `createPatientPurchase` com chave idempotente por evolução.
-- Se a evolução veio de uma marcação, a Agenda tem precedência e o fluxo da
-  evolução não cria outra venda.
-- Implementação: `src/lib/evolution-service-suggestion.ts`,
-  `src/lib/evolution-hybrid.ts` e `new-evolution/page.tsx`.
+### Contrato `commercialCarePlan` (áudio → Serviços/Fiscal + Consultório)
+
+Campos (além de contratação/sessões): `paymentReceived`, `paymentMethod`
+(`CASH|PIX|CARD|TRANSFER|OTHER`), `amountReais`, `sessionsAlreadyDone`.
+Valor/Pix/pago **nunca** vão na narrativa clínica — só neste objeto.
+
+`buildEnrichedFinancialServiceSuggestion` devolve `financialServiceSuggestion` com:
+serviço do catálogo, PACKAGE/SINGLE, N sessões, `amountCents` (áudio ou default),
+método de pagamento e se registrar entrada.
+
+### Regras de gravação
+
+- Correspondência ambígua → sem match (`catalogMissing`); lembrete em Serviços/Fiscal.
+- A sugestão **nunca** grava sozinha: o profissional confirma no card da revisão.
+- Confirmação → `createPatientPurchase` (`idempotencyKey: evolution-sale:{evolutionId}`),
+  opcionalmente `registerIncomePayment` + `paymentMethod` (não hardcodar PIX) e
+  `consumeFirstSessionAt` quando `thisVisitIsPlanSession`.
+- `sessionsAlreadyDone > 1` é só hint na UI — **não** inventar datas em
+  `preConsumedSessions`; baixas históricas ficam na aba Serviços/Fiscal.
+- Evolução vinda da Agenda: a marcação tem precedência (sem segunda venda).
+- Implementação: `src/lib/evolution-commercial-plan.ts`,
+  `src/lib/evolution-service-suggestion.ts`, `src/lib/finance/portuguese-payment.ts`,
+  `src/lib/evolution-hybrid.ts`, `new-evolution/page.tsx`,
+  `createPatientPurchase` em `clinic-finances.ts`.
 
 ## Ficheiros-chave
 

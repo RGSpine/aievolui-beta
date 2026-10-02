@@ -100,7 +100,7 @@ test("envelopeFromModelOutput inclui suggestedCatalogItems", () => {
     },
     [],
     [],
-    [{ name: "Pilates", description: null, defaultPriceCents: 20000 }],
+    [{ name: "Pilates", description: null, defaultPriceCents: 20000, billingMode: "MONTHLY" }],
   );
   assert.equal(env.suggestedCatalogItems.length, 2);
   assert.equal(env.suggestedCatalogItems[0]?.name, "Fisioterapia");

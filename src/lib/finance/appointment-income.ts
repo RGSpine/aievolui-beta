@@ -172,6 +172,26 @@ export async function runAppointmentCompletionFinanceEffects(
   const sessionResult = await onAppointmentMarkedCompleted(hint);
   const incomeResult = await registerAppointmentCashIncome(hint.professionalUserId, hint.id);
 
+  if (sessionResult.consumed && sessionResult.sessionId) {
+    try {
+      const { loadEvolutionSessionConsumptionSummary } = await import(
+        "@/lib/finance/evolution-session-consumption-load"
+      );
+      const { maybeNotifyPackageNearEndFromConsumption } = await import(
+        "@/lib/push-notifications/dispatch"
+      );
+      const summary = await loadEvolutionSessionConsumptionSummary(sessionResult.sessionId);
+      if (summary) {
+        await maybeNotifyPackageNearEndFromConsumption({
+          userId: hint.professionalUserId,
+          summary,
+        });
+      }
+    } catch (err) {
+      console.error("[runAppointmentCompletionFinanceEffects] aviso fim de plano:", err);
+    }
+  }
+
   return {
     sessionConsumed: sessionResult.consumed,
     incomeRegistered: incomeResult.registered,

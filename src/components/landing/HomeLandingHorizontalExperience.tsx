@@ -26,6 +26,7 @@ import {
 } from "@/components/landing/home-landing-panels";
 import { LandingBeneficiosPanel } from "@/components/landing/LandingBeneficiosPanel";
 import { LandingComoFuncionaPanel } from "@/components/landing/LandingComoFuncionaPanel";
+import { LandingPatientBookingFab } from "@/components/landing/LandingPatientBookingFab";
 import {
   landingPanelHeadingClass,
   landingPanelLeadClass,
@@ -76,40 +77,43 @@ function PanelNavButton({
 
 function LandingHeader() {
   return (
-    <header className="w-full border-b border-border/80 bg-background/90 px-4 py-2.5 backdrop-blur-md safe-area-pt dark:border-border/80 dark:bg-background/90 md:px-8 md:py-3">
-      <div className="container mx-auto flex max-w-6xl items-center justify-between gap-3 pr-12 md:pr-20">
-        <Link href="/" className="inline-flex min-w-0 shrink-0 items-center gap-2.5">
-          <Image
-            src="/logo-light.png"
-            alt=""
-            width={258}
-            height={168}
-            className="block h-8 w-auto shrink-0 object-contain object-left dark:hidden"
-            unoptimized
-            priority
-          />
-          <Image
-            src="/logo-dark.png"
-            alt=""
-            width={264}
-            height={183}
-            className="hidden h-8 w-auto shrink-0 object-contain object-left dark:block"
-            unoptimized
-            priority
-          />
-          <span className="truncate text-xl font-bold leading-none text-foreground md:text-2xl">
-            AI.Evolui
-          </span>
-        </Link>
-        <nav className="hidden flex-wrap items-center justify-end gap-5 text-sm font-medium md:flex">
-          {HOME_LANDING_NAV_PANELS.map((panel) => (
-            <PanelNavButton key={panel.id} panelId={panel.id}>
-              {panel.label}
-            </PanelNavButton>
-          ))}
-        </nav>
-      </div>
-    </header>
+    <>
+      <LandingPatientBookingFab />
+      <header className="w-full border-b border-border/80 bg-background/90 px-4 py-2.5 backdrop-blur-md safe-area-pt dark:border-border/80 dark:bg-background/90 md:px-8 md:py-3">
+        <div className="container mx-auto flex max-w-6xl items-center justify-between gap-3 pr-[9.5rem] md:pr-48">
+          <Link href="/" className="inline-flex min-w-0 shrink-0 items-center gap-2.5">
+            <Image
+              src="/logo-light.png"
+              alt=""
+              width={258}
+              height={168}
+              className="block h-8 w-auto shrink-0 object-contain object-left dark:hidden"
+              unoptimized
+              priority
+            />
+            <Image
+              src="/logo-dark.png"
+              alt=""
+              width={264}
+              height={183}
+              className="hidden h-8 w-auto shrink-0 object-contain object-left dark:block"
+              unoptimized
+              priority
+            />
+            <span className="truncate text-xl font-bold leading-none text-foreground md:text-2xl">
+              AI.Evolui
+            </span>
+          </Link>
+          <nav className="hidden flex-wrap items-center justify-end gap-5 text-sm font-medium md:flex">
+            {HOME_LANDING_NAV_PANELS.map((panel) => (
+              <PanelNavButton key={panel.id} panelId={panel.id}>
+                {panel.label}
+              </PanelNavButton>
+            ))}
+          </nav>
+        </div>
+      </header>
+    </>
   );
 }
 

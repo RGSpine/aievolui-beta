@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   formatEvolutionFinanceFollowUp,
   formatEvolutionSessionConsumptionMessage,
+  formatPackageNearEndWarning,
+  isPackageApproachingEnd,
   type EvolutionSessionConsumptionSummary,
 } from "./evolution-session-consumption";
 
@@ -25,11 +27,52 @@ describe("formatEvolutionSessionConsumptionMessage", () => {
     assert.match(text, /Restam 3 pendente/);
   });
 
+  it("destaca proximidade do fim com 2 sessões restantes", () => {
+    const text = formatEvolutionSessionConsumptionMessage({
+      ...paid,
+      sequence: 6,
+      pendingRemaining: 2,
+    });
+    assert.ok(text);
+    assert.match(text!, /faltam só 2 sessões/i);
+  });
+
   it("não formata quando não houve baixa", () => {
     assert.equal(
       formatEvolutionSessionConsumptionMessage({ consumed: false, reason: "sem plano" }),
       null,
     );
+  });
+});
+
+describe("isPackageApproachingEnd / formatPackageNearEndWarning", () => {
+  it("avisa em 2 e 1 restantes após ao menos uma sessão feita", () => {
+    assert.equal(isPackageApproachingEnd({ pendingRemaining: 2, sessionCount: 8 }), true);
+    assert.equal(isPackageApproachingEnd({ pendingRemaining: 1, sessionCount: 8 }), true);
+    assert.match(
+      formatPackageNearEndWarning({
+        pendingRemaining: 2,
+        sessionCount: 8,
+        serviceName: "RPG",
+        patientName: "Ana",
+      }) ?? "",
+      /Ana.*2 sessões/i,
+    );
+    assert.match(
+      formatPackageNearEndWarning({
+        pendingRemaining: 1,
+        sessionCount: 8,
+        serviceName: "RPG",
+      }) ?? "",
+      /última sessão/i,
+    );
+  });
+
+  it("não avisa no início do pacote nem com saldo alto", () => {
+    assert.equal(isPackageApproachingEnd({ pendingRemaining: 2, sessionCount: 2 }), false);
+    assert.equal(isPackageApproachingEnd({ pendingRemaining: 3, sessionCount: 8 }), false);
+    assert.equal(isPackageApproachingEnd({ pendingRemaining: 0, sessionCount: 8 }), false);
+    assert.equal(formatPackageNearEndWarning({ pendingRemaining: 5, sessionCount: 8 }), null);
   });
 });
 

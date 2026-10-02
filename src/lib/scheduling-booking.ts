@@ -6,8 +6,19 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
-import { findAppointmentOverlap } from "@/lib/appointment-availability";
+import {
+  findAppointmentOverlap,
+  findResourceCapacityOverlap,
+} from "@/lib/appointment-availability";
 import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
+import {
+  MARKETPLACE_SLOT_TAKEN_BY_PATIENT,
+  RESOURCE_AT_CAPACITY,
+  blockYieldSlotsForNativeAppointment,
+  findMarketplaceBookedOverlap,
+  withAgendaYieldTransaction,
+} from "@/lib/marketplace/native-agenda-lock";
+import { resolveResourceFromGuess, type ResourceRef } from "@/lib/marketplace/resolve-resource-name";
 import { resolveCatalogServiceForAppointment } from "@/lib/appointment-service-resolve";
 import type { CatalogServiceRef } from "@/lib/appointment-service-resolve";
 import { resolveTreatmentPlanSessionForAppointment } from "@/lib/appointment-plan-session";
@@ -209,6 +220,7 @@ export async function bookAppointmentsFromItems(params: {
   source: AppointmentSource;
   timezoneAtBooking?: string;
   catalogServices?: CatalogServiceRef[];
+  resources?: ResourceRef[];
 }): Promise<{
   created: BookedAppointment[];
   errors: string[];
@@ -218,6 +230,7 @@ export async function bookAppointmentsFromItems(params: {
   const tz = params.timezoneAtBooking ?? DEFAULT_SCHEDULE_TIMEZONE;
   const now = new Date();
   const catalogServices = params.catalogServices ?? [];
+  const resources = params.resources ?? [];
   const created: BookedAppointment[] = [];
   const errors: string[] = [];
   const issues: BookingIssue[] = [];
@@ -303,50 +316,89 @@ export async function bookAppointmentsFromItems(params: {
         ? planRes.professionalServiceId
         : (catalogMatch?.id ?? null);
 
+    const guessedSpace = resolveResourceFromGuess(item.resourceNameGuess, resources);
     const serviceSpaceId =
-      visitKind === AppointmentVisitKind.TREATMENT_PLAN
+      guessedSpace?.id ??
+      (visitKind === AppointmentVisitKind.TREATMENT_PLAN
         ? (planRes.serviceSpaceId ?? null)
-        : (catalogMatch?.serviceSpaceId ?? null);
+        : (catalogMatch?.serviceSpaceId ?? null));
 
     const notes = item.notes ? sanitizeText(item.notes) : null;
 
-    const row = await prisma.appointment.create({
-      data: {
-        professionalUserId: params.professionalUserId,
-        patientId: patient.id,
-        startAt: slotRes.slot.startUtc,
-        endAt: slotRes.slot.endUtc,
-        timezoneAtBooking: tz,
-        source: params.source,
-        title: item.title ? sanitizeText(item.title) : null,
-        visitKind,
-        careSetting,
-        priceCents,
-        notes,
-        patientServiceSessionId:
-          visitKind === AppointmentVisitKind.TREATMENT_PLAN && planRes.sessionId
-            ? planRes.sessionId
-            : null,
-        professionalServiceId,
-        serviceSpaceId,
-        confirmationStatus: resolveConfirmationStatusFromGuess(item.confirmationStatus),
-      },
-      select: {
-        id: true,
-        startAt: true,
-        endAt: true,
-        patient: { select: { name: true } },
-      },
-    });
+    try {
+      const row = await withAgendaYieldTransaction(async (tx) => {
+        const market = await findMarketplaceBookedOverlap(
+          tx,
+          params.professionalUserId,
+          slotRes.slot.startUtc,
+          slotRes.slot.endUtc,
+        );
+        if (market.overlapping) {
+          throw new Error(MARKETPLACE_SLOT_TAKEN_BY_PATIENT);
+        }
+        if (serviceSpaceId) {
+          const resource = await findResourceCapacityOverlap(
+            params.professionalUserId,
+            serviceSpaceId,
+            slotRes.slot.startUtc,
+            slotRes.slot.endUtc,
+            { client: tx },
+          );
+          if (resource.overlapping) {
+            throw new Error(RESOURCE_AT_CAPACITY);
+          }
+        }
+        const createdRow = await tx.appointment.create({
+          data: {
+            professionalUserId: params.professionalUserId,
+            patientId: patient.id,
+            startAt: slotRes.slot.startUtc,
+            endAt: slotRes.slot.endUtc,
+            timezoneAtBooking: tz,
+            source: params.source,
+            title: item.title ? sanitizeText(item.title) : null,
+            visitKind,
+            careSetting,
+            priceCents,
+            notes,
+            patientServiceSessionId:
+              visitKind === AppointmentVisitKind.TREATMENT_PLAN && planRes.sessionId
+                ? planRes.sessionId
+                : null,
+            professionalServiceId,
+            serviceSpaceId,
+            confirmationStatus: resolveConfirmationStatusFromGuess(item.confirmationStatus),
+          },
+          select: {
+            id: true,
+            startAt: true,
+            endAt: true,
+            patient: { select: { name: true } },
+          },
+        });
+        await blockYieldSlotsForNativeAppointment(tx, {
+          professionalUserId: params.professionalUserId,
+          appointmentId: createdRow.id,
+          startAt: slotRes.slot.startUtc,
+          endAt: slotRes.slot.endUtc,
+          serviceSpaceId,
+          priceCents,
+        });
+        return createdRow;
+      });
 
-    created.push({
-      id: row.id,
-      patientName: row.patient.name,
-      startAt: row.startAt,
-      endAt: row.endAt,
-    });
+      created.push({
+        id: row.id,
+        patientName: row.patient.name,
+        startAt: row.startAt,
+        endAt: row.endAt,
+      });
 
-    scheduleGoogleCalendarPush(params.professionalUserId, row.id);
+      scheduleGoogleCalendarPush(params.professionalUserId, row.id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Falha ao marcar.";
+      errors.push(`${patient.name}: ${message}`);
+    }
   }
 
   return { created, errors, issues, newPatientNames };

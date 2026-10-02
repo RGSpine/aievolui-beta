@@ -57,12 +57,18 @@ NAO INCLUIR em `professionalActions`:
 
 ## Plano comercial (`commercialCarePlan`)
 
-Quando o áudio/texto **afirma** que o paciente contratou um plano/pacote de N sessões (ou que a consulta atual é sessão de um plano):
+Quando o áudio/texto **afirma** que o paciente contratou um plano/pacote de N sessões (ou que a consulta atual é sessão de um plano), ou cita serviço + pagamento:
 
-1. Preencher `commercialCarePlan` no JSON da LLM (ver `EVOLUTION_ARTEFACTOS_PROMPT_BLOCK` em `ai.ts`).
-2. `buildEnrichedFinancialServiceSuggestion` cruza com o catálogo → prefill PACKAGE + sessões na Nova Evolução.
-3. Sem match no catálogo → lembrete dismissível em Serviços/Fiscal (`evolution-commercial-plan.ts` localStorage).
-4. Com compra criada → Agenda auto-seleciona `TREATMENT_PLAN` se houver sessões `PENDING`.
+1. Preencher `commercialCarePlan` no JSON da LLM (ver `EVOLUTION_ARTEFACTOS_PROMPT_BLOCK` em `ai.ts`), incluindo quando houver base:
+   - `paymentReceived` (pago / não pago)
+   - `paymentMethod` (`CASH|PIX|CARD|TRANSFER|OTHER`)
+   - `amountReais` (valor citado, sem inventar)
+   - `sessionsAlreadyDone` (quantas sessões já ocorreram — só número; **não** inventar datas)
+2. `buildEnrichedFinancialServiceSuggestion` cruza com o catálogo → prefill PACKAGE/SINGLE, sessões, preço e forma de pagamento na Nova Evolução.
+3. Confirmação humana → `createPatientPurchase` (Serviços/Fiscal + entrada no Consultório Financeiro se `registerIncomePayment`).
+4. Sem match no catálogo → lembrete dismissível em Serviços/Fiscal (`evolution-commercial-plan.ts` localStorage).
+5. Com compra criada → Agenda auto-seleciona `TREATMENT_PLAN` se houver sessões `PENDING`.
+6. Dinheiro/Pix/valor **nunca** na narrativa clínica (`technicalTranscription` / conduta) — só em `commercialCarePlan`.
 
 ## Formato de saída (contrato com o código)
 

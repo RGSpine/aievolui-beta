@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   createFinancialTransaction,
+  getCollaboratorBalanceDueSummary,
   getFinancePeriodReport,
   listFinancialTransactions,
   listPendingPaymentPurchases,
@@ -33,6 +34,7 @@ import { inclusiveEndFromExclusiveUtc, toDateInputLocal } from "./finance-period
 import { FinanceSpaceSwitcher, type SpaceViewValue } from "./FinanceSpaceSwitcher";
 import { TeamEvolutionAttendanceCard } from "./TeamEvolutionAttendanceCard";
 import type { TeamEvolutionAttendanceRow } from "@/lib/finance/team-evolution-attendance";
+import { CollaboratorBalancePanel } from "./CollaboratorBalancePanel";
 
 const PRESET_LABEL: Record<FinancePeriodPreset, string> = {
   DAY: "Dia",
@@ -157,6 +159,25 @@ export function FinanceAnalyzePanel({
   /** True após a 1ª tentativa de carregar pendências (evita deep-link preso em lista vazia inicial). */
   const [pendingHydrated, setPendingHydrated] = useState(false);
   const [attendanceRows, setAttendanceRows] = useState<TeamEvolutionAttendanceRow[]>([]);
+  const [analyzeTab, setAnalyzeTab] = useState<"resumo" | "balanco">("resumo");
+  const [collaboratorDueCents, setCollaboratorDueCents] = useState(0);
+
+  const refreshCollaboratorDueBadge = useCallback(async () => {
+    if (!isTeamPlan) {
+      setCollaboratorDueCents(0);
+      return;
+    }
+    const res = await getCollaboratorBalanceDueSummary();
+    if (res.success && res.data?.enabled) {
+      setCollaboratorDueCents(res.data.balanceCents);
+    } else {
+      setCollaboratorDueCents(0);
+    }
+  }, [isTeamPlan]);
+
+  useEffect(() => {
+    void refreshCollaboratorDueBadge();
+  }, [refreshCollaboratorDueBadge, reloadKey]);
 
   const notifyBounds = useCallback(
     (start: Date, endInclusive: Date) => {
@@ -441,6 +462,48 @@ export function FinanceAnalyzePanel({
     <div className="space-y-6">
       <FinanceSpaceSwitcher onChange={setSpaceView} />
 
+      {isTeamPlan ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={analyzeTab === "resumo" ? "default" : "outline"}
+            className={analyzeTab === "resumo" ? undefined : financeOutlineBtnClass}
+            onClick={() => setAnalyzeTab("resumo")}
+          >
+            Resumo
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={analyzeTab === "balanco" ? "default" : "outline"}
+            className={analyzeTab === "balanco" ? undefined : financeOutlineBtnClass}
+            onClick={() => setAnalyzeTab("balanco")}
+          >
+            Balanço dos colaboradores
+            {collaboratorDueCents > 0 ? (
+              <Badge
+                variant="secondary"
+                className="ml-2 bg-warning/20 text-warning hover:bg-warning/20"
+              >
+                A pagar {formatBrlFromCents(collaboratorDueCents)}
+              </Badge>
+            ) : null}
+          </Button>
+        </div>
+      ) : null}
+
+      {isTeamPlan && analyzeTab === "balanco" ? (
+        <CollaboratorBalancePanel
+          reloadKey={reloadKey}
+          onDueChange={(cents) => {
+            setCollaboratorDueCents(cents);
+          }}
+        />
+      ) : null}
+
+      {(!isTeamPlan || analyzeTab === "resumo") && (
+        <>
       {isTeamPlan ? (
         <TeamEvolutionAttendanceCard rows={attendanceRows} loading={loading} />
       ) : null}
@@ -902,6 +965,8 @@ export function FinanceAnalyzePanel({
           </div>
         </CardContent>
       </Card>
+        </>
+      )}
     </div>
   );
 }

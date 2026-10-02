@@ -15,7 +15,7 @@ type SuggestedSlotDto = { startUtc: string; endUtc: string; label: string };
 
 type IntakeResponse = {
   ok?: boolean;
-  action?: "create" | "reschedule" | "cancel" | "rename" | null;
+  action?: "create" | "reschedule" | "cancel" | "no_show" | "rename" | "yield" | null;
   created?: Array<{ id: string; patientName: string; startAt: string; endAt: string }>;
   rescheduled?: Array<{
     id: string;
@@ -30,6 +30,12 @@ type IntakeResponse = {
     previousName: string;
     patientName: string;
     startAt: string;
+  }>;
+  noShows?: Array<{
+    id: string;
+    patientName: string;
+    startAt: string;
+    noShowReason: string;
   }>;
   errors?: string[];
   issues?: Array<{ message: string; suggestedSlots?: SuggestedSlotDto[] }>;
@@ -94,8 +100,13 @@ export function AgendaIntakePanel({
       const rescheduled = data.rescheduled ?? [];
       const cancelled = data.cancelled ?? [];
       const renamed = data.renamed ?? [];
+      const noShows = data.noShows ?? [];
       const touched =
-        created.length + rescheduled.length + cancelled.length + renamed.length;
+        created.length +
+        rescheduled.length +
+        cancelled.length +
+        renamed.length +
+        noShows.length;
 
       if (created.length > 0) {
         toast.success(
@@ -135,6 +146,15 @@ export function AgendaIntakePanel({
         for (const item of renamed) {
           toast.success(
             `Nome atualizado: ${item.previousName} → ${item.patientName} (${formatSlot(item.startAt)})`,
+            { duration: 10_000 },
+          );
+        }
+      }
+
+      if (noShows.length > 0) {
+        for (const item of noShows) {
+          toast.success(
+            `Falta registrada: ${item.patientName} (${formatSlot(item.startAt)}) — ${item.noShowReason}`,
             { duration: 10_000 },
           );
         }
@@ -199,8 +219,9 @@ export function AgendaIntakePanel({
           <CardTitle>Agenda por áudio</CardTitle>
           <CardDescription>
             Grave e pare — o comando é processado automaticamente. Dá para marcar
-            («agende a Ana amanhã às 9h»), remarcar («remarque a Ana para sexta às 16h») e
-            desmarcar («desmarque a Ana de amanhã»). Conflitos são validados no servidor.
+            («agende a Ana amanhã às 9h»), remarcar («remarque a Ana para sexta às 16h»),
+            desmarcar («desmarque a Ana de amanhã») e registrar falta
+            («a Ana não vem amanhã, imprevisto familiar»). Conflitos são validados no servidor.
           </CardDescription>
         </CardHeader>
         <CardContent className={cn("space-y-5 flex-1 overflow-y-auto min-h-0", contentClassName)}>
@@ -211,7 +232,7 @@ export function AgendaIntakePanel({
             processing={processing}
             processingLabel="A processar agendamento…"
             onProcessingCancel={cancelProcessing}
-            exampleText='Ex.: "Marque terça e quinta às 19:30 o Eric", "próximas 8 segundas às 10h a Marina" ou "Remarque a Ana para sexta às 16h"'
+            exampleText='Ex.: "Marque terça e quinta às 19:30 o Eric", "Remarque a Ana para sexta às 16h" ou "A Karina não vem amanhã, imprevisto familiar"'
             onAudioReady={handleAudioReady}
           />
         </CardContent>

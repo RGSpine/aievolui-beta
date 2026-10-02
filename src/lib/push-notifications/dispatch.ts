@@ -181,6 +181,92 @@ export async function notifyNewProfessionalActionsFromEvolution(input: {
   });
 }
 
+/**
+ * Aviso (push) quando o plano do paciente chega a 2 ou 1 sessão restante.
+ * Dedupe por compra + restante — Intra Users compartilham a conta do tenant.
+ */
+export async function notifyPackageNearEnd(input: {
+  userId: string;
+  purchaseId: string;
+  patientId: string;
+  patientName?: string | null;
+  serviceName?: string | null;
+  pendingRemaining: number;
+  sessionCount: number;
+}): Promise<boolean> {
+  const { isPackageApproachingEnd, formatPackageNearEndWarning } = await import(
+    "@/lib/finance/evolution-session-consumption"
+  );
+  if (
+    !isPackageApproachingEnd({
+      pendingRemaining: input.pendingRemaining,
+      sessionCount: input.sessionCount,
+    })
+  ) {
+    return false;
+  }
+
+  const body =
+    formatPackageNearEndWarning({
+      pendingRemaining: input.pendingRemaining,
+      sessionCount: input.sessionCount,
+      serviceName: input.serviceName ?? undefined,
+      patientName: input.patientName ?? undefined,
+    }) ??
+    `Restam ${input.pendingRemaining} sessão(ões) no plano.`;
+
+  const title =
+    input.pendingRemaining === 1
+      ? "Última sessão do plano"
+      : "Plano perto do fim";
+
+  return sendPushIfNotDelivered({
+    userId: input.userId,
+    dedupeKey: `package-ending:${input.purchaseId}:${input.pendingRemaining}`,
+    kind: "package_near_end",
+    payload: {
+      title,
+      body: body.slice(0, 500),
+      url: `/dashboard/patients/${input.patientId}?tab=services`,
+      tag: `package-ending-${input.purchaseId}-${input.pendingRemaining}`,
+    },
+  });
+}
+
+/** Dispara push se o summary pós-consumo indicar proximidade do fim. */
+export async function maybeNotifyPackageNearEndFromConsumption(input: {
+  userId: string;
+  summary: {
+    consumed?: boolean;
+    purchaseId?: string;
+    patientId?: string;
+    patientName?: string;
+    serviceName?: string;
+    pendingRemaining?: number;
+    sessionCount?: number;
+  };
+}): Promise<void> {
+  const s = input.summary;
+  if (
+    !s.consumed ||
+    !s.purchaseId ||
+    !s.patientId ||
+    s.pendingRemaining == null ||
+    s.sessionCount == null
+  ) {
+    return;
+  }
+  await notifyPackageNearEnd({
+    userId: input.userId,
+    purchaseId: s.purchaseId,
+    patientId: s.patientId,
+    patientName: s.patientName,
+    serviceName: s.serviceName,
+    pendingRemaining: s.pendingRemaining,
+    sessionCount: s.sessionCount,
+  });
+}
+
 /** Resumo diário de action points pendentes (cron matinal). */
 export async function dispatchDailyActionItemDigest(): Promise<number> {
   const todayKey = DateTime.now().setZone("America/Sao_Paulo").toFormat("yyyy-MM-dd");

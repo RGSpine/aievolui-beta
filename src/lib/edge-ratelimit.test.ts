@@ -7,6 +7,7 @@ import {
   isAiRateLimitedPath,
   isAuthRateLimitedPath,
   isGeneralApiPath,
+  isMarketplaceB2cPath,
   isMutatingMethod,
   mustFailClosedCritical,
 } from "@/lib/edge-ratelimit";
@@ -49,6 +50,15 @@ describe("edge-ratelimit path classification", () => {
   it("api geral: só /api/*", () => {
     assert.equal(isGeneralApiPath("/api/health"), true);
     assert.equal(isGeneralApiPath("/dashboard"), false);
+  });
+
+  it("marketplace B2C: /buscar (GET scrape e POST action)", () => {
+    assert.equal(isMarketplaceB2cPath("/buscar"), true);
+    assert.equal(isMarketplaceB2cPath("/buscar/"), true);
+    assert.equal(isMarketplaceB2cPath("/reservar"), true);
+    assert.equal(isMarketplaceB2cPath("/cadastro-paciente"), true);
+    assert.equal(isMarketplaceB2cPath("/dashboard"), false);
+    assert.equal(isMarketplaceB2cPath("/api/health"), false);
   });
 
   it("mutating helpers", () => {

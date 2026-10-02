@@ -25,6 +25,7 @@ import {
   hardNavigate,
   waitForAuthSession,
 } from "@/lib/auth/ensure-session-client";
+import { safeMarketplaceRedirect } from "@/lib/marketplace/paths";
 
 const STORAGE_KEY = "ai_evolui_remember_me";
 
@@ -38,6 +39,7 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const [patientSignupHref, setPatientSignupHref] = useState("/register");
 
   const {
     register,
@@ -131,6 +133,10 @@ export default function LoginPage() {
         { duration: 9000 },
       );
     }
+    const marketplaceNext = safeMarketplaceRedirect(p.get("redirect"));
+    if (marketplaceNext) {
+      setPatientSignupHref(`/cadastro-paciente?redirect=${encodeURIComponent(marketplaceNext)}`);
+    }
   }, []);
 
   const onSubmit = async (data: LoginFormValues) => {
@@ -144,11 +150,19 @@ export default function LoginPage() {
       };
 
       try {
+        const marketplaceRedirect =
+          typeof window !== "undefined"
+            ? safeMarketplaceRedirect(new URLSearchParams(window.location.search).get("redirect"))
+            : null;
         const res = await fetch("/api/auth/login", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ email: data.email, password: data.password }),
+          body: JSON.stringify({
+            email: data.email,
+            password: data.password,
+            redirect: marketplaceRedirect ?? undefined,
+          }),
         });
         result = (await res.json()) as typeof result;
         if (!res.ok && !result.error) {
@@ -181,6 +195,16 @@ export default function LoginPage() {
       }
 
       toast.success("Login realizado com sucesso!");
+
+      const marketplaceNext =
+        safeMarketplaceRedirect(result.redirectTo) ??
+        (typeof window !== "undefined"
+          ? safeMarketplaceRedirect(new URLSearchParams(window.location.search).get("redirect"))
+          : null);
+      if (marketplaceNext) {
+        hardNavigate(marketplaceNext);
+        return;
+      }
 
       if (result.needsCheckout) {
         hardNavigate(result.redirectTo ?? "/dashboard/planos?from=signup");
@@ -354,7 +378,7 @@ export default function LoginPage() {
 
       <div className="text-center text-sm text-muted-foreground">
         Não tem conta?{" "}
-        <Link href="/register" className="text-primary hover:text-primary/80">
+        <Link href={patientSignupHref} className="text-primary hover:text-primary/80">
           Crie agora
         </Link>
       </div>

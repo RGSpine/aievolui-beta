@@ -18,6 +18,7 @@ export async function loadEvolutionSessionConsumptionSummary(
         select: {
           id: true,
           patientId: true,
+          patient: { select: { name: true } },
           service: { select: { name: true } },
           sessions: { select: { id: true, status: true } },
           transactions: {
@@ -41,6 +42,7 @@ export async function loadEvolutionSessionConsumptionSummary(
     sessionId: session.id,
     purchaseId: session.purchaseId,
     patientId: session.purchase.patientId,
+    patientName: session.purchase.patient.name,
     serviceName: session.purchase.service.name,
     sequence: session.sequence,
     sessionCount,

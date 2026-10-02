@@ -53,7 +53,7 @@ export async function runAgendaReport(
     const rows = await prisma.appointment.findMany({
       where: {
         professionalUserId,
-        status: { not: AppointmentStatus.CANCELLED },
+        status: { notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW] },
         startAt: { lt: endUtc },
         endAt: { gt: startUtc },
       },

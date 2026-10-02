@@ -18,11 +18,13 @@ export function FinanceServiceEditorPanel({
   svcDesc,
   svcPriceRaw,
   svcSpaceId,
+  svcBillingMode,
   editingSvcId,
   onSvcName,
   onSvcDesc,
   onSvcPriceRaw,
   onSvcSpaceId,
+  onSvcBillingMode,
   onSaveService,
   onCancelEditSvc,
   onCatalogEnvelope,
@@ -37,11 +39,13 @@ export function FinanceServiceEditorPanel({
   svcDesc: string;
   svcPriceRaw: string;
   svcSpaceId: string;
+  svcBillingMode: "SESSION" | "MONTHLY";
   editingSvcId: string | null;
   onSvcName: (value: string) => void;
   onSvcDesc: (value: string) => void;
   onSvcPriceRaw: (value: string) => void;
   onSvcSpaceId: (value: string) => void;
+  onSvcBillingMode: (value: "SESSION" | "MONTHLY") => void;
   onSaveService: (event: React.FormEvent) => void;
   onCancelEditSvc: () => void;
   onCatalogEnvelope: (envelope: OfficeFinanceExtractionEnvelope) => void;
@@ -95,7 +99,9 @@ export function FinanceServiceEditorPanel({
             <Input id="svc-name" value={svcName} onChange={(event) => onSvcName(event.target.value)} />
           </div>
           <div>
-            <Label htmlFor="svc-price">Valor padrão (R$)</Label>
+            <Label htmlFor="svc-price">
+              {svcBillingMode === "MONTHLY" ? "Valor mensal (R$)" : "Valor padrão (R$)"}
+            </Label>
             <Input
               id="svc-price"
               inputMode="decimal"
@@ -103,6 +109,24 @@ export function FinanceServiceEditorPanel({
               value={svcPriceRaw}
               onChange={(event) => onSvcPriceRaw(event.target.value)}
             />
+          </div>
+          <div>
+            <Label htmlFor="svc-billing">Forma de cobrança</Label>
+            <select
+              id="svc-billing"
+              className="flex h-10 w-full rounded-md border border-border bg-white px-3 text-sm dark:bg-card"
+              value={svcBillingMode}
+              onChange={(event) =>
+                onSvcBillingMode(event.target.value === "MONTHLY" ? "MONTHLY" : "SESSION")
+              }
+              disabled={busy}
+            >
+              <option value="SESSION">Por sessão / pacote de sessões</option>
+              <option value="MONTHLY">Mensalidade (pilates, acompanhamento…)</option>
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Se o áudio/PDF citar «mensalidade» ou «mensal», isso é detectado automaticamente.
+            </p>
           </div>
           <div>
             <Label htmlFor="svc-desc">Descrição (opcional)</Label>

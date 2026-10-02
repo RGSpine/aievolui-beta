@@ -36,6 +36,7 @@ function formatBrl(cents: number): string {
 function statusPt(status: AppointmentStatus): string {
   if (status === AppointmentStatus.COMPLETED) return "Realizada";
   if (status === AppointmentStatus.CANCELLED) return "Cancelada";
+  if (status === AppointmentStatus.NO_SHOW) return "Faltou";
   return "Agendada";
 }
 

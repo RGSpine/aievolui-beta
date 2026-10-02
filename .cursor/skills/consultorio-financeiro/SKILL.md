@@ -38,8 +38,11 @@ O ADMIN liga/desliga `canManagePatientServices` por Intra User em **Meu Perfil �
 
 Regras server-side (não confiar só na UI):
 
-- Evolução em paciente com plano ativo baixa a próxima sessão na data do atendimento (`onEvolutionRecorded` / `evolution-session-consumption.ts`) — não cria INCOME sozinha. Duas evoluções no mesmo dia baixam duas sessões; Agenda+Evolução da mesma visita continua 1 baixa.
+- Evolução em paciente com plano ativo baixa a próxima sessão na data do atendimento (`onEvolutionRecorded` / `evolution-session-consumption.ts`) — não cria INCOME sozinha. Duas evoluções no mesmo dia baixam duas sessões; Agenda+Evolução da mesma visita continua 1 baixa. Data da evolução usa meio-dia SP (`attendanceDateToSaoPauloNoon`) para o dia civil em Serviços/Fiscal. Se o paciente já tem sessões PENDING, a Nova Evolução **não** cria compra nova (só se o áudio indicar contratação). Gate: Premium / Consultório / Clínica (`canUseOfficeFinance`).
+- **Fim de plano (2 ou 1 sessão restante):** toast + banner em Serviços/Fiscal + item no sino do dashboard (`package_ending`) + push dedupe `package-ending:{purchaseId}:{remaining}` (`notifyPackageNearEnd`). Recomputado de PENDING; Intra Users veem via conta do tenant.
+- **Mensalidade (`ServiceBillingMode.MONTHLY`):** catálogo e venda guardam `billingMode` + `periodStart`/`periodEnd` (mês civil SP). Keywords (mensalidade, mensal, por mês…) em nome/descrição/áudio/PDF → `detectServiceBillingModeFromText`. Aviso no **meio da mensalidade** (2ª metade do período) em Serviços/Fiscal + sino `monthly_mid_period` — não usa near-end de sessões.
 - Consultório/Clínica: ADMIN vê em Analisar o painel «Atendimentos da equipe» (`listTeamEvolutionAttendances`) — data, Intra User, baixa de sessão, serviço/plano fechado. MEMBER não vê.
+- **Balanço dos colaboradores** (ADMIN · Consultório/Clínica): aba em Analisar — comissão % por Intra User (`commissionRateBps`), base = `allocatedPriceCents` das sessões atendidas no período (semana/quinzena/mês), devido/pago/saldo, e `recordCollaboratorPayout` cria despesa `source=COLLABORATOR_PAYOUT` + `CollaboratorPayout`. Isolado por tenant. MEMBER não vê.
 - `createPatientPurchase` / `consumeServiceSessionManual` / `consumePatientPurchaseSessionsByDates` → `requirePatientServicesManage()`
 - Recebimento de compra (`createFinancialTransaction` com `purchaseId` **ou** auto-vínculo por valor/paciente) → MEMBER precisa da mesma permissão (`requirePatientServicesManage` após resolver a compra)
 - Relatório `getFinancePeriodReport` → `requireFinanceAdmin()`
@@ -140,6 +143,7 @@ Além do **Agente Financeiro** (caixa única), cada secção de `/dashboard/fina
 | **price / agreedAmountReais** | Total **à vista** em número (ex.: `1440` para R$ 1.440,00) |
 | **description** | Preço por sessão + linha de **Crédito** (parcelas com juros); planos mensais aqui |
 | **packageSessionsGuess** | Nº de sessões quando for pacote (4, 8, 12…) |
+| **billingModeGuess** | `MONTHLY` se mensalidade; senão `SESSION` (detectado também por keywords) |
 
 ❌ Errado: nome `"Plano de 12 Atendimentos (R$ 1.440,00 à vista)"` com price `0`.  
 ✅ Certo: nome `"Plano de 12 Atendimentos"`, price `1440`, description `"R$ 120,00 por sessão. Crédito: até 3x de R$ 552,00."`
@@ -211,6 +215,24 @@ Heurística: sem valor/pacote novo + datas de realização → `mark_sessions_do
 - **Excluir** (`deleteRecurringExpense`): estorna todos os lançamentos automáticos (`recurring:deleted`) e apaga o cadastro. Bloqueia se houver NFS-e emitida/em fila.
 - Relatório chama `voidInactiveRecurringFromCurrentPeriod({ fromUtc: period.startUtc })` para gastos já inativos deixarem de somar **no período analisado** (não a partir de hoje).
 
+## Balanço dos colaboradores (repasse · Consultório/Clínica)
+
+Isolamento: tudo filtra `professionalUserId` (= tenant). Cada conta ADMIN define suas próprias %.
+
+| Peça | Onde |
+|------|------|
+| % por Intra User | `IntraUser.commissionRateBps` (0–10000 = 0%–100%) |
+| Períodos | `WEEK` / `FORTNIGHT` / `MONTH` — `resolveCollaboratorPeriod` em `collaborator-balance.ts` |
+| Base do período | Sessões consumidas (`SessionConsumptionEvent`) com atendente = `evolution.attendingIntraUserId` **ou** `appointment.intraUserId`; valor = `PatientServiceSession.allocatedPriceCents` |
+| Devido | `floor(base * bps / 10000)` — só em código, nunca na IA |
+| Pago / saldo | `sum(CollaboratorPayout.amountCents)` no `periodKey`; saldo = max(0, devido − pago) |
+| Lançamento | `FinancialTransaction` EXPENSE + `source=COLLABORATOR_PAYOUT` + `intraUserId` + `category=repasse` |
+| Registro | `CollaboratorPayout` (snapshot de bps/base/due + FK ao lançamento) |
+| Actions | `getCollaboratorBalanceReport`, `setIntraUserCommissionRate`, `recordCollaboratorPayout` — `requireFinanceAdmin` + `isClinica` |
+| UI | Analisar → aba **Balanço dos colaboradores** — cabeçalho **Caixa / Produção / A pagar**; linha limpa por profissional; expandir = atendimentos + histórico de repasses (com **Estornar**); % no lápis; **Pagar saldo** / **Pagar todos**; badge «A pagar R$» na aba quando há saldo (mês corrente). |
+
+Não confundir com «Atendimentos da equipe» (só rastreamento). Repasse = dinheiro que sai do caixa para o profissional.
+
 ## Despesas variáveis (duração obrigatória = 1 mês civil)
 
 Regra inegociável: **todo gasto variável vale só no mês civil de `occurredAt`** (fuso `America/Sao_Paulo`). Não é template, não rematerializa, não atravessa o mês seguinte.
@@ -264,6 +286,7 @@ Caixa:
 | Relatório por período (UI) | `src/components/dashboard/finances/FinancePeriodReport.tsx` |
 | Gastos fixos CRUD (UI) | `src/components/dashboard/finances/RecurringExpensesPanel.tsx` |
 | Gastos variáveis (1 mês) | `src/components/dashboard/finances/VariableExpensesPanel.tsx` |
+| Balanço colaboradores | `src/lib/finance/collaborator-balance.ts` + `collaborator-balance-report.ts` + `CollaboratorBalancePanel.tsx` |
 | Helpers de formato/centavos (UI) | `src/components/dashboard/finances/finance-format.ts` |
 | Página | `src/app/dashboard/finances/page.tsx` |
 | Rota do agente | `src/app/api/finance-agent/route.ts` |

@@ -2,6 +2,7 @@ import { AppointmentSource, AppointmentStatus } from "@prisma/client";
 import { DateTime } from "luxon";
 import type { calendar_v3 } from "googleapis";
 import { prisma } from "@/lib/prisma";
+import { scheduleMarketplaceSlotSync } from "@/lib/marketplace/marketplace-sync";
 import { sanitizeText } from "@/lib/sanitize";
 import { findAppointmentOverlap } from "@/lib/appointment-availability";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
@@ -309,6 +310,10 @@ export async function importEventsFromGoogleCalendar(
         e instanceof Error ? `Evento ${eventId}: ${e.message}` : `Evento ${eventId}: erro.`,
       );
     }
+  }
+
+  if (result.imported > 0 || result.updated > 0 || result.cancelled > 0) {
+    scheduleMarketplaceSlotSync(userId);
   }
 
   return result;

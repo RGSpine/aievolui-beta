@@ -9,6 +9,7 @@ export const createPurchaseSchema = z
     patientId: z.string().min(1),
     professionalServiceId: z.string().min(1),
     type: z.enum(["SINGLE", "PACKAGE"]),
+    billingMode: z.enum(["SESSION", "MONTHLY"]).optional(),
     agreedPriceCents: z.coerce.number().int().min(0).max(500_000_000),
     /**
      * Valor efetivamente recebido no caixa (ex.: catálogo + juros no crédito).
@@ -46,6 +47,13 @@ export const createPurchaseSchema = z
     serviceSpaceId: z.string().trim().min(1).nullable().optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.billingMode === "MONTHLY" && data.type === "PACKAGE") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Mensalidade não usa pacote de N sessões — use consulta única / período mensal.",
+        path: ["type"],
+      });
+    }
     if (data.type === "SINGLE" && data.sessionCountTotal !== undefined && data.sessionCountTotal !== 1) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

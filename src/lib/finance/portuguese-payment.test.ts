@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  attendanceDateToSaoPauloNoon,
   extractInstallmentCount,
   formatPaymentNotes,
   inferPortuguesePayment,
@@ -62,5 +63,21 @@ describe("yyyyMmDdToSaoPauloNoon", () => {
     assert.ok(d);
     // ISO deve refletir -03:00 (ou -02 no horário de verão legado — SP fixo -03 desde 2019)
     assert.match(d!.toISOString(), /^2026-07-08T15:00:00/);
+  });
+});
+
+describe("attendanceDateToSaoPauloNoon", () => {
+  it("aceita dd/MM/aaaa e yyyy-MM-dd sem deslocar o dia", () => {
+    const br = attendanceDateToSaoPauloNoon("30/09/2026");
+    const iso = attendanceDateToSaoPauloNoon("2026-09-30");
+    assert.ok(br);
+    assert.ok(iso);
+    assert.match(br!.toISOString(), /^2026-09-30T15:00:00/);
+    assert.equal(br!.toISOString(), iso!.toISOString());
+  });
+
+  it("rejeita vazio ou inválido", () => {
+    assert.equal(attendanceDateToSaoPauloNoon(""), null);
+    assert.equal(attendanceDateToSaoPauloNoon("ontem"), null);
   });
 });

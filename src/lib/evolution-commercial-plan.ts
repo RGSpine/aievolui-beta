@@ -4,10 +4,20 @@
  */
 
 import { z } from "zod";
+import type { FinancialTransactionMethod } from "@prisma/client";
 import { sanitizeText } from "@/lib/sanitize";
 import type { ProfessionalActionsStored } from "@/lib/evolution-artifacts";
 import type { EvolutionServiceSuggestion } from "@/lib/evolution-service-suggestion";
 import { detectEvolutionServiceSuggestion } from "@/lib/evolution-service-suggestion";
+import { inferPortuguesePayment } from "@/lib/finance/portuguese-payment";
+
+export const commercialPaymentMethodSchema = z.enum([
+  "CASH",
+  "PIX",
+  "CARD",
+  "TRANSFER",
+  "OTHER",
+]);
 
 export const commercialCarePlanSchema = z.object({
   /** Paciente contratou / já tem plano ou pacote de sessões (afirmação no material). */
@@ -23,9 +33,20 @@ export const commercialCarePlanSchema = z.object({
   thisVisitIsPlanSession: z.boolean().optional(),
   /** Trecho curto que fundamenta a detecção (sem inventar). */
   evidence: z.string().max(500).optional(),
+  /** Áudio afirma que o pagamento já foi recebido. */
+  paymentReceived: z.boolean().optional(),
+  paymentMethod: commercialPaymentMethodSchema.optional(),
+  /** Valor citado em reais (não inventar). */
+  amountReais: z.number().min(0).max(1_000_000).optional(),
+  /**
+   * Quantas sessões o áudio diz que já ocorreram (hint UI).
+   * Não inventar datas — baixas históricas ficam em Serviços/Fiscal.
+   */
+  sessionsAlreadyDone: z.number().int().min(0).max(200).optional(),
 });
 
 export type CommercialCarePlan = z.infer<typeof commercialCarePlanSchema>;
+export type CommercialPaymentMethod = z.infer<typeof commercialPaymentMethodSchema>;
 
 const PLAN_REMINDER_STORAGE_PREFIX = "aievolui:commercial-plan-reminder:";
 
@@ -37,6 +58,86 @@ export type CommercialPlanReminderPayload = {
   createdAt: string;
 };
 
+function hasCommercialSignal(data: CommercialCarePlan): boolean {
+  return (
+    data.contracted === true ||
+    data.thisVisitIsPlanSession === true ||
+    data.purchaseType != null ||
+    data.sessionCount != null ||
+    Boolean(data.serviceNameHint?.trim()) ||
+    data.paymentReceived === true ||
+    data.paymentReceived === false ||
+    data.paymentMethod != null ||
+    (data.amountReais != null && data.amountReais > 0) ||
+    (data.sessionsAlreadyDone != null && data.sessionsAlreadyDone > 0)
+  );
+}
+
+/** Extrai valor em reais de trechos como «R$ 600», «600 reais», «R$1.200,00». */
+export function extractAmountReaisFromText(text: string): number | undefined {
+  const raw = text.trim();
+  if (!raw) return undefined;
+
+  const patterns: RegExp[] = [
+    /r\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/i,
+    /(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*reais?\b/i,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(raw);
+    if (!m?.[1]) continue;
+    const token = m[1];
+    const normalized = token.includes(",")
+      ? token.replace(/\./g, "").replace(",", ".")
+      : token.replace(/\./g, "");
+    const num = Number(normalized);
+    if (Number.isFinite(num) && num > 0 && num <= 1_000_000) return num;
+  }
+  return undefined;
+}
+
+export function detectPaymentReceivedFromText(text: string): boolean | undefined {
+  const normalized = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  const unpaid =
+    /\bnao\s+pag(?:ou|o)\b/.test(normalized) ||
+    /\bainda\s+nao\s+pag/.test(normalized) ||
+    /\bpagamento\s+pendente\b/.test(normalized) ||
+    /\ba\s+pagar\b/.test(normalized) ||
+    /\bsem\s+pagamento\b/.test(normalized);
+  if (unpaid) return false;
+  const paid =
+    /\bvalor\s+pago\b/.test(normalized) ||
+    /\bja\s+pag(?:ou|o)\b/.test(normalized) ||
+    /\bpag(?:ou|o)\s+(?:no|via|em|com)\b/.test(normalized) ||
+    /\bpag(?:ou|o)\s+(?:pix|dinheiro|cartao|transferencia)\b/.test(normalized) ||
+    /\brecebi\s+(?:o\s+)?(?:pagamento|pix|valor)\b/.test(normalized) ||
+    /\bpago\s+(?:no|via|em)\s+pix\b/.test(normalized);
+  if (paid) return true;
+  return undefined;
+}
+
+export function detectSessionsAlreadyDoneFromText(text: string): number | undefined {
+  const normalized = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  const patterns: RegExp[] = [
+    /(?:ja\s+)?(?:fez|realizou|completou|fezemos)\s+(\d{1,3})\s*(?:sess(?:ao|oes)|atendimentos?|consultas?)/,
+    /(\d{1,3})\s*(?:sess(?:ao|oes)|atendimentos?|consultas?)\s+(?:ja\s+)?(?:feitas?|realizadas?|ocorridas?)/,
+    /(?:a|na)\s+(\d{1,3})[aª]?\s*sess(?:ao)?/,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(normalized);
+    if (!m?.[1]) continue;
+    const n = Number(m[1]);
+    if (Number.isFinite(n) && n >= 1 && n <= 200) return n;
+  }
+  if (/primeira\s+sessao|1[aª]\s*sessao/.test(normalized)) return 1;
+  return undefined;
+}
+
 export function parseCommercialCarePlan(raw: unknown): CommercialCarePlan | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const root = raw as Record<string, unknown>;
@@ -44,15 +145,7 @@ export function parseCommercialCarePlan(raw: unknown): CommercialCarePlan | unde
   const parsed = commercialCarePlanSchema.safeParse(candidate);
   if (!parsed.success) return undefined;
   const data = parsed.data;
-  if (
-    data.contracted !== true &&
-    data.thisVisitIsPlanSession !== true &&
-    data.purchaseType == null &&
-    data.sessionCount == null &&
-    !data.serviceNameHint?.trim()
-  ) {
-    return undefined;
-  }
+  if (!hasCommercialSignal(data)) return undefined;
   return {
     contracted: data.contracted,
     purchaseType: data.purchaseType,
@@ -62,6 +155,10 @@ export function parseCommercialCarePlan(raw: unknown): CommercialCarePlan | unde
       : undefined,
     thisVisitIsPlanSession: data.thisVisitIsPlanSession,
     evidence: data.evidence ? sanitizeText(data.evidence).slice(0, 500) : undefined,
+    paymentReceived: data.paymentReceived,
+    paymentMethod: data.paymentMethod,
+    amountReais: data.amountReais,
+    sessionsAlreadyDone: data.sessionsAlreadyDone,
   };
 }
 
@@ -90,8 +187,36 @@ export function detectCommercialCarePlanFromText(text: string): CommercialCarePl
     /(?:usando|usar|consumir)\s+(?:o\s+)?(?:plano|pacote)/.test(normalized) ||
     (contracted && /hoje\s+(?:foi|e)\s+(?:a\s+)?(?:primeira|1[aª]?)\s+sessao/.test(normalized));
 
-  if (!contracted && !thisVisitIsPlanSession && !(sessionCount && sessionCount >= 2)) {
+  const payment = inferPortuguesePayment({ text });
+  const paymentReceived = detectPaymentReceivedFromText(text);
+  const amountReais = extractAmountReaisFromText(text);
+  const sessionsAlreadyDone = detectSessionsAlreadyDoneFromText(text);
+
+  const paymentMethod = payment.method as FinancialTransactionMethod | null;
+
+  if (
+    !contracted &&
+    !thisVisitIsPlanSession &&
+    !(sessionCount && sessionCount >= 2) &&
+    paymentReceived == null &&
+    !paymentMethod &&
+    amountReais == null &&
+    sessionsAlreadyDone == null
+  ) {
     return undefined;
+  }
+
+  // Só sinal financeiro isolado (sem plano/serviço) não basta para sugerir venda.
+  if (
+    !contracted &&
+    !thisVisitIsPlanSession &&
+    !(sessionCount && sessionCount >= 2) &&
+    (paymentReceived != null || paymentMethod || amountReais != null)
+  ) {
+    // Mantém se houver sessão já feita + plano implícito, senão só com contratação.
+    if (sessionsAlreadyDone == null) {
+      return undefined;
+    }
   }
 
   const purchaseType =
@@ -106,6 +231,10 @@ export function detectCommercialCarePlanFromText(text: string): CommercialCarePl
         : undefined,
     thisVisitIsPlanSession: thisVisitIsPlanSession || undefined,
     evidence: packageMatch?.[0] ?? sessionsOnly?.[0],
+    paymentReceived,
+    paymentMethod: paymentMethod ?? undefined,
+    amountReais,
+    sessionsAlreadyDone,
   };
 }
 
@@ -122,6 +251,10 @@ export function mergeCommercialCarePlans(
     thisVisitIsPlanSession:
       fromLlm?.thisVisitIsPlanSession ?? fromText?.thisVisitIsPlanSession,
     evidence: fromLlm?.evidence ?? fromText?.evidence,
+    paymentReceived: fromLlm?.paymentReceived ?? fromText?.paymentReceived,
+    paymentMethod: fromLlm?.paymentMethod ?? fromText?.paymentMethod,
+    amountReais: fromLlm?.amountReais ?? fromText?.amountReais,
+    sessionsAlreadyDone: fromLlm?.sessionsAlreadyDone ?? fromText?.sessionsAlreadyDone,
   };
 }
 
@@ -261,7 +394,36 @@ export type EnrichedEvolutionServiceSuggestion = EvolutionServiceSuggestion & {
   catalogMissing: boolean;
   commercialEvidence?: string;
   commercialCarePlan?: CommercialCarePlan;
+  /** Prefill: áudio afirma pagamento já recebido. */
+  paymentReceived?: boolean;
+  paymentMethod?: CommercialPaymentMethod;
+  /** Prefill de preço a partir do áudio (centavos); senão usar defaultPriceCents. */
+  amountCents?: number;
+  /** Hint UI: sessões já ocorridas citadas no áudio (sem inventar datas). */
+  sessionsAlreadyDone?: number;
 };
+
+function amountReaisToCents(amountReais: number | undefined): number | undefined {
+  if (amountReais == null || !Number.isFinite(amountReais) || amountReais <= 0) {
+    return undefined;
+  }
+  return Math.round(amountReais * 100);
+}
+
+function commercialPaymentFields(commercial: CommercialCarePlan | undefined): {
+  paymentReceived?: boolean;
+  paymentMethod?: CommercialPaymentMethod;
+  amountCents?: number;
+  sessionsAlreadyDone?: number;
+} {
+  if (!commercial) return {};
+  return {
+    paymentReceived: commercial.paymentReceived,
+    paymentMethod: commercial.paymentMethod,
+    amountCents: amountReaisToCents(commercial.amountReais),
+    sessionsAlreadyDone: commercial.sessionsAlreadyDone,
+  };
+}
 
 /**
  * Cruza catálogo + sinal comercial (LLM e/ou heurística textual).
@@ -272,7 +434,27 @@ export function buildEnrichedFinancialServiceSuggestion(
   commercialFromLlm?: CommercialCarePlan,
 ): EnrichedEvolutionServiceSuggestion | null {
   const fromText = detectCommercialCarePlanFromText(text);
-  const commercial = mergeCommercialCarePlans(commercialFromLlm, fromText);
+  let commercial = mergeCommercialCarePlans(commercialFromLlm, fromText);
+
+  // Reforça pagamento/valor a partir do texto mesmo quando a LLM trouxe só o plano.
+  if (commercial) {
+    const payment = inferPortuguesePayment({
+      text,
+      methodToken: commercial.paymentMethod,
+    });
+    commercial = {
+      ...commercial,
+      paymentReceived:
+        commercial.paymentReceived ?? detectPaymentReceivedFromText(text),
+      paymentMethod:
+        commercial.paymentMethod ??
+        (payment.method as CommercialPaymentMethod | null) ??
+        undefined,
+      amountReais: commercial.amountReais ?? extractAmountReaisFromText(text),
+      sessionsAlreadyDone:
+        commercial.sessionsAlreadyDone ?? detectSessionsAlreadyDoneFromText(text),
+    };
+  }
 
   const wantsPackage =
     commercial?.purchaseType === "PACKAGE" ||
@@ -322,6 +504,7 @@ export function buildEnrichedFinancialServiceSuggestion(
   const autoAcceptRecommended = Boolean(
     commercial?.contracted || (wantsPackage && catalogHit),
   );
+  const paymentFields = commercialPaymentFields(commercial);
 
   if (!catalogHit) {
     if (!commercial?.contracted && !wantsPackage && !thisVisitIsPlanSession) {
@@ -339,6 +522,7 @@ export function buildEnrichedFinancialServiceSuggestion(
       catalogMissing: true,
       commercialEvidence: commercial?.evidence,
       commercialCarePlan: commercial,
+      ...paymentFields,
     };
   }
 
@@ -353,6 +537,7 @@ export function buildEnrichedFinancialServiceSuggestion(
     catalogMissing: false,
     commercialEvidence: commercial?.evidence,
     commercialCarePlan: commercial,
+    ...paymentFields,
   };
 }
 

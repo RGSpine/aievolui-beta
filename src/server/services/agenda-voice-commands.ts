@@ -1,4 +1,4 @@
-import { AppointmentStatus } from "@prisma/client";
+import { AppointmentSource, AppointmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
@@ -14,11 +14,16 @@ import {
   selectAppointmentForCommand,
   type DayWindow,
 } from "@/lib/scheduling-appointment-match";
-import { planSchedulingCommands, type SchedulingPlan } from "@/lib/scheduling-command-plan";
+import {
+  planSchedulingCommands,
+  resolveNoShowReason,
+  type SchedulingPlan,
+} from "@/lib/scheduling-command-plan";
 import {
   bookAppointmentsFromItems,
   normalizePatientName,
   resolvePatientFromGuess,
+  resolveSlotFromIntentItem,
   type BookedAppointment,
   type BookingIssue,
   type PatientRef,
@@ -29,6 +34,8 @@ import {
   cancelAppointmentForUser,
   updateAppointmentForUser,
 } from "@/server/services/appointments";
+import { activateYieldOnFreedWindow } from "@/lib/marketplace/native-agenda-lock";
+import type { ResourceRef } from "@/lib/marketplace/resolve-resource-name";
 
 /** Janela consultada para localizar marcações existentes referidas por voz. */
 const LOOKBACK_DAYS = 90;
@@ -55,12 +62,20 @@ export type RenamedAppointment = {
   startAt: Date;
 };
 
+export type NoShowAppointment = {
+  id: string;
+  patientName: string;
+  startAt: Date;
+  noShowReason: string;
+};
+
 export type SchedulingIntentOutcome = {
   plan: SchedulingPlan;
   created: BookedAppointment[];
   rescheduled: RescheduledAppointment[];
   cancelled: CancelledAppointment[];
   renamed: RenamedAppointment[];
+  noShows: NoShowAppointment[];
   errors: string[];
   issues: BookingIssue[];
   newPatientNames: string[];
@@ -73,6 +88,7 @@ type ActiveAppointmentRow = {
   timezoneAtBooking: string;
   patientId: string;
   patientName: string;
+  status: AppointmentStatus;
 };
 
 /**
@@ -90,9 +106,10 @@ function memberScopeWhere(activeIntraUser: ActiveIntraUser | null) {
 }
 
 /**
- * Marcações elegíveis a remarcar/desmarcar por voz na janela útil.
+ * Marcações elegíveis a remarcar/desmarcar/falta por voz na janela útil.
  * Inclui SCHEDULED e COMPLETED (ex.: "desmarque a Ana de segunda" após
- * realizada — só sai da agenda; sessão/financeiro ficam). CANCELLED fica fora.
+ * realizada — só sai da agenda; sessão/financeiro ficam). CANCELLED/NO_SHOW
+ * ficam fora. Falta justificada só aplica em SCHEDULED (filtrado no apply).
  * Inclui pacientes `agendaOnly`, que não aparecem na lista clínica.
  */
 async function loadActiveAppointments(
@@ -121,6 +138,7 @@ async function loadActiveAppointments(
       patientId: true,
       title: true,
       source: true,
+      status: true,
       patient: { select: { name: true } },
     },
   });
@@ -131,6 +149,7 @@ async function loadActiveAppointments(
     endAt: r.endAt,
     timezoneAtBooking: r.timezoneAtBooking,
     patientId: r.patientId,
+    status: r.status,
     // GOOGLE_SYNC: o card mostra o título ("FECHADO"), não o placeholder.
     patientName: appointmentPatientDisplayName({
       source: r.source,
@@ -229,7 +248,7 @@ function resolveTargetAppointment(params: {
 }
 
 /**
- * Aplica um plano de comandos de agenda (criar / remarcar / desmarcar).
+ * Aplica um plano de comandos de agenda (criar / remarcar / desmarcar / falta).
  * Conflito de horário, push para o Google e efeitos financeiros continuam
  * a cargo dos serviços de marcação — aqui só se resolve o alvo.
  */
@@ -240,6 +259,7 @@ export async function applySchedulingIntent(params: {
   model: SchedulingModelOutput;
   source: AppointmentSource;
   catalogServices?: CatalogServiceRef[];
+  resources?: ResourceRef[];
   activeIntraUser: ActiveIntraUser | null;
   timezone?: string;
   now?: Date;
@@ -250,6 +270,7 @@ export async function applySchedulingIntent(params: {
     model,
     source,
     catalogServices = [],
+    resources = [],
     activeIntraUser,
   } = params;
   const tz = params.timezone ?? DEFAULT_SCHEDULE_TIMEZONE;
@@ -262,6 +283,7 @@ export async function applySchedulingIntent(params: {
     rescheduled: [],
     cancelled: [],
     renamed: [],
+    noShows: [],
     errors: [],
     issues: [],
     newPatientNames: [],
@@ -275,6 +297,7 @@ export async function applySchedulingIntent(params: {
       source,
       timezoneAtBooking: tz,
       catalogServices,
+      resources,
     });
     outcome.created.push(...booked.created);
     outcome.errors.push(...booked.errors);
@@ -282,8 +305,33 @@ export async function applySchedulingIntent(params: {
     outcome.newPatientNames.push(...booked.newPatientNames);
   }
 
+  if (plan.yield.length > 0) {
+    for (const item of plan.yield) {
+      const slotRes = resolveSlotFromIntentItem(item, now, tz, {
+        requireExplicitTime: true,
+      });
+      if (!slotRes.ok) {
+        outcome.errors.push(slotRes.error);
+        continue;
+      }
+      if (!item.discountYield) {
+        outcome.errors.push("Informe o percentual de desconto para o horário vago.");
+        continue;
+      }
+      await activateYieldOnFreedWindow(
+        professionalUserId,
+        slotRes.slot.startUtc,
+        slotRes.slot.endUtc,
+        item.discountYield,
+      );
+    }
+  }
+
   const needsExisting =
-    plan.reschedule.length > 0 || plan.cancel.length > 0 || plan.rename.length > 0;
+    plan.reschedule.length > 0 ||
+    plan.cancel.length > 0 ||
+    plan.rename.length > 0 ||
+    plan.noShow.length > 0;
   if (!needsExisting) return outcome;
 
   let rows = await loadActiveAppointments(professionalUserId, activeIntraUser, now);
@@ -392,6 +440,15 @@ export async function applySchedulingIntent(params: {
       startAt: target.row.startAt,
     });
 
+    if (item.discountYield) {
+      await activateYieldOnFreedWindow(
+        professionalUserId,
+        target.row.startAt,
+        target.row.endAt,
+        item.discountYield,
+      );
+    }
+
     // Já desmarcada: sai da lista para não ser alvo de outro item do mesmo áudio.
     rows = rows.filter((r) => r.id !== target.row.id);
   }
@@ -454,6 +511,53 @@ export async function applySchedulingIntent(params: {
     ) {
       knownPatients.push({ id: target.row.patientId, name: nextName });
     }
+  }
+
+  for (const item of plan.noShow) {
+    const reason = resolveNoShowReason(item);
+    if (reason.length < 3) {
+      outcome.errors.push(
+        "Informe a justificativa da falta (mínimo 3 caracteres).",
+      );
+      continue;
+    }
+
+    // Falta só em SCHEDULED — COMPLETED já compareceu.
+    const scheduledRows = rows.filter((r) => r.status === AppointmentStatus.SCHEDULED);
+    const target = resolveTargetAppointment({
+      item,
+      rows: scheduledRows,
+      patients: knownPatients,
+      now,
+      fallbackTimezone: tz,
+    });
+    if (!target.ok) {
+      outcome.errors.push(target.error);
+      continue;
+    }
+
+    const res = await updateAppointmentForUser(
+      professionalUserId,
+      {
+        appointmentId: target.row.id,
+        status: AppointmentStatus.NO_SHOW,
+        noShowReason: reason,
+      },
+      { activeIntraUser },
+    );
+    if (!res.success) {
+      outcome.errors.push(`${target.patientName}: ${res.error}`);
+      continue;
+    }
+
+    outcome.noShows.push({
+      id: target.row.id,
+      patientName: target.patientName,
+      startAt: target.row.startAt,
+      noShowReason: reason,
+    });
+
+    rows = rows.filter((r) => r.id !== target.row.id);
   }
 
   if (outcome.errors.length > 0) {

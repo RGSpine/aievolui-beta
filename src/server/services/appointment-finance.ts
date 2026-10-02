@@ -67,8 +67,8 @@ export async function registerAgendaAppointmentFinanceForUser(
     return { success: false, error: "Marcação não encontrada." };
   }
 
-  if (appt.status === AppointmentStatus.CANCELLED) {
-    return { success: false, error: "Marcação cancelada." };
+  if (appt.status === AppointmentStatus.CANCELLED || appt.status === AppointmentStatus.NO_SHOW) {
+    return { success: false, error: appt.status === AppointmentStatus.NO_SHOW ? "Marcação marcada como falta." : "Marcação cancelada." };
   }
 
   const serviceId = serviceIdInput ?? appt.professionalServiceId ?? undefined;

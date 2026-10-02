@@ -91,7 +91,7 @@ export function buildAgendaFinanceProjection(
   let pendingConfirmationCount = 0;
 
   for (const row of rows) {
-    if (row.status === AppointmentStatus.CANCELLED) continue;
+    if (row.status === AppointmentStatus.CANCELLED || row.status === AppointmentStatus.NO_SHOW) continue;
 
     const localDate = DateTime.fromJSDate(row.startAt, { zone: "utc" }).setZone(tz).toISODate();
     const dayBucket = localDate ? byDayMap.get(localDate) : undefined;

@@ -1,12 +1,25 @@
-import { AppointmentStatus, Prisma } from "@prisma/client";
+import { AppointmentStatus, PatientServicePurchaseType, PatientServiceSessionStatus, ServiceBillingMode, Prisma } from "@prisma/client";
 import { DateTime } from "luxon";
 import { prisma } from "@/lib/prisma";
 import {
   professionalActionsStoredSchema,
   type ProfessionalActionItem,
 } from "@/lib/evolution-artifacts";
+import {
+  formatPackageNearEndWarning,
+  isPackageApproachingEnd,
+} from "@/lib/finance/evolution-session-consumption";
+import {
+  formatMonthlyMidPeriodWarning,
+  isMonthlyPlanMidPeriod,
+} from "@/lib/finance/service-billing-mode";
 
-export type DashboardNotificationKind = "action_item" | "appointment" | "system";
+export type DashboardNotificationKind =
+  | "action_item"
+  | "appointment"
+  | "system"
+  | "package_ending"
+  | "monthly_mid_period";
 
 export type DashboardNotificationItem = {
   id: string;
@@ -65,7 +78,8 @@ export async function buildDashboardNotificationsFeed(
   const dayEnd = now.endOf("day");
   const windowEnd = now.plus({ hours: 24 });
 
-  const [evolutions, appointments, pushSubs, userRow] = await Promise.all([
+  const [evolutions, appointments, nearEndPurchases, monthlyPurchases, pushSubs, userRow] =
+    await Promise.all([
     prisma.evolution.findMany({
       where: {
         professionalActions: { not: Prisma.DbNull },
@@ -98,6 +112,46 @@ export async function buildDashboardNotificationsFeed(
       },
       orderBy: { startAt: "asc" },
       take: 20,
+    }),
+    prisma.patientServicePurchase.findMany({
+      where: {
+        professionalUserId: userId,
+        type: PatientServicePurchaseType.PACKAGE,
+        billingMode: ServiceBillingMode.SESSION,
+        sessionCountTotal: { gte: 2 },
+        sessions: { some: { status: PatientServiceSessionStatus.PENDING } },
+      },
+      select: {
+        id: true,
+        updatedAt: true,
+        sessionCountTotal: true,
+        patient: { select: { id: true, name: true } },
+        service: { select: { name: true } },
+        sessions: {
+          where: { status: PatientServiceSessionStatus.PENDING },
+          select: { id: true },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 40,
+    }),
+    prisma.patientServicePurchase.findMany({
+      where: {
+        professionalUserId: userId,
+        billingMode: ServiceBillingMode.MONTHLY,
+        periodStart: { not: null },
+        periodEnd: { not: null },
+      },
+      select: {
+        id: true,
+        updatedAt: true,
+        periodStart: true,
+        periodEnd: true,
+        patient: { select: { id: true, name: true } },
+        service: { select: { name: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 40,
     }),
     prisma.pushSubscription.count({ where: { userId } }),
     prisma.user.findUnique({
@@ -162,6 +216,67 @@ export async function buildDashboardNotificationsFeed(
       href: `/dashboard/agenda?date=${encodeURIComponent(dateParam)}&appointment=${encodeURIComponent(appt.id)}`,
       sortAt: appt.startAt.toISOString(),
       priority: minutesUntil <= 70 ? "high" : isToday ? "medium" : "low",
+    });
+  }
+
+  for (const purchase of nearEndPurchases) {
+    const pendingRemaining = purchase.sessions.length;
+    if (
+      !isPackageApproachingEnd({
+        pendingRemaining,
+        sessionCount: purchase.sessionCountTotal,
+      })
+    ) {
+      continue;
+    }
+    const body =
+      formatPackageNearEndWarning({
+        pendingRemaining,
+        sessionCount: purchase.sessionCountTotal,
+        serviceName: purchase.service.name,
+        patientName: purchase.patient.name,
+      }) ?? `Restam ${pendingRemaining} sessão(ões) no plano.`;
+
+    items.push({
+      id: `package-ending:${purchase.id}:${pendingRemaining}`,
+      kind: "package_ending",
+      title:
+        pendingRemaining === 1
+          ? `Última sessão — ${purchase.patient.name}`
+          : `Plano perto do fim — ${purchase.patient.name}`,
+      body,
+      href: `/dashboard/patients/${purchase.patient.id}?tab=services`,
+      sortAt: purchase.updatedAt.toISOString(),
+      priority: pendingRemaining === 1 ? "high" : "medium",
+    });
+  }
+
+  for (const purchase of monthlyPurchases) {
+    if (!purchase.periodStart || !purchase.periodEnd) continue;
+    if (
+      !isMonthlyPlanMidPeriod({
+        periodStart: purchase.periodStart,
+        periodEnd: purchase.periodEnd,
+        now: now.toJSDate(),
+      })
+    ) {
+      continue;
+    }
+    const periodKey = DateTime.fromJSDate(purchase.periodStart, { zone: "utc" })
+      .setZone("America/Sao_Paulo")
+      .toFormat("yyyy-LL");
+    items.push({
+      id: `monthly-mid:${purchase.id}:${periodKey}`,
+      kind: "monthly_mid_period",
+      title: `Meio da mensalidade — ${purchase.patient.name}`,
+      body: formatMonthlyMidPeriodWarning({
+        patientName: purchase.patient.name,
+        serviceName: purchase.service.name,
+        periodEnd: purchase.periodEnd,
+      }),
+      href: `/dashboard/patients/${purchase.patient.id}?tab=services`,
+      sortAt: purchase.updatedAt.toISOString(),
+      priority: "medium",
     });
   }
 

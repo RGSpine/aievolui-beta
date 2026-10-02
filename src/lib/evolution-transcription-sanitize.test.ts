@@ -50,6 +50,24 @@ describe("stripFinancialMentionsFromClinicalText", () => {
     );
     assert.match(out, /EVA 2\/10/);
   });
+
+  it("remove «pagou no Pix» e montante em reais sem R$", () => {
+    const out = stripFinancialMentionsFromClinicalText(
+      "Iniciou plano de 8 sessões, pagou no Pix 600 reais. Conduta: alongamento.",
+    );
+    assert.match(out, /8 sessões/i);
+    assert.match(out, /alongamento/i);
+    assert.doesNotMatch(out, /pagou|Pix|600\s*reais/i);
+  });
+
+  it("remove «ainda não pagou» sem apagar a sessão clínica", () => {
+    const out = stripFinancialMentionsFromClinicalText(
+      "Realizou a 3ª sessão do plano, ainda não pagou. Progresso satisfatório.",
+    );
+    assert.match(out, /3ª sessão/i);
+    assert.match(out, /Progresso satisfatório/i);
+    assert.doesNotMatch(out, /não pagou|nao pagou/i);
+  });
 });
 
 describe("postProcessEvolutionTranscriptionFields", () => {

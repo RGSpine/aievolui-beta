@@ -115,9 +115,16 @@ export async function POST(request: NextRequest) {
       select: { id: true, name: true, defaultPriceCents: true },
     });
 
+    const resources = await prisma.serviceSpace.findMany({
+      where: { userId: dbUser.id, active: true },
+      orderBy: { sortOrder: "asc" },
+      select: { id: true, name: true },
+    });
+
     const extracted = await extractSchedulingIntent({
       patients,
       services: catalogServices,
+      resources,
       audio,
     });
     if (!extracted.ok) {
@@ -133,6 +140,7 @@ export async function POST(request: NextRequest) {
         rescheduled: [],
         cancelled: [],
         renamed: [],
+        noShows: [],
         errors: [],
         newPatientNames: [],
         issues: [],
@@ -147,6 +155,7 @@ export async function POST(request: NextRequest) {
       model,
       source: AppointmentSource.VOICE,
       catalogServices,
+      resources,
       activeIntraUser: scope.activeIntraUser,
     });
 
@@ -166,7 +175,8 @@ export async function POST(request: NextRequest) {
       outcome.created.length +
       outcome.rescheduled.length +
       outcome.cancelled.length +
-      outcome.renamed.length;
+      outcome.renamed.length +
+      outcome.noShows.length;
 
     return NextResponse.json({
       ok: touched > 0 || outcome.errors.length === 0,
@@ -175,6 +185,7 @@ export async function POST(request: NextRequest) {
       rescheduled: outcome.rescheduled,
       cancelled: outcome.cancelled,
       renamed: outcome.renamed,
+      noShows: outcome.noShows,
       errors: outcome.errors,
       newPatientNames: outcome.newPatientNames,
       issues: outcome.issues.map((issue) => ({

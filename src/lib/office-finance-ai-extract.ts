@@ -23,6 +23,7 @@ import {
   inferPortuguesePayment,
   normalizePaymentMethodToken,
 } from "@/lib/finance/portuguese-payment";
+import { detectServiceBillingModeFromText } from "@/lib/finance/service-billing-mode";
 
 /** Saída esperada do modelo (JSON). */
 export const officeFinanceModelOutputSchema = z.object({
@@ -38,6 +39,8 @@ export const officeFinanceModelOutputSchema = z.object({
   serviceDescriptionGuess: z.string().max(4000).nullable().optional(),
   purchaseTypeGuess: z.enum(["SINGLE", "PACKAGE"]).nullable().optional(),
   packageSessionsGuess: z.number().int().min(2).max(200).nullable().optional(),
+  /** SESSION = por sessão/pacote; MONTHLY = mensalidade (pilates, acompanhamento…). */
+  billingModeGuess: z.enum(["SESSION", "MONTHLY"]).nullable().optional(),
   /**
    * Datas de sessões JÁ realizadas (áudio/nota). Ordem cronológica.
    * Ex.: ["21/07/2026", "08/08/2026"] ou yyyy-mm-dd.
@@ -227,6 +230,7 @@ export type SuggestedCatalogItem = {
   name: string;
   description: string | null;
   defaultPriceCents: number | null;
+  billingMode: "SESSION" | "MONTHLY";
 };
 
 function rowToCatalogItem(row: Record<string, unknown>): SuggestedCatalogItem | null {
@@ -250,10 +254,18 @@ function rowToCatalogItem(row: Record<string, unknown>): SuggestedCatalogItem | 
     row.price ?? row.valor ?? row.preco ?? row.preço ?? row.agreedAmountReais ?? row.defaultPrice,
     { min: 0 },
   );
+  const billingRaw = pickFirstString(row, ["billingMode", "billingModeGuess", "cobranca", "cobrança"]);
+  const billingMode =
+    billingRaw?.toUpperCase() === "MONTHLY"
+      ? "MONTHLY"
+      : billingRaw?.toUpperCase() === "SESSION"
+        ? "SESSION"
+        : detectServiceBillingModeFromText(name, description);
   return {
     name,
     description,
     defaultPriceCents: price != null ? Math.round(price * 100) : null,
+    billingMode,
   };
 }
 
@@ -273,13 +285,19 @@ function parseCatalogItemsFromSummary(summary: string): SuggestedCatalogItem[] {
         name,
         description,
         defaultPriceCents: price != null ? Math.round(price * 100) : null,
+        billingMode: detectServiceBillingModeFromText(name, description),
       });
       continue;
     }
     if (trimmed.length >= 2) {
       const { name, description } = normalizeCatalogServiceFields(trimmed);
       if (!name) continue;
-      items.push({ name, description, defaultPriceCents: null });
+      items.push({
+        name,
+        description,
+        defaultPriceCents: null,
+        billingMode: detectServiceBillingModeFromText(name, description),
+      });
     }
   }
   return items;
@@ -506,6 +524,11 @@ export function normalizeOfficeFinanceModelJson(
 
   if ("packageSessionsGuess" in obj) {
     out.packageSessionsGuess = coerceNumber(obj.packageSessionsGuess, { int: true, min: 2, max: 200 });
+  }
+  if ("billingModeGuess" in obj) {
+    const raw = coerceStringOrNull(obj.billingModeGuess, 32)?.toUpperCase();
+    out.billingModeGuess =
+      raw === "MONTHLY" || raw === "SESSION" ? raw : null;
   }
   if ("performedSessionsCountGuess" in obj) {
     out.performedSessionsCountGuess = coerceNumber(obj.performedSessionsCountGuess, {
@@ -745,6 +768,7 @@ export type OfficeFinanceExtractionEnvelope = {
     name: string;
     description: string | null;
     defaultPriceCents: number | null;
+    billingMode: "SESSION" | "MONTHLY";
   } | null;
   /** Todos os serviços extraídos (PDF com várias linhas, arrays do modelo, etc.). */
   suggestedCatalogItems: SuggestedCatalogItem[];
@@ -876,6 +900,10 @@ export function envelopeFromModelOutput(
         name,
         description,
         defaultPriceCents: cents,
+        billingMode:
+          parsed.billingModeGuess === "MONTHLY" || parsed.billingModeGuess === "SESSION"
+            ? parsed.billingModeGuess
+            : detectServiceBillingModeFromText(name, description),
       };
       suggestedCatalogItems = mergeCatalogItems(
         suggestedCatalog ? [suggestedCatalog] : [],
@@ -1017,6 +1045,7 @@ REGRAS:
 - recurringNameGuess, categoryGuess, frequencyGuess, anchorDayGuess: só quando recurring_expense.
 - occurredDateGuess: data em dd/mm/aaaa ou yyyy-mm-dd se existir na mídia; senão null.
 - purchaseTypeGuess e packageSessionsGuess: só quando for pacote (≥2 sessões).
+- billingModeGuess: "MONTHLY" se for mensalidade / plano mensal / valor mensal (pilates, acompanhamento, assinatura); "SESSION" se for avulso ou pacote de N sessões. Keywords: mensalidade, mensal, por mês, /mês.
 - performedSessionDatesGuess: array de datas das sessões JÁ REALIZADAS quando o áudio/texto disser
   que foram feitas/realizadas/executadas/concluídas. Aceite TODAS as formas temporais em português:
   • "21/07, 08/08 e 16/08" ou com ano
@@ -1058,7 +1087,7 @@ performedSessionDatesGuess é array de strings (datas) ou null.
 saleActionGuess é "new_sale" | "mark_sessions_done" | null.
 installmentCountGuess é número inteiro (2–48) ou null; cardKindGuess é "CREDIT" | "DEBIT" | null.
 ${catalogOutputRule}
-${extractTarget === "catalog" ? 'Chave opcional extra para catálogo: "services" — array de { name, price, description, packageSessionsGuess? }.' : ""}
+${extractTarget === "catalog" ? 'Chave opcional extra para catálogo: "services" — array de { name, price, description, packageSessionsGuess?, billingModeGuess? }.' : ""}
 `.trim();
 
   const parts: Part[] = [{ text: promptText }];

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, CalendarDays, CheckCheck, ListChecks, Loader2, Settings } from "lucide-react";
+import { Bell, CalendarDays, CheckCheck, ListChecks, Loader2, Settings, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -17,6 +17,10 @@ function kindIcon(kind: DashboardNotificationItem["kind"]) {
       return CalendarDays;
     case "action_item":
       return ListChecks;
+    case "package_ending":
+      return Wallet;
+    case "monthly_mid_period":
+      return Wallet;
     default:
       return Settings;
   }
@@ -202,7 +206,10 @@ export function DashboardNotificationsBell() {
                                   ? "bg-primary/10 text-primary"
                                   : item.kind === "action_item"
                                     ? "bg-clinical/15 text-clinical"
-                                    : "bg-muted text-muted-foreground",
+                                    : item.kind === "package_ending" ||
+                                        item.kind === "monthly_mid_period"
+                                      ? "bg-warning/10 text-warning"
+                                      : "bg-muted text-muted-foreground",
                             )}
                           >
                             <Icon className="h-4 w-4" aria-hidden />

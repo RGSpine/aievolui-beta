@@ -13,6 +13,8 @@ description: >-
 # Evolução — áudio longo (>4 min) e transcrição
 
 > **Escopo deste agente:** gravação, upload, enfileiramento assíncrono e **transcrição/correção** (`technicalTranscription`) para consultas **acima de ~4 minutos**. Para o pipeline completo (exames, merge, artefactos, planos FREE/STARTER), ver [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md).
+>
+> **Não é** a função “Gravar sessão” (sala 30–60 min). Essa está **legada** em [`gravar-sessao`](../gravar-sessao/SKILL.md) — só implementar com a ordem `ativar gravar sessão`.
 
 ## Persona do agente
 

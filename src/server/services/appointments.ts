@@ -16,6 +16,15 @@ import { runAppointmentCompletionFinanceEffects } from "@/lib/finance/appointmen
 import type { AppointmentCompletionEffects } from "@/lib/finance/appointment-income";
 import { DEFAULT_SCHEDULE_TIMEZONE } from "@/lib/schedule-temporal-parse";
 import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
+import { scheduleMarketplaceSlotSync } from "@/lib/marketplace/marketplace-sync";
+import {
+  MARKETPLACE_SLOT_TAKEN_BY_PATIENT,
+  RESOURCE_AT_CAPACITY,
+  blockYieldSlotsForNativeAppointment,
+  findMarketplaceBookedOverlap,
+  withAgendaYieldTransaction,
+} from "@/lib/marketplace/native-agenda-lock";
+import { findResourceCapacityOverlap } from "@/lib/appointment-availability";
 import { unlinkGoogleCalendarEventForAppointment } from "@/lib/google-calendar-sync";
 import { logger } from "@/lib/logger";
 import { resolveTreatmentPlanSessionForAppointment } from "@/lib/appointment-plan-session";
@@ -591,6 +600,17 @@ export async function createAppointmentForUser(
     };
   }
 
+  if (serviceSpaceId) {
+    const resourceBusy = await findResourceCapacityOverlap(
+      userId,
+      serviceSpaceId,
+      startAt,
+      endAt,
+    );
+    if (resourceBusy.overlapping) {
+      return { success: false, error: RESOURCE_AT_CAPACITY };
+    }
+  }
 
   const metaRes = await resolveAppointmentMetaForWrite({
     professionalUserId: userId,
@@ -607,7 +627,7 @@ export async function createAppointmentForUser(
     return { success: false, error: metaRes.error };
   }
 
-  {
+  try {
     const wantsSeries =
       recurrenceSessionCount != null &&
       recurrenceWeekdays != null &&
@@ -682,30 +702,54 @@ export async function createAppointmentForUser(
       };
     }
 
-    const row = await prisma.appointment.create({
-      data: {
+    const row = await withAgendaYieldTransaction(async (tx) => {
+      const market = await findMarketplaceBookedOverlap(tx, userId, startAt, endAt);
+      if (market.overlapping) {
+        throw new Error(MARKETPLACE_SLOT_TAKEN_BY_PATIENT);
+      }
+
+      const created = await tx.appointment.create({
+        data: {
+          professionalUserId: userId,
+          intraUserId: attendingIntraUserId,
+          patientId: resolvedPatientId,
+          startAt,
+          endAt,
+          timezoneAtBooking: tz,
+          source: source ?? AppointmentSource.MANUAL,
+          title: title ? sanitizeText(title) : null,
+          visitKind: metaRes.data.visitKind,
+          careSetting: metaRes.data.careSetting,
+          priceCents: metaRes.data.priceCents,
+          notes: metaRes.data.notes,
+          patientServiceSessionId: metaRes.data.patientServiceSessionId,
+          professionalServiceId: metaRes.data.professionalServiceId,
+          serviceSpaceId: metaRes.data.serviceSpaceId,
+          confirmationStatus: resolveConfirmationStatusFromGuess(confirmationStatus),
+        },
+        select: { id: true },
+      });
+
+      await blockYieldSlotsForNativeAppointment(tx, {
         professionalUserId: userId,
-        intraUserId: attendingIntraUserId,
-        patientId: resolvedPatientId,
+        appointmentId: created.id,
         startAt,
         endAt,
-        timezoneAtBooking: tz,
-        source: source ?? AppointmentSource.MANUAL,
-        title: title ? sanitizeText(title) : null,
-        visitKind: metaRes.data.visitKind,
-        careSetting: metaRes.data.careSetting,
-        priceCents: metaRes.data.priceCents,
-        notes: metaRes.data.notes,
-        patientServiceSessionId: metaRes.data.patientServiceSessionId,
-        professionalServiceId: metaRes.data.professionalServiceId,
         serviceSpaceId: metaRes.data.serviceSpaceId,
-        confirmationStatus: resolveConfirmationStatusFromGuess(confirmationStatus),
-      },
-      select: { id: true },
+        priceCents: metaRes.data.priceCents,
+      });
+
+      return created;
     });
 
     scheduleGoogleCalendarPush(userId, row.id);
     return { success: true, data: { id: row.id }, createdPatient };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === MARKETPLACE_SLOT_TAKEN_BY_PATIENT) {
+      return { success: false, error: MARKETPLACE_SLOT_TAKEN_BY_PATIENT };
+    }
+    throw error;
   }
 }
 
@@ -824,6 +868,13 @@ export async function updateAppointmentForUser(
   const becameNoShow =
     existing.status !== AppointmentStatus.NO_SHOW &&
     effectiveStatus === AppointmentStatus.NO_SHOW;
+
+  if (becameNoShow && existing.status !== AppointmentStatus.SCHEDULED) {
+    return {
+      success: false,
+      error: "Só marcações agendadas podem ser registradas como falta.",
+    };
+  }
 
   let sanitizedNoShowReason: string | undefined;
   if (status === AppointmentStatus.NO_SHOW || (noShowReason !== undefined && existing.status === AppointmentStatus.NO_SHOW)) {
@@ -951,6 +1002,7 @@ export async function updateAppointmentForUser(
   }
 
   scheduleGoogleCalendarPush(userId, appointmentId);
+  scheduleMarketplaceSlotSync(userId);
 
   return {
     success: true,
@@ -1022,6 +1074,7 @@ export async function cancelAppointmentForUser(
     if (existing.googleCalendarEventId) {
       scheduleGoogleCalendarPush(userId, appointmentId);
     }
+    scheduleMarketplaceSlotSync(userId);
     return { success: true, data: { id: appointmentId, removal: "agenda" } };
   }
 
@@ -1067,6 +1120,8 @@ export async function cancelAppointmentForUser(
       appointmentId,
     });
   }
+
+  scheduleMarketplaceSlotSync(userId);
   return { success: true, data: { id: appointmentId, removal: "system" } };
 }
 

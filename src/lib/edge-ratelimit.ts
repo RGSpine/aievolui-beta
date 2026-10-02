@@ -19,6 +19,10 @@ const AI_HOUR_WINDOW = "1 h" as const;
 export const EDGE_API_MAX = 100;
 const API_WINDOW = "1 m" as const;
 
+/** Nível 4 — vitrine B2C (GET scrape + POST Server Action): 30 req / IP / min */
+export const EDGE_MARKETPLACE_MAX = 30;
+const MARKETPLACE_WINDOW = "1 m" as const;
+
 const AUTH_PATH_PREFIXES = [
   "/api/auth",
   "/login",
@@ -37,6 +41,7 @@ const AI_PATH_PREFIXES = [
   "/api/office-finance/extract",
   "/api/agenda/intake",
   "/api/agenda/report",
+  "/api/yield/intake",
   "/api/v1/evolution",
   "/api/v1/agenda/intake",
   "/api/v1/documents/",
@@ -55,6 +60,7 @@ let authLimiter: Ratelimit | null = null;
 let aiMinuteLimiter: Ratelimit | null = null;
 let aiHourLimiter: Ratelimit | null = null;
 let apiLimiter: Ratelimit | null = null;
+let marketplaceLimiter: Ratelimit | null = null;
 
 /** Produção Vercel ou NODE_ENV=production → fail-closed em Auth/IA. */
 export function isProductionRuntime(): boolean {
@@ -126,6 +132,19 @@ function getApiLimiter(): Ratelimit | null {
   return apiLimiter;
 }
 
+function getMarketplaceLimiter(): Ratelimit | null {
+  if (marketplaceLimiter) return marketplaceLimiter;
+  const redis = getRedis();
+  if (!redis) return null;
+  marketplaceLimiter = new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(EDGE_MARKETPLACE_MAX, MARKETPLACE_WINDOW),
+    prefix: "aievolui:edge:marketplace",
+    analytics: false,
+  });
+  return marketplaceLimiter;
+}
+
 /**
  * IP do cliente na Vercel.
  * Prefere `x-real-ip` (injetado pela plataforma). `x-forwarded-for` só como fallback.
@@ -177,6 +196,18 @@ export function isAiRateLimitedPath(pathname: string): boolean {
 
 export function isGeneralApiPath(pathname: string): boolean {
   return pathname.startsWith("/api/");
+}
+
+/** Vitrine B2C: GET (scraping) e POST (Server Actions em /buscar). */
+export function isMarketplaceB2cPath(pathname: string): boolean {
+  return (
+    pathname === "/buscar" ||
+    pathname.startsWith("/buscar/") ||
+    pathname === "/reservar" ||
+    pathname.startsWith("/reservar/") ||
+    pathname === "/cadastro-paciente" ||
+    pathname.startsWith("/cadastro-paciente/")
+  );
 }
 
 /**
@@ -263,6 +294,7 @@ export async function enforceEdgeRateLimit(
   const needsAuth = isAuthRateLimitedPath(pathname, method);
   const needsAi = isAiRateLimitedPath(pathname) && isMutatingMethod(method);
   const needsApi = isGeneralApiPath(pathname);
+  const needsMarketplace = isMarketplaceB2cPath(pathname);
 
   // Produção: Auth/IA exigem Redis configurado
   if (failClosed && (needsAuth || needsAi) && !hasKvRedisEnv()) {
@@ -318,6 +350,15 @@ export async function enforceEdgeRateLimit(
       const limiter = getApiLimiter();
       if (limiter) {
         const { success, reset } = await limiter.limit(`api:ip:${ip}`);
+        if (!success) return tooManyRequests(reset);
+      }
+    }
+
+    // Nível 4 — vitrine B2C (fail-open; mais apertado que API geral)
+    if (needsMarketplace) {
+      const limiter = getMarketplaceLimiter();
+      if (limiter) {
+        const { success, reset } = await limiter.limit(`mkt:ip:${ip}`);
         if (!success) return tooManyRequests(reset);
       }
     }

@@ -72,3 +72,21 @@ test("buildAgendaFinanceProjection ignora canceladas", () => {
   assert.equal(projection.scheduledCashCents, 0);
   assert.equal(projection.weekTotalCashCents, 0);
 });
+
+test("buildAgendaFinanceProjection ignora faltas", () => {
+  const projection = buildAgendaFinanceProjection(
+    [
+      {
+        startAt: WEEK_START.toUTC().toJSDate(),
+        status: AppointmentStatus.NO_SHOW,
+        visitKind: AppointmentVisitKind.UNIQUE_CONSULTATION,
+        priceCents: 50000,
+      },
+    ],
+    WEEK_START,
+    TZ,
+  );
+
+  assert.equal(projection.scheduledCashCents, 0);
+  assert.equal(projection.weekTotalCashCents, 0);
+});

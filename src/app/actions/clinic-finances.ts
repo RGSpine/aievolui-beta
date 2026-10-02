@@ -13,11 +13,16 @@ import {
   RecurringExpenseFrequency,
   SessionConsumptionSource,
   EvolutionSource,
+  ServiceBillingMode,
   Prisma,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { normalizeCatalogServiceFields } from "@/lib/finance/catalog-service-name";
+import {
+  detectServiceBillingModeFromText,
+  resolveMonthlyPeriodBounds,
+} from "@/lib/finance/service-billing-mode";
 import { splitCentsAcrossParts } from "@/lib/finance/split-cents";
 import {
   consumePendingSessionsWithDatesInTx,
@@ -130,6 +135,7 @@ const upsertServiceSchema = z.object({
   defaultPriceCents: z.coerce.number().int().min(0).max(100_000_000),
   active: z.boolean().optional(),
   serviceSpaceId: z.string().min(1).nullable().optional(),
+  billingMode: z.enum(["SESSION", "MONTHLY"]).optional(),
 });
 
 export async function upsertProfessionalService(
@@ -151,8 +157,12 @@ export async function upsertProfessionalService(
       error: parsed.error.issues.map((i) => i.message).join(" "),
     };
   }
-  const { id, name, description, defaultPriceCents, active, serviceSpaceId } = parsed.data;
+  const { id, name, description, defaultPriceCents, active, serviceSpaceId, billingMode } =
+    parsed.data;
   const normalized = normalizeCatalogServiceFields(name, description ?? null);
+  const resolvedBillingMode =
+    billingMode ??
+    detectServiceBillingModeFromText(normalized.name, normalized.description);
 
   if (id) {
     const existing = await prisma.professionalService.findFirst({
@@ -178,6 +188,10 @@ export async function upsertProfessionalService(
         name: normalized.name,
         description: normalized.description ? sanitizeText(normalized.description) : null,
         defaultPriceCents,
+        billingMode:
+          resolvedBillingMode === "MONTHLY"
+            ? ServiceBillingMode.MONTHLY
+            : ServiceBillingMode.SESSION,
         ...(active !== undefined ? { active } : {}),
         ...(serviceSpaceId !== undefined ? { serviceSpaceId: spaceCheck.spaceId } : {}),
       },
@@ -198,6 +212,10 @@ export async function upsertProfessionalService(
       name: sanitizeText(normalized.name),
       description: normalized.description ? sanitizeText(normalized.description) : null,
       defaultPriceCents,
+      billingMode:
+        resolvedBillingMode === "MONTHLY"
+          ? ServiceBillingMode.MONTHLY
+          : ServiceBillingMode.SESSION,
       active: active ?? true,
       serviceSpaceId: spaceCheck.spaceId,
     },
@@ -262,6 +280,7 @@ const bulkImportServicesSchema = z.object({
         name: z.string().trim().min(1).max(500),
         description: z.string().trim().max(4000).optional(),
         defaultPriceCents: z.coerce.number().int().min(0).max(100_000_000).default(0),
+        billingMode: z.enum(["SESSION", "MONTHLY"]).optional(),
       }),
     )
     .min(1)
@@ -279,16 +298,22 @@ function preprocessBulkCatalogImport(input: unknown): unknown {
         name?: unknown;
         description?: unknown;
         defaultPriceCents?: unknown;
+        billingMode?: unknown;
       };
       if (typeof row.name !== "string") return item;
       const { name, description } = normalizeCatalogServiceFields(
         row.name,
         typeof row.description === "string" ? row.description : null,
       );
+      const billingMode =
+        row.billingMode === "MONTHLY" || row.billingMode === "SESSION"
+          ? row.billingMode
+          : detectServiceBillingModeFromText(name, description);
       return {
         ...row,
         name,
         description: description ?? undefined,
+        billingMode,
       };
     }),
   };
@@ -343,6 +368,10 @@ export async function bulkImportProfessionalServices(
         name: sanitizeText(item.name),
         description: item.description ? sanitizeText(item.description) : null,
         defaultPriceCents: item.defaultPriceCents,
+        billingMode:
+          item.billingMode === "MONTHLY"
+            ? ServiceBillingMode.MONTHLY
+            : ServiceBillingMode.SESSION,
         active: true,
       },
     });
@@ -367,6 +396,7 @@ export async function listProfessionalServices(): Promise<
       name: string;
       description: string | null;
       defaultPriceCents: number;
+      billingMode: ServiceBillingMode;
       active: boolean;
       serviceSpaceId: string | null;
       serviceSpaceName: string | null;
@@ -387,6 +417,7 @@ export async function listProfessionalServices(): Promise<
       name: true,
       description: true,
       defaultPriceCents: true,
+      billingMode: true,
       active: true,
       serviceSpaceId: true,
       serviceSpace: { select: { name: true, color: true } },
@@ -399,6 +430,7 @@ export async function listProfessionalServices(): Promise<
       name: r.name,
       description: r.description,
       defaultPriceCents: r.defaultPriceCents,
+      billingMode: r.billingMode,
       active: r.active,
       serviceSpaceId: r.serviceSpaceId,
       serviceSpaceName: r.serviceSpace?.name ?? null,
@@ -649,6 +681,7 @@ export async function createPatientPurchase(
     patientId,
     professionalServiceId,
     type,
+    billingMode: billingModeInput,
     agreedPriceCents,
     sessionCountTotal,
     notes,
@@ -703,11 +736,21 @@ export async function createPatientPurchase(
 
   const svc = await prisma.professionalService.findFirst({
     where: { id: professionalServiceId, userId, active: true },
-    select: { id: true, serviceSpaceId: true },
+    select: { id: true, serviceSpaceId: true, billingMode: true, name: true, description: true },
   });
   if (!svc) {
     return { success: false, error: "Serviço ativo não encontrado no seu catálogo." };
   }
+
+  const resolvedBillingModeRaw =
+    billingModeInput ??
+    (svc.billingMode === ServiceBillingMode.MONTHLY
+      ? "MONTHLY"
+      : detectServiceBillingModeFromText(svc.name, svc.description));
+  const resolvedBillingMode =
+    resolvedBillingModeRaw === "MONTHLY"
+      ? ServiceBillingMode.MONTHLY
+      : ServiceBillingMode.SESSION;
 
   // Id explícito sobrescreve; senão: espaço da marcação de origem → catálogo.
   let spaceInput: string | null = null;
@@ -729,8 +772,19 @@ export async function createPatientPurchase(
   const resolvedSpaceId = spaceCheck.spaceId;
 
   const purchaseType =
-    type === "SINGLE" ? PatientServicePurchaseType.SINGLE : PatientServicePurchaseType.PACKAGE;
-  const sessions = purchaseType === PatientServicePurchaseType.SINGLE ? 1 : (sessionCountTotal as number);
+    resolvedBillingMode === ServiceBillingMode.MONTHLY
+      ? PatientServicePurchaseType.SINGLE
+      : type === "SINGLE"
+        ? PatientServicePurchaseType.SINGLE
+        : PatientServicePurchaseType.PACKAGE;
+  const sessions =
+    purchaseType === PatientServicePurchaseType.SINGLE ? 1 : (sessionCountTotal as number);
+
+  const periodAnchor = paymentOccurredAt ?? new Date();
+  const monthlyPeriod =
+    resolvedBillingMode === ServiceBillingMode.MONTHLY
+      ? resolveMonthlyPeriodBounds(periodAnchor)
+      : null;
 
   const allocation = splitCentsAcrossParts(agreedPriceCents, sessions);
   const incomeAmountCents = paymentAmountCents ?? agreedPriceCents;
@@ -835,6 +889,9 @@ export async function createPatientPurchase(
           idempotencyKey: idempotencyKey ?? null,
           originAppointmentId: originAppointmentId ?? null,
           type: purchaseType,
+          billingMode: resolvedBillingMode,
+          periodStart: monthlyPeriod?.periodStart ?? null,
+          periodEnd: monthlyPeriod?.periodEnd ?? null,
           sessionCountTotal: sessions,
           agreedPriceCents,
           notes: notes ? sanitizeText(notes) : null,
@@ -1081,7 +1138,7 @@ export async function createFinancialTransaction(
         serviceSpaceId: true,
         transactions: {
           where: { kind: FinancialTransactionKind.INCOME, voidedAt: null },
-          select: { id: true },
+      select: { id: true },
           take: 1,
         },
       },
@@ -1202,24 +1259,24 @@ export async function createFinancialTransaction(
       }
 
       return tx.financialTransaction.create({
-        data: {
-          professionalUserId: userId,
-          kind: kind as FinancialTransactionKind,
+    data: {
+      professionalUserId: userId,
+      kind: kind as FinancialTransactionKind,
           amountCents: resolvedAmountCents,
-          occurredAt,
-          method: method as FinancialTransactionMethod,
-          description: description ? sanitizeText(description) : null,
+      occurredAt,
+      method: method as FinancialTransactionMethod,
+      description: description ? sanitizeText(description) : null,
           patientId: resolvedPatientId,
           purchaseId: resolvedPurchaseId,
           serviceSpaceId: resolvedSpaceId,
-          expenseNature: resolvedNature,
-          category: category ? sanitizeText(category) : null,
-          source: (source ?? "MANUAL") as FinancialEntrySource,
-        },
-        select: { id: true },
+      expenseNature: resolvedNature,
+      category: category ? sanitizeText(category) : null,
+      source: (source ?? "MANUAL") as FinancialEntrySource,
+    },
+    select: { id: true },
       });
-    });
-    revalidatePath("/dashboard/finances");
+  });
+  revalidatePath("/dashboard/finances");
     if (resolvedPatientId) {
       revalidatePath(`/dashboard/patients/${resolvedPatientId}`);
     }
@@ -1330,8 +1387,8 @@ export async function listFinancialTransactions(
 
   // ADMIN: extrato completo. MEMBER: só INCOME de pacientes no seu escopo (não relatório global).
   const where: Prisma.FinancialTransactionWhereInput = {
-    professionalUserId: userId,
-    occurredAt: { gte: start, lte: end },
+      professionalUserId: userId,
+      occurredAt: { gte: start, lte: end },
     voidedAt: null,
     ...(spaceClause ?? {}),
   };
@@ -1455,10 +1512,14 @@ export async function listPatientPurchases(
       purchase: {
         id: string;
         type: PatientServicePurchaseType;
+        billingMode: ServiceBillingMode;
+        periodStart: Date | null;
+        periodEnd: Date | null;
         agreedPriceCents: number;
         purchasedAt: Date;
         notes: string | null;
         serviceName: string;
+        sessionCountTotal: number;
       };
       pendingCount: number;
       consumedCount: number;
@@ -1528,10 +1589,14 @@ export async function listPatientPurchases(
       purchase: {
         id: p.id,
         type: p.type,
+        billingMode: p.billingMode,
+        periodStart: p.periodStart,
+        periodEnd: p.periodEnd,
         agreedPriceCents: p.agreedPriceCents,
         purchasedAt: p.purchasedAt,
         notes: p.notes,
         serviceName: p.service.name,
+        sessionCountTotal: p.sessionCountTotal,
       },
       pendingCount,
       consumedCount,
@@ -1689,14 +1754,14 @@ export async function upsertRecurringExpense(
     await prisma.recurringExpense.update({
       where: { id },
       data: {
-        name: sanitizeText(name),
-        amountCents,
-        category: category ? sanitizeText(category) : null,
-        method: (method ?? "OTHER") as FinancialTransactionMethod,
-        frequency: (frequency ?? "MONTHLY") as RecurringExpenseFrequency,
-        anchorDay: anchorDay ?? 1,
-        notes: notes ? sanitizeText(notes) : null,
-        ...(active !== undefined ? { active } : {}),
+    name: sanitizeText(name),
+    amountCents,
+    category: category ? sanitizeText(category) : null,
+    method: (method ?? "OTHER") as FinancialTransactionMethod,
+    frequency: (frequency ?? "MONTHLY") as RecurringExpenseFrequency,
+    anchorDay: anchorDay ?? 1,
+    notes: notes ? sanitizeText(notes) : null,
+    ...(active !== undefined ? { active } : {}),
         ...(serviceSpaceId !== undefined ? { serviceSpaceId: spaceCheck.spaceId } : {}),
       },
     });
@@ -1925,7 +1990,11 @@ const consumeManualSchema = z.object({
 
 export async function consumeServiceSessionManual(
   input: unknown,
-): Promise<ClinicFinanceActionResult> {
+): Promise<
+  ClinicFinanceActionResult<{
+    sessionConsumption?: import("@/lib/finance/evolution-session-consumption").EvolutionSessionConsumptionSummary;
+  }>
+> {
   const access = await requirePatientServicesManage();
   if (!access.ok) {
     return { success: false, error: access.error };
@@ -1974,11 +2043,29 @@ export async function consumeServiceSessionManual(
     return { success: false, error: r.error };
   }
 
+  const { loadEvolutionSessionConsumptionSummary } = await import(
+    "@/lib/finance/evolution-session-consumption-load"
+  );
+  const { maybeNotifyPackageNearEndFromConsumption } = await import(
+    "@/lib/push-notifications/dispatch"
+  );
+  const sessionConsumption = await loadEvolutionSessionConsumptionSummary(
+    parsed.data.sessionId,
+  );
+  if (sessionConsumption?.consumed) {
+    void maybeNotifyPackageNearEndFromConsumption({
+      userId,
+      summary: sessionConsumption,
+    }).catch((err) =>
+      console.error("[consumeServiceSessionManual] aviso fim de plano:", err),
+    );
+  }
+
   if (revalidatePatientId) {
     revalidatePath(`/dashboard/patients/${revalidatePatientId}`);
   }
   revalidatePath("/dashboard/finances");
-  return { success: true };
+  return { success: true, data: { sessionConsumption: sessionConsumption ?? undefined } };
 }
 
 
@@ -2010,7 +2097,7 @@ export async function consumePatientPurchaseSessionsByDates(
 
   const parsed = consumePurchaseSessionsByDatesSchema.safeParse(input);
   if (!parsed.success) {
-    return {
+  return {
       success: false,
       error: parsed.error.issues.map((i) => i.message).join(" "),
     };
@@ -2100,10 +2187,10 @@ export async function voidFinancialTransaction(
     const voided = await prisma.$transaction(async (db) => {
       const tx = await db.financialTransaction.findFirst({
         where: { id: parsed.data.transactionId, professionalUserId: userId },
-        select: {
+    select: {
           id: true,
           voidedAt: true,
-          patientId: true,
+      patientId: true,
           appointmentId: true,
           fiscalDocument: { select: { status: true } },
         },
@@ -2434,4 +2521,227 @@ export async function listTeamEvolutionAttendances(
   });
 
   return { success: true, data: { enabled: true, rows } };
+}
+
+// ============================================================
+// Balanço dos Colaboradores (ADMIN · Consultório/Clínica)
+// ============================================================
+
+const collaboratorBalanceSchema = z.object({
+  preset: z.enum(["WEEK", "FORTNIGHT", "MONTH"]),
+  offset: z.coerce.number().int().min(-120).max(120).optional(),
+  anchorIso: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+
+export async function getCollaboratorBalanceReport(
+  input: unknown,
+): Promise<
+  ClinicFinanceActionResult<{
+    enabled: boolean;
+    report: Awaited<ReturnType<typeof getCollaboratorBalanceReportForUser>> | null;
+  }>
+> {
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  const ctx = await getIntraUserContext();
+  if (!ctx?.isClinica) {
+    return { success: true, data: { enabled: false, report: null } };
+  }
+  const parsed = collaboratorBalanceSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "Período inválido." };
+  }
+  const { getCollaboratorBalanceReportForUser } = await import(
+    "@/lib/finance/collaborator-balance-report"
+  );
+  const report = await getCollaboratorBalanceReportForUser(admin.userId, parsed.data);
+  return { success: true, data: { enabled: true, report } };
+}
+
+const setCommissionSchema = z.object({
+  intraUserId: z.string().min(1),
+  commissionRateBps: z.number().int().min(0).max(10_000),
+});
+
+export async function setIntraUserCommissionRate(
+  input: unknown,
+): Promise<ClinicFinanceActionResult> {
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  const ctx = await getIntraUserContext();
+  if (!ctx?.isClinica || ctx.activeIntraUser?.role !== "ADMIN") {
+    return { success: false, error: "Apenas administradores da equipe podem definir comissão." };
+  }
+  const parsed = setCommissionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "Comissão inválida (0% a 100%)." };
+  }
+  const { setIntraUserCommissionRateForTenant } = await import(
+    "@/lib/finance/collaborator-balance-report"
+  );
+  const result = await setIntraUserCommissionRateForTenant({
+    tenantId: admin.userId,
+    intraUserId: parsed.data.intraUserId,
+    commissionRateBps: parsed.data.commissionRateBps,
+  });
+  if (!result.ok) return { success: false, error: result.error };
+  revalidatePath("/dashboard/finances");
+  revalidatePath("/dashboard/profile");
+  return { success: true };
+}
+
+const recordPayoutSchema = z.object({
+  intraUserId: z.string().min(1),
+  amountCents: z.number().int().positive().max(50_000_000),
+  method: z.nativeEnum(FinancialTransactionMethod),
+  preset: z.enum(["WEEK", "FORTNIGHT", "MONTH"]),
+  offset: z.coerce.number().int().min(-120).max(120).optional(),
+  anchorIso: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export async function recordCollaboratorPayout(
+  input: unknown,
+): Promise<
+  ClinicFinanceActionResult<{
+    payoutId: string;
+    transactionId: string;
+    balanceAfterCents: number;
+  }>
+> {
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  const ctx = await getIntraUserContext();
+  if (!ctx?.isClinica || ctx.activeIntraUser?.role !== "ADMIN") {
+    return { success: false, error: "Apenas administradores da equipe podem registrar repasse." };
+  }
+  const parsed = recordPayoutSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues.map((i) => i.message).join(" ") || "Dados inválidos.",
+    };
+  }
+  const { recordCollaboratorPayoutForTenant } = await import(
+    "@/lib/finance/collaborator-balance-report"
+  );
+  const result = await recordCollaboratorPayoutForTenant({
+    tenantId: admin.userId,
+    intraUserId: parsed.data.intraUserId,
+    amountCents: parsed.data.amountCents,
+    method: parsed.data.method,
+    period: parsed.data.preset,
+    offset: parsed.data.offset,
+    anchorIso: parsed.data.anchorIso,
+    notes: parsed.data.notes,
+  });
+  if (!result.ok) return { success: false, error: result.error };
+  revalidatePath("/dashboard/finances");
+  return {
+    success: true,
+    data: {
+      payoutId: result.payoutId,
+      transactionId: result.transactionId,
+      balanceAfterCents: result.balanceAfterCents,
+    },
+  };
+}
+
+const voidPayoutSchema = z.object({
+  payoutId: z.string().min(1),
+  reason: z.string().trim().min(3).max(500).optional(),
+});
+
+export async function voidCollaboratorPayout(
+  input: unknown,
+): Promise<ClinicFinanceActionResult> {
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  const ctx = await getIntraUserContext();
+  if (!ctx?.isClinica || ctx.activeIntraUser?.role !== "ADMIN") {
+    return { success: false, error: "Apenas administradores podem estornar repasse." };
+  }
+  const parsed = voidPayoutSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "Repasse inválido." };
+  }
+  const { voidCollaboratorPayoutForTenant } = await import(
+    "@/lib/finance/collaborator-balance-report"
+  );
+  const result = await voidCollaboratorPayoutForTenant({
+    tenantId: admin.userId,
+    payoutId: parsed.data.payoutId,
+    reason: parsed.data.reason,
+  });
+  if (!result.ok) return { success: false, error: result.error };
+  revalidatePath("/dashboard/finances");
+  return { success: true };
+}
+
+const payAllSchema = z.object({
+  method: z.nativeEnum(FinancialTransactionMethod),
+  preset: z.enum(["WEEK", "FORTNIGHT", "MONTH"]),
+  offset: z.coerce.number().int().min(-120).max(120).optional(),
+  anchorIso: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+
+export async function recordCollaboratorPayoutBatch(
+  input: unknown,
+): Promise<
+  ClinicFinanceActionResult<{ paidCount: number; totalCents: number }>
+> {
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  const ctx = await getIntraUserContext();
+  if (!ctx?.isClinica || ctx.activeIntraUser?.role !== "ADMIN") {
+    return { success: false, error: "Apenas administradores podem registrar repasse em lote." };
+  }
+  const parsed = payAllSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "Dados inválidos para pagar todos." };
+  }
+  const { recordCollaboratorPayoutBatchForTenant } = await import(
+    "@/lib/finance/collaborator-balance-report"
+  );
+  const result = await recordCollaboratorPayoutBatchForTenant({
+    tenantId: admin.userId,
+    method: parsed.data.method,
+    period: parsed.data.preset,
+    offset: parsed.data.offset,
+    anchorIso: parsed.data.anchorIso,
+  });
+  if (!result.ok) return { success: false, error: result.error };
+  revalidatePath("/dashboard/finances");
+  return {
+    success: true,
+    data: { paidCount: result.paidCount, totalCents: result.totalCents },
+  };
+}
+
+export async function getCollaboratorBalanceDueSummary(): Promise<
+  ClinicFinanceActionResult<{ enabled: boolean; balanceCents: number; dueCount: number }>
+> {
+  const admin = await requireFinanceAdmin();
+  if (!admin.ok) return { success: false, error: admin.error };
+  const ctx = await getIntraUserContext();
+  if (!ctx?.isClinica) {
+    return { success: true, data: { enabled: false, balanceCents: 0, dueCount: 0 } };
+  }
+  const { getCollaboratorBalanceDueSummaryForUser } = await import(
+    "@/lib/finance/collaborator-balance-report"
+  );
+  const summary = await getCollaboratorBalanceDueSummaryForUser(admin.userId);
+  return {
+    success: true,
+    data: { enabled: true, ...summary },
+  };
 }

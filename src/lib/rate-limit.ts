@@ -245,3 +245,15 @@ export const EVOLUTION_PDF_DOWNLOAD_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 20,
   windowSeconds: 60,
 };
+
+/** Busca B2C do marketplace (PostGIS) — por IP ou utilizador. */
+export const MARKETPLACE_SEARCH_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 40,
+  windowSeconds: 60,
+};
+
+/** Reserva de horário no marketplace — por paciente autenticado. */
+export const MARKETPLACE_BOOK_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 12,
+  windowSeconds: 60,
+};

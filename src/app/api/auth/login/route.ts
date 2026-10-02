@@ -10,10 +10,12 @@ import {
   PAID_ACCESS_COOKIE_MAX_AGE_SEC,
 } from "@/lib/subscription-access";
 import { INTRA_USER_COOKIE } from "@/lib/intra-user/constants";
+import { safeMarketplaceRedirect } from "@/lib/marketplace/paths";
 
 const LoginBodySchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(6).max(200),
+  redirect: z.string().max(400).optional(),
 });
 
 type PendingCookie = {
@@ -46,6 +48,7 @@ export async function POST(request: NextRequest) {
   }
   const email = parsed.data.email.trim().toLowerCase();
   const password = parsed.data.password;
+  const marketplaceNext = safeMarketplaceRedirect(parsed.data.redirect);
 
   const rateCheck = await enforceRateLimit(`login:${email}`, LOGIN_RATE_LIMIT);
   if (!rateCheck.allowed) {
@@ -140,6 +143,17 @@ export async function POST(request: NextRequest) {
     },
   });
 
+  if (!dbUser && marketplaceNext) {
+    response = NextResponse.json({
+      success: true,
+      needsCheckout: false,
+      redirectTo: marketplaceNext,
+      audience: "patient",
+    });
+    applyPending(response);
+    return response;
+  }
+
   if (!dbUser) {
     try {
       dbUser = await prisma.user.create({
@@ -190,10 +204,12 @@ export async function POST(request: NextRequest) {
     dbUser.isInfluencer ||
     isPlatformOwnerEmail(resolveSessionEmail(data.user.email, dbUser.email));
 
-  const needsCheckout = !paid;
-  const redirectTo = needsCheckout
-    ? "/dashboard/planos?from=signup"
-    : "/dashboard";
+  const needsCheckout = marketplaceNext ? false : !paid;
+  const redirectTo = marketplaceNext
+    ? marketplaceNext
+    : needsCheckout
+      ? "/dashboard/planos?from=signup"
+      : "/dashboard";
 
   response = NextResponse.json({
     success: true,

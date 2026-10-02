@@ -29,7 +29,8 @@ export type DashboardNavIcon =
   | "message"
   | "bot"
   | "sparkles"
-  | "lightbulb";
+  | "lightbulb"
+  | "zap";
 
 export type DashboardNavPageDef = {
   href: string;
@@ -81,6 +82,12 @@ export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
     title: "Agenda Profissional",
     description: "Semana, feriados e marcações manuais",
     icon: "calendar",
+  },
+  {
+    href: "/dashboard/gestao-inteligente",
+    title: "Gestão Inteligente",
+    description: "Desconto automático em horários ociosos",
+    icon: "zap",
   },
   {
     href: "/dashboard/finances",

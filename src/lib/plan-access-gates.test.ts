@@ -9,6 +9,7 @@ import {
   canUseOfficeFinance,
   canUsePatientClinicalChat,
   canUsePatientExamFolder,
+  canUseYieldManagement,
   getMaxHistoryImportsPerMonth,
   isProfissionalOrAbove,
 } from "./plan-limits";
@@ -20,6 +21,7 @@ describe("gates Premium+ (Consultório financeiro, Ester, pasta exames)", () => 
       assert.equal(canUseFinanceAssistant(plan), false, plan);
       assert.equal(canUsePatientClinicalChat(plan), false, plan);
       assert.equal(canUsePatientExamFolder(plan), false, plan);
+      assert.equal(canUseYieldManagement(plan), false, plan);
     }
   });
 
@@ -27,6 +29,7 @@ describe("gates Premium+ (Consultório financeiro, Ester, pasta exames)", () => 
     for (const plan of ["PREMIUM", "CONSULTORIO", "CLINICA"] as const) {
       assert.equal(canUseOfficeFinance(plan), true, plan);
       assert.equal(canUsePatientClinicalChat(plan), true, plan);
+      assert.equal(canUseYieldManagement(plan), true, plan);
     }
   });
 });

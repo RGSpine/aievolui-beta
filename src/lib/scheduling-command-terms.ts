@@ -7,7 +7,13 @@
  * uma frase que na verdade pede remarcação ou cancelamento.
  */
 
-export type SchedulingCommandKind = "create" | "reschedule" | "cancel" | "rename";
+export type SchedulingCommandKind =
+  | "create"
+  | "reschedule"
+  | "cancel"
+  | "rename"
+  | "yield"
+  | "no_show";
 
 export function normalizeCommandText(input: string | null | undefined): string {
   if (typeof input !== "string") return "";
@@ -51,17 +57,54 @@ const WEAK_RESCHEDULE_VERBS = [
   "realoqu",
 ];
 
-/** Frases fixas que indicam cancelamento sem verbo de agenda. */
-const CANCEL_PHRASES = [
+/** Frases de yield / ociosidade no marketplace. */
+const YIELD_PHRASES = [
+  "pro desconto",
+  "para o desconto",
+  "joga pro",
+  "joga esse horario",
+  "horario vago",
+  "coloca no yield",
+  "gestao inteligente",
+  "ociosidade",
+];
+
+/**
+ * Falta justificada (NO_SHOW) — paciente não compareceu / desistiu em cima da hora.
+ * Diferente de «desmarque/cancele» (retirar da agenda sem registro de falta).
+ */
+const NO_SHOW_PHRASES = [
+  "marque falta",
+  "marcar falta",
+  "marca falta",
+  "registre falta",
+  "registrar falta",
+  "registra falta",
+  "registar falta",
+  "falta justificada",
+  "nao compareceu",
+  "nao comparecera",
+  "nao veio",
   "nao vem",
   "nao vai vir",
   "nao vira",
   "nao podera vir",
   "nao pode vir",
-  "nao comparecera",
   "nao vai poder",
   "deu para tras",
+  "deu pra tras",
 ];
+
+const NO_SHOW_PATTERNS = [
+  /\bfaltou\b/,
+  /\bfaltaram\b/,
+  /\bfalta\s+(?:da|do|de)\b/,
+  /\bmarc(?:ar|e|a)\s+(?:a\s+)?falta\b/,
+  /\bregistr(?:ar|e|a)\s+(?:a\s+)?falta\b/,
+];
+
+/** Frases fixas que indicam cancelamento sem verbo de agenda. */
+const CANCEL_PHRASES: string[] = [];
 
 /**
  * Renomear o rótulo do evento/paciente na agenda — antes dos fracos "mud/troc",
@@ -135,14 +178,18 @@ function hasAppointmentContext(normalized: string, tokens: string[]): boolean {
   return /\b(para|pra|pro)\s+\S/.test(normalized);
 }
 
+function isNoShowCommand(normalized: string): boolean {
+  if (NO_SHOW_PHRASES.some((phrase) => normalized.includes(phrase))) return true;
+  return NO_SHOW_PATTERNS.some((re) => re.test(normalized));
+}
+
 /**
  * Classifica a intenção do comando.
  *
- * Ordem: cancelar → remarcar → verbo de criar → genéricos com contexto →
- * substantivo de marcação. Cancelar e remarcar vêm antes para que frases
- * compostas ("desmarque a consulta que agendei") não caiam em criar; os
- * genéricos vêm antes do substantivo para que "exclua a marcação" seja
- * cancelamento e não criação.
+ * Ordem: falta justificada → cancelar → remarcar → verbo de criar → genéricos
+ * com contexto → substantivo de marcação. Falta vem antes de cancelar para que
+ * «não vem» / «faltou» não caiam em desmarcar; cancelar/remarcar vêm antes de
+ * criar para frases compostas ("desmarque a consulta que agendei").
  *
  * Devolve null quando nenhum termo de agenda é reconhecido.
  */
@@ -153,6 +200,8 @@ export function detectSchedulingCommandKind(
   if (!normalized) return null;
   const tokens = tokenize(normalized);
 
+  if (isNoShowCommand(normalized)) return "no_show";
+
   if (
     matchesStem(normalized, CANCEL_VERBS) ||
     CANCEL_PHRASES.some((phrase) => normalized.includes(phrase))
@@ -162,6 +211,7 @@ export function detectSchedulingCommandKind(
   // Antes de remarcar/criar: "mude o nome do FECHADO para Eric".
   if (isRenameCommand(normalized)) return "rename";
   if (matchesStem(normalized, RESCHEDULE_VERBS)) return "reschedule";
+  if (YIELD_PHRASES.some((phrase) => normalized.includes(phrase))) return "yield";
   if (hasCreateVerb(tokens)) return "create";
 
   if (hasAppointmentContext(normalized, tokens)) {
@@ -177,32 +227,51 @@ export function detectSchedulingCommandKind(
 /**
  * Reconcilia a ação da LLM com o léxico. O modelo tende a devolver "create"
  * por ser o caso mais frequente; quando o texto tem verbo explícito de
- * remarcação/cancelamento, o léxico corrige. Ações já não-create são mantidas.
+ * remarcação/cancelamento/falta, o léxico corrige.
+ *
+ * Exceção: se o léxico detecta "no_show", corrige também um "cancel" errado
+ * do modelo («não vem» / «faltou» ≠ desmarcar).
  */
 export function reconcileSchedulingAction(params: {
   modelAction: string | null | undefined;
   transcript: string | null | undefined;
 }): SchedulingCommandKind | null {
   const { modelAction, transcript } = params;
+  const detected = detectSchedulingCommandKind(transcript);
+
+  // Falta justificada tem prioridade sobre cancel equivocado do modelo.
+  if (detected === "no_show" && (modelAction === "cancel" || modelAction === "create")) {
+    return "no_show";
+  }
+
   if (
     modelAction === "cancel" ||
     modelAction === "reschedule" ||
-    modelAction === "rename"
+    modelAction === "rename" ||
+    modelAction === "yield" ||
+    modelAction === "no_show"
   ) {
     return modelAction;
   }
 
-  const detected = detectSchedulingCommandKind(transcript);
   if (modelAction === "create") {
     return detected === "cancel" ||
       detected === "reschedule" ||
-      detected === "rename"
+      detected === "rename" ||
+      detected === "yield" ||
+      detected === "no_show"
       ? detected
       : "create";
   }
 
-  // Modelo omitiu ação / ambiguous: léxico pode recuperar rename/cancel/reschedule.
-  if (detected === "rename" || detected === "cancel" || detected === "reschedule") {
+  // Modelo omitiu ação / ambiguous: léxico pode recuperar a operação.
+  if (
+    detected === "rename" ||
+    detected === "cancel" ||
+    detected === "reschedule" ||
+    detected === "yield" ||
+    detected === "no_show"
+  ) {
     return detected;
   }
 
@@ -219,5 +288,9 @@ export function describeSchedulingCommandKind(kind: SchedulingCommandKind): stri
       return "desmarcação";
     case "rename":
       return "renomeação";
+    case "yield":
+      return "oferta de ociosidade";
+    case "no_show":
+      return "falta justificada";
   }
 }

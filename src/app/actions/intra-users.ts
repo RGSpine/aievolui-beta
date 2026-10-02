@@ -46,6 +46,8 @@ export interface IntraUserDTO {
    * ADMIN: sempre true na UI.
    */
   canManagePatientServices: boolean;
+  /** Comissão em basis points (0–10000). Só relevante em Consultório/Clínica. */
+  commissionRateBps: number;
 }
 
 function toIntraUserDTO(
@@ -57,6 +59,7 @@ function toIntraUserDTO(
     isOwner: boolean;
     pinHash?: string | null;
     canManagePatientServices?: boolean;
+    commissionRateBps?: number;
   },
   activeId: string | null,
 ): IntraUserDTO {
@@ -70,6 +73,7 @@ function toIntraUserDTO(
     hasPin: row.role === "ADMIN" && Boolean(row.pinHash),
     canManagePatientServices:
       row.role === "ADMIN" ? true : Boolean(row.canManagePatientServices),
+    commissionRateBps: Math.min(10_000, Math.max(0, row.commissionRateBps ?? 0)),
   };
 }
 
@@ -132,6 +136,7 @@ export async function listIntraUsers(): Promise<IntraUserActionResult<TeamOvervi
       isOwner: true,
       pinHash: true,
       canManagePatientServices: true,
+      commissionRateBps: true,
     },
   });
 
@@ -307,6 +312,8 @@ const updateSchema = z.object({
   pin: z.string().optional(),
   /** Só aplica a MEMBER (ADMIN sempre pode gerir serviços na ficha). */
   canManagePatientServices: z.boolean().optional(),
+  /** Comissão 0–10000 bps (0%–100%). ADMIN define por Intra User. */
+  commissionRateBps: z.number().int().min(0).max(10_000).optional(),
 });
 
 export async function updateIntraUser(
@@ -346,10 +353,14 @@ export async function updateIntraUser(
     pinHash?: string | null;
     pinUpdatedAt?: Date | null;
     canManagePatientServices?: boolean;
+    commissionRateBps?: number;
   } = {};
   if (parsed.data.name) data.name = sanitizeText(parsed.data.name).slice(0, 80) || target.name;
   if (parsed.data.color && isValidHexColor(parsed.data.color)) data.color = parsed.data.color.trim();
   if (parsed.data.role && !target.isOwner) data.role = parsed.data.role;
+  if (parsed.data.commissionRateBps !== undefined) {
+    data.commissionRateBps = parsed.data.commissionRateBps;
+  }
 
   const nextRole = data.role ?? target.role;
   if (parsed.data.canManagePatientServices !== undefined) {

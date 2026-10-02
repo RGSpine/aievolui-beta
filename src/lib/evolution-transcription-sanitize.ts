@@ -160,15 +160,27 @@ export function stripFinancialMentionsFromClinicalText(raw: string): string {
     "",
   );
   out = out.replace(
-    /,?\s*(?:e\s+)?(?:o\s+)?pagamento\s+(?:foi\s+)?(?:realizado|efetuado|confirmado)\.?/gi,
+    /,?\s*(?:e\s+)?(?:o\s+)?pagamento\s+(?:foi\s+)?(?:realizado|efetuado|confirmado|recebido)\.?/gi,
+    "",
+  );
+  out = out.replace(
+    /,?\s*(?:ja\s+|já\s+)?(?:pago|pagou)\s+(?:via|no|na|com|em)\s+\w+\.?/gi,
     "",
   );
   out = out.replace(/,?\s*pago\s+via\s+\w+\.?/gi, "");
   out = out.replace(/,?\s*via\s+(?:pix|cartao|cartão|ted|boleto)\b\.?/gi, "");
+  out = out.replace(
+    /,?\s*(?:ainda\s+)?(?:nao|não)\s+pag(?:ou|o)\.?/gi,
+    "",
+  );
+  out = out.replace(
+    /,?\s*(?:forma\s+de\s+pagamento|meio\s+de\s+pagamento)\s*[:=]?\s*\w+\.?/gi,
+    "",
+  );
 
   // Frases cujo conteúdo é só financeiro (ex.: "Valor pago via Pix.").
   out = out.replace(
-    /(?:^|\n)\s*(?:valor\s+pago|pagamento\s+(?:realizado|efetuado|confirmado))[^.!?\n]*[.!]?\s*/gi,
+    /(?:^|\n)\s*(?:valor\s+pago|pagamento\s+(?:realizado|efetuado|confirmado|recebido)|pagou\s+(?:via|no|na|com))\b[^.!?\n]*[.!]?\s*/gi,
     "\n",
   );
 
@@ -182,6 +194,7 @@ export function stripFinancialMentionsFromClinicalText(raw: string): string {
     /\b(?:preco|preço|custo|tarifa)\s+(?:de\s+)?(?:R\$\s*)?[\d.,]+/gi,
     "",
   );
+  out = out.replace(/\b[\d.,]+\s*reais\b/gi, "");
 
   out = out.replace(/\s+(?:e|com)\s*([.!?])/gi, "$1");
   out = out.replace(/\s{2,}/g, " ");

@@ -22,7 +22,7 @@ description: >-
 | Clínica | `CLINICA` | `PREMIUM` (features) | **10** |
 | Pré-pagamento | `PENDING` / `NONE` | limites zero + flags negadas | ∞ (não expulsar checkout) |
 
-**Regra:** Premium, Consultório e Clínica têm **todas** as features Premium. Consultório/Clínica diferem no teto de dispositivos (`getMaxConcurrentSessionsForPlan` em `access-session.ts`) e no teto de Intra Users (`maxIntraUsersForPlan` em `intra-user/constants.ts`) — ambos **5 / 10**. Gestão da equipe continua só com perfil **ADMIN** (PIN).
+**Regra:** Premium, Consultório e Clínica têm **todas** as features Premium. Consultório/Clínica diferem no teto de dispositivos (`getMaxConcurrentSessionsForPlan` em `access-session.ts`) e no teto de Intra Users (`maxIntraUsersForPlan` em `intra-user/constants.ts`) — ambos **5 / 10**. Gestão da equipe continua só com perfil **ADMIN** (PIN). **Repasse/comissão:** só CONSULTORIO/CLINICA — ver skill `consultorio-financeiro` (Balanço dos colaboradores).
 
 ### Sessões simultâneas (`access-session.ts`)
 
@@ -95,6 +95,7 @@ Importações de histórico (Nova Evolução → toggle abaixo dos documentos) *
 | `canUsePatientExamFolder` | Upload manual pasta de exames |
 | `canUseAgendaReports` | Relatórios voz/texto da agenda |
 | `canUsePrioritySupport` | WhatsApp prioritário |
+| `canUseYieldManagement` | `/dashboard/gestao-inteligente`, yield job, marketplace B2C |
 
 ## Onde aplicar gates (checklist)
 

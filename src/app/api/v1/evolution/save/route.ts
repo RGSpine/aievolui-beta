@@ -60,6 +60,7 @@ export async function POST(request: NextRequest) {
       evolutionId: result.evolutionId,
       patientId: result.patientId,
       isNewPatient: result.isNewPatient,
+      sessionConsumption: result.sessionConsumption ?? null,
     });
   } catch (error) {
     logger.error("API v1 evolution/save: erro inesperado", {

@@ -7,7 +7,7 @@ import { scheduleCrmAccountSync } from "@/lib/crm/touch";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
-import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole } from "@/lib/plan-limits";
+import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole, canUseOfficeFinance } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
 import { matchSimilarPatients } from "@/lib/similar-patient-match";
 import { emptyToNull, updatePatientProfileSchema } from "@/lib/patient-profile";
@@ -37,6 +37,7 @@ import {
 import { onEvolutionRecorded } from "@/lib/finance/reconcile-session";
 import type { EvolutionSessionConsumptionSummary } from "@/lib/finance/evolution-session-consumption";
 import { runAppointmentCompletionFinanceEffects } from "@/lib/finance/appointment-income";
+import { attendanceDateToSaoPauloNoon } from "@/lib/finance/portuguese-payment";
 import {
   assertAppointmentReadyForNewEvolution,
   evaluateAppointmentEvolutionEligibility,
@@ -44,8 +45,8 @@ import {
   loadAppointmentForEvolutionLink,
 } from "@/server/services/appointment-evolution-link";
 import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
-import { notifyNewProfessionalActionsFromEvolution } from "@/lib/push-notifications/dispatch";
-import { AppointmentStatus } from "@prisma/client";
+import { notifyNewProfessionalActionsFromEvolution, maybeNotifyPackageNearEndFromConsumption } from "@/lib/push-notifications/dispatch";
+import { AppointmentStatus, PatientServiceSessionStatus } from "@prisma/client";
 import {
   listPatientsForUser,
   type PatientWithLastEvolution,
@@ -416,41 +417,8 @@ export async function saveEvolution(
   options?: { dbUserId?: string; activeIntraUser?: ActiveIntraUser | null },
 ): Promise<SaveEvolutionResult> {
   try {
-    const parseAttendanceDate = (raw?: string): Date | null => {
-      if (!raw) return null;
-      const value = raw.trim();
-      if (!value) return null;
-
-      const br = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-      if (br) {
-        const day = Number(br[1]);
-        const month = Number(br[2]);
-        const year = Number(br[3]);
-        if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(year)) {
-          return null;
-        }
-        const now = new Date();
-        const parsed = new Date(year, month - 1, day, now.getHours(), now.getMinutes(), now.getSeconds(), 0);
-        if (Number.isNaN(parsed.getTime())) return null;
-        return parsed;
-      }
-
-      const iso = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-      if (iso) {
-        const year = Number(iso[1]);
-        const month = Number(iso[2]);
-        const day = Number(iso[3]);
-        if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(year)) {
-          return null;
-        }
-        const now = new Date();
-        const parsed = new Date(year, month - 1, day, now.getHours(), now.getMinutes(), now.getSeconds(), 0);
-        if (Number.isNaN(parsed.getTime())) return null;
-        return parsed;
-      }
-
-      return null;
-    };
+    const parseAttendanceDate = (raw?: string): Date | null =>
+      attendanceDateToSaoPauloNoon(raw);
 
     // Validação básica
     if (!data.patientName || data.patientName.trim().length === 0) {
@@ -464,9 +432,22 @@ export async function saveEvolution(
     const dbUser = options?.dbUserId
       ? await prisma.user.findUnique({
           where: { id: options.dbUserId },
-          select: { id: true },
+          select: { id: true, plan: true, email: true, isInfluencer: true },
         })
-      : await getAuthenticatedUser();
+      : await (async () => {
+          const supabase = await createSupabaseServerClient();
+          const {
+            data: { user: authUser },
+            error: authError,
+          } = await supabase.auth.getUser();
+          if (authError || !authUser) return null;
+          return prisma.user.findFirst({
+            where: {
+              OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }],
+            },
+            select: { id: true, plan: true, email: true, isInfluencer: true },
+          });
+        })();
 
     if (!dbUser) {
       return {
@@ -938,6 +919,11 @@ export async function saveEvolution(
     }
 
     let sessionConsumption: EvolutionSessionConsumptionSummary | undefined;
+    const mayAutoConsumeSession = canUseOfficeFinance(
+      dbUser.plan,
+      dbUser.email,
+      dbUser.isInfluencer,
+    );
 
     if (appointmentMarkedCompleted && linkedAppointment) {
       scheduleGoogleCalendarPush(dbUser.id, linkedAppointment.id);
@@ -956,7 +942,7 @@ export async function saveEvolution(
       } catch (err) {
         console.error("[saveEvolution] efeitos financeiros da marcação:", err);
       }
-      if (!data.deferAutomaticSessionConsumption) {
+      if (mayAutoConsumeSession && !data.deferAutomaticSessionConsumption) {
         try {
           sessionConsumption = await onEvolutionRecorded({
             professionalUserId: dbUser.id,
@@ -969,7 +955,7 @@ export async function saveEvolution(
           console.error("[saveEvolution] consumo de sessão (financeiro):", err);
         }
       }
-    } else if (!data.deferAutomaticSessionConsumption) {
+    } else if (mayAutoConsumeSession && !data.deferAutomaticSessionConsumption) {
       try {
         sessionConsumption = await onEvolutionRecorded({
           professionalUserId: dbUser.id,
@@ -981,6 +967,18 @@ export async function saveEvolution(
       } catch (err) {
         console.error("[saveEvolution] consumo de sessão (financeiro):", err);
       }
+    }
+
+    if (sessionConsumption?.consumed) {
+      void maybeNotifyPackageNearEndFromConsumption({
+        userId: dbUser.id,
+        summary: {
+          ...sessionConsumption,
+          patientName: sessionConsumption.patientName ?? patient.name,
+        },
+      }).catch((err) =>
+        console.error("[saveEvolution] aviso fim de plano:", err),
+      );
     }
 
     if (data.professionalActions) {
@@ -1050,28 +1048,36 @@ export async function resumeDeferredEvolutionSessionConsumption(input: {
       return { success: false, error: "Evolução não encontrada." };
     }
 
-    const parseAttendanceDate = (raw?: string): Date | null => {
-      if (!raw?.trim()) return null;
-      const br = raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-      if (br) {
-        const d = new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1]), 12, 0, 0, 0);
-        return Number.isNaN(d.getTime()) ? null : d;
-      }
-      const iso = raw.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-      if (iso) {
-        const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), 12, 0, 0, 0);
-        return Number.isNaN(d.getTime()) ? null : d;
-      }
-      return null;
-    };
+    const planUser = await prisma.user.findUnique({
+      where: { id: dbUserId },
+      select: { plan: true, email: true, isInfluencer: true },
+    });
+    if (
+      !planUser ||
+      !canUseOfficeFinance(planUser.plan, planUser.email, planUser.isInfluencer)
+    ) {
+      return {
+        success: false,
+        error: "Baixa de sessão disponível no plano Premium ou superior.",
+      };
+    }
 
     const result = await onEvolutionRecorded({
       professionalUserId: dbUserId,
       patientId,
-      evolutionDate: parseAttendanceDate(input.attendanceDate) ?? evolution.date,
+      evolutionDate: attendanceDateToSaoPauloNoon(input.attendanceDate) ?? evolution.date,
       evolutionId: evolution.id,
       appointmentId: evolution.appointmentId,
     });
+
+    if (result.consumed) {
+      void maybeNotifyPackageNearEndFromConsumption({
+        userId: dbUserId,
+        summary: result,
+      }).catch((err) =>
+        console.error("[resumeDeferredEvolutionSessionConsumption] aviso fim de plano:", err),
+      );
+    }
 
     revalidatePath("/dashboard/finances");
     revalidatePath(`/dashboard/patients/${patientId}`);
@@ -1694,6 +1700,9 @@ export type PatientNewEvolutionPrefill = {
   motherName: string | null;
   companionName: string | null;
   companionPhone: string | null;
+  /** Sessões PENDING em compras ativas — Nova Evolução baixa a próxima automaticamente. */
+  pendingPlanSessionCount: number;
+  activePlanServiceName: string | null;
 };
 
 export async function getPatientNewEvolutionPrefill(
@@ -1736,6 +1745,22 @@ export async function getPatientNewEvolutionPrefill(
     return { success: false, error: "Paciente não encontrado." };
   }
 
+  const activePlan = await prisma.patientServicePurchase.findFirst({
+    where: {
+      patientId: patient.id,
+      professionalUserId: dbUser.id,
+      sessions: { some: { status: PatientServiceSessionStatus.PENDING } },
+    },
+    orderBy: { purchasedAt: "asc" },
+    select: {
+      professionalService: { select: { name: true } },
+      sessions: {
+        where: { status: PatientServiceSessionStatus.PENDING },
+        select: { id: true },
+      },
+    },
+  });
+
   return {
     success: true,
     data: {
@@ -1752,6 +1777,8 @@ export async function getPatientNewEvolutionPrefill(
       motherName: patient.motherName,
       companionName: patient.companionName,
       companionPhone: patient.companionPhone,
+      pendingPlanSessionCount: activePlan?.sessions.length ?? 0,
+      activePlanServiceName: activePlan?.professionalService.name ?? null,
     },
   };
 }

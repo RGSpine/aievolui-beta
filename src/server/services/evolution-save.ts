@@ -41,6 +41,7 @@ export type SaveEvolutionApiResult =
       evolutionId: string;
       patientId: string;
       isNewPatient: boolean;
+      sessionConsumption?: import("@/lib/finance/evolution-session-consumption").EvolutionSessionConsumptionSummary;
     }
   | {
       success: false;
@@ -101,5 +102,6 @@ export async function saveEvolutionForUser(
     evolutionId: result.evolutionId,
     patientId: result.patientId,
     isNewPatient: result.isNewPatient === true,
+    sessionConsumption: result.sessionConsumption,
   };
 }

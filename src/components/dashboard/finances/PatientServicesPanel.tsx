@@ -38,6 +38,14 @@ import {
   yyyyMmDdToSaoPauloNoon,
 } from "@/lib/finance/portuguese-payment";
 import {
+  formatPackageNearEndWarning,
+  isPackageApproachingEnd,
+} from "@/lib/finance/evolution-session-consumption";
+import {
+  formatMonthlyMidPeriodWarning,
+  isMonthlyPlanMidPeriod,
+} from "@/lib/finance/service-billing-mode";
+import {
   type CardInterestMode,
   resolveCardInstallmentFromForm,
 } from "@/lib/finance/card-installments";
@@ -498,11 +506,16 @@ export function PatientServicesPanel({
           ? yyyyMmDdToSaoPauloNoon(paymentDate) ?? new Date(`${paymentDate}T12:00:00-03:00`)
           : undefined;
 
+        const catalogService = services.find((service) => service.id === draft.serviceId);
         const result = await createPatientPurchase({
           patientId,
           professionalServiceId: draft.serviceId,
-          type: draft.purchaseType,
-          sessionCountTotal: sessions,
+          type:
+            catalogService?.billingMode === "MONTHLY" ? "SINGLE" : draft.purchaseType,
+          billingMode:
+            catalogService?.billingMode === "MONTHLY" ? "MONTHLY" : "SESSION",
+          sessionCountTotal:
+            catalogService?.billingMode === "MONTHLY" ? 1 : sessions,
           agreedPriceCents: cents,
           ...(chargeCents !== cents ? { paymentAmountCents: chargeCents } : {}),
           notes: notesMerged || undefined,
@@ -513,12 +526,14 @@ export function PatientServicesPanel({
           idempotencyKey: draft.key,
           // Omitir = herdar do serviço no server; id explícito sobrescreve.
           ...(saleSpaceId.trim() ? { serviceSpaceId: saleSpaceId.trim() } : {}),
-          ...(preConsumed && preConsumed.length > 0 ? { preConsumedSessions: preConsumed } : {}),
+          ...(preConsumed &&
+          preConsumed.length > 0 &&
+          catalogService?.billingMode !== "MONTHLY"
+            ? { preConsumedSessions: preConsumed }
+            : {}),
         });
         if (!result.success) {
-          const serviceName =
-            services.find((service) => service.id === draft.serviceId)?.name ??
-            "Serviço";
+          const serviceName = catalogService?.name ?? "Serviço";
           toast.error(`${serviceName}: ${result.error}`);
           await load();
           return;
@@ -558,7 +573,14 @@ export function PatientServicesPanel({
         await load();
         return;
       }
-      toast.success("Sessão marcada como realizada na data informada.");
+      const nearEnd = result.data?.sessionConsumption
+        ? formatPackageNearEndWarning(result.data.sessionConsumption)
+        : null;
+      if (nearEnd) {
+        toast.warning(nearEnd, { duration: 10_000 });
+      } else {
+        toast.success("Sessão marcada como realizada na data informada.");
+      }
       setSessionDates((current) => {
         const next = { ...current };
         delete next[sessionId];
@@ -957,6 +979,12 @@ export function PatientServicesPanel({
                             {service.description}
                           </p>
                         )}
+                        {service?.billingMode === "MONTHLY" ? (
+                          <p className="mt-1 text-xs text-clinical">
+                            Mensalidade — vigência no mês civil; o aviso de renovação aparece no meio
+                            do período (não por sessões restantes).
+                          </p>
+                        ) : null}
                       </div>
                       <Button
                         type="button"
@@ -987,6 +1015,11 @@ export function PatientServicesPanel({
                           }
                         />
                       </div>
+                      {service?.billingMode === "MONTHLY" ? (
+                        <div className="flex items-center pt-6 text-sm text-muted-foreground">
+                          Modalidade: mensalidade
+                        </div>
+                      ) : (
                       <div className="flex items-center gap-4 pt-6">
                         <label className="flex items-center gap-2 text-sm">
                           <input
@@ -1011,7 +1044,9 @@ export function PatientServicesPanel({
                           Plano/pacote
                         </label>
                       </div>
-                      {draft.purchaseType === "PACKAGE" && (
+                      )}
+                      {draft.purchaseType === "PACKAGE" &&
+                        service?.billingMode !== "MONTHLY" && (
                         <div>
                           <Label htmlFor={`patient-service-sessions-${draft.key}`}>
                             Total de sessões/atendimentos
@@ -1222,6 +1257,58 @@ export function PatientServicesPanel({
 
         <div className="border-t pt-5">
           <h3 className="font-semibold">Histórico e sessões</h3>
+          {purchases
+            ?.filter(
+              (row) =>
+                row.purchase.billingMode === "MONTHLY" &&
+                row.purchase.periodStart &&
+                row.purchase.periodEnd &&
+                isMonthlyPlanMidPeriod({
+                  periodStart: new Date(row.purchase.periodStart),
+                  periodEnd: new Date(row.purchase.periodEnd),
+                }),
+            )
+            .map((row) => (
+              <p
+                key={`mid-month-${row.purchase.id}`}
+                className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+              >
+                {formatMonthlyMidPeriodWarning({
+                  patientName,
+                  serviceName: row.purchase.serviceName,
+                  periodEnd: row.purchase.periodEnd
+                    ? new Date(row.purchase.periodEnd)
+                    : null,
+                })}
+              </p>
+            ))}
+          {purchases
+            ?.filter(
+              (row) =>
+                row.purchase.type === "PACKAGE" &&
+                row.purchase.billingMode !== "MONTHLY" &&
+                isPackageApproachingEnd({
+                  pendingRemaining: row.pendingCount,
+                  sessionCount: row.purchase.sessionCountTotal,
+                }),
+            )
+            .map((row) => {
+              const warn = formatPackageNearEndWarning({
+                pendingRemaining: row.pendingCount,
+                sessionCount: row.purchase.sessionCountTotal,
+                serviceName: row.purchase.serviceName,
+                patientName,
+              });
+              if (!warn) return null;
+              return (
+                <p
+                  key={`near-end-${row.purchase.id}`}
+                  className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+                >
+                  {warn}
+                </p>
+              );
+            })}
           {highlightSessionId &&
             purchases.some((row) =>
               row.sessions.some((s) => s.id === highlightSessionId && s.status === "CONSUMED"),
@@ -1244,7 +1331,11 @@ export function PatientServicesPanel({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{row.purchase.serviceName}</span>
                     <Badge variant="outline">
-                      {row.purchase.type === "SINGLE" ? "Avulso" : "Plano/pacote"}
+                      {row.purchase.billingMode === "MONTHLY"
+                        ? "Mensalidade"
+                        : row.purchase.type === "SINGLE"
+                          ? "Avulso"
+                          : "Plano/pacote"}
                     </Badge>
                     <span className="text-sm text-muted-foreground">
                       {formatBrlFromCents(row.purchase.agreedPriceCents)}

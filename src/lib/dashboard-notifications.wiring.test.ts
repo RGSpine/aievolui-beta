@@ -34,6 +34,7 @@ describe("DashboardNotificationsBell wiring", () => {
     assert.match(lib, /markDashboardNotificationsRead/);
     assert.match(lib, /action_item/);
     assert.match(lib, /appointment/);
+    assert.match(lib, /package_ending/);
     assert.match(bell, /Marcar como lido/);
     assert.match(bell, /handleItemClick|router\.push/);
   });

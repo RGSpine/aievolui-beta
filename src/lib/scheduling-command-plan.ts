@@ -19,6 +19,10 @@ export type SchedulingPlan = {
   reschedule: SchedulingIntentItem[];
   cancel: SchedulingIntentItem[];
   rename: SchedulingIntentItem[];
+  /** Oferta de ociosidade sem cancelar um paciente (só data+hora+desconto). */
+  yield: SchedulingIntentItem[];
+  /** Falta justificada (NO_SHOW) — paciente + causa ≥ 3 caracteres. */
+  noShow: SchedulingIntentItem[];
   /** True quando há ao menos um item executável. */
   hasWork: boolean;
 };
@@ -143,6 +147,34 @@ export function isExecutableCancelItem(item: SchedulingIntentItem): boolean {
 }
 
 /**
+ * Falta justificada: nome + causa (noShowReason ou notes como fallback).
+ * Data/hora refinam qual marcação SCHEDULED.
+ */
+export function resolveNoShowReason(item: SchedulingIntentItem): string {
+  return (item.noShowReason?.trim() || item.notes?.trim() || "").trim();
+}
+
+export function isExecutableNoShowItem(item: SchedulingIntentItem): boolean {
+  return hasText(item.patientNameGuess) && resolveNoShowReason(item).length >= 3;
+}
+
+export function normalizeNoShowItem(item: SchedulingIntentItem): SchedulingIntentItem {
+  const reason = resolveNoShowReason(item);
+  if (!reason) return item;
+  return { ...item, noShowReason: reason };
+}
+
+/** Yield sem paciente: data + hora + percentual de desconto. */
+export function isExecutableYieldItem(item: SchedulingIntentItem): boolean {
+  return (
+    hasText(item.dateExpression) &&
+    hasText(item.timeExpression) &&
+    typeof item.discountYield === "number" &&
+    item.discountYield >= 1
+  );
+}
+
+/**
  * Renomear: nome atual na agenda + novo nome.
  * Aceita `newPatientNameGuess` ou, em fallback, `title` (alguns modelos colocam o novo nome aí).
  */
@@ -161,7 +193,7 @@ export function normalizeRenameItem(item: SchedulingIntentItem): SchedulingInten
 }
 
 /**
- * Distribui os itens extraídos entre criar/remarcar/desmarcar/renomear.
+ * Distribui os itens extraídos entre criar/remarcar/desmarcar/renomear/falta.
  *
  * A operação de cada item vem de `itemAction` quando presente (áudio misto);
  * caso contrário herda a ação global já corrigida pelo léxico determinístico.
@@ -181,6 +213,8 @@ export function planSchedulingCommands(
     reschedule: [],
     cancel: [],
     rename: [],
+    yield: [],
+    noShow: [],
     hasWork: false,
   };
 
@@ -192,8 +226,18 @@ export function planSchedulingCommands(
   for (const raw of model.appointments) {
     const kind: SchedulingCommandKind = raw.itemAction ?? action;
 
+    if (kind === "no_show") {
+      const item = normalizeNoShowItem(raw);
+      if (isExecutableNoShowItem(item)) plan.noShow.push(item);
+      continue;
+    }
     if (kind === "cancel") {
       if (isExecutableCancelItem(raw)) plan.cancel.push(raw);
+      continue;
+    }
+    if (kind === "yield") {
+      if (isExecutableCancelItem(raw)) plan.cancel.push(raw);
+      else if (isExecutableYieldItem(raw)) plan.yield.push(raw);
       continue;
     }
     if (kind === "rename") {
@@ -219,7 +263,9 @@ export function planSchedulingCommands(
     plan.create.length > 0 ||
     plan.reschedule.length > 0 ||
     plan.cancel.length > 0 ||
-    plan.rename.length > 0;
+    plan.rename.length > 0 ||
+    plan.yield.length > 0 ||
+    plan.noShow.length > 0;
 
   return plan;
 }
@@ -233,6 +279,10 @@ export function describeMissingCommandData(action: SchedulingCommandKind | null)
       return "Não foi possível identificar a desmarcação. Diga o nome do paciente. Ex.: desmarque a Karina de amanhã.";
     case "rename":
       return "Não foi possível identificar o novo nome. Ex.: renomeie FECHADO para Eric.";
+    case "yield":
+      return "Não foi possível identificar a oferta de ociosidade. Diga o horário e o desconto. Ex.: joga o horário das 15h hoje pro desconto de 30%.";
+    case "no_show":
+      return "Não foi possível identificar a falta. Diga o paciente e a justificativa. Ex.: a Karina não vem amanhã, imprevisto familiar.";
     default:
       return "Não foi possível identificar marcação com paciente, data e horário. Ex.: agendar Karina hoje às 16h.";
   }

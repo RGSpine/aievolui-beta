@@ -84,6 +84,7 @@ export function buildGoogleEventSummary(input: {
 function statusNoteForGoogle(status: AppointmentStatus): string {
   if (status === AppointmentStatus.COMPLETED) return " (concluída no AI.Evolui)";
   if (status === AppointmentStatus.CANCELLED) return " (cancelada no AI.Evolui)";
+  if (status === AppointmentStatus.NO_SHOW) return " (falta no AI.Evolui)";
   return "";
 }
 

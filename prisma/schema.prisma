@@ -108,6 +108,15 @@ enum PatientServicePurchaseType {
   PACKAGE
 }
 
+/**
+ * Forma de cobrança do serviço/venda.
+ * SESSION = avulso ou pacote de N sessões; MONTHLY = mensalidade (pilates, acompanhamento…).
+ */
+enum ServiceBillingMode {
+  SESSION
+  MONTHLY
+}
+
 enum PatientServiceSessionStatus {
   PENDING
   CONSUMED
@@ -156,6 +165,18 @@ enum FinancialEntrySource {
   AGENT
   RECURRING
   AGENDA
+  /** Despesa de repasse/comissão a Intra User (Consultório/Clínica). */
+  COLLABORATOR_PAYOUT
+}
+
+/**
+ * Período de apuração do balanço/repasse dos colaboradores.
+ * Isolado dos presets do relatório geral (não inclui dia/trimestre/etc.).
+ */
+enum CollaboratorPayoutPeriod {
+  WEEK
+  FORTNIGHT
+  MONTH
 }
 
 /**
@@ -218,6 +239,17 @@ enum FiscalCertificateStatus {
   ACTIVE
   EXPIRED
   ERROR
+}
+
+/**
+ * Estado do horário no marketplace (Yield Management).
+ * AVAILABLE: ofertado; BOOKED: reservado (lock de concorrência);
+ * BLOCKED: bloqueado pelo profissional (fora do marketplace).
+ */
+enum ScheduleSlotStatus {
+  AVAILABLE
+  BOOKED
+  BLOCKED
 }
 
 model User {
@@ -358,6 +390,10 @@ model User {
    */
   financialTransactions       FinancialTransaction[]
   /**
+   * Repasses de comissão a Intra Users (Consultório/Clínica).
+   */
+  collaboratorPayouts         CollaboratorPayout[]
+  /**
    * Despesas fixas recorrentes do consultório.
    */
   recurringExpenses           RecurringExpense[]
@@ -390,6 +426,11 @@ model User {
    * O Tenant é este User; os Intra Users compartilham a mesma credencial.
    */
   intraUsers IntraUser[]
+
+  /**
+   * Perfil público B2B do profissional no marketplace (geo + yield).
+   */
+  professionalProfile ProfessionalProfile?
 }
 
 /**
@@ -417,6 +458,12 @@ model IntraUser {
    */
   canManagePatientServices Boolean @default(true) @map("can_manage_patient_services")
   /**
+   * Comissão do Intra User em basis points (0–10000 = 0%–100%).
+   * Definida livremente pelo ADMIN do tenant; cada perfil pode ter % diferente.
+   * Só aplica a Consultório/Clínica — armazenamento por tenant (userId).
+   */
+  commissionRateBps Int @default(0) @map("commission_rate_bps")
+  /**
    * Dono da conta (primeiro Intra User). Sempre ADMIN e não pode ser excluído.
    */
   isOwner   Boolean       @default(false) @map("is_owner")
@@ -433,6 +480,8 @@ model IntraUser {
   ownedPatients       Patient[]     @relation("PatientOwner")
   appointments        Appointment[] @relation("AppointmentIntraUser")
   recordedEvolutions  Evolution[]   @relation("EvolutionAttendingIntraUser")
+  financialTransactions FinancialTransaction[]
+  collaboratorPayouts CollaboratorPayout[]
 
   @@index([userId])
   @@map("IntraUser")
@@ -588,8 +637,15 @@ model Patient {
    */
   fiscalDataConsentAt     DateTime?                @map("fiscal_data_consent_at") @db.Timestamptz(6)
   /**
-   * Contatos opcionais da ficha clínica (telefone, pais, acompanhante).
+   * Identidade B2C (marketplace). Null = ficha clínica só B2B.
+   * Unique: um login Supabase Auth = um perfil de paciente no marketplace.
    */
+  authUserId              String?                  @unique @map("auth_user_id")
+  /**
+   * Contato do perfil B2C. Não unique: fichas B2B de profissionais distintos
+   * podem repetir e-mail/telefone sem conta marketplace.
+   */
+  email                   String?
   phone                   String?
   fatherName              String?                  @map("father_name") @db.VarChar(200)
   motherName              String?                  @map("mother_name") @db.VarChar(200)
@@ -610,6 +666,7 @@ model Patient {
   patientServicePurchases PatientServicePurchase[]
   financialTransactions   FinancialTransaction[]
   chatSession             PatientChatSession?
+  scheduleSlots           ScheduleSlot[]
 
   @@index([userId])
   @@index([userId, agendaOnly])
@@ -617,6 +674,7 @@ model Patient {
   @@index([userId, ownerId])
   @@index([name])
   @@index([lastVisit])
+  @@index([email])
 }
 
 /**
@@ -977,6 +1035,14 @@ model Appointment {
    */
   confirmationStatus      AppointmentConfirmationStatus @default(PENDING_CONFIRMATION) @map("confirmation_status")
   /**
+   * Causa relatada da falta (paciente confirmou e não compareceu).
+   */
+  noShowReason            String?           @map("no_show_reason") @db.Text
+  /**
+   * Agrupa marcações geradas como série fixa (N sessões em dias da semana).
+   */
+  recurrenceSeriesId      String?           @map("recurrence_series_id")
+  /**
    * ID do evento no Google Calendar após push opcional (Fase F).
    */
   googleCalendarEventId   String?           @map("google_calendar_event_id")
@@ -984,14 +1050,6 @@ model Appointment {
    * `updated` do evento Google (resolução de conflitos na importação).
    */
   googleCalendarUpdatedAt DateTime?         @map("google_calendar_updated_at") @db.Timestamptz(6)
-  /**
-   * Justificativa quando status = NO_SHOW (falta com paciente que havia confirmado).
-   */
-  noShowReason            String?           @map("no_show_reason") @db.Text
-  /**
-   * Agrupa marcações geradas como série fixa (mesma recorrência).
-   */
-  recurrenceSeriesId      String?           @map("recurrence_series_id")
   createdAt               DateTime          @default(now()) @map("created_at")
   updatedAt               DateTime          @updatedAt @map("updated_at")
 
@@ -1005,6 +1063,7 @@ model Appointment {
   sessionConsumptionEvents SessionConsumptionEvent[]
   financialTransaction     FinancialTransaction?
   originatedPurchase       PatientServicePurchase?      @relation("PurchaseOriginAppointment")
+  marketplaceSlot          ScheduleSlot?
 
   @@index([professionalUserId, startAt])
   @@index([intraUserId])
@@ -1015,18 +1074,33 @@ model Appointment {
 }
 
 /**
+ * Recurso físico da clínica (sala, maca, equipamento).
+ * É o catálogo já usado por agenda, caixa e serviços — não há tabela Resource à parte.
+ * `capacity` = quantos atendimentos simultâneos o recurso aguenta (default 1).
+ */
+enum ClinicResourceKind {
+  ROOM
+  EQUIPMENT
+}
+
+/**
  * Espaço de Serviços (sala/unidade) — Consultório e Clínica.
  * Catálogo, caixa e agenda podem ser filtrados por espaço; visão «Todos» agrega.
  */
 model ServiceSpace {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
+  id        String             @id @default(cuid())
+  userId    String             @map("user_id")
   name      String
-  color     String   @default("#0F766E") @db.VarChar(7)
-  active    Boolean  @default(true)
-  sortOrder Int      @default(0) @map("sort_order")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  color     String             @default("#0F766E") @db.VarChar(7)
+  /**
+   * Atendimentos simultâneos neste recurso (sala de Pilates = 8; maca = 1).
+   */
+  capacity  Int                @default(1)
+  kind      ClinicResourceKind @default(ROOM)
+  active    Boolean            @default(true)
+  sortOrder Int                @default(0) @map("sort_order")
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
 
   user                 User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
   professionalServices ProfessionalService[]
@@ -1034,6 +1108,7 @@ model ServiceSpace {
   purchases            PatientServicePurchase[]
   transactions         FinancialTransaction[]
   recurringExpenses    RecurringExpense[]
+  scheduleSlots        ScheduleSlot[]
 
   @@index([userId, active])
   @@index([userId, sortOrder])
@@ -1054,8 +1129,13 @@ model ProfessionalService {
   description       String?  @db.Text
   /**
    * Preço sugerido em centavos (BRL).
+   * Em modo MONTHLY = valor da mensalidade.
    */
   defaultPriceCents Int      @default(0) @map("default_price_cents")
+  /**
+   * SESSION = por sessão/pacote de N; MONTHLY = mensalidade (pilates, acompanhamento…).
+   */
+  billingMode       ServiceBillingMode @default(SESSION) @map("billing_mode")
   active            Boolean  @default(true)
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
@@ -1093,7 +1173,21 @@ model PatientServicePurchase {
   originAppointmentId   String?                    @unique @map("origin_appointment_id")
   type                  PatientServicePurchaseType
   /**
+   * SESSION = pacote/avulso por sessões; MONTHLY = mensalidade do período.
+   * Herdado do catálogo na venda (pode ser override).
+   */
+  billingMode           ServiceBillingMode         @default(SESSION) @map("billing_mode")
+  /**
+   * Início inclusivo do período da mensalidade (America/Sao_Paulo). Só MONTHLY.
+   */
+  periodStart           DateTime?                  @map("period_start") @db.Timestamptz(6)
+  /**
+   * Fim exclusivo do período da mensalidade. Só MONTHLY.
+   */
+  periodEnd             DateTime?                  @map("period_end") @db.Timestamptz(6)
+  /**
    * TOTAL de sessões (1 = consulta única; ≥2 = pacote).
+   * Em MONTHLY costuma ser 1 (representa o período, não N atendimentos).
    */
   sessionCountTotal     Int                        @map("session_count_total")
   agreedPriceCents      Int                        @map("agreed_price_cents")
@@ -1114,6 +1208,7 @@ model PatientServicePurchase {
   @@index([professionalUserId, purchasedAt])
   @@index([patientId])
   @@index([serviceSpaceId])
+  @@index([professionalUserId, billingMode])
   @@unique([professionalUserId, idempotencyKey])
   @@map("PatientServicePurchase")
 }
@@ -1231,6 +1326,11 @@ model FinancialTransaction {
    */
   voidedAt                DateTime?                  @map("voided_at") @db.Timestamptz(6)
   voidReason              String?                    @map("void_reason") @db.Text
+  /**
+   * Intra User vinculado (ex.: despesa de repasse/comissão).
+   * Null em receitas/despesas gerais do tenant.
+   */
+  intraUserId             String?                    @map("intra_user_id")
 
   professional          User                    @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
   patient               Patient?                @relation(fields: [patientId], references: [id], onDelete: SetNull)
@@ -1239,15 +1339,57 @@ model FinancialTransaction {
   appointment           Appointment?            @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   serviceSpace          ServiceSpace?           @relation(fields: [serviceSpaceId], references: [id], onDelete: SetNull)
   recurringExpense      RecurringExpense?       @relation(fields: [recurringExpenseId], references: [id], onDelete: SetNull)
+  intraUser             IntraUser?              @relation(fields: [intraUserId], references: [id], onDelete: SetNull)
   fiscalDocument        FiscalDocument?
+  collaboratorPayout    CollaboratorPayout?
 
   @@unique([recurringExpenseId, periodKey])
   @@index([professionalUserId, occurredAt])
   @@index([patientId, occurredAt])
   @@index([professionalUserId, kind, occurredAt])
   @@index([serviceSpaceId, occurredAt])
+  @@index([intraUserId, occurredAt])
   // Unicidade parcial INCOME+purchaseId: migration 20260728190000 (SQL).
   @@map("FinancialTransaction")
+}
+
+/**
+ * Repasse de comissão a um Intra User no período (semana / quinzena / mês).
+ * Cada registro = um pagamento parcial ou total; o saldo a pagar = due − sum(paid).
+ * Isolado por tenant (`professionalUserId`); cada conta tem suas próprias %.
+ */
+model CollaboratorPayout {
+  id                      String                   @id @default(cuid())
+  professionalUserId      String                   @map("professional_user_id")
+  intraUserId             String                   @map("intra_user_id")
+  period                  CollaboratorPayoutPeriod
+  /** Chave estável: rec-W:2026-W39 | rec-F:2026-09-H1 | rec-M:2026-09 */
+  periodKey               String                   @map("period_key")
+  periodStartUtc          DateTime                 @map("period_start_utc") @db.Timestamptz(6)
+  periodEndUtc            DateTime                 @map("period_end_utc") @db.Timestamptz(6)
+  /** Snapshot da % no momento do pagamento (bps). */
+  commissionRateBps       Int                      @map("commission_rate_bps")
+  /** Base atendida (soma allocatedPriceCents das sessões) no momento do pagamento. */
+  baseCents               Int                      @map("base_cents")
+  /** Comissão devida no período no momento do pagamento. */
+  commissionDueCents      Int                      @map("commission_due_cents")
+  /** Valor efetivamente pago neste lançamento. */
+  amountCents             Int                      @map("amount_cents")
+  financialTransactionId  String                   @unique @map("financial_transaction_id")
+  notes                   String?                  @db.Text
+  paidAt                  DateTime                 @default(now()) @map("paid_at") @db.Timestamptz(6)
+  voidedAt                DateTime?                @map("voided_at") @db.Timestamptz(6)
+  createdAt               DateTime                 @default(now()) @map("created_at")
+  updatedAt               DateTime                 @updatedAt @map("updated_at")
+
+  professional User                 @relation(fields: [professionalUserId], references: [id], onDelete: Cascade)
+  intraUser    IntraUser            @relation(fields: [intraUserId], references: [id], onDelete: Cascade)
+  transaction  FinancialTransaction @relation(fields: [financialTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([professionalUserId, periodKey])
+  @@index([intraUserId, periodKey])
+  @@index([professionalUserId, paidAt])
+  @@map("CollaboratorPayout")
 }
 
 /**
@@ -1554,4 +1696,218 @@ model CrmConversationLog {
 
   @@index([profileId, occurredAt])
   @@map("crm_conversation_log")
+}
+
+// =============================================================================
+// B2B2C / Yield Management — marketplace de horários ociosos
+// =============================================================================
+
+/**
+ * Especialidade médica/terapêutica ofertada no marketplace (busca B2C).
+ */
+model Specialty {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?  @db.Text
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  professionals ProfessionalSpecialty[]
+
+  @@index([active, name])
+  @@map("Specialty")
+}
+
+/**
+ * Perfil público do profissional no marketplace.
+ * A localização espacial vive em PostGIS (`geography`); Prisma não indexa GIST.
+ */
+model ProfessionalProfile {
+  id                     String  @id @default(cuid())
+  userId                 String  @unique @map("user_id")
+  /**
+   * Ponto WGS84 (lon/lat). Leitura/escrita espacial via SQL bruto (ST_DWithin).
+   */
+  location               Unsupported("geography(Point, 4326)")?
+  /**
+   * Espelho em graus para o Prisma Client (ST_X = longitude, ST_Y = latitude).
+   */
+  latitude               Decimal? @db.Decimal(10, 7)
+  longitude              Decimal? @db.Decimal(10, 7)
+  city                   String?
+  state                  String?  @db.VarChar(2)
+  neighborhood           String?
+  /**
+   * Texto público da vitrine B2C (bio / como atende). Só Premium+.
+   */
+  publicBio              String?  @map("public_bio") @db.Text
+  /**
+   * Foto profissional da vitrine (Storage). Fallback: avatar/logo do User.
+   */
+  publicPhotoUrl         String?  @map("public_photo_url")
+  /**
+   * Link Google Maps / Maps App (opcional).
+   */
+  mapsUrl                String?  @map("maps_url") @db.VarChar(500)
+  /**
+   * Frase curta na vitrine (ex.: "Quiropraxia e pilates clínico").
+   */
+  publicHeadline         String?  @map("public_headline") @db.VarChar(160)
+  yieldManagementEnabled Boolean  @default(false) @map("yield_management_enabled")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialties   ProfessionalSpecialty[]
+  scheduleSlots ScheduleSlot[]
+  yieldRules    YieldRule[]
+  offerWindows  YieldOfferWindow[]
+
+  @@index([yieldManagementEnabled])
+  @@index([city, state])
+  @@map("ProfessionalProfile")
+}
+
+/**
+ * N:N profissional ↔ especialidade (um fisioterapeuta pode ter mais de uma).
+ */
+model ProfessionalSpecialty {
+  id                    String   @id @default(cuid())
+  professionalProfileId String   @map("professional_profile_id")
+  specialtyId           String   @map("specialty_id")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  professionalProfile ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+  specialty           Specialty           @relation(fields: [specialtyId], references: [id], onDelete: Cascade)
+
+  @@unique([professionalProfileId, specialtyId])
+  @@index([specialtyId])
+  @@map("ProfessionalSpecialty")
+}
+
+/**
+ * Horário ofertável no marketplace. Fonte de verdade para yield + booking B2C.
+ *
+ * Concorrência / overbooking:
+ * - UNIQUE (professionalProfileId, datetime) impede dois slots no mesmo instante.
+ * - Booking deve usar transação com `SELECT … FOR UPDATE` (row-level lock)
+ *   e `UPDATE … WHERE status = 'AVAILABLE'` (compare-and-set).
+ */
+model ScheduleSlot {
+  id                    String             @id @default(cuid())
+  professionalProfileId String             @map("professional_profile_id")
+  /**
+   * Paciente B2C que reservou. Null enquanto AVAILABLE ou BLOCKED.
+   */
+  patientId             String?            @map("patient_id")
+  yieldRuleId           String?            @map("yield_rule_id")
+  datetime              DateTime           @map("datetime") @db.Timestamptz(6)
+  endAt                 DateTime           @map("end_at") @db.Timestamptz(6)
+  status                ScheduleSlotStatus @default(AVAILABLE)
+  basePrice             Decimal            @map("base_price") @db.Decimal(10, 2)
+  /**
+   * True quando a regra de ociosidade já aplicou desconto neste horário.
+   */
+  yieldActive           Boolean            @default(false) @map("yield_active")
+  discountPrice         Decimal?           @map("discount_price") @db.Decimal(10, 2)
+  /**
+   * Reserva temporária (10 min). Null = BOOKED confirmado (não expira).
+   * Hold expirado volta a AVAILABLE no search/book.
+   */
+  holdExpiresAt         DateTime?          @map("hold_expires_at") @db.Timestamptz(6)
+  /**
+   * Recurso (ServiceSpace) desta oferta. Null = horário do profissional sem sala.
+   */
+  serviceSpaceId        String?            @map("service_space_id")
+  /**
+   * Marcação interna da agenda que ocupou este horário (ponte B2B → marketplace).
+   */
+  appointmentId         String?            @unique @map("appointment_id")
+  /**
+   * Oferta criada manualmente na agenda nativa (não depende só da grade automática).
+   */
+  manualOffer           Boolean            @default(false) @map("manual_offer")
+  createdAt             DateTime           @default(now()) @map("created_at")
+  updatedAt             DateTime           @updatedAt @map("updated_at")
+
+  professional ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+  patient      Patient?            @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  yieldRule    YieldRule?          @relation(fields: [yieldRuleId], references: [id], onDelete: SetNull)
+  appointment  Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  serviceSpace ServiceSpace?       @relation(fields: [serviceSpaceId], references: [id], onDelete: SetNull)
+
+  @@unique([professionalProfileId, datetime])
+  @@index([status, datetime])
+  @@index([serviceSpaceId, datetime])
+  @@index([yieldActive, status, datetime])
+  @@index([patientId])
+  @@index([professionalProfileId, status])
+  @@index([holdExpiresAt])
+  @@index([manualOffer, status, datetime])
+  @@map("ScheduleSlot")
+}
+
+/**
+ * Regra automática de Gestão Inteligente (yield) do profissional.
+ * Ex.: 24h antes, 30% de desconto se o horário ainda estiver AVAILABLE.
+ */
+model YieldRule {
+  id                    String   @id @default(cuid())
+  professionalProfileId String   @map("professional_profile_id")
+  hoursBeforeTrigger    Int      @map("hours_before_trigger")
+  discountPercentage    Decimal  @map("discount_percentage") @db.Decimal(5, 2)
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  professional  ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+  scheduleSlots ScheduleSlot[]
+
+  @@index([professionalProfileId, isActive])
+  @@index([hoursBeforeTrigger])
+  @@map("YieldRule")
+}
+
+/**
+ * Janela em que o profissional autoriza ofertar ociosidade no marketplace.
+ * WEEKLY = rotatividade fixa (ex.: seg/qua 14h–18h toda semana).
+ * ONCE = data pontual (ex.: só 15/10 das 9h às 12h).
+ */
+enum YieldWindowRecurrence {
+  WEEKLY
+  ONCE
+}
+
+model YieldOfferWindow {
+  id                    String                @id @default(cuid())
+  professionalProfileId String                @map("professional_profile_id")
+  label                 String?
+  /**
+   * Luxon weekday: 1=segunda … 7=domingo. Vazio quando recurrence=ONCE.
+   */
+  weekdays              Int[]                 @default([])
+  /**
+   * Minutos desde meia-noite local (ex.: 480 = 08:00).
+   */
+  startMinute           Int                   @map("start_minute")
+  /**
+   * Fim exclusivo em minutos locais (ex.: 1080 = 18:00).
+   */
+  endMinute             Int                   @map("end_minute")
+  recurrence            YieldWindowRecurrence @default(WEEKLY)
+  /**
+   * Data civil (timezone America/Sao_Paulo) quando recurrence=ONCE.
+   */
+  specificDate          DateTime?             @map("specific_date") @db.Date
+  isActive              Boolean               @default(true) @map("is_active")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+
+  professional ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+
+  @@index([professionalProfileId, isActive])
+  @@index([recurrence, specificDate])
+  @@map("YieldOfferWindow")
 }

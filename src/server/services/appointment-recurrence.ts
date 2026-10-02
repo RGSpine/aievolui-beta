@@ -6,7 +6,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { findAppointmentOverlap } from "@/lib/appointment-availability";
+import { findAppointmentOverlap, findResourceCapacityOverlap } from "@/lib/appointment-availability";
 import { findInternalBatchSlotOverlap } from "@/lib/appointment-treatment-plan-batch";
 import {
   buildRecurrenceSlots,
@@ -21,6 +21,13 @@ import {
   suggestAlternativeSlots,
   type SuggestedSlot,
 } from "@/lib/appointment-suggested-slots";
+import {
+  MARKETPLACE_SLOT_TAKEN_BY_PATIENT,
+  RESOURCE_AT_CAPACITY,
+  blockYieldSlotsForNativeAppointment,
+  findMarketplaceBookedOverlap,
+  withAgendaYieldTransaction,
+} from "@/lib/marketplace/native-agenda-lock";
 import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
 
 export const recurrenceWeekdaysSchema = z
@@ -54,7 +61,7 @@ export type AppointmentSeriesServiceResult<T = unknown> =
   | { success: true; data: T }
   | { success: false; error: string; suggestedSlots?: SuggestedSlot[] };
 
-/** Transação longa só para writes de Appointment. */
+/** Transação longa só para writes de Appointment — sem statement_timeout de 8s do yield. */
 async function withSeriesWriteTransaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   return prisma.$transaction(fn, {
     isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -98,9 +105,75 @@ async function assertSlotsAvailable(params: {
       };
     }
 
+    if (params.serviceSpaceId) {
+      const resourceBusy = await findResourceCapacityOverlap(
+        params.userId,
+        params.serviceSpaceId,
+        slot.startAt,
+        slot.endAt,
+        { excludeAppointmentId: params.excludeAppointmentId },
+      );
+      if (resourceBusy.overlapping) {
+        return { success: false, error: `${RESOURCE_AT_CAPACITY} (${slot.label})` };
+      }
+    }
+  }
+
+  // Marketplace: leituras leves no client (sem statement_timeout de 8s do yield).
+  try {
+    for (const slot of params.slots) {
+      const market = await findMarketplaceBookedOverlap(
+        prisma,
+        params.userId,
+        slot.startAt,
+        slot.endAt,
+      );
+      if (market.overlapping) {
+        return { success: false, error: MARKETPLACE_SLOT_TAKEN_BY_PATIENT };
+      }
+    }
+  } catch (error) {
+    logger.warn("Checagem marketplace na série ignorada", {
+      feature: "appointment-series",
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 
   return null;
+}
+
+
+/** Bloqueio de yield best-effort, fora da série (não derruba a marcação). */
+async function bestEffortBlockYieldSlots(
+  userId: string,
+  items: Array<{
+    appointmentId: string;
+    startAt: Date;
+    endAt: Date;
+    serviceSpaceId?: string | null;
+    priceCents?: number | null;
+  }>,
+): Promise<void> {
+  for (const item of items) {
+    try {
+      await withAgendaYieldTransaction(async (tx) => {
+        await blockYieldSlotsForNativeAppointment(tx, {
+          professionalUserId: userId,
+          appointmentId: item.appointmentId,
+          startAt: item.startAt,
+          endAt: item.endAt,
+          serviceSpaceId: item.serviceSpaceId,
+          priceCents: item.priceCents,
+        });
+      });
+    } catch (error) {
+      logger.warn("Yield lock pós-série falhou (best-effort)", {
+        feature: "appointment-series",
+        appointmentId: item.appointmentId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 }
 
 /**
@@ -238,6 +311,26 @@ export async function generateAppointmentSeriesForUser(
     scheduleGoogleCalendarPush(userId, id);
   }
 
+  void bestEffortBlockYieldSlots(
+    userId,
+    [
+      {
+        appointmentId,
+        startAt: slots[0]!.startAt,
+        endAt: slots[0]!.endAt,
+        serviceSpaceId: existing.serviceSpaceId,
+        priceCents: existing.priceCents,
+      },
+      ...createdIds.map((id, index) => ({
+        appointmentId: id,
+        startAt: extraSlots[index]!.startAt,
+        endAt: extraSlots[index]!.endAt,
+        serviceSpaceId: existing.serviceSpaceId,
+        priceCents: existing.priceCents,
+      })),
+    ],
+  );
+
   return {
     success: true,
     data: {
@@ -269,7 +362,7 @@ export type SeriesCreateSlotMeta = {
 };
 
 /**
- * Cria a 1ª marcação + extras da série numa única transaction.
+ * Cria a 1ª marcação + extras da série numa única transaction (sem yield lock interno).
  */
 export async function createAppointmentSeriesRows(params: {
   userId: string;
@@ -309,6 +402,17 @@ export async function createAppointmentSeriesRows(params: {
     }
     return created;
   });
+
+  void bestEffortBlockYieldSlots(
+    params.userId,
+    ids.map((id, index) => ({
+      appointmentId: id,
+      startAt: params.slots[index]!.startAt,
+      endAt: params.slots[index]!.endAt,
+      serviceSpaceId: params.meta.serviceSpaceId,
+      priceCents: params.meta.priceCents,
+    })),
+  );
 
   return { seriesId, ids };
 }

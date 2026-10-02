@@ -67,12 +67,24 @@ NAO INCLUIR em medicationsAndSupplements: orientacoes genericas de adesao sem no
 - hasMedicationsAndSupplements: true quando existir pelo menos UM nome concreto de medicamento ou suplemento no material.
 - medicationsAndSupplements: array de ate 30 objetos { "name": "nome do farmaco ou suplemento", "kind": "medication|supplement|other", "dose": "opcional", "frequency": "opcional", "route": "opcional", "effects": "opcional", "interactions": "opcional", "notes": "opcional" }.
 - medicationsAndSupplementsSummary: paragrafo opcional resumindo o contexto terapeutico (ex polifarmacia adesao).
-DEFINICAO DE commercialCarePlan: se o profissional AFIRMA no audio/texto que o paciente CONTRATOU / COMPROU / FECHOU um plano ou pacote de N sessoes/atendimentos/consultas (ou que ESTA consulta e sessao de um plano ja contratado), preencha o objeto. Nao invente venda sem base no material.
-FLUXO DE DADOS COMERCIAIS (OBRIGATORIO): mencoes a valor, preco, R$, Pix, "pago", "nao pago", forma de pagamento e montantes vao EXCLUSIVAMENTE em commercialCarePlan (evidence pode citar o trecho). NUNCA coloquem dinheiro/preco/status de pagamento em technicalTranscription, transcricao_corrigida, conduta, queixa ou professionalActions.
-Na narrativa clinica PODE constar que o paciente iniciou tratamento / plano de N sessoes SE o profissional mencionou o numero — sem valor nem "pago".
-NAO colocar em professionalActions tarefas do tipo "cadastrar plano", "registrar pacote", "lembrar de vincular venda" — isso e commercialCarePlan (financeiro/agenda), nao checklist clinico.
-- commercialCarePlan: objeto ou omitir. Campos: { "contracted": true|false, "purchaseType": "SINGLE"|"PACKAGE", "sessionCount": numero, "serviceNameHint": "nome do servico se citado", "thisVisitIsPlanSession": true|false, "evidence": "trecho curto que fundamenta" }.
-  Ex.: "contratou plano de 8 sessoes, valor pago" → contracted=true, purchaseType=PACKAGE, sessionCount=8, thisVisitIsPlanSession=true; technicalTranscription SEM "valor pago"/R$; evidencia financeira so em commercialCarePlan.
+DEFINICAO DE commercialCarePlan: se o profissional AFIRMA no audio/texto que o paciente CONTRATOU / COMPROU / FECHOU um plano ou pacote de N sessoes/atendimentos/consultas (ou que ESTA consulta e sessao de um plano ja contratado), ou cita servico do catalogo com valor/pagamento, preencha o objeto. Nao invente venda sem base no material.
+FLUXO DE DADOS COMERCIAIS (OBRIGATORIO): venda/contratacao de plano, sessao avulsa, servico do catalogo, valor, preco, R$, Pix, cartao, dinheiro, transferencia, "pago", "nao pago", forma de pagamento e montantes vao EXCLUSIVAMENTE em commercialCarePlan. Esse objeto alimenta Serviços/Fiscal e Consultório Financeiro — NUNCA faz parte do documento da evolucao. NUNCA coloquem dinheiro/preco/status de pagamento/"contratou pacote por X"/"pagou no Pix" em technicalTranscription, transcricao_corrigida, conduta, queixa ou professionalActions.
+Na narrativa clinica PODE constar contexto clinico do tratamento (ex.: "iniciou plano de N sessoes", "3a sessao do plano") SE o profissional mencionou — sem valor, sem "pago", sem forma de pagamento.
+NAO colocar em professionalActions tarefas do tipo "cadastrar plano", "registrar pacote", "lembrar de vincular venda" — isso e commercialCarePlan (Serviços/Fiscal + Consultório Financeiro), nao checklist clinico.
+- commercialCarePlan: objeto ou omitir. Campos: {
+    "contracted": true|false,
+    "purchaseType": "SINGLE"|"PACKAGE",
+    "sessionCount": numero total do plano se citado,
+    "serviceNameHint": "nome do servico se citado",
+    "thisVisitIsPlanSession": true|false,
+    "paymentReceived": true se afirma pagamento JA recebido; false se diz nao pago/pendente; omitir se ambiguo,
+    "paymentMethod": "CASH"|"PIX"|"CARD"|"TRANSFER"|"OTHER" se citado (dinheiro=CASH; pix=PIX; credito/debito/cartao=CARD; TED/DOC/transferencia=TRANSFER),
+    "amountReais": numero em reais se citado (ex.: 600 para R$ 600), sem inventar,
+    "sessionsAlreadyDone": quantas sessoes o audio diz que JA ocorreram (inclui a de hoje se citada); so numero — NAO invente datas,
+    "evidence": "trecho curto que fundamenta"
+  }.
+  Ex.: "contratou plano de 8 sessoes, pagou 600 no Pix, primeira sessao hoje" → contracted=true, purchaseType=PACKAGE, sessionCount=8, thisVisitIsPlanSession=true, paymentReceived=true, paymentMethod="PIX", amountReais=600, sessionsAlreadyDone=1; technicalTranscription SEM valor/Pix/"pago".
+  Ex.: "fez a 3a sessao do plano, ainda nao pagou" → thisVisitIsPlanSession=true, sessionsAlreadyDone=3, paymentReceived=false.
 IMPORTANTE SOBRE O EXEMPLO JSON: false e [] sao apenas placeholders do schema. Se o audio/texto citar acoes do profissional ou orientacoes ao paciente, PREENCHA has*=true e os arrays — nao copie os vazios do exemplo.
 `;
 
@@ -139,6 +151,10 @@ export interface ExtractedPatientData {
     serviceNameHint?: string;
     thisVisitIsPlanSession?: boolean;
     evidence?: string;
+    paymentReceived?: boolean;
+    paymentMethod?: "CASH" | "PIX" | "CARD" | "TRANSFER" | "OTHER";
+    amountReais?: number;
+    sessionsAlreadyDone?: number;
   };
 }
 

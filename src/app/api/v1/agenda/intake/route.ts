@@ -56,6 +56,7 @@ export async function POST(request: NextRequest) {
     rescheduled: result.rescheduled,
     cancelled: result.cancelled,
     renamed: result.renamed,
+    noShows: result.noShows,
     errors: result.errors,
     newPatientNames: result.newPatientNames,
     issues: result.issues,

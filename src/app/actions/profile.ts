@@ -6,6 +6,7 @@ import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/sup
 import { revalidatePath } from "next/cache";
 import { enforceRateLimit, PROFILE_LOGO_RATE_LIMIT, PROFILE_DELIVERY_PREFS_RATE_LIMIT } from "@/lib/rate-limit";
 import { cancelStripeBillingForUser } from "@/lib/stripe-billing-cancel";
+import { scheduleMarketplaceSlotSync } from "@/lib/marketplace/marketplace-sync";
 
 export interface ProfileData {
   id: string;
@@ -144,7 +145,7 @@ export async function updateMyProfile(data: {
       return { success: false, error: "Usuário não autenticado" };
     }
 
-    await prisma.user.update({
+    const updated = await prisma.user.update({
       where: { email: authUser.email },
       data: {
         name: data.name,
@@ -154,8 +155,10 @@ export async function updateMyProfile(data: {
         councilNumber: data.councilNumber || null,
         officeAddress: data.officeAddress || null,
       },
+      select: { id: true },
     });
 
+    scheduleMarketplaceSlotSync(updated.id);
     revalidatePath("/dashboard/profile");
     return { success: true };
   } catch (error) {

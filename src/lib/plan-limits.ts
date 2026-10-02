@@ -352,6 +352,20 @@ export function canUsePrioritySupport(
   return isPremiumFeatureTier(userPlan, email, isInfluencer);
 }
 
+export const YIELD_MANAGEMENT_PLAN_ERROR =
+  "Gestão Inteligente está disponível nos planos Premium, Consultório e Clínica.";
+
+/**
+ * Marketplace / yield (Gestão Inteligente): Premium, Consultório e Clínica.
+ */
+export function canUseYieldManagement(
+  userPlan: string | null | undefined,
+  email?: string | null,
+  isInfluencer?: boolean,
+): boolean {
+  return isPremiumFeatureTier(userPlan, email, isInfluencer);
+}
+
 /** Aba Exames/Documentos (listar e ver PDFs gerados): todos os planos. */
 export function canAccessPatientDocumentsTab(
   userPlan: string | null | undefined,

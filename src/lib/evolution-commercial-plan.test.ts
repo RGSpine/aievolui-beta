@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   buildEnrichedFinancialServiceSuggestion,
   detectCommercialCarePlanFromText,
+  detectPaymentReceivedFromText,
+  extractAmountReaisFromText,
   extractSessionCountFromServiceName,
   normalizeCatalogSynonyms,
   stripCommercialRegistrationActions,
@@ -114,4 +116,45 @@ test("remove action items só de cadastro comercial", () => {
   );
   assert.equal(filtered?.items.length, 1);
   assert.equal(filtered?.items[0]?.label, "Solicitar exame de imagem");
+});
+
+test("extrai valor em reais e pagamento Pix do texto", () => {
+  assert.equal(extractAmountReaisFromText("pagou R$ 600 no Pix"), 600);
+  assert.equal(extractAmountReaisFromText("valor de 1.200,50 reais"), 1200.5);
+  assert.equal(detectPaymentReceivedFromText("valor pago no Pix"), true);
+  assert.equal(detectPaymentReceivedFromText("ainda nao pagou"), false);
+});
+
+test("enriquece sugestão com Pix, valor pago e amountCents", () => {
+  const suggestion = buildEnrichedFinancialServiceSuggestion(
+    "Contratou plano de 4 atendimentos, pagou R$ 600 no Pix, primeira sessao hoje.",
+    [{ id: "svc-4", name: "Plano de 4 Atendimentos", defaultPriceCents: 60000 }],
+    {
+      contracted: true,
+      purchaseType: "PACKAGE",
+      sessionCount: 4,
+      thisVisitIsPlanSession: true,
+      paymentReceived: true,
+      paymentMethod: "PIX",
+      amountReais: 600,
+      sessionsAlreadyDone: 1,
+    },
+  );
+  assert.ok(suggestion);
+  assert.equal(suggestion?.catalogMissing, false);
+  assert.equal(suggestion?.paymentReceived, true);
+  assert.equal(suggestion?.paymentMethod, "PIX");
+  assert.equal(suggestion?.amountCents, 60000);
+  assert.equal(suggestion?.sessionsAlreadyDone, 1);
+});
+
+test("não recomenda registrar entrada quando áudio diz não pago", () => {
+  const suggestion = buildEnrichedFinancialServiceSuggestion(
+    "Contratou plano de 8 sessoes de Pilates clinico; ainda nao pagou.",
+    [{ id: "svc-2", name: "Pilates clínico", defaultPriceCents: 18000 }],
+    { contracted: true, purchaseType: "PACKAGE", sessionCount: 8, paymentReceived: false },
+  );
+  assert.ok(suggestion);
+  assert.equal(suggestion?.paymentReceived, false);
+  assert.equal(suggestion?.autoAcceptRecommended, true);
 });

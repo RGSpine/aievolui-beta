@@ -24,6 +24,7 @@ import {
   Sparkles,
   Lightbulb,
   Wallet,
+  Zap,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -52,6 +53,7 @@ const NAV_ICONS: Record<
   bot: Bot,
   sparkles: Sparkles,
   lightbulb: Lightbulb,
+  zap: Zap,
 };
 
 type Props = {

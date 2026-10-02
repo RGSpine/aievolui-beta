@@ -10,7 +10,8 @@ export type PremiumFeatureId =
   | "clinical-insights"
   | "visual-evolution"
   | "exam-folder-upload"
-  | "priority-support";
+  | "priority-support"
+  | "yield-management";
 
 export type PremiumRequiredPlan = "PROFISSIONAL" | "PREMIUM";
 
@@ -71,6 +72,12 @@ export const PREMIUM_FEATURES: Record<PremiumFeatureId, PremiumFeatureDef> = {
     requiredPlan: "PREMIUM",
     title: "Suporte prioritário",
     description: "Atendimento via WhatsApp com resposta em até 24 horas úteis.",
+  },
+  "yield-management": {
+    requiredPlan: "PREMIUM",
+    title: "Gestão Inteligente",
+    description:
+      "Publique horários ociosos no marketplace com desconto automático para pacientes próximos.",
   },
 };
 

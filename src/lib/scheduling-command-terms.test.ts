@@ -57,10 +57,28 @@ test("detecta desmarcação em desmarque/cancele e sinônimos", () => {
     "Apague a consulta da Viviane de quinta",
     "Remova o horário do Victor",
     "Tire o Michel da agenda de amanhã",
-    "A Karina não vem amanhã",
   ]) {
     assert.equal(detectSchedulingCommandKind(phrase), "cancel", phrase);
   }
+});
+
+test("detecta falta justificada e não confunde com desmarcar", () => {
+  for (const phrase of [
+    "A Karina não vem amanhã",
+    "O João não vai vir hoje",
+    "A Ana não pode vir",
+    "O Pedro não compareceu",
+    "A Paula faltou",
+    "Marque falta da Karina, imprevisto familiar",
+    "Registre a falta do João de hoje",
+    "Falta justificada da Viviane",
+  ]) {
+    assert.equal(detectSchedulingCommandKind(phrase), "no_show", phrase);
+  }
+  assert.equal(
+    detectSchedulingCommandKind("Desmarque a Karina de amanhã"),
+    "cancel",
+  );
 });
 
 test("radical de criação não vaza para desmarcar/remarcar", () => {
@@ -117,6 +135,33 @@ test("reconcileSchedulingAction corrige create quando o texto pede desmarcar", (
       transcript: "Reagende o João para sexta às 10h",
     }),
     "reschedule",
+  );
+  assert.equal(
+    reconcileSchedulingAction({
+      modelAction: "create",
+      transcript: "A Karina não vem amanhã, imprevisto familiar",
+    }),
+    "no_show",
+  );
+  assert.equal(
+    reconcileSchedulingAction({
+      modelAction: "cancel",
+      transcript: "A Karina não vem amanhã",
+    }),
+    "no_show",
+  );
+});
+
+test("detecta yield em frases de ociosidade e prioriza cancel no composto", () => {
+  assert.equal(
+    detectSchedulingCommandKind("Joga o horário das 15h hoje pro desconto de 30%"),
+    "yield",
+  );
+  assert.equal(
+    detectSchedulingCommandKind(
+      "Cancela o atendimento do João hoje às 15h na sala de Pilates e joga esse horário vago pro desconto de 30%",
+    ),
+    "cancel",
   );
 });
 

@@ -80,6 +80,16 @@ export const commercialCarePlanLlmSchema = z
     serviceNameHint: z.string().max(200).optional(),
     thisVisitIsPlanSession: z.boolean().optional(),
     evidence: z.string().max(500).optional(),
+    /** Áudio afirma que o pagamento já foi recebido. */
+    paymentReceived: z.boolean().optional(),
+    paymentMethod: z.enum(["CASH", "PIX", "CARD", "TRANSFER", "OTHER"]).optional(),
+    /** Valor citado em reais (não inventar). */
+    amountReais: z.coerce.number().min(0).max(1_000_000).optional(),
+    /**
+     * Quantas sessões o áudio diz que já ocorreram (hint UI).
+     * Não inventar datas — baixas históricas ficam em Serviços/Fiscal.
+     */
+    sessionsAlreadyDone: z.coerce.number().int().min(0).max(200).optional(),
   })
   .optional();
 
@@ -265,6 +275,10 @@ export function parseAndSanitizeEvolutionArtifacts(
           evidence: commercialParsed.data.evidence
             ? sanitizeText(commercialParsed.data.evidence).slice(0, 500)
             : undefined,
+          paymentReceived: commercialParsed.data.paymentReceived,
+          paymentMethod: commercialParsed.data.paymentMethod,
+          amountReais: commercialParsed.data.amountReais,
+          sessionsAlreadyDone: commercialParsed.data.sessionsAlreadyDone,
         }
       : undefined
     : undefined;

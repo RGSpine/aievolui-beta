@@ -44,6 +44,9 @@ function mockAppointmentRow(
     patientServiceSessionId: null,
     professionalServiceId: null,
     confirmationStatus: AppointmentConfirmationStatus.PENDING_CONFIRMATION,
+    noShowReason: null,
+    recurrenceSeriesId: null,
+    serviceSpaceId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     patient: {
@@ -92,6 +95,14 @@ describe("evaluateAppointmentEvolutionEligibility", () => {
     );
     assert.equal(r.canStartEvolution, false);
     assert.match(r.blockReason ?? "", /cancelada/i);
+  });
+
+  it("bloqueia marcação marcada como falta", () => {
+    const r = evaluateAppointmentEvolutionEligibility(
+      mockAppointmentRow({ status: AppointmentStatus.NO_SHOW }),
+    );
+    assert.equal(r.canStartEvolution, false);
+    assert.match(r.blockReason ?? "", /falta/i);
   });
 
   it("bloqueia quando já existe evolução", () => {

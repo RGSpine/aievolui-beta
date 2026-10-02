@@ -6,6 +6,7 @@ import {
 export type DashboardNavPlanFlags = {
   canUsePatientClinicalChat?: boolean;
   canUseOfficeFinance?: boolean;
+  canUseYieldManagement?: boolean;
 };
 
 /** Oculta rotas Premium do menu quando o plano não permite acesso direto. */
@@ -19,6 +20,9 @@ export function filterDashboardNavPages(
       return false;
     }
     if (page.href === "/dashboard/finances" && flags.canUseOfficeFinance !== true) {
+      return false;
+    }
+    if (page.href === "/dashboard/gestao-inteligente" && flags.canUseYieldManagement !== true) {
       return false;
     }
     return true;

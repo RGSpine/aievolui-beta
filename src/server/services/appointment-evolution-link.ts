@@ -111,6 +111,13 @@ export function evaluateAppointmentEvolutionEligibility(
       blockReason: "Esta marcação foi cancelada.",
     };
   }
+  if (row.status === AppointmentStatus.NO_SHOW) {
+    return {
+      canStartEvolution: false,
+      existingEvolutionId: row.evolution?.id ?? null,
+      blockReason: "Esta marcação foi marcada como falta.",
+    };
+  }
   if (row.evolution) {
     return {
       canStartEvolution: false,

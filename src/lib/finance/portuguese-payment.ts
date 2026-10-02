@@ -227,3 +227,54 @@ export function yyyyMmDdToSaoPauloNoon(ymd: string): Date | null {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? null : d;
 }
+
+/**
+ * Data de atendimento (dd/MM/aaaa ou yyyy-MM-dd) → meio-dia civil em SP.
+ * Usado na evolução e na baixa automática de sessão (Serviços/Fiscal).
+ */
+export function attendanceDateToSaoPauloNoon(raw?: string | null): Date | null {
+  if (!raw?.trim()) return null;
+  const value = raw.trim();
+
+  const br = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (br) {
+    const day = Number(br[1]);
+    const month = Number(br[2]);
+    const year = Number(br[3]);
+    if (
+      !Number.isFinite(day) ||
+      !Number.isFinite(month) ||
+      !Number.isFinite(year) ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31
+    ) {
+      return null;
+    }
+    const ymd = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    return yyyyMmDdToSaoPauloNoon(ymd);
+  }
+
+  const iso = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    if (
+      !Number.isFinite(day) ||
+      !Number.isFinite(month) ||
+      !Number.isFinite(year) ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31
+    ) {
+      return null;
+    }
+    const ymd = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    return yyyyMmDdToSaoPauloNoon(ymd);
+  }
+
+  return null;
+}

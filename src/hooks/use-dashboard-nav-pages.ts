@@ -19,6 +19,7 @@ export function useDashboardNavPages(): DashboardNavPageDef[] {
         filterDashboardNavPages(DEFAULT_DASHBOARD_NAV_PAGES, {
           canUsePatientClinicalChat: r.canUsePatientClinicalChat,
           canUseOfficeFinance: r.canUseOfficeFinance,
+          canUseYieldManagement: r.canUseYieldManagement,
         }),
       );
     });

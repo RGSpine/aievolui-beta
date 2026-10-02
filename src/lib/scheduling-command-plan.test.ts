@@ -242,6 +242,138 @@ test("create com próximas 3 segundas expande em três datas distintas", () => {
   );
 });
 
+test("cancel + yield no mesmo áudio vai para cancel com discountYield", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "cancel",
+      appointments: [
+        {
+          itemAction: "cancel",
+          patientNameGuess: "João",
+          dateExpression: "hoje",
+          timeExpression: "15h",
+          resourceNameGuess: "sala de Pilates",
+          discountYield: 30,
+        },
+      ],
+      transcriptOrSummary:
+        "Cancelar João hoje 15h na sala de Pilates e oferecer 30% de desconto.",
+      confidenceOverall: 0.9,
+    }),
+  );
+  assert.equal(plan.action, "cancel");
+  assert.equal(plan.cancel.length, 1);
+  assert.equal(plan.yield.length, 0);
+  assert.equal(plan.cancel[0]!.discountYield, 30);
+  assert.equal(plan.cancel[0]!.resourceNameGuess, "sala de Pilates");
+  assert.equal(plan.hasWork, true);
+});
+
+test("yield sem paciente exige data, hora e desconto", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "yield",
+      appointments: [
+        {
+          dateExpression: "hoje",
+          timeExpression: "15h",
+          discountYield: 30,
+        },
+      ],
+      transcriptOrSummary: "Joga o horário das 15h hoje pro desconto de 30%.",
+      confidenceOverall: 0.9,
+    }),
+  );
+  assert.equal(plan.action, "yield");
+  assert.equal(plan.yield.length, 1);
+  assert.equal(plan.cancel.length, 0);
+  assert.equal(plan.hasWork, true);
+});
+
+test("book no schema vira create no plano", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "book",
+      appointments: [
+        { patientNameGuess: "Ana", dateExpression: "amanhã", timeExpression: "10h" },
+      ],
+      transcriptOrSummary: "Marque a Ana amanhã às 10h",
+      confidenceOverall: 0.9,
+    }),
+  );
+  assert.equal(plan.action, "create");
+  assert.equal(plan.create.length, 1);
+});
+
+test("falta justificada exige nome e causa (≥ 3 caracteres)", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "no_show",
+      appointments: [
+        {
+          patientNameGuess: "Karina",
+          dateExpression: "amanhã",
+          noShowReason: "imprevisto familiar",
+        },
+        {
+          patientNameGuess: "João",
+          dateExpression: "hoje",
+          noShowReason: "ab",
+        },
+      ],
+      transcriptOrSummary: "A Karina não vem amanhã, imprevisto familiar",
+      confidenceOverall: 0.9,
+    }),
+  );
+  assert.equal(plan.action, "no_show");
+  assert.equal(plan.noShow.length, 1);
+  assert.equal(plan.noShow[0]!.patientNameGuess, "Karina");
+  assert.equal(plan.noShow[0]!.noShowReason, "imprevisto familiar");
+  assert.equal(plan.cancel.length, 0);
+  assert.equal(plan.hasWork, true);
+});
+
+test("falta aceita causa em notes como fallback", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "no_show",
+      appointments: [
+        {
+          patientNameGuess: "João",
+          dateExpression: "hoje",
+          timeExpression: "15h",
+          notes: "atraso no transporte",
+        },
+      ],
+      transcriptOrSummary: "Registre a falta do João de hoje às 15h, atraso no transporte",
+      confidenceOverall: 0.9,
+    }),
+  );
+  assert.equal(plan.action, "no_show");
+  assert.equal(plan.noShow.length, 1);
+  assert.equal(plan.noShow[0]!.noShowReason, "atraso no transporte");
+});
+
+test("léxico corrige create do modelo quando o áudio pede falta", () => {
+  const plan = planSchedulingCommands(
+    model({
+      action: "create",
+      appointments: [
+        {
+          patientNameGuess: "Karina",
+          dateExpression: "amanhã",
+          noShowReason: "não compareceu",
+        },
+      ],
+      transcriptOrSummary: "A Karina não vem amanhã",
+      confidenceOverall: 0.8,
+    }),
+  );
+  assert.equal(plan.action, "no_show");
+  assert.equal(plan.noShow.length, 1);
+  assert.equal(plan.create.length, 0);
+});
+
 test("expandCreateItemsMultiDay é idempotente para datas simples", () => {
   const once = expandCreateItemsMultiDay(
     [{ patientNameGuess: "Ana", dateExpression: "amanhã", timeExpression: "9h" }],
