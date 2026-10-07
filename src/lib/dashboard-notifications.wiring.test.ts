@@ -35,7 +35,28 @@ describe("DashboardNotificationsBell wiring", () => {
     assert.match(lib, /action_item/);
     assert.match(lib, /appointment/);
     assert.match(lib, /package_ending/);
+    assert.match(lib, /appointmentPushDisplayName/);
+    assert.match(lib, /appointmentPushKind/);
     assert.match(bell, /Marcar como lido/);
     assert.match(bell, /handleItemClick|router\.push/);
+  });
+
+  it("push copy evita paciente fantasma Google no corpo do lembrete", () => {
+    const dispatch = readFileSync(
+      join(process.cwd(), "src/lib/push-notifications/dispatch.ts"),
+      "utf8",
+    );
+    const copy = readFileSync(
+      join(process.cwd(), "src/lib/push-notifications/copy.ts"),
+      "utf8",
+    );
+    assert.match(dispatch, /appointmentPushDisplayName/);
+    assert.match(dispatch, /dispatchDailyAgendaDigest/);
+    assert.match(dispatch, /agenda_day_digest/);
+    assert.match(copy, /appointmentPatientDisplayName/);
+    assert.doesNotMatch(
+      dispatch,
+      /\$\{patientName\} — \$\{timeLabel\}\$\{appt\.title/,
+    );
   });
 });

@@ -13,7 +13,8 @@ function authorizeCron(request: NextRequest): boolean {
 }
 
 /**
- * Cron: lembretes de agenda (24h e 1h antes) + digest matinal de action points (8h BRT).
+ * Cron: lembretes de agenda (24h / em breve / 1h) + digests matinais
+ * (agenda do dia + action points) às 8h BRT.
  */
 export async function GET(request: NextRequest) {
   if (!authorizeCron(request)) {

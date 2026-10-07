@@ -13,6 +13,10 @@ import {
   formatMonthlyMidPeriodWarning,
   isMonthlyPlanMidPeriod,
 } from "@/lib/finance/service-billing-mode";
+import {
+  appointmentPushDisplayName,
+  appointmentPushKind,
+} from "@/lib/push-notifications/copy";
 
 export type DashboardNotificationKind =
   | "action_item"
@@ -107,8 +111,10 @@ export async function buildDashboardNotificationsFeed(
         id: true,
         startAt: true,
         title: true,
+        source: true,
+        visitKind: true,
         timezoneAtBooking: true,
-        patient: { select: { id: true, name: true } },
+        patient: { select: { id: true, name: true, agendaOnly: true } },
       },
       orderBy: { startAt: "asc" },
       take: 20,
@@ -202,17 +208,34 @@ export async function buildDashboardNotificationsFeed(
     const timeLabel = start.toFormat("HH:mm");
     const dateLabel = isToday ? "hoje" : start.toFormat("dd/MM");
     const dateParam = start.toFormat("yyyy-LL-dd");
+    const labelInput = {
+      source: appt.source,
+      title: appt.title,
+      patientName: appt.patient.name,
+      agendaOnly: appt.patient.agendaOnly,
+      visitKind: appt.visitKind,
+    };
+    const displayName = appointmentPushDisplayName(labelInput);
+    const pushKind = appointmentPushKind(labelInput);
+    const noun =
+      pushKind === "compromisso"
+        ? "Compromisso"
+        : pushKind === "sessao"
+          ? "Sessão"
+          : "Consulta";
 
-    let title = `Consulta ${dateLabel} às ${timeLabel}`;
+    let title = isToday
+      ? `${noun} hoje às ${timeLabel}`
+      : `${noun} ${dateLabel} às ${timeLabel}`;
     if (minutesUntil <= 70 && minutesUntil >= 0) {
-      title = `Consulta em ~${Math.max(1, minutesUntil)} min`;
+      title = `${noun} em ~${Math.max(1, minutesUntil)} min`;
     }
 
     items.push({
       id: `appointment:${appt.id}`,
       kind: "appointment",
       title,
-      body: `${appt.patient.name}${appt.title ? ` — ${appt.title}` : ""}`,
+      body: displayName,
       href: `/dashboard/agenda?date=${encodeURIComponent(dateParam)}&appointment=${encodeURIComponent(appt.id)}`,
       sortAt: appt.startAt.toISOString(),
       priority: minutesUntil <= 70 ? "high" : isToday ? "medium" : "low",

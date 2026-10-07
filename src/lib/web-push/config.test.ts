@@ -64,10 +64,13 @@ describe("push Meu Perfil wiring", () => {
       "utf8",
     );
     const profile = readFileSync(
-      join(process.cwd(), "src/app/dashboard/profile/page.tsx"),
+      join(process.cwd(), "src/app/(b2b)/dashboard/profile/page.tsx"),
       "utf8",
     );
-    const menu = readFileSync(join(process.cwd(), "src/app/dashboard/page.tsx"), "utf8");
+    const menu = readFileSync(
+      join(process.cwd(), "src/app/(b2b)/dashboard/page.tsx"),
+      "utf8",
+    );
     assert.match(toggle, /export function PushNotificationsToggle/);
     assert.match(toggle, /id="notificacoes-push"/);
     assert.match(toggle, /role="switch"/);

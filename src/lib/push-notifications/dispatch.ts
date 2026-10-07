@@ -1,4 +1,4 @@
-import { AppointmentStatus, Prisma } from "@prisma/client";
+import { AppointmentStatus, AppointmentSource, Prisma } from "@prisma/client";
 import { DateTime } from "luxon";
 import { prisma } from "@/lib/prisma";
 import {
@@ -6,6 +6,21 @@ import {
   type ProfessionalActionItem,
 } from "@/lib/evolution-artifacts";
 import { sendPushIfNotDelivered } from "@/lib/web-push/send";
+import {
+  actionItemDigestUrl,
+  appointmentPushDisplayName,
+  appointmentPushKind,
+  appointmentReminderTitles,
+  formatActionItemDigestBody,
+  formatActionItemDigestTitle,
+  formatAgendaDayDigestBody,
+  formatAgendaDayDigestTitle,
+  formatAppointmentReminderBody,
+  type ActionDigestLine,
+  type AppointmentLabelInput,
+} from "@/lib/push-notifications/copy";
+
+const SCHEDULE_TZ = "America/Sao_Paulo";
 
 function pendingItems(stored: unknown): ProfessionalActionItem[] {
   const parsed = professionalActionsStoredSchema.safeParse(stored);
@@ -13,16 +28,24 @@ function pendingItems(stored: unknown): ProfessionalActionItem[] {
   return parsed.data.items.filter((i) => i.completed !== true);
 }
 
-type ActionItemsSummary = {
-  count: number;
-  patients: Set<string>;
-  sample: string;
-  patientId: string;
-};
+function toLabelInput(appt: {
+  source: AppointmentSource;
+  title: string | null;
+  visitKind?: AppointmentLabelInput["visitKind"];
+  patient: { name: string; agendaOnly?: boolean };
+}): AppointmentLabelInput {
+  return {
+    source: appt.source,
+    title: appt.title,
+    patientName: appt.patient.name,
+    agendaOnly: appt.patient.agendaOnly,
+    visitKind: appt.visitKind ?? null,
+  };
+}
 
 async function summarizePendingActionItemsForUser(
   userId: string,
-): Promise<ActionItemsSummary | null> {
+): Promise<ActionDigestLine[] | null> {
   const evolutions = await prisma.evolution.findMany({
     where: {
       professionalActions: { not: Prisma.DbNull },
@@ -42,33 +65,32 @@ async function summarizePendingActionItemsForUser(
     }
   }
 
-  let count = 0;
-  const patients = new Set<string>();
-  let sample = "";
-  let patientId = "";
-
+  const lines: ActionDigestLine[] = [];
   for (const evo of latestByPatient.values()) {
     const items = pendingItems(evo.professionalActions);
     if (items.length === 0) continue;
-    count += items.length;
-    patients.add(evo.patient.name);
-    if (!sample) {
-      sample = items[0]!.label;
-      patientId = evo.patient.id;
-    }
+    lines.push({
+      patientId: evo.patient.id,
+      patientName: evo.patient.name,
+      sampleLabel: items[0]!.label,
+      count: items.length,
+    });
   }
 
-  if (count === 0) return null;
-  return { count, patients, sample, patientId };
+  if (lines.length === 0) return null;
+  return lines;
 }
 
 async function dispatchActionItemDigestForUser(
   userId: string,
   dedupeKey: string,
-  title = "Pontos de ação pendentes",
+  titleOverride?: string,
 ): Promise<boolean> {
-  const summary = await summarizePendingActionItemsForUser(userId);
-  if (!summary) return false;
+  const lines = await summarizePendingActionItemsForUser(userId);
+  if (!lines) return false;
+
+  const title = titleOverride ?? formatActionItemDigestTitle(lines);
+  const body = formatActionItemDigestBody(lines);
 
   return sendPushIfNotDelivered({
     userId,
@@ -76,8 +98,8 @@ async function dispatchActionItemDigestForUser(
     kind: "action_item_digest",
     payload: {
       title,
-      body: `${summary.count} ação(ões) em ${summary.patients.size} paciente(s). Ex.: ${summary.sample}`,
-      url: `/dashboard/patients/${summary.patientId}#evolucao-artifacts`,
+      body: body.slice(0, 500),
+      url: actionItemDigestUrl(lines),
       tag: `action-digest-${dedupeKey}`,
     },
   });
@@ -96,7 +118,7 @@ export async function dispatchUserPushBackfill(userId: string): Promise<{
     "Você tem pontos de ação pendentes",
   );
 
-  const now = DateTime.now().setZone("America/Sao_Paulo");
+  const now = DateTime.now().setZone(SCHEDULE_TZ);
   const upcoming = await prisma.appointment.findMany({
     where: {
       professionalUserId: userId,
@@ -109,7 +131,10 @@ export async function dispatchUserPushBackfill(userId: string): Promise<{
     select: {
       startAt: true,
       timezoneAtBooking: true,
-      patient: { select: { name: true } },
+      title: true,
+      source: true,
+      visitKind: true,
+      patient: { select: { name: true, agendaOnly: true } },
     },
     orderBy: { startAt: "asc" },
     take: 20,
@@ -118,13 +143,14 @@ export async function dispatchUserPushBackfill(userId: string): Promise<{
   let appointments = false;
   if (upcoming.length > 0) {
     const next = upcoming[0]!;
-    const tz = next.timezoneAtBooking || "America/Sao_Paulo";
+    const tz = next.timezoneAtBooking || SCHEDULE_TZ;
     const start = DateTime.fromJSDate(next.startAt, { zone: tz });
     const timeLabel = start.toFormat("dd/MM 'às' HH:mm");
+    const displayName = appointmentPushDisplayName(toLabelInput(next));
     const body =
       upcoming.length === 1
-        ? `${next.patient.name} — ${timeLabel}`
-        : `Próxima: ${next.patient.name} (${timeLabel}). Mais ${upcoming.length - 1} consulta(s) nos próximos 7 dias.`;
+        ? formatAppointmentReminderBody({ displayName, timeLabel })
+        : `Próxima: ${formatAppointmentReminderBody({ displayName, timeLabel })}. Mais ${upcoming.length - 1} nos próximos 7 dias.`;
 
     appointments = await sendPushIfNotDelivered({
       userId,
@@ -156,17 +182,18 @@ export async function notifyNewProfessionalActionsFromEvolution(input: {
   const high = items.filter((i) => i.priority === "high").length;
   const title =
     items.length === 1
-      ? "Novo ponto de ação clínico"
-      : `${items.length} novos pontos de ação`;
+      ? `Novo ponto de ação — ${input.patientName}`
+      : `${items.length} novos pontos de ação — ${input.patientName}`;
 
   const preview = items
     .slice(0, 2)
     .map((i) => i.label)
     .join(" · ");
 
-  const body = high > 0
-    ? `${input.patientName}: ${preview} (${high} prioridade alta)`
-    : `${input.patientName}: ${preview}`;
+  const body =
+    high > 0
+      ? `${preview} (${high} prioridade alta)`
+      : preview;
 
   await sendPushIfNotDelivered({
     userId: input.userId,
@@ -269,7 +296,7 @@ export async function maybeNotifyPackageNearEndFromConsumption(input: {
 
 /** Resumo diário de action points pendentes (cron matinal). */
 export async function dispatchDailyActionItemDigest(): Promise<number> {
-  const todayKey = DateTime.now().setZone("America/Sao_Paulo").toFormat("yyyy-MM-dd");
+  const todayKey = DateTime.now().setZone(SCHEDULE_TZ).toFormat("yyyy-MM-dd");
 
   const owners = await prisma.patient.findMany({
     where: {
@@ -294,8 +321,71 @@ export async function dispatchDailyActionItemDigest(): Promise<number> {
   return dispatched;
 }
 
+/** Resumo matinal da agenda do dia civil (America/Sao_Paulo). */
+export async function dispatchDailyAgendaDigest(): Promise<number> {
+  const now = DateTime.now().setZone(SCHEDULE_TZ);
+  const dayStart = now.startOf("day");
+  const dayEnd = now.endOf("day");
+  const todayKey = now.toFormat("yyyy-MM-dd");
+  const dateParam = now.toFormat("yyyy-LL-dd");
+
+  const appointments = await prisma.appointment.findMany({
+    where: {
+      status: AppointmentStatus.SCHEDULED,
+      startAt: {
+        gte: dayStart.toJSDate(),
+        lte: dayEnd.toJSDate(),
+      },
+    },
+    select: {
+      startAt: true,
+      timezoneAtBooking: true,
+      title: true,
+      source: true,
+      visitKind: true,
+      professionalUserId: true,
+      patient: { select: { name: true, agendaOnly: true } },
+    },
+    orderBy: { startAt: "asc" },
+  });
+
+  const byUser = new Map<string, typeof appointments>();
+  for (const appt of appointments) {
+    const list = byUser.get(appt.professionalUserId) ?? [];
+    list.push(appt);
+    byUser.set(appt.professionalUserId, list);
+  }
+
+  let dispatched = 0;
+  for (const [userId, rows] of byUser) {
+    const lines = rows.map((appt) => {
+      const tz = appt.timezoneAtBooking || SCHEDULE_TZ;
+      const start = DateTime.fromJSDate(appt.startAt, { zone: tz });
+      return {
+        time: start.toFormat("HH:mm"),
+        name: appointmentPushDisplayName(toLabelInput(appt)),
+      };
+    });
+
+    const sent = await sendPushIfNotDelivered({
+      userId,
+      dedupeKey: `agenda:day:${todayKey}`,
+      kind: "agenda_day_digest",
+      payload: {
+        title: formatAgendaDayDigestTitle(lines.length),
+        body: formatAgendaDayDigestBody(lines).slice(0, 500),
+        url: `/dashboard/agenda?date=${encodeURIComponent(dateParam)}`,
+        tag: `agenda-day-${todayKey}`,
+      },
+    });
+    if (sent) dispatched += 1;
+  }
+
+  return dispatched;
+}
+
 export async function dispatchAppointmentReminders(): Promise<number> {
-  const now = DateTime.now().setZone("America/Sao_Paulo");
+  const now = DateTime.now().setZone(SCHEDULE_TZ);
   const windowEnd = now.plus({ hours: 25 });
   const appointments = await prisma.appointment.findMany({
     where: {
@@ -306,8 +396,10 @@ export async function dispatchAppointmentReminders(): Promise<number> {
       id: true,
       startAt: true,
       title: true,
+      source: true,
+      visitKind: true,
       timezoneAtBooking: true,
-      patient: { select: { name: true } },
+      patient: { select: { name: true, agendaOnly: true } },
       professionalUserId: true,
     },
   });
@@ -315,36 +407,49 @@ export async function dispatchAppointmentReminders(): Promise<number> {
   let dispatched = 0;
 
   for (const appt of appointments) {
-    const tz = appt.timezoneAtBooking || "America/Sao_Paulo";
+    const tz = appt.timezoneAtBooking || SCHEDULE_TZ;
     const start = DateTime.fromJSDate(appt.startAt, { zone: tz });
     const minutesUntil = start.diff(now, "minutes").minutes;
-    const patientName = appt.patient.name;
+    const label = toLabelInput(appt);
+    const displayName = appointmentPushDisplayName(label);
+    const kind = appointmentPushKind(label);
+    const titles = appointmentReminderTitles(kind);
     const timeLabel = start.toFormat("dd/MM 'às' HH:mm");
     const baseUrl = `/dashboard/agenda`;
 
-    const windows: { key: "24h" | "soon" | "1h"; min: number; max: number; title: string; body: string }[] = [
+    const windows: {
+      key: "24h" | "soon" | "1h";
+      min: number;
+      max: number;
+      title: string;
+      body: string;
+    }[] = [
       {
         key: "24h",
         min: 23 * 60,
         max: 24 * 60 + 15,
-        title: "Consulta amanhã",
-        body: `${patientName} — ${timeLabel}${appt.title ? ` (${appt.title})` : ""}`,
+        title: titles.dayBefore,
+        body: formatAppointmentReminderBody({ displayName, timeLabel }),
       },
       {
         key: "soon",
         // Com cron externo a cada ~30 min: “em breve” = 2–4 h antes (evita spam cedo).
         min: 2 * 60,
         max: 4 * 60,
-        title: "Consulta em breve",
-        body: `${patientName} — ${timeLabel}${appt.title ? ` (${appt.title})` : ""}`,
+        title: titles.soon,
+        body: formatAppointmentReminderBody({ displayName, timeLabel }),
       },
       {
         key: "1h",
         // Cron a cada ~30 min: janela ≥ intervalo (+ folga). 50–70 min (20) falhava entre runs.
         min: 45,
         max: 90,
-        title: "Consulta em cerca de 1 hora",
-        body: `${patientName} às ${start.toFormat("HH:mm")}${appt.title ? ` — ${appt.title}` : ""}`,
+        title: titles.oneHour,
+        body: formatAppointmentReminderBody({
+          displayName,
+          timeLabel: start.toFormat("HH:mm"),
+          timeOnly: true,
+        }),
       },
     ];
 
@@ -370,10 +475,13 @@ export async function dispatchAppointmentReminders(): Promise<number> {
 
 export async function runPushNotificationDispatch(): Promise<{
   actionDigests: number;
+  agendaDayDigests: number;
   appointmentReminders: number;
 }> {
-  const hourBrt = DateTime.now().setZone("America/Sao_Paulo").hour;
-  const actionDigests = hourBrt === 8 ? await dispatchDailyActionItemDigest() : 0;
+  const hourBrt = DateTime.now().setZone(SCHEDULE_TZ).hour;
+  const isMorningDigest = hourBrt === 8;
+  const actionDigests = isMorningDigest ? await dispatchDailyActionItemDigest() : 0;
+  const agendaDayDigests = isMorningDigest ? await dispatchDailyAgendaDigest() : 0;
   const appointmentReminders = await dispatchAppointmentReminders();
-  return { actionDigests, appointmentReminders };
+  return { actionDigests, agendaDayDigests, appointmentReminders };
 }
