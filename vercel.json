@@ -37,6 +37,10 @@
     {
       "path": "/api/cron/marketplace-yield",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/crm-sync",
+      "schedule": "0 9 * * *"
     }
   ]
 }

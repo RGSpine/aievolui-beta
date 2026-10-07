@@ -4,6 +4,24 @@ import { getPlanLimits, type PlanType } from "@/lib/plan-limits";
 import { normalizePlanTier } from "@/lib/plan-tier";
 import { suggestUpgradeTarget } from "@/lib/crm/commercial-stage";
 
+/** Tipos gerados por `buildCrmAlertsForAccount` — elegíveis a auto-resolve no sync. */
+export const CRM_MANAGED_ALERT_TYPES = [
+  "NO_FIRST_EVOLUTION_48H",
+  "NO_PATIENT_7D",
+  "TRIAL_ENGAGED_UPSELL",
+  "PLAN_LIMIT_NEAR",
+  "INACTIVE_10D",
+  "INACTIVE_14D_PAID",
+  "CANCEL_SCHEDULED",
+  "PAYMENT_FAILED",
+  "RENEWAL_7D",
+  "RENEWAL_30D",
+  "USAGE_DROP_MOM",
+  "UPSELL_FINANCE",
+] as const;
+
+export type CrmManagedAlertType = (typeof CRM_MANAGED_ALERT_TYPES)[number];
+
 function planLimitsForUser(plan: string | null | undefined): PlanType {
   const tier = normalizePlanTier(plan);
   if (!tier) return "BASICO";
@@ -108,13 +126,67 @@ export function buildCrmAlertsForAccount(signals: CrmAccountSignals): CrmAlertDe
     });
   }
 
+  if (signals.stripeCancelAtPeriodEnd && paid) {
+    const endLabel = signals.currentPeriodEnd
+      ? signals.currentPeriodEnd.toLocaleDateString("pt-BR")
+      : "o fim do período";
+    alerts.push({
+      alertType: "CANCEL_SCHEDULED",
+      severity: "CRITICAL",
+      title: "Cancelamento de plano agendado",
+      message: `${name} pediu cancelamento. Acesso até ${endLabel}. Follow-up de retenção.`,
+      suggestedChannel: "WHATSAPP",
+      suggestedMessage: `Oi, ${name}! Vi que você solicitou o cancelamento do AI.Evolui. Antes de encerrar, posso entender o que faltou pra você e ver se há como ajustar?`,
+      metadata: {
+        currentPeriodEnd: signals.currentPeriodEnd?.toISOString() ?? null,
+      },
+    });
+  }
+
+  if (signals.recentPaymentFailure && paid) {
+    alerts.push({
+      alertType: "PAYMENT_FAILED",
+      severity: "CRITICAL",
+      title: "Falha de pagamento Stripe",
+      message: `${name} tem falha de cobrança em aberto — churn involuntário.`,
+      suggestedChannel: "WHATSAPP",
+      suggestedMessage: `Oi, ${name}! Notamos uma falha no pagamento da sua assinatura do AI.Evolui. Posso te enviar o link para atualizar o cartão?`,
+    });
+  }
+
   if (
-    signals.currentPeriodEnd &&
-    signals.currentPeriodEnd.getTime() - Date.now() <= 7 * 24 * 60 * 60 * 1000 &&
-    signals.currentPeriodEnd.getTime() > Date.now() &&
-    paid
+    paid &&
+    signals.evolutionsPrev30Days >= 3 &&
+    signals.evolutionsLast30Days / signals.evolutionsPrev30Days < 0.7
   ) {
-    const renewalDate = signals.currentPeriodEnd.toLocaleDateString("pt-BR");
+    const dropPct = Math.round(
+      (1 - signals.evolutionsLast30Days / signals.evolutionsPrev30Days) * 100,
+    );
+    alerts.push({
+      alertType: "USAGE_DROP_MOM",
+      severity: "HIGH",
+      title: "Queda de uso mês a mês",
+      message: `${name}: evoluções caíram ~${dropPct}% vs. os 30 dias anteriores (${signals.evolutionsLast30Days} vs ${signals.evolutionsPrev30Days}).`,
+      suggestedChannel: "WHATSAPP",
+      suggestedMessage: `Oi, ${name}! Vi que o ritmo de evoluções diminuiu neste mês. Posso ajudar a retomar o fluxo em 5 minutos?`,
+      metadata: {
+        evolutionsLast30Days: signals.evolutionsLast30Days,
+        evolutionsPrev30Days: signals.evolutionsPrev30Days,
+      },
+    });
+  }
+
+  const msToEnd = signals.currentPeriodEnd
+    ? signals.currentPeriodEnd.getTime() - Date.now()
+    : null;
+  const renewingSoon =
+    msToEnd != null &&
+    msToEnd > 0 &&
+    paid &&
+    !signals.stripeCancelAtPeriodEnd;
+
+  if (renewingSoon && msToEnd! <= 7 * 24 * 60 * 60 * 1000) {
+    const renewalDate = signals.currentPeriodEnd!.toLocaleDateString("pt-BR");
     alerts.push({
       alertType: "RENEWAL_7D",
       severity: "MEDIUM",
@@ -122,6 +194,20 @@ export function buildCrmAlertsForAccount(signals: CrmAccountSignals): CrmAlertDe
       message: `Assinatura de ${name} renova em ${renewalDate}.`,
       suggestedChannel: "EMAIL",
       suggestedMessage: `Olá, ${name}! Sua assinatura do AI.Evolui renova em ${renewalDate}. Quer manter o plano ${signals.plan} ou conversar sobre outra opção?`,
+      metadata: { renewalDate },
+    });
+  } else if (
+    renewingSoon &&
+    msToEnd! <= 30 * 24 * 60 * 60 * 1000
+  ) {
+    const renewalDate = signals.currentPeriodEnd!.toLocaleDateString("pt-BR");
+    alerts.push({
+      alertType: "RENEWAL_30D",
+      severity: "LOW",
+      title: "Renovação em 30 dias",
+      message: `Assinatura de ${name} renova em ${renewalDate}.`,
+      suggestedChannel: "EMAIL",
+      suggestedMessage: `Olá, ${name}! Sua renovação do AI.Evolui está próxima (${renewalDate}). Tudo certo com o plano ${signals.plan}?`,
       metadata: { renewalDate },
     });
   }

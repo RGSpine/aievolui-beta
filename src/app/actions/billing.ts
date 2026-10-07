@@ -261,8 +261,20 @@ export async function cancelMySubscription(): Promise<CancelMySubscriptionResult
           accountStatus: "INCOMPLETE",
           planInterval: null,
           basicoCheckoutRequired: true,
+          stripeCancelAtPeriodEnd: false,
         },
       });
+      const { scheduleCrmPlanChange, scheduleCrmAccountSync } = await import(
+        "@/lib/crm/touch"
+      );
+      scheduleCrmPlanChange({
+        userId: dbUser.id,
+        fromPlan: dbUser.plan ?? "NONE",
+        toPlan: "NONE",
+        reason: "CHURN_VOLUNTARY",
+        source: "CANCEL_UI",
+      });
+      scheduleCrmAccountSync(dbUser.id);
     }
 
     revalidatePath("/dashboard/planos");
@@ -283,6 +295,17 @@ export async function cancelMySubscription(): Promise<CancelMySubscriptionResult
       const endLabel = dbUser.currentPeriodEnd
         ? new Intl.DateTimeFormat("pt-BR").format(dbUser.currentPeriodEnd)
         : "o fim do período já pago";
+
+      const { markStripeCancelScheduled } = await import("@/lib/crm/cancel-scheduled");
+      await markStripeCancelScheduled({
+        userId: dbUser.id,
+        fromPlan: dbUser.plan ?? "NONE",
+        currentPeriodEnd: dbUser.currentPeriodEnd,
+        source: "CANCEL_UI",
+        reasonNote: `Cancelamento pedido na UI. Acesso até ${endLabel}.`,
+      }).catch((err) =>
+        console.error("[cancelMySubscription] CRM cancel scheduled:", err),
+      );
 
       return {
         success: true,

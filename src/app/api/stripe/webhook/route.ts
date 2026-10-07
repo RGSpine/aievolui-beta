@@ -7,6 +7,14 @@ import {
 } from "@/lib/stripe-price-map";
 import { normalizePlanTier, type PlanTier } from "@/lib/plan-tier";
 import { scheduleCrmAccountSync, scheduleCrmPlanChange } from "@/lib/crm/touch";
+import {
+  clearStripeCancelScheduled,
+  markStripeCancelScheduled,
+} from "@/lib/crm/cancel-scheduled";
+import {
+  clearStripePaymentFailed,
+  markStripePaymentFailed,
+} from "@/lib/crm/payment-failed";
 
 /**
  * REGRA DE OURO — única fonte da verdade para ativar plano comercial:
@@ -193,12 +201,65 @@ export async function POST(request: NextRequest) {
         break;
       }
 
+      case "invoice.payment_failed": {
+        const invoice = event.data.object as Stripe.Invoice;
+        const customerId =
+          typeof invoice.customer === "string"
+            ? invoice.customer
+            : invoice.customer?.id ?? null;
+        if (!customerId) break;
+
+        const user = await prisma.user.findFirst({
+          where: { stripeCustomerId: customerId },
+          select: { id: true, isInfluencer: true },
+        });
+        if (!user || user.isInfluencer) break;
+
+        await markStripePaymentFailed({
+          userId: user.id,
+          attemptCount: invoice.attempt_count,
+          amountDueCents: invoice.amount_due,
+          stripeInvoiceId: invoice.id,
+          stripeEventId: event.id,
+        });
+        console.log(
+          `[stripe/webhook] payment_failed userId=${user.id} attempts=${invoice.attempt_count}`,
+        );
+        break;
+      }
+
+      case "invoice.paid": {
+        const invoice = event.data.object as Stripe.Invoice;
+        const customerId =
+          typeof invoice.customer === "string"
+            ? invoice.customer
+            : invoice.customer?.id ?? null;
+        if (!customerId) break;
+        const user = await prisma.user.findFirst({
+          where: { stripeCustomerId: customerId },
+          select: { id: true },
+        });
+        if (user) {
+          await clearStripePaymentFailed(user.id);
+        }
+        break;
+      }
+
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
         const subscription = event.data.object as Stripe.Subscription;
+        const customerId =
+          typeof subscription.customer === "string"
+            ? subscription.customer
+            : subscription.customer?.id ?? null;
 
         const user = await prisma.user.findFirst({
-          where: { stripeSubscriptionId: subscription.id },
+          where: {
+            OR: [
+              { stripeSubscriptionId: subscription.id },
+              ...(customerId ? [{ stripeCustomerId: customerId }] : []),
+            ],
+          },
         });
 
         if (!user) {
@@ -219,6 +280,7 @@ export async function POST(request: NextRequest) {
                 planInterval: null,
                 plan: "PREMIUM",
                 accountStatus: "ACTIVE",
+                stripeCancelAtPeriodEnd: false,
               },
             });
             console.log(
@@ -236,6 +298,7 @@ export async function POST(request: NextRequest) {
                 accountStatus: "INCOMPLETE",
                 planInterval: null,
                 basicoCheckoutRequired: true,
+                stripeCancelAtPeriodEnd: false,
               },
             });
             console.log(`[stripe/webhook] Assinatura cancelada para userId=${user.id}`);
@@ -248,6 +311,14 @@ export async function POST(request: NextRequest) {
               stripeEventId: event.id,
             });
           }
+          await prisma.crmAlert.updateMany({
+            where: {
+              userId: user.id,
+              alertType: { in: ["CANCEL_SCHEDULED", "PAYMENT_FAILED"] },
+              status: { in: ["OPEN", "ACKNOWLEDGED"] },
+            },
+            data: { status: "RESOLVED", resolvedAt: new Date() },
+          }).catch(() => undefined);
           scheduleCrmAccountSync(user.id);
         } else {
           const fromPlan = user.plan;
@@ -279,6 +350,8 @@ export async function POST(request: NextRequest) {
             break;
           }
           const nextStatus = active || user.isInfluencer ? "ACTIVE" : "INCOMPLETE";
+          const cancelAtPeriodEnd = Boolean(subscription.cancel_at_period_end) && active;
+          const wasCancelScheduled = user.stripeCancelAtPeriodEnd === true;
 
           await prisma.user.update({
             where: { id: user.id },
@@ -289,12 +362,28 @@ export async function POST(request: NextRequest) {
               accountStatus: nextStatus,
               planInterval: active ? planInterval : null,
               basicoCheckoutRequired: active ? false : true,
-              ...(active ? {} : { stripeSubscriptionId: null }),
+              ...(active
+                ? {}
+                : { stripeSubscriptionId: null, stripeCancelAtPeriodEnd: false }),
             },
           });
           console.log(
-            `[stripe/webhook] Assinatura atualizada userId=${user.id} status=${subscription.status} plan=${nextPlan}`,
+            `[stripe/webhook] Assinatura atualizada userId=${user.id} status=${subscription.status} plan=${nextPlan} cancelAtPeriodEnd=${cancelAtPeriodEnd}`,
           );
+
+          if (cancelAtPeriodEnd && !user.isInfluencer) {
+            // mark* grava flag + alerta CRM + evento CANCEL_SCHEDULED (idempotente).
+            await markStripeCancelScheduled({
+              userId: user.id,
+              fromPlan: fromPlan ?? "NONE",
+              currentPeriodEnd: periodEnd,
+              source: "STRIPE_WEBHOOK",
+              stripeEventId: event.id,
+            });
+          } else if (!cancelAtPeriodEnd && wasCancelScheduled) {
+            await clearStripeCancelScheduled(user.id);
+          }
+
           if (fromPlan !== nextPlan) {
             scheduleCrmPlanChange({
               userId: user.id,

@@ -297,6 +297,11 @@ model User {
   stripePriceId         String?   @map("stripe_price_id")
   currentPeriodEnd      DateTime? @map("current_period_end")
   /**
+   * Stripe `cancel_at_period_end` — cancelamento agendado (ainda ativo até currentPeriodEnd).
+   * Alimenta alerta CRM CANCEL_SCHEDULED para follow-up do dono da plataforma.
+   */
+  stripeCancelAtPeriodEnd Boolean @default(false) @map("stripe_cancel_at_period_end")
+  /**
    * Plano comercial. "NONE" = pré-checkout (nunca BASICO automático).
    * Valores: NONE | BASICO | PROFISSIONAL | PREMIUM | CONSULTORIO | CLINICA
    * Legado: PENDING/INCOMPLETE tratados como incompletos no código.
@@ -1549,6 +1554,10 @@ enum CrmPlanChangeReason {
   DOWNGRADE_COST
   CHURN_VOLUNTARY
   CHURN_PAYMENT_FAILED
+  /**
+   * Usuário pediu cancelamento na Stripe; acesso segue até o fim do período pago.
+   */
+  CANCEL_SCHEDULED
   INFLUENCER_GRANT
   ADMIN_ADJUSTMENT
   COUPON

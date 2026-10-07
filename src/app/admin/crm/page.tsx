@@ -12,6 +12,7 @@ import {
   Users,
   Wallet,
   Bell,
+  UserX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,9 +25,11 @@ import {
   refreshAllCrmData,
   type CrmAccountListItem,
   type CrmOverviewStats,
+  type CrmRenewalQueueItem,
 } from "@/app/actions/crm";
 import { formatCentsBrl } from "@/lib/crm/plan-pricing-cents";
 import { formatAdminDateTime } from "@/lib/admin-user-activity";
+import { CrmWhatsAppButton } from "@/components/admin/CrmWhatsAppButton";
 import { cn } from "@/lib/utils";
 
 function churnBadgeClass(risk: string) {
@@ -52,6 +55,7 @@ export default function AdminCrmPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [stats, setStats] = useState<CrmOverviewStats | null>(null);
+  const [renewals, setRenewals] = useState<CrmRenewalQueueItem[]>([]);
   const [accounts, setAccounts] = useState<CrmAccountListItem[]>([]);
   const [alerts, setAlerts] = useState<
     Awaited<ReturnType<typeof getOpenCrmAlerts>>["alerts"]
@@ -59,6 +63,7 @@ export default function AdminCrmPage() {
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [churnFilter, setChurnFilter] = useState("");
+  const [cancelScheduledOnly, setCancelScheduledOnly] = useState(false);
 
   const loadData = useCallback(async () => {
     const [overviewRes, accountsRes, alertsRes] = await Promise.all([
@@ -71,12 +76,14 @@ export default function AdminCrmPage() {
         churnRisk: churnFilter
           ? (churnFilter as "LOW" | "MEDIUM" | "HIGH" | "CRITICAL")
           : undefined,
+        cancelScheduledOnly: cancelScheduledOnly || undefined,
       }),
       getOpenCrmAlerts(),
     ]);
 
     if (overviewRes.success && overviewRes.stats) {
       setStats(overviewRes.stats);
+      setRenewals(overviewRes.renewals ?? []);
     } else if (!overviewRes.success) {
       toast.error(overviewRes.error ?? "Erro ao carregar resumo do CRM");
     }
@@ -90,7 +97,7 @@ export default function AdminCrmPage() {
     if (alertsRes.success) {
       setAlerts(alertsRes.alerts ?? []);
     }
-  }, [search, stageFilter, churnFilter]);
+  }, [search, stageFilter, churnFilter, cancelScheduledOnly]);
 
   useEffect(() => {
     const run = async () => {
@@ -153,7 +160,7 @@ export default function AdminCrmPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
@@ -193,6 +200,31 @@ export default function AdminCrmPage() {
             </p>
           </CardContent>
         </Card>
+        <Card
+          className={cn(
+            "cursor-pointer transition-colors",
+            cancelScheduledOnly
+              ? "border-destructive/50 bg-destructive/5"
+              : "hover:border-destructive/30",
+          )}
+          onClick={() => setCancelScheduledOnly((v) => !v)}
+        >
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+              <UserX className="h-4 w-4" /> Cancelando
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-3xl font-bold text-destructive">
+              {stats?.cancelScheduledCount ?? 0}
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              {cancelScheduledOnly
+                ? "filtro ativo — clique para limpar"
+                : "agendados Stripe · clique para filtrar"}
+            </p>
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
@@ -207,9 +239,47 @@ export default function AdminCrmPage() {
               {stats?.paidCustomers ?? 0} pagantes · {stats?.influencerPartners ?? 0} parceiros
               · churn 30d: {stats?.churnedLast30Days ?? 0}
             </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              falha pagto: {stats?.paymentFailedCount ?? 0} · renovações 30d:{" "}
+              {stats?.renewalsNext30Days ?? 0}
+            </p>
           </CardContent>
         </Card>
       </div>
+
+      {renewals.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Renovações próximos 30 dias</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 max-h-64 overflow-y-auto">
+            {renewals.map((r) => (
+              <div
+                key={r.userId}
+                className="flex flex-wrap items-center justify-between gap-2 text-sm border-b border-border/60 py-2 last:border-0"
+              >
+                <div>
+                  <p className="font-medium">{r.name ?? r.email}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {r.planLabel} · {formatCentsBrl(r.mrrCents)}/mês
+                    {r.cancelScheduled ? " · cancelando" : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {new Date(r.currentPeriodEnd).toLocaleDateString("pt-BR")}
+                  </span>
+                  <Link href={`/admin/crm/${r.userId}`}>
+                    <Button size="sm" variant="ghost">
+                      Ver
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {alerts && alerts.length > 0 && (
         <Card className="border-warning/30">
@@ -323,7 +393,28 @@ export default function AdminCrmPage() {
                     className="border-b border-border/80 hover:bg-muted/50"
                   >
                     <td className="p-2">
-                      <div className="font-medium">{a.name ?? "—"}</div>
+                      <div className="font-medium flex flex-wrap items-center gap-1.5">
+                        {a.name ?? "—"}
+                        {a.cancelScheduled && (
+                          <Badge
+                            variant="outline"
+                            className="border-destructive/40 bg-destructive/10 text-destructive text-[10px]"
+                          >
+                            Cancelando
+                            {a.currentPeriodEnd
+                              ? ` até ${new Date(a.currentPeriodEnd).toLocaleDateString("pt-BR")}`
+                              : ""}
+                          </Badge>
+                        )}
+                        {a.paymentFailed && (
+                          <Badge
+                            variant="outline"
+                            className="border-destructive/40 bg-destructive/10 text-destructive text-[10px]"
+                          >
+                            Pagamento falhou
+                          </Badge>
+                        )}
+                      </div>
                       <div className="text-xs text-muted-foreground">{a.email}</div>
                       {a.profession && (
                         <div className="text-xs text-muted-foreground">{a.profession}</div>
@@ -357,11 +448,22 @@ export default function AdminCrmPage() {
                       )}
                     </td>
                     <td className="p-2">
-                      <Link href={`/admin/crm/${a.userId}`}>
-                        <Button size="sm" variant="outline">
-                          Detalhe
-                        </Button>
-                      </Link>
+                      <div className="flex flex-wrap gap-1.5">
+                        <CrmWhatsAppButton
+                          phone={a.phone}
+                          name={a.name}
+                          planLabel={a.planLabel}
+                          profileId={a.profileId}
+                          size="sm"
+                          variant="outline"
+                          label="WhatsApp"
+                        />
+                        <Link href={`/admin/crm/${a.userId}`}>
+                          <Button size="sm" variant="outline">
+                            Detalhe
+                          </Button>
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}

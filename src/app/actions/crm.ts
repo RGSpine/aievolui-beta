@@ -28,8 +28,11 @@ import {
   formatCentsBrl,
   formatLtvLabel,
   generatesDirectRevenue,
+  monthlyRevenueCentsForPlan,
 } from "@/lib/crm/plan-pricing-cents";
 import { computeHealthBreakdown } from "@/lib/crm/health-score";
+import { computeRetentionPriorityScore } from "@/lib/crm/priority";
+import { playbooksForAlertTypes, type CrmPlaybook } from "@/lib/crm/playbooks";
 import {
   ensureCrmProfile,
   isCrmSchemaMissingError,
@@ -55,9 +58,27 @@ export interface CrmOverviewStats {
   openAlerts: number;
   estimatedMrrCents: number;
   churnedLast30Days: number;
+  /** Cancelamentos Stripe com acesso ainda ativo (cancel_at_period_end). */
+  cancelScheduledCount: number;
+  /** Assinaturas com currentPeriodEnd nos próximos 30 dias. */
+  renewalsNext30Days: number;
+  /** Falhas de pagamento Stripe em aberto. */
+  paymentFailedCount: number;
   paidCustomers: number;
   influencerPartners: number;
   trialActive: number;
+}
+
+export interface CrmRenewalQueueItem {
+  userId: string;
+  name: string | null;
+  email: string | null;
+  planLabel: string;
+  currentPeriodEnd: Date;
+  mrrCents: number;
+  healthScore: number;
+  churnRisk: string;
+  cancelScheduled: boolean;
 }
 
 export interface CrmAccountListItem {
@@ -82,6 +103,13 @@ export interface CrmAccountListItem {
   openAlerts: number;
   createdAt: Date;
   totalEvolutions: number;
+  /** Cancelamento Stripe agendado — follow-up de retenção. */
+  cancelScheduled: boolean;
+  paymentFailed: boolean;
+  currentPeriodEnd: Date | null;
+  mrrCents: number;
+  /** Risco × MRR — ordenação operacional. */
+  priorityScore: number;
 }
 
 export interface CrmAccountDetail extends CrmAccountListItem {
@@ -102,9 +130,11 @@ export interface CrmAccountDetail extends CrmAccountListItem {
   evolutionCount: number;
   patientCount: number;
   evolutionsLast30Days: number;
+  evolutionsPrev30Days: number;
   daysSinceSignup: number;
   daysSinceActive: number | null;
   currentPeriodEnd: Date | null;
+  playbooks: CrmPlaybook[];
   planChanges: {
     id: string;
     fromPlan: string;
@@ -185,6 +215,7 @@ function mapFeatures(raw: Prisma.JsonValue | null): CrmFeaturesActivated {
 export async function getCrmOverview(): Promise<{
   success: boolean;
   stats?: CrmOverviewStats;
+  renewals?: CrmRenewalQueueItem[];
   error?: string;
 }> {
   try {
@@ -223,7 +254,17 @@ export async function getCrmOverview(): Promise<{
       }
     }
 
-    const [openAlerts, churnedLast30Days, users] = await Promise.all([
+    const now = new Date();
+    const in30Days = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+    const [
+      openAlerts,
+      churnedLast30Days,
+      cancelScheduledCount,
+      paymentFailedCount,
+      renewalUsers,
+      users,
+    ] = await Promise.all([
       prisma.crmAlert.count({
         where: { status: { in: ["OPEN", "ACKNOWLEDGED"] } },
       }),
@@ -232,6 +273,36 @@ export async function getCrmOverview(): Promise<{
           reason: { in: ["CHURN_VOLUNTARY", "CHURN_PAYMENT_FAILED"] },
           createdAt: { gte: thirtyDaysAgo },
         },
+      }),
+      prisma.user.count({
+        where: { stripeCancelAtPeriodEnd: true, isInfluencer: false },
+      }),
+      prisma.crmAlert.count({
+        where: {
+          alertType: "PAYMENT_FAILED",
+          status: { in: ["OPEN", "ACKNOWLEDGED"] },
+        },
+      }),
+      prisma.user.findMany({
+        where: {
+          isInfluencer: false,
+          currentPeriodEnd: { gte: now, lte: in30Days },
+          plan: { notIn: ["NONE", "PENDING", "INCOMPLETE", "BASICO"] },
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          plan: true,
+          planInterval: true,
+          currentPeriodEnd: true,
+          stripeCancelAtPeriodEnd: true,
+          crmProfile: {
+            select: { healthScore: true, churnRisk: true },
+          },
+        },
+        orderBy: { currentPeriodEnd: "asc" },
+        take: 25,
       }),
       prisma.user.findMany({
         select: { plan: true, planInterval: true, isInfluencer: true },
@@ -252,7 +323,6 @@ export async function getCrmOverview(): Promise<{
       (p) => p.commercialStage === "TRIAL_ACTIVE" || p.commercialStage === "ENGAGED",
     ).length;
 
-    const { monthlyRevenueCentsForPlan } = await import("@/lib/crm/plan-pricing-cents");
     let estimatedMrrCents = 0;
     let paidCustomers = 0;
     let influencerPartners = 0;
@@ -267,6 +337,20 @@ export async function getCrmOverview(): Promise<{
       }
     }
 
+    const renewals: CrmRenewalQueueItem[] = renewalUsers
+      .filter((u) => u.currentPeriodEnd != null)
+      .map((u) => ({
+        userId: u.id,
+        name: u.name,
+        email: u.email,
+        planLabel: planDisplayName(u.plan as never),
+        currentPeriodEnd: u.currentPeriodEnd!,
+        mrrCents: monthlyRevenueCentsForPlan(u.plan, u.planInterval),
+        healthScore: u.crmProfile?.healthScore ?? 0,
+        churnRisk: u.crmProfile?.churnRisk ?? "LOW",
+        cancelScheduled: u.stripeCancelAtPeriodEnd === true,
+      }));
+
     return {
       success: true,
       stats: {
@@ -276,10 +360,14 @@ export async function getCrmOverview(): Promise<{
         openAlerts,
         estimatedMrrCents,
         churnedLast30Days,
+        cancelScheduledCount,
+        renewalsNext30Days: renewals.length,
+        paymentFailedCount,
         paidCustomers,
         influencerPartners,
         trialActive,
       },
+      renewals,
     };
   } catch (error) {
     console.error("[crm] getCrmOverview:", error);
@@ -294,6 +382,8 @@ const listFiltersSchema = z.object({
   stage: z.nativeEnum(CrmCommercialStage).optional(),
   churnRisk: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
   search: z.string().max(120).optional(),
+  /** Só contas com cancelamento Stripe agendado (cancel_at_period_end). */
+  cancelScheduledOnly: z.boolean().optional(),
 });
 
 export async function getCrmAccounts(
@@ -328,6 +418,9 @@ export async function getCrmAccounts(
     const where: Prisma.CrmAccountProfileWhereInput = {};
     if (parsed.data.stage) where.commercialStage = parsed.data.stage;
     if (parsed.data.churnRisk) where.churnRisk = parsed.data.churnRisk;
+    if (parsed.data.cancelScheduledOnly) {
+      where.user = { stripeCancelAtPeriodEnd: true };
+    }
 
     const profiles = await prisma.crmAccountProfile.findMany({
       where,
@@ -342,11 +435,14 @@ export async function getCrmAccounts(
             plan: true,
             isInfluencer: true,
             createdAt: true,
+            stripeCancelAtPeriodEnd: true,
+            currentPeriodEnd: true,
+            planInterval: true,
           },
         },
         alerts: {
           where: { status: { in: ["OPEN", "ACKNOWLEDGED"] } },
-          select: { id: true },
+          select: { id: true, alertType: true },
         },
       },
       orderBy: [{ churnRisk: "desc" }, { healthScore: "asc" }],
@@ -360,6 +456,17 @@ export async function getCrmAccounts(
     const accounts: CrmAccountListItem[] = profiles
       .map((p) => {
         const activity = activityMap.get(p.user.id);
+        const paymentFailed = p.alerts.some((a) => a.alertType === "PAYMENT_FAILED");
+        const cancelScheduled = p.user.stripeCancelAtPeriodEnd === true;
+        const mrrCents = p.user.isInfluencer
+          ? 0
+          : monthlyRevenueCentsForPlan(p.user.plan, p.user.planInterval);
+        const priorityScore = computeRetentionPriorityScore({
+          churnRisk: p.churnRisk,
+          mrrCents,
+          cancelScheduled,
+          paymentFailed,
+        });
         return {
         userId: p.user.id,
         profileId: p.id,
@@ -384,6 +491,11 @@ export async function getCrmAccounts(
         openAlerts: p.alerts.length,
         createdAt: p.user.createdAt,
         totalEvolutions: activity?.totalEvolutions ?? 0,
+        cancelScheduled,
+        paymentFailed,
+        currentPeriodEnd: p.user.currentPeriodEnd,
+        mrrCents,
+        priorityScore,
       };
       })
       .filter((a) => {
@@ -393,7 +505,8 @@ export async function getCrmAccounts(
           .join(" ")
           .toLowerCase();
         return hay.includes(search);
-      });
+      })
+      .sort((a, b) => b.priorityScore - a.priorityScore);
 
     return { success: true, accounts };
   } catch (error) {
@@ -473,6 +586,25 @@ export async function getCrmAccountDetail(
         ).length,
         createdAt: profile.user.createdAt,
         totalEvolutions: signals.totalEvolutions,
+        cancelScheduled: profile.user.stripeCancelAtPeriodEnd === true,
+        paymentFailed: signals.recentPaymentFailure,
+        mrrCents: profile.user.isInfluencer
+          ? 0
+          : monthlyRevenueCentsForPlan(
+              profile.user.plan,
+              profile.user.planInterval,
+            ),
+        priorityScore: computeRetentionPriorityScore({
+          churnRisk: profile.churnRisk,
+          mrrCents: profile.user.isInfluencer
+            ? 0
+            : monthlyRevenueCentsForPlan(
+                profile.user.plan,
+                profile.user.planInterval,
+              ),
+          cancelScheduled: profile.user.stripeCancelAtPeriodEnd === true,
+          paymentFailed: signals.recentPaymentFailure,
+        }),
         features,
         featureLabels,
         firstEvolutionAt: profile.firstEvolutionAt,
@@ -488,9 +620,15 @@ export async function getCrmAccountDetail(
         evolutionCount: signals.evolutionCount,
         patientCount: signals.patientCount,
         evolutionsLast30Days: signals.evolutionsLast30Days,
+        evolutionsPrev30Days: signals.evolutionsPrev30Days,
         daysSinceSignup: signals.daysSinceSignup,
         daysSinceActive: signals.daysSinceActive,
         currentPeriodEnd: signals.currentPeriodEnd,
+        playbooks: playbooksForAlertTypes(
+          profile.alerts
+            .filter((a) => a.status === "OPEN" || a.status === "ACKNOWLEDGED")
+            .map((a) => a.alertType),
+        ),
         planChanges: profile.planChanges.map((e) => ({
           id: e.id,
           fromPlan: e.fromPlan,
@@ -556,6 +694,10 @@ export async function refreshAllCrmData(): Promise<{
 }> {
   try {
     await requireAdmin();
+    const { syncCancelScheduledFromStripe } = await import(
+      "@/lib/crm/cancel-scheduled"
+    );
+    await syncCancelScheduledFromStripe();
     const synced = await syncAllCrmAccounts();
     return { success: true, synced };
   } catch (error) {

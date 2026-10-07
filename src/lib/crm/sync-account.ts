@@ -4,13 +4,17 @@ import {
   type Prisma,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { buildCrmAlertsForAccount } from "@/lib/crm/alerts";
+import {
+  buildCrmAlertsForAccount,
+  CRM_MANAGED_ALERT_TYPES,
+} from "@/lib/crm/alerts";
 import { resolveCommercialStage } from "@/lib/crm/commercial-stage";
 import {
   computeChurnRisk,
   computeHealthBreakdown,
   estimateLtvCents,
 } from "@/lib/crm/health-score";
+import { notifyAdminCrmCritical } from "@/lib/crm/notify-critical";
 import type {
   CrmAccountSignals,
   CrmAhaMomentCandidate,
@@ -65,6 +69,7 @@ async function loadProductSignals(userId: string): Promise<CrmAccountSignals | n
       isInfluencer: true,
       createdAt: true,
       currentPeriodEnd: true,
+      stripeCancelAtPeriodEnd: true,
       evolutionCount: true,
       patientCount: true,
       googleCalendarLastSyncedAt: true,
@@ -73,6 +78,7 @@ async function loadProductSignals(userId: string): Promise<CrmAccountSignals | n
   if (!user) return null;
 
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
 
   const [
     firstEvolution,
@@ -84,8 +90,10 @@ async function loadProductSignals(userId: string): Promise<CrmAccountSignals | n
     lastAccess,
     lastEvolution,
     evolutionsLast30Days,
+    evolutionsPrev30Days,
     totalEvolutions,
     paidSince,
+    paymentFailAlert,
   ] = await Promise.all([
     prisma.evolution.findFirst({
       where: { patient: { userId } },
@@ -134,6 +142,12 @@ async function loadProductSignals(userId: string): Promise<CrmAccountSignals | n
       },
     }),
     prisma.evolution.count({
+      where: {
+        patient: { userId },
+        createdAt: { gte: sixtyDaysAgo, lt: thirtyDaysAgo },
+      },
+    }),
+    prisma.evolution.count({
       where: { patient: { userId } },
     }),
     prisma.crmPlanChangeEvent.findFirst({
@@ -143,6 +157,14 @@ async function loadProductSignals(userId: string): Promise<CrmAccountSignals | n
       },
       orderBy: { createdAt: "asc" },
       select: { createdAt: true },
+    }),
+    prisma.crmAlert.findFirst({
+      where: {
+        userId,
+        alertType: "PAYMENT_FAILED",
+        status: { in: ["OPEN", "ACKNOWLEDGED"] },
+      },
+      select: { id: true },
     }),
   ]);
 
@@ -180,12 +202,15 @@ async function loadProductSignals(userId: string): Promise<CrmAccountSignals | n
     isInfluencer: user.isInfluencer,
     createdAt: user.createdAt,
     currentPeriodEnd: user.currentPeriodEnd,
+    stripeCancelAtPeriodEnd: user.stripeCancelAtPeriodEnd === true,
+    recentPaymentFailure: Boolean(paymentFailAlert),
     evolutionCount: user.evolutionCount,
     patientCount: user.patientCount,
     googleCalendarLastSyncedAt: user.googleCalendarLastSyncedAt,
     daysSinceSignup: daysBetween(user.createdAt),
     daysSinceActive,
     evolutionsLast30Days,
+    evolutionsPrev30Days,
     totalEvolutions,
     features,
     firstEvolutionAt,
@@ -205,6 +230,27 @@ async function syncAlerts(
   signals: CrmAccountSignals,
 ) {
   const definitions = buildCrmAlertsForAccount(signals);
+  const desiredTypes = new Set(definitions.map((d) => d.alertType));
+
+  const openManaged = await prisma.crmAlert.findMany({
+    where: {
+      profileId,
+      status: { in: ["OPEN", "ACKNOWLEDGED"] },
+      alertType: { in: [...CRM_MANAGED_ALERT_TYPES] },
+    },
+    select: { id: true, alertType: true },
+  });
+
+  const staleIds = openManaged
+    .filter((a) => !desiredTypes.has(a.alertType))
+    .map((a) => a.id);
+
+  if (staleIds.length > 0) {
+    await prisma.crmAlert.updateMany({
+      where: { id: { in: staleIds } },
+      data: { status: "RESOLVED", resolvedAt: new Date() },
+    });
+  }
 
   for (const def of definitions) {
     const existing = await prisma.crmAlert.findFirst({
@@ -216,7 +262,7 @@ async function syncAlerts(
     });
     if (existing) continue;
 
-    await prisma.crmAlert.create({
+    const created = await prisma.crmAlert.create({
       data: {
         profileId,
         userId,
@@ -229,6 +275,21 @@ async function syncAlerts(
         metadata: def.metadata as Prisma.InputJsonValue | undefined,
       },
     });
+
+    if (def.severity === "CRITICAL") {
+      void notifyAdminCrmCritical({
+        alertId: created.id,
+        userId,
+        alertType: def.alertType,
+        title: def.title,
+        message: def.message,
+        userName: signals.name,
+        userEmail: signals.email,
+        suggestedMessage: def.suggestedMessage,
+      }).catch((err) =>
+        console.error("[crm] notify critical after syncAlerts:", err),
+      );
+    }
   }
 }
 
@@ -284,10 +345,22 @@ export async function syncCrmAccount(userId: string) {
     await prisma.crmAlert.updateMany({
       where: {
         profileId: profile.id,
-        alertType: { in: ["INACTIVE_14D_PAID", "RENEWAL_7D"] },
+        alertType: { in: ["INACTIVE_14D_PAID", "RENEWAL_7D", "CANCEL_SCHEDULED"] },
         status: { in: ["OPEN", "ACKNOWLEDGED"] },
       },
       data: { status: "DISMISSED", resolvedAt: new Date() },
+    });
+  }
+
+  // Cancelamento agendado limpo na Stripe → resolve alerta residual.
+  if (!signals.stripeCancelAtPeriodEnd) {
+    await prisma.crmAlert.updateMany({
+      where: {
+        profileId: profile.id,
+        alertType: "CANCEL_SCHEDULED",
+        status: { in: ["OPEN", "ACKNOWLEDGED"] },
+      },
+      data: { status: "RESOLVED", resolvedAt: new Date() },
     });
   }
 
@@ -346,6 +419,14 @@ export function isCrmSchemaMissingError(err: unknown): boolean {
   );
 }
 
+/** Motivos em que fromPlan === toPlan ainda devem gravar histórico. */
+const SAME_PLAN_ALLOWED_REASONS: CrmPlanChangeReason[] = [
+  "CANCEL_SCHEDULED",
+  "COUPON",
+  "ADMIN_ADJUSTMENT",
+  "UNKNOWN",
+];
+
 export async function recordCrmPlanChange(input: {
   userId: string;
   fromPlan: string;
@@ -359,7 +440,15 @@ export async function recordCrmPlanChange(input: {
   const to = normalizePlanTier(input.toPlan);
   const fromLabel = from ?? input.fromPlan ?? "INCOMPLETE";
   const toLabel = to ?? input.toPlan ?? "INCOMPLETE";
-  if (fromLabel === toLabel) return null;
+  const requestedReason = input.reason ?? "UNKNOWN";
+
+  // Cancelamento agendado mantém o mesmo plano até o fim do período — ainda é evento.
+  if (
+    fromLabel === toLabel &&
+    !SAME_PLAN_ALLOWED_REASONS.includes(requestedReason)
+  ) {
+    return null;
+  }
 
   const profile = await ensureCrmProfile(input.userId);
 
@@ -370,8 +459,8 @@ export async function recordCrmPlanChange(input: {
     : null;
   if (existing) return existing;
 
-  let reason = input.reason ?? "UNKNOWN";
-  if (reason === "UNKNOWN" && from && to) {
+  let reason = requestedReason;
+  if (reason === "UNKNOWN" && from && to && fromLabel !== toLabel) {
     const cmp = comparePlanTiers(from, to);
     if (cmp < 0) reason = "UPGRADE_USAGE";
     else if (cmp > 0) reason = "DOWNGRADE_COST";

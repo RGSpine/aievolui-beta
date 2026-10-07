@@ -52,6 +52,7 @@ export const CRM_PLAN_CHANGE_LABELS: Record<CrmPlanChangeReason, string> = {
   DOWNGRADE_COST: "Downgrade por custo",
   CHURN_VOLUNTARY: "Cancelamento voluntário",
   CHURN_PAYMENT_FAILED: "Falha de pagamento",
+  CANCEL_SCHEDULED: "Cancelamento agendado",
   INFLUENCER_GRANT: "Parceria influencer",
   ADMIN_ADJUSTMENT: "Ajuste admin",
   COUPON: "Cupom promocional",
@@ -105,12 +106,18 @@ export type CrmAccountSignals = {
   isInfluencer: boolean;
   createdAt: Date;
   currentPeriodEnd: Date | null;
+  /** Stripe cancel_at_period_end — cancelamento pedido, ainda ativo. */
+  stripeCancelAtPeriodEnd: boolean;
+  /** Alerta PAYMENT_FAILED aberto (invoice.payment_failed). */
+  recentPaymentFailure: boolean;
   evolutionCount: number;
   patientCount: number;
   googleCalendarLastSyncedAt: Date | null;
   daysSinceSignup: number;
   daysSinceActive: number | null;
   evolutionsLast30Days: number;
+  /** Evoluções no período 30–60 dias atrás (para tendência MoM). */
+  evolutionsPrev30Days: number;
   totalEvolutions: number;
   features: CrmFeaturesActivated;
   firstEvolutionAt: Date | null;
@@ -126,8 +133,12 @@ export type CrmAccountSignals = {
 export type CrmHealthBreakdown = {
   recency: number;
   frequency: number;
+  /** Tendência MoM de evoluções (0–20). */
+  usageTrend: number;
   breadth: number;
   planFit: number;
+  /** Saúde de pagamento Stripe (0–10). */
+  paymentHealth: number;
   total: number;
 };
 

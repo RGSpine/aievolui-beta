@@ -24,6 +24,7 @@ import {
   updateCrmCommercialStage,
   type CrmAccountDetail,
 } from "@/app/actions/crm";
+import { CrmWhatsAppButton } from "@/components/admin/CrmWhatsAppButton";
 import { cn } from "@/lib/utils";
 
 function formatDate(d: Date | string | null) {
@@ -79,6 +80,11 @@ export default function AdminCrmAccountPage() {
   }
 
   const hb = account.healthBreakdown;
+  const openAlertWithMessage = account.alerts.find(
+    (a) =>
+      (a.status === "OPEN" || a.status === "ACKNOWLEDGED") &&
+      a.suggestedMessage,
+  );
 
   return (
     <div className="space-y-6">
@@ -98,13 +104,94 @@ export default function AdminCrmAccountPage() {
           </p>
           <p className="text-sm text-muted-foreground">{account.email}</p>
           {account.phone && <p className="text-sm text-muted-foreground">{account.phone}</p>}
+          {!account.phone && (
+            <p className="text-xs text-warning mt-1">
+              Sem telefone cadastrado — cadastre o WhatsApp para usar o botão de outreach.
+            </p>
+          )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 items-center">
+          <CrmWhatsAppButton
+            phone={account.phone}
+            name={account.name}
+            planLabel={account.planLabel}
+            message={openAlertWithMessage?.suggestedMessage}
+            profileId={account.profileId}
+            label="Abrir WhatsApp"
+          />
           <Badge>{account.commercialStageLabel}</Badge>
           <Badge variant="outline">{account.churnRiskLabel} churn</Badge>
           <Badge variant="secondary">LTV {account.ltvLabel}</Badge>
+          {account.cancelScheduled && (
+            <Badge
+              variant="outline"
+              className="border-destructive/40 bg-destructive/10 text-destructive"
+            >
+              Cancelamento agendado
+              {account.currentPeriodEnd
+                ? ` · acesso até ${formatDate(account.currentPeriodEnd).split(",")[0]}`
+                : ""}
+            </Badge>
+          )}
+          {account.paymentFailed && (
+            <Badge
+              variant="outline"
+              className="border-destructive/40 bg-destructive/10 text-destructive"
+            >
+              Pagamento falhou
+            </Badge>
+          )}
         </div>
       </div>
+
+      {account.cancelScheduled && (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base text-destructive">
+              Follow-up de retenção
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm space-y-1">
+            <p>
+              Este profissional pediu cancelamento na Stripe e ainda mantém acesso
+              {account.currentPeriodEnd
+                ? ` até ${formatDate(account.currentPeriodEnd)}`
+                : " até o fim do período já pago"}
+              .
+            </p>
+            <p className="text-muted-foreground">
+              Use WhatsApp ou e-mail abaixo para entender o motivo e tentar reverter
+              antes do churn definitivo.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {account.playbooks.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Playbooks ativos</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {account.playbooks.map((pb) => (
+              <div key={pb.id} className="space-y-2">
+                <p className="font-medium text-sm">{pb.title}</p>
+                <p className="text-xs text-muted-foreground">{pb.goal}</p>
+                <ol className="list-decimal list-inside text-sm space-y-1 text-muted-foreground">
+                  {pb.steps.map((s) => (
+                    <li key={`${pb.id}-${s.day}`}>
+                      <span className="font-medium text-foreground">{s.day}</span>
+                      {" · "}
+                      {s.action}{" "}
+                      <span className="text-xs">({s.channel})</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card>
@@ -114,10 +201,12 @@ export default function AdminCrmAccountPage() {
           <CardContent>
             <p className="text-4xl font-bold">{account.healthScore}</p>
             <ul className="mt-3 text-xs space-y-1 text-muted-foreground">
-              <li>Recência: {hb.recency}/40</li>
-              <li>Frequência: {hb.frequency}/25</li>
-              <li>Amplitude: {hb.breadth}/20</li>
-              <li>Fit plano: {hb.planFit}/15</li>
+              <li>Recência: {hb.recency}/30</li>
+              <li>Frequência: {hb.frequency}/15</li>
+              <li>Tendência MoM: {hb.usageTrend}/20</li>
+              <li>Amplitude: {hb.breadth}/15</li>
+              <li>Fit plano: {hb.planFit}/10</li>
+              <li>Pagamento: {hb.paymentHealth}/10</li>
             </ul>
           </CardContent>
         </Card>
@@ -126,7 +215,10 @@ export default function AdminCrmAccountPage() {
             <CardTitle className="text-sm">Uso</CardTitle>
           </CardHeader>
           <CardContent className="text-sm space-y-1">
-            <p>{account.evolutionCount} evoluções/mês · {account.evolutionsLast30Days} últimos 30d</p>
+            <p>
+              {account.evolutionsLast30Days} evoluções (30d) ·{" "}
+              {account.evolutionsPrev30Days} (30d anteriores)
+            </p>
             <p>{account.patientCount} pacientes</p>
             <p>Cadastro há {account.daysSinceSignup} dias</p>
             <p>Última atividade: {account.daysSinceActive ?? "—"} dias</p>
@@ -212,27 +304,49 @@ export default function AdminCrmAccountPage() {
                     {a.suggestedChannelLabel}: &ldquo;{a.suggestedMessage}&rdquo;
                   </p>
                 )}
-                {a.status === "OPEN" && (
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={async () => {
-                        await updateCrmAlertStatus({ alertId: a.id, status: "ACKNOWLEDGED" });
-                        await load();
-                      }}
-                    >
-                      Em andamento
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={async () => {
-                        await updateCrmAlertStatus({ alertId: a.id, status: "RESOLVED" });
-                        await load();
-                      }}
-                    >
-                      Resolver
-                    </Button>
+                {(a.status === "OPEN" || a.status === "ACKNOWLEDGED") && (
+                  <div className="flex flex-wrap gap-2">
+                    {a.suggestedMessage && (
+                      <CrmWhatsAppButton
+                        phone={account.phone}
+                        name={account.name}
+                        planLabel={account.planLabel}
+                        message={a.suggestedMessage}
+                        profileId={account.profileId}
+                        size="sm"
+                        variant="outline"
+                        label="WhatsApp com este texto"
+                      />
+                    )}
+                    {a.status === "OPEN" && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            await updateCrmAlertStatus({
+                              alertId: a.id,
+                              status: "ACKNOWLEDGED",
+                            });
+                            await load();
+                          }}
+                        >
+                          Em andamento
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={async () => {
+                            await updateCrmAlertStatus({
+                              alertId: a.id,
+                              status: "RESOLVED",
+                            });
+                            await load();
+                          }}
+                        >
+                          Resolver
+                        </Button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -471,6 +585,7 @@ export default function AdminCrmAccountPage() {
           >
             <option value="UPGRADE_USAGE">Upgrade por uso</option>
             <option value="DOWNGRADE_COST">Downgrade por custo</option>
+            <option value="CANCEL_SCHEDULED">Cancelamento agendado</option>
             <option value="CHURN_VOLUNTARY">Cancelamento voluntário</option>
             <option value="CHURN_PAYMENT_FAILED">Falha pagamento</option>
             <option value="UNKNOWN">Outro</option>

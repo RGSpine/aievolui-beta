@@ -33,6 +33,9 @@ export function resolveCommercialStage(
   }
 
   if (paid) {
+    if (signals.stripeCancelAtPeriodEnd || signals.recentPaymentFailure) {
+      return "AT_RISK";
+    }
     if (churnRisk === "HIGH" || churnRisk === "CRITICAL") return "AT_RISK";
     return "CUSTOMER_PAID";
   }
