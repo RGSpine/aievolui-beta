@@ -29,6 +29,7 @@ import {
 export const EvolutionFormSchema = z.object({
   mergeMode: z.boolean().default(false),
   revisionMode: z.boolean().default(false),
+  clinicalContinuation: z.boolean().default(false),
   existingContent: z.string().max(200_000).optional().nullable(),
   revisionContent: z.string().max(200_000).optional().nullable(),
   audioDurationSec: z.number().int().min(0).optional().nullable(),
@@ -117,6 +118,7 @@ function parseEvolutionFormData(formData: FormData) {
   return EvolutionFormSchema.safeParse({
     mergeMode: formData.get("mergeMode") === "true",
     revisionMode: formData.get("revisionMode") === "true",
+    clinicalContinuation: formData.get("clinicalContinuation") === "true",
     existingContent: formData.get("existingContent") as string | null,
     revisionContent: formData.get("revisionContent") as string | null,
     audioDurationSec:
@@ -155,6 +157,7 @@ export async function processEvolutionFormData(
   const {
     mergeMode,
     revisionMode,
+    clinicalContinuation,
     existingContent,
     revisionContent,
     audioDurationSec,
@@ -329,6 +332,9 @@ export async function processEvolutionFormData(
         status: "QUEUED",
         requestData: {
           mergeMode,
+          clinicalContinuation: Boolean(
+            clinicalContinuation && mergeMode && existingContent,
+          ),
           existingContent: mergeMode && existingContent ? existingContent : undefined,
           audioBase64: deferredAudioStoragePath ? null : audioBase64,
           audioStoragePath: deferredAudioStoragePath ?? undefined,
@@ -368,6 +374,7 @@ export async function processEvolutionFormData(
     authUser,
     {
       mergeMode,
+      clinicalContinuation: Boolean(clinicalContinuation && mergeMode && existingContent),
       existingContent: mergeMode && existingContent ? existingContent : undefined,
       audioBase64,
       audioStoragePath: null,

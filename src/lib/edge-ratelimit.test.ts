@@ -21,6 +21,8 @@ describe("edge-ratelimit path classification", () => {
   it("auth: páginas só em métodos mutantes", () => {
     assert.equal(isAuthRateLimitedPath("/login", "GET"), false);
     assert.equal(isAuthRateLimitedPath("/login", "POST"), true);
+    assert.equal(isAuthRateLimitedPath("/paciente/login", "GET"), false);
+    assert.equal(isAuthRateLimitedPath("/paciente/login", "POST"), true);
     assert.equal(isAuthRateLimitedPath("/register", "POST"), true);
     assert.equal(isAuthRateLimitedPath("/forgot-password", "POST"), true);
   });
@@ -52,9 +54,11 @@ describe("edge-ratelimit path classification", () => {
     assert.equal(isGeneralApiPath("/dashboard"), false);
   });
 
-  it("marketplace B2C: /buscar (GET scrape e POST action)", () => {
+  it("marketplace B2C: /buscar, /vitrine e mapa (GET scrape e POST action)", () => {
     assert.equal(isMarketplaceB2cPath("/buscar"), true);
     assert.equal(isMarketplaceB2cPath("/buscar/"), true);
+    assert.equal(isMarketplaceB2cPath("/vitrine"), true);
+    assert.equal(isMarketplaceB2cPath("/mapa-saude"), true);
     assert.equal(isMarketplaceB2cPath("/reservar"), true);
     assert.equal(isMarketplaceB2cPath("/cadastro-paciente"), true);
     assert.equal(isMarketplaceB2cPath("/dashboard"), false);

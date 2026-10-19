@@ -36,22 +36,36 @@ export type DeepSeekChatOptions = {
   timeoutMs?: number;
   maxTokens?: number;
   temperature?: number;
+  topP?: number;
   /** "high" | "max" ativam o modo de raciocínio do V4; omitir = modo rápido (não-thinking). */
   reasoningEffort?: "high" | "max";
   /** Força resposta JSON estrita (response_format json_object). */
   jsonMode?: boolean;
 };
 
+export type DeepSeekUsage = {
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
+};
+
+export type DeepSeekDetailedResult = {
+  text: string;
+  model: string;
+  usage: DeepSeekUsage;
+};
+
 /**
- * Chat completion (texto). Compatível com API OpenAI v1.
+ * Chat completion com usage (telemetria). Compatível com API OpenAI v1.
  */
-export async function generateTextWithDeepSeek(
+export async function generateTextWithDeepSeekDetailed(
   options: DeepSeekChatOptions,
-): Promise<string> {
+): Promise<DeepSeekDetailedResult> {
   const apiKey = requireDeepSeekKey();
   const base = process.env.DEEPSEEK_API_BASE?.trim() || DEFAULT_BASE;
   const url = `${base.replace(/\/$/, "")}/chat/completions`;
   const timeoutMs = options.timeoutMs ?? 120_000;
+  const model = getDeepSeekModel();
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -64,10 +78,11 @@ export async function generateTextWithDeepSeek(
     messages.push({ role: "user", content: options.userPrompt });
 
     const requestBody: Record<string, unknown> = {
-      model: getDeepSeekModel(),
+      model,
       messages,
       max_tokens: options.maxTokens ?? 8192,
       temperature: options.temperature ?? 0.2,
+      ...(options.topP != null ? { top_p: options.topP } : {}),
     };
     if (options.jsonMode) {
       requestBody.response_format = { type: "json_object" };
@@ -90,6 +105,11 @@ export async function generateTextWithDeepSeek(
     const body = (await res.json().catch(() => ({}))) as {
       error?: { message?: string };
       choices?: Array<{ message?: { content?: string } }>;
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        total_tokens?: number;
+      };
     };
 
     if (!res.ok) {
@@ -104,8 +124,35 @@ export async function generateTextWithDeepSeek(
     if (!text) {
       throw new Error("DeepSeek devolveu resposta vazia.");
     }
-    return text;
+    return {
+      text,
+      model,
+      usage: {
+        promptTokens:
+          typeof body.usage?.prompt_tokens === "number"
+            ? body.usage.prompt_tokens
+            : null,
+        completionTokens:
+          typeof body.usage?.completion_tokens === "number"
+            ? body.usage.completion_tokens
+            : null,
+        totalTokens:
+          typeof body.usage?.total_tokens === "number"
+            ? body.usage.total_tokens
+            : null,
+      },
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Chat completion (texto). Compatível com API OpenAI v1.
+ */
+export async function generateTextWithDeepSeek(
+  options: DeepSeekChatOptions,
+): Promise<string> {
+  const result = await generateTextWithDeepSeekDetailed(options);
+  return result.text;
 }

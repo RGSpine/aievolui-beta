@@ -37,6 +37,45 @@ if (!directUrl && process.env.NODE_ENV === "development") {
   );
 }
 
+function agendaUserIdFromWrite(
+  operation: string,
+  args: unknown,
+  result: unknown,
+): string | null {
+  const input = args as {
+    data?: { professionalUserId?: unknown } | Array<{ professionalUserId?: unknown }>;
+    where?: { professionalUserId?: unknown };
+  };
+  if (operation === "create" || operation === "upsert") {
+    const data = input.data;
+    if (data && !Array.isArray(data) && typeof data.professionalUserId === "string") {
+      return data.professionalUserId;
+    }
+  }
+  if (operation === "createMany" && Array.isArray(input.data)) {
+    const ids = input.data
+      .map((row) => row.professionalUserId)
+      .filter((id): id is string => typeof id === "string");
+    return ids[0] ?? null;
+  }
+  if (
+    (operation === "updateMany" || operation === "deleteMany") &&
+    typeof input.where?.professionalUserId === "string"
+  ) {
+    return input.where.professionalUserId;
+  }
+  if (
+    (operation === "update" || operation === "delete") &&
+    result &&
+    typeof result === "object" &&
+    "professionalUserId" in result &&
+    typeof result.professionalUserId === "string"
+  ) {
+    return result.professionalUserId;
+  }
+  return null;
+}
+
 const prismaClient =
   globalForPrisma.prisma ??
   new PrismaClient({
@@ -44,12 +83,27 @@ const prismaClient =
       ? { datasources: { db: { url: resolvePrismaDatabaseUrl(databaseUrl) } } }
       : {}),
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
+  }).$extends({
+    query: {
+      appointment: {
+        async $allOperations({ operation, args, query }) {
+          const result = await query(args);
+          const userId = agendaUserIdFromWrite(operation, args, result);
+          if (userId) {
+            void import("@/lib/marketplace/showcase-agenda").then((mod) => {
+              mod.scheduleShowcaseAgendaRefresh(userId);
+            });
+          }
+          return result;
+        },
+      },
+    },
   });
 
 if (!globalForPrisma.prisma) {
-  globalForPrisma.prisma = prismaClient;
+  globalForPrisma.prisma = prismaClient as unknown as PrismaClient;
 }
 
-export const prisma = prismaClient;
+export const prisma = prismaClient as unknown as PrismaClient;
 
 export { resolvePrismaDatabaseUrl, resolvePrismaDirectUrl } from "@/lib/prisma-db-url";

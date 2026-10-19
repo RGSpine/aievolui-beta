@@ -677,11 +677,17 @@ export async function enableDefaultYieldForUser(userId: string): Promise<Marketp
 }
 
 export function scheduleMarketplaceSlotSync(userId: string): void {
-  void syncProfessionalMarketplace(userId).catch((error) => {
-    logger.warn("Ponte agenda→slot falhou (best-effort)", {
-      feature: "marketplace-agenda-bridge",
-      userId,
-      error: error instanceof Error ? error.message : String(error),
+  void syncProfessionalMarketplace(userId)
+    .catch((error) => {
+      logger.warn("Ponte agenda→slot falhou (best-effort)", {
+        feature: "marketplace-agenda-bridge",
+        userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    })
+    .finally(() => {
+      void import("@/lib/marketplace/showcase-agenda").then((mod) => {
+        mod.scheduleShowcaseAgendaRefresh(userId);
+      });
     });
-  });
 }

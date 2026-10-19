@@ -1,8 +1,8 @@
 /**
- * Orquestração do chat clínico — Fase B: contexto interno + busca de evidência externa.
+ * Orquestração do chat clínico (Ester) — risco R0/R1/R2 + rota de modelo + evidência sob demanda.
  */
 import { prisma } from "@/lib/prisma";
-import { getGeminiModel, generateContentSafe } from "@/lib/gemini";
+import { generateContentSafe } from "@/lib/gemini";
 import { sanitizeText } from "@/lib/sanitize";
 import { transcribeAgentMedia } from "@/lib/finance/agent-transcribe";
 import { analyzeClinicalQuestion } from "@/lib/clinical-chat/analyze-question";
@@ -26,9 +26,17 @@ import {
   runOnDemandExamAnalysis,
   type OnDemandExamAnalysisBlock,
 } from "@/lib/clinical-chat/analyze-requested-exam";
-import { detectAgendaFinanceChatTriggers } from "@/lib/clinical-chat/agenda-finance-chat-triggers";
 import { buildAgendaFinanceContextForChat } from "@/lib/clinical-chat/build-agenda-finance-context-for-chat";
 import { canAnalyzeImages } from "@/lib/plan-limits";
+import {
+  checkAiTokenBudget,
+  classifyProOrchestratorRisk,
+  getGenerativeModelForRoute,
+  logGeminiUsage,
+  modelIdForRoute,
+  PRO_EMERGENCY_HINT,
+  searchSemanticCache,
+} from "@/lib/ai-orchestrator";
 
 export type ClinicalChatRunInput = {
   userId: string;
@@ -142,24 +150,88 @@ export async function runClinicalChatRequest(
   let agendaContextUsed = false;
   let financeContextUsed = false;
 
+  const decision = classifyProOrchestratorRisk(userContent);
+
+  // FAQ de produto (Ester / evolução) — cache semântico, zero LLM.
+  if (decision.intent === "product_faq") {
+    const cacheHit = await searchSemanticCache(userContent);
+    if (cacheHit) {
+      const assistantMessage = sanitizeText(cacheHit.reply);
+      await prisma.$transaction([
+        prisma.patientChatMessage.create({
+          data: {
+            sessionId: session.id,
+            role: "user",
+            content: userContent,
+            metadata: transcript ? { transcript } : undefined,
+          },
+        }),
+        prisma.patientChatMessage.create({
+          data: {
+            sessionId: session.id,
+            role: "assistant",
+            content: assistantMessage,
+            metadata: {
+              orchestratorRisk: decision.risk,
+              orchestratorIntent: decision.intent,
+              pipeline: "pro-r0-semantic-cache",
+              cacheScore: cacheHit.score,
+            },
+          },
+        }),
+        prisma.patientChatSession.update({
+          where: { id: session.id },
+          data: { updatedAt: new Date() },
+        }),
+      ]);
+      await pruneClinicalChatMessages(session.id);
+      return {
+        ok: true,
+        assistantMessage,
+        transcript,
+        sessionId: session.id,
+        citations: [],
+        evidenceSearchUsed: false,
+      };
+    }
+  }
+
+  const budget = await checkAiTokenBudget({
+    userId,
+    userPlan,
+    email: userEmail,
+    isInfluencer,
+  });
+  if (!budget.allowed) {
+    return {
+      ok: false,
+      error:
+        "Orçamento diário de IA deste plano foi atingido. Tente amanhã ou ajuste AI_TOKEN_BUDGET_* / plano.",
+    };
+  }
+
   const examCatalog = await loadPatientExamCatalog(patientId, userId);
-  const agendaFinanceTriggers = detectAgendaFinanceChatTriggers(userContent);
 
   const [literatureAnalysis, examRequest, agendaFinanceBlocks] = await Promise.all([
-    isClinicalEvidenceSearchAvailable()
+    !decision.skipEvidence && isClinicalEvidenceSearchAvailable()
       ? analyzeClinicalQuestion(context, userContent)
       : Promise.resolve(null),
-    detectRequestedExamAnalysis(userContent, examCatalog),
+    decision.intent === "exam_file" || !decision.skipEvidence
+      ? detectRequestedExamAnalysis(userContent, examCatalog)
+      : Promise.resolve({
+          wantsExamAnalysis: false as const,
+          examId: null as string | null,
+        }),
     buildAgendaFinanceContextForChat(patientId, userId, {
-      agenda: agendaFinanceTriggers.wantsAgendaContext,
-      finance: agendaFinanceTriggers.wantsFinanceContext,
+      agenda: decision.wantsAgenda,
+      finance: decision.wantsFinance,
     }),
   ]);
 
   agendaBlock = agendaFinanceBlocks.agendaBlock;
   financeBlock = agendaFinanceBlocks.financeBlock;
-  agendaContextUsed = agendaFinanceTriggers.wantsAgendaContext && agendaBlock != null;
-  financeContextUsed = agendaFinanceTriggers.wantsFinanceContext && financeBlock != null;
+  agendaContextUsed = decision.wantsAgenda && agendaBlock != null;
+  financeContextUsed = decision.wantsFinance && financeBlock != null;
 
   if (literatureAnalysis?.needsLiterature && literatureAnalysis.searchQueries.length > 0) {
     const canSearch = await canRunClinicalChatEvidenceSearch(
@@ -199,13 +271,25 @@ export async function runClinicalChatRequest(
     }
   }
 
-  const systemInstruction = buildClinicalChatSystemInstruction(
+  // Exame sob demanda força rota avançada mesmo se classificador errou.
+  const effectiveRoute =
+    examAnalysisUsed || decision.intent === "exam_file"
+      ? "Modelo_Avancado"
+      : decision.route === "zero_llm"
+        ? "Modelo_Economico"
+        : decision.route;
+
+  let systemInstruction = buildClinicalChatSystemInstruction(
     profession,
     evidenceSearchUsed,
     evidenceQuotaExceeded,
     examAnalysisUsed,
     agendaContextUsed || financeContextUsed,
   );
+  if (decision.risk === "R2") {
+    systemInstruction = `${PRO_EMERGENCY_HINT}\n\n${systemInstruction}`;
+  }
+
   const userPrompt = buildClinicalChatUserPrompt(
     context,
     history,
@@ -217,8 +301,23 @@ export async function runClinicalChatRequest(
     financeContextUsed ? financeBlock : null,
   );
 
-  const model = getGeminiModel({ systemInstruction });
+  const model = getGenerativeModelForRoute(effectiveRoute, { systemInstruction });
+  if (!model) {
+    return { ok: false, error: "Rota de modelo indisponível." };
+  }
   const result = await generateContentSafe(model, userPrompt, 120_000, 1);
+  logGeminiUsage(result, {
+    service: "ester_reply",
+    model: modelIdForRoute(effectiveRoute),
+    surface: "pro",
+    userId,
+    meta: {
+      risk: decision.risk,
+      intent: decision.intent,
+      route: effectiveRoute,
+      evidenceSearchUsed,
+    },
+  });
   const rawAnswer = result.response.text();
   const assistantMessage = sanitizeText(
     typeof rawAnswer === "string" ? rawAnswer.trim() : "",
@@ -226,6 +325,26 @@ export async function runClinicalChatRequest(
   if (!assistantMessage) {
     return { ok: false, error: "Resposta vazia da IA. Tente reformular a pergunta." };
   }
+
+  const assistantMeta = {
+    orchestratorRisk: decision.risk,
+    orchestratorIntent: decision.intent,
+    modelRoute: effectiveRoute,
+    ...(evidenceSearchAttempted
+      ? {
+          evidenceSearchAttempted: true,
+          evidenceSearchUsed,
+          citationCount: evidenceCitations.length,
+        }
+      : {}),
+    ...(examAnalysisUsed ? { examAnalysisUsed: true, examId: onDemandExam?.examId } : {}),
+    ...(agendaContextUsed ? { agendaContextUsed: true } : {}),
+    ...(financeContextUsed ? { financeContextUsed: true } : {}),
+    ...(evidenceQuotaExceeded ? { evidenceQuotaExceeded: true } : {}),
+    ...(onDemandExamNote
+      ? { examAnalysisRequested: true, examAnalysisNote: onDemandExamNote }
+      : {}),
+  };
 
   await prisma.$transaction([
     prisma.patientChatMessage.create({
@@ -242,32 +361,7 @@ export async function runClinicalChatRequest(
         role: "assistant",
         content: assistantMessage,
         citations: evidenceSearchUsed ? evidenceCitations : undefined,
-        metadata: evidenceSearchAttempted
-          ? {
-              evidenceSearchAttempted: true,
-              evidenceSearchUsed,
-              citationCount: evidenceCitations.length,
-              ...(examAnalysisUsed ? { examAnalysisUsed: true, examId: onDemandExam?.examId } : {}),
-              ...(agendaContextUsed ? { agendaContextUsed: true } : {}),
-              ...(financeContextUsed ? { financeContextUsed: true } : {}),
-            }
-          : examAnalysisUsed
-            ? {
-                examAnalysisUsed: true,
-                examId: onDemandExam?.examId,
-                ...(agendaContextUsed ? { agendaContextUsed: true } : {}),
-                ...(financeContextUsed ? { financeContextUsed: true } : {}),
-              }
-            : agendaContextUsed || financeContextUsed
-              ? {
-                  ...(agendaContextUsed ? { agendaContextUsed: true } : {}),
-                  ...(financeContextUsed ? { financeContextUsed: true } : {}),
-                }
-              : evidenceQuotaExceeded
-                ? { evidenceQuotaExceeded: true }
-                : onDemandExamNote
-                  ? { examAnalysisRequested: true, examAnalysisNote: onDemandExamNote }
-                  : undefined,
+        metadata: assistantMeta,
       },
     }),
     prisma.patientChatSession.update({

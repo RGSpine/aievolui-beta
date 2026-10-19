@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { generatePDF } from "@/app/actions/generate";
 import { getMyProfile } from "@/app/actions/profile";
-import { findSimilarPatients, getPatientNewEvolutionPrefill, resumeDeferredEvolutionSessionConsumption, type SimilarPatient } from "@/app/actions/patient";
+import { findSimilarPatients, getLastEvolutionCopyDraft, getPatientNewEvolutionPrefill, resumeDeferredEvolutionSessionConsumption, type EvolutionPatientSearchHit, type SimilarPatient } from "@/app/actions/patient";
 import { getMyPlanLimits } from "@/app/actions/billing";
 import { createPatientPurchase } from "@/app/actions/clinic-finances";
 import {
@@ -24,7 +24,12 @@ import { getAppointmentEvolutionBootstrap } from "@/app/actions/appointment";
 import type { AppointmentEvolutionBootstrap } from "@/server/services/appointment-evolution-link";
 import { AppointmentEvolutionContextBanner } from "@/components/dashboard/AppointmentEvolutionContextBanner";
 import { CopyLastEvolutionPanel } from "@/components/dashboard/CopyLastEvolutionPanel";
-import { ensureEvolutionCopyDraftArtifacts } from "@/lib/evolution-copy-draft";
+import {
+  buildClinicalContinuationExistingContent,
+  ensureEvolutionCopyDraftArtifacts,
+  type EvolutionCopyDraft,
+} from "@/lib/evolution-copy-draft";
+import { EvolveExistingPatientSearch } from "@/components/evolution/EvolveExistingPatientSearch";
 import { toast } from "sonner";
 import { RecordMicButton } from "@/components/evolution/RecordMicButton";
 import { EvolutionStateTransition } from "@/components/evolution/EvolutionStateTransition";
@@ -49,6 +54,7 @@ import {
   coerceMedicationsAndSupplementsForReview,
   coercePatientHandoutForReview,
   coerceProfessionalActionsForReview,
+  mergeClinicalContinuationArtifacts,
   mergeEvolutionArtifactsPreferringApi,
   type EvolutionArtifactsBundle,
   type MedicationsAndSupplementsStored,
@@ -140,6 +146,7 @@ type EvolutionApiSuccess = {
   patientHandout?: PatientHandoutStored;
   medicationsAndSupplements?: MedicationsAndSupplementsStored;
   financialServiceSuggestion?: EnrichedEvolutionServiceSuggestion | EvolutionServiceSuggestion | null;
+  groundingWarnings?: string[];
 };
 
 /** Pré-carregamento do cronómetro antes de `getMyPlanLimits()` — alinhado ao FREE em `plan-limits`. */
@@ -153,6 +160,7 @@ function applyEvolutionArtifactsFromApi(
     medicationsAndSupplements?: unknown;
   },
   previous?: Partial<EvolutionArtifactsBundle>,
+  continuation = false,
 ) {
   const fromApi = {
     clinicalMeta: data.clinicalMeta,
@@ -162,7 +170,20 @@ function applyEvolutionArtifactsFromApi(
       data.medicationsAndSupplements,
     ),
   };
+  if (continuation) return mergeClinicalContinuationArtifacts(fromApi, previous);
   return mergeEvolutionArtifactsPreferringApi(fromApi, previous);
+}
+
+function notifyGroundingWarnings(data: { groundingWarnings?: unknown }) {
+  const warnings = Array.isArray(data.groundingWarnings)
+    ? data.groundingWarnings.filter((w): w is string => typeof w === "string")
+    : [];
+  if (warnings.length === 0) return;
+  toast.warning("A IA citou termos que não estavam no seu relato", {
+    id: "clinical-grounding",
+    description: warnings.slice(0, 3).join(" "),
+    duration: 12_000,
+  });
 }
 
 function evolutionTranscriptionFromApi(data: EvolutionApiSuccess): string {
@@ -179,21 +200,21 @@ function requireEvolutionTranscription(data: EvolutionApiSuccess): void {
 
 function contactsFromEvolutionApi(
   prev: {
-    telefone?: string;
-    nomePai?: string;
-    nomeMae?: string;
-    nomeAcompanhante?: string;
-    telefoneAcompanhante?: string;
+    telefone?: string | null;
+    nomePai?: string | null;
+    nomeMae?: string | null;
+    nomeAcompanhante?: string | null;
+    telefoneAcompanhante?: string | null;
   },
   data: EvolutionApiSuccess,
 ) {
   return mergeFormContactsKeepExisting(
     {
-      telefone: prev.telefone,
-      nomePai: prev.nomePai,
-      nomeMae: prev.nomeMae,
-      nomeAcompanhante: prev.nomeAcompanhante,
-      telefoneAcompanhante: prev.telefoneAcompanhante,
+      telefone: prev.telefone ?? undefined,
+      nomePai: prev.nomePai ?? undefined,
+      nomeMae: prev.nomeMae ?? undefined,
+      nomeAcompanhante: prev.nomeAcompanhante ?? undefined,
+      telefoneAcompanhante: prev.telefoneAcompanhante ?? undefined,
     },
     {
       telefone: data.telefone,
@@ -343,6 +364,14 @@ function NewEvolutionPage() {
     useState<AppointmentEvolutionBootstrap | null>(null);
   const appointmentBootstrapAttemptedRef = useRef(false);
   const [activePatientId, setActivePatientId] = useState<string | null>(null);
+  /** Última evolução usada como base quando o profissional escolhe um paciente já cadastrado. */
+  const clinicalContinuationRef = useRef("");
+  const continuationDraftRef = useRef<EvolutionCopyDraft | null>(null);
+  const [existingPatientChip, setExistingPatientChip] = useState<{
+    name: string;
+    detail: string;
+  } | null>(null);
+  const [existingPatientBusy, setExistingPatientBusy] = useState(false);
   const [financialServiceSuggestion, setFinancialServiceSuggestion] =
     useState<EnrichedEvolutionServiceSuggestion | null>(null);
   const [acceptFinancialSuggestion, setAcceptFinancialSuggestion] = useState(false);
@@ -1251,9 +1280,11 @@ function NewEvolutionPage() {
     evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
       data,
       evolutionExtrasRef.current,
+      Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
     syncReviewArtifactsFromExtras();
     syncFinancialSuggestionFromApi(data);
+    notifyGroundingWarnings(data);
     setIsProcessing(false);
     setState("review");
     setStep("form");
@@ -1288,9 +1319,11 @@ function NewEvolutionPage() {
     evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
       data,
       evolutionExtrasRef.current,
+      Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
     syncReviewArtifactsFromExtras();
     syncFinancialSuggestionFromApi(data);
+    notifyGroundingWarnings(data);
     setAdditionalRawTranscription("");
   }, [syncFinancialSuggestionFromApi, syncReviewArtifactsFromExtras]);
 
@@ -1451,6 +1484,126 @@ function NewEvolutionPage() {
     });
   };
 
+  const applyContinuationDraft = (draft: EvolutionCopyDraft, goToForm: boolean) => {
+    const { professionalActions, patientHandout, medicationsAndSupplements } =
+      ensureEvolutionCopyDraftArtifacts(draft);
+    clinicalContinuationRef.current = buildClinicalContinuationExistingContent(draft);
+    continuationDraftRef.current = draft;
+    setPatientData((prev) => ({
+      ...prev,
+      queixa: draft.queixa?.trim() || prev.queixa || "",
+      conduta: draft.conduta?.trim() || prev.conduta || "",
+      diagnostico: draft.diagnostico?.trim() || prev.diagnostico || "",
+    }));
+    evolutionExtrasRef.current = {
+      clinicalMeta: draft.clinicalMeta,
+      professionalActions,
+      patientHandout,
+      medicationsAndSupplements,
+    };
+    setReviewProfessionalActions(professionalActions);
+    setReviewPatientHandout(patientHandout);
+    setReviewMedicationsAndSupplements(medicationsAndSupplements);
+    if (goToForm) {
+      setTranscription(draft.content ?? "");
+      setExamsText(draft.examsAnalysis ?? "");
+      setStep("form");
+      setState("review");
+    }
+  };
+
+  const selectExistingPatient = async (hit: EvolutionPatientSearchHit) => {
+    setExistingPatientBusy(true);
+    try {
+      const [prefill, draftRes] = await Promise.all([
+        getPatientNewEvolutionPrefill(hit.id),
+        getLastEvolutionCopyDraft(hit.id),
+      ]);
+      if (!prefill.success || !prefill.data) {
+        toast.error(prefill.success ? "Paciente inválido." : prefill.error);
+        return;
+      }
+      if (!draftRes.success) {
+        toast.error(draftRes.error);
+        return;
+      }
+      const data = prefill.data;
+      cameFromPatientPage.current = true;
+      setLinkedToExistingPatient(true);
+      linkedPatientIdRef.current = data.patientId;
+      setActivePatientId(data.patientId);
+      setPendingPlanSessionCount(data.pendingPlanSessionCount ?? 0);
+      setActivePlanServiceName(data.activePlanServiceName ?? null);
+      setPatientData((prev) => ({
+        ...prev,
+        nome: data.name,
+        dataNascimento: data.dateOfBirth || prev.dataNascimento,
+        idade:
+          ageLabelFromBirthAndAttendance(
+            data.dateOfBirth || prev.dataNascimento,
+            prev.dataAtendimento,
+          ) ||
+          data.age ||
+          prev.idade,
+        diagnostico: data.diagnosis || prev.diagnostico,
+        telefone: data.phone || prev.telefone,
+        nomePai: data.fatherName || prev.nomePai,
+        nomeMae: data.motherName || prev.nomeMae,
+        nomeAcompanhante: data.companionName || prev.nomeAcompanhante,
+        telefoneAcompanhante: data.companionPhone || prev.telefoneAcompanhante,
+      }));
+      const draft = draftRes.data;
+      if (draft) {
+        applyContinuationDraft(draft, false);
+        setExistingPatientChip({
+          name: data.name,
+          detail: `O áudio e os anexos serão integrados ao texto da última evolução (${draft.dateLabel}), só com o que for novo. Ao salvar, isso vira a nova evolução deste paciente.`,
+        });
+        toast.success(`${data.name} selecionado. A gravação será integrada à última evolução.`);
+      } else {
+        clinicalContinuationRef.current = "";
+        continuationDraftRef.current = null;
+        setExistingPatientChip({
+          name: data.name,
+          detail: "Ainda não há evolução anterior. Esta gravação será a primeira.",
+        });
+        toast.success(`${data.name} selecionado. Esta será a primeira evolução.`);
+      }
+    } finally {
+      setExistingPatientBusy(false);
+    }
+  };
+
+  const clearExistingPatient = () => {
+    clinicalContinuationRef.current = "";
+    continuationDraftRef.current = null;
+    setExistingPatientChip(null);
+    cameFromPatientPage.current = false;
+    setLinkedToExistingPatient(false);
+    linkedPatientIdRef.current = null;
+    setActivePatientId(null);
+    setPendingPlanSessionCount(0);
+    setActivePlanServiceName(null);
+    setPatientData((prev) => ({
+      ...prev,
+      nome: "",
+      idade: "",
+      dataNascimento: "",
+      queixa: "",
+      diagnostico: "",
+      conduta: "",
+      ...emptyContactsForm(),
+    }));
+  };
+
+  const appendClinicalContinuation = (formData: FormData, preferredText?: string) => {
+    const existing = (preferredText ?? clinicalContinuationRef.current).trim();
+    if (!existing) return;
+    formData.append("existingContent", existing);
+    formData.append("mergeMode", "true");
+    formData.append("clinicalContinuation", "true");
+  };
+
   const processAudio = async (audioBlob: Blob, audioDurationSec?: number) => {
     userCancelledProcessingRef.current = false;
     setIsExamsOnlyMode(false);
@@ -1482,7 +1635,8 @@ function NewEvolutionPage() {
       examFiles.forEach((file) => {
         formData.append('examFiles', file);
       });
-      
+      appendClinicalContinuation(formData);
+
       // Enviar via API route usando FormData (sem header Content-Type - navegador define boundary automaticamente)
       const response = await fetch('/api/evolution', {
         method: 'POST',
@@ -1556,9 +1710,11 @@ function NewEvolutionPage() {
       evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
       data,
       evolutionExtrasRef.current,
+      Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
+      notifyGroundingWarnings(data);
       
       setIsProcessing(false);
       setState("review");
@@ -1624,7 +1780,8 @@ function NewEvolutionPage() {
       examFiles.forEach((file) => {
         formData.append('examFiles', file);
       });
-      
+      appendClinicalContinuation(formData);
+
       // Enviar via API route usando FormData
       const response = await fetch('/api/evolution', {
         method: 'POST',
@@ -1671,9 +1828,11 @@ function NewEvolutionPage() {
       evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
       data,
       evolutionExtrasRef.current,
+      Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
+      notifyGroundingWarnings(data);
       
       setIsProcessing(false);
       setState("review");
@@ -1995,8 +2154,7 @@ function NewEvolutionPage() {
       const formData = new FormData();
       formData.append("audioStoragePath", uploaded.storagePath);
       formData.append("audioSizeBytes", String(uploaded.sizeBytes));
-      formData.append('existingContent', transcription || "");
-      formData.append('mergeMode', 'true');
+      appendClinicalContinuation(formData, transcription || clinicalContinuationRef.current);
       if (typeof audioDurationSec === "number" && audioDurationSec > 0) {
         formData.append("audioDurationSec", String(audioDurationSec));
       }
@@ -2068,9 +2226,11 @@ function NewEvolutionPage() {
       evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
         data,
         evolutionExtrasRef.current,
+        Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
       );
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
+      notifyGroundingWarnings(data);
       
       setAdditionalRawTranscription("");
       toast.success("Áudio processado!", {
@@ -2139,8 +2299,7 @@ function NewEvolutionPage() {
       additionalExamFiles.forEach((file) => {
         formData.append('examFiles', file);
       });
-      formData.append('existingContent', transcription || "");
-      formData.append('mergeMode', 'true');
+      appendClinicalContinuation(formData, transcription || clinicalContinuationRef.current);
       
       const response = await fetch('/api/evolution', {
         method: 'POST',
@@ -2187,9 +2346,11 @@ function NewEvolutionPage() {
       evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
         data,
         evolutionExtrasRef.current,
+        Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
       );
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
+      notifyGroundingWarnings(data);
       
       setAdditionalExamFiles([]);
       toast.success("Exames processados!", {
@@ -2216,18 +2377,18 @@ function NewEvolutionPage() {
     
     try {
       // Montar o conteúdo para revisão
-      const contentToRevise = `
-Nome: ${patientData.nome || "Não informado"}
-Idade: ${patientData.idade || "Não informada"}
-Queixa: ${patientData.queixa || "Não informada"}
-Diagnóstico: ${patientData.diagnostico || "Não informado"}
-Conduta: ${patientData.conduta || "Não informada"}
-
-Evolução:
-${transcription || "Sem evolução escrita"}
-
-${examsText ? `Exames:\n${examsText}` : ""}
-      `.trim();
+      const contentToRevise = [
+        patientData.nome && `Nome: ${patientData.nome}`,
+        patientData.idade && `Idade: ${patientData.idade}`,
+        patientData.queixa && `Queixa: ${patientData.queixa}`,
+        patientData.diagnostico && `Diagnóstico: ${patientData.diagnostico}`,
+        patientData.conduta && `Conduta: ${patientData.conduta}`,
+        transcription && `\nEvolução:\n${transcription}`,
+        examsText && `\nExames:\n${examsText}`,
+      ]
+        .filter(Boolean)
+        .join("\n")
+        .trim();
       
       const formData = new FormData();
       formData.append('revisionContent', contentToRevise);
@@ -2266,9 +2427,11 @@ ${examsText ? `Exames:\n${examsText}` : ""}
       evolutionExtrasRef.current = applyEvolutionArtifactsFromApi(
       data,
       evolutionExtrasRef.current,
+      Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
+      notifyGroundingWarnings(data);
       
       toast.success("Texto revisado!", {
         description: "A IA organizou as informações e extraiu pontos de ação e orientações ao paciente quando havia base no texto.",
@@ -2647,7 +2810,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             </Card>
           )}
 
-          {activePatientId && (
+          {activePatientId && !existingPatientChip && (
             <CopyLastEvolutionPanel
               patientId={activePatientId}
               autoApply={copyLastFromUrlRef.current}
@@ -2655,28 +2818,7 @@ ${examsText ? `Exames:\n${examsText}` : ""}
               className={copyLastHydrating ? "sr-only" : undefined}
               onSettled={() => setCopyLastHydrating(false)}
               onApply={(draft) => {
-                const { professionalActions, patientHandout, medicationsAndSupplements } =
-                  ensureEvolutionCopyDraftArtifacts(draft);
-                setTranscription(draft.content ?? "");
-                setExamsText(draft.examsAnalysis ?? "");
-                setPatientData((prev) => ({
-                  ...prev,
-                  queixa: draft.queixa?.trim() || prev.queixa || "",
-                  conduta: draft.conduta?.trim() || prev.conduta || "",
-                  diagnostico:
-                    draft.diagnostico?.trim() || prev.diagnostico || "",
-                }));
-                evolutionExtrasRef.current = {
-                  clinicalMeta: draft.clinicalMeta,
-                  professionalActions,
-                  patientHandout,
-                  medicationsAndSupplements,
-                };
-                setReviewProfessionalActions(professionalActions);
-                setReviewPatientHandout(patientHandout);
-                setReviewMedicationsAndSupplements(medicationsAndSupplements);
-                setStep("form");
-                setState("review");
+                applyContinuationDraft(draft, true);
                 setCopyLastHydrating(false);
               }}
             />
@@ -2703,13 +2845,44 @@ ${examsText ? `Exames:\n${examsText}` : ""}
             <EvolutionStateTransition stateKey={state} className="flex w-full flex-col items-center">
             {state === "initial" && (
               <div className="flex flex-col items-center space-y-8">
-                <button
-                  type="button"
-                  onClick={() => setStep("form")}
-                  className="mx-auto max-w-[min(100%,20rem)] rounded-md px-3 py-2 text-center text-sm font-bold tracking-tight underline-offset-4 text-primary hover:text-primary/80 hover:underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                >
-                  Vou escrever primeiro
-                </button>
+                <div className="flex w-full max-w-2xl flex-col items-center gap-3">
+                  <div className="flex w-full flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const draft = continuationDraftRef.current;
+                        if (draft) applyContinuationDraft(draft, true);
+                        else setStep("form");
+                      }}
+                      className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-4 py-2 text-center text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background dark:bg-white dark:text-primary dark:hover:bg-white/90"
+                    >
+                      Vou escrever primeiro
+                    </button>
+                    {!appointmentBootstrap ? (
+                      <EvolveExistingPatientSearch
+                        disabled={existingPatientBusy}
+                        busy={existingPatientBusy}
+                        onSelect={selectExistingPatient}
+                      />
+                    ) : null}
+                  </div>
+                  {existingPatientChip ? (
+                    <div className="flex w-full items-start justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-left">
+                      <p className="text-sm text-primary">
+                        <span className="font-semibold">{existingPatientChip.name}.</span>{" "}
+                        {existingPatientChip.detail}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={clearExistingPatient}
+                        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/10"
+                        aria-label="Limpar paciente selecionado"
+                      >
+                        <X className="h-4 w-4" aria-hidden />
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
                 <RecordMicButton onClick={() => void startRecording()} />
                 
                 <div className="flex flex-col items-center space-y-4 w-full max-w-2xl">
@@ -3074,6 +3247,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                     setShowSimilarWarning(false);
                     setLinkedToExistingPatient(false);
                     linkedPatientIdRef.current = null;
+                    clinicalContinuationRef.current = "";
+                    continuationDraftRef.current = null;
+                    setExistingPatientChip(null);
+                    setActivePatientId(null);
                     setPendingPlanSessionCount(0);
                     setActivePlanServiceName(null);
                     dismissedSimilarNomeRef.current = null;
@@ -3137,6 +3314,10 @@ ${examsText ? `Exames:\n${examsText}` : ""}
                   setShowSimilarWarning(false);
                   setLinkedToExistingPatient(false);
                   linkedPatientIdRef.current = null;
+                  clinicalContinuationRef.current = "";
+                  continuationDraftRef.current = null;
+                  setExistingPatientChip(null);
+                  setActivePatientId(null);
                   setPendingPlanSessionCount(0);
                   setActivePlanServiceName(null);
                   dismissedSimilarNomeRef.current = null;

@@ -220,7 +220,9 @@ export default function AdminDashboard() {
 
   const handleToggleInfluencer = async (user: AdminUser) => {
     const next = !user.isInfluencer;
-    const action = next ? "marcar como Influencer (PRO sem Stripe)" : "remover parceria Influencer";
+    const action = next
+      ? "marcar como Influencer (Premium; pausa a cobrança Stripe e mantém o mês já pago)"
+      : "remover parceria Influencer (retoma a cobrança Stripe se ainda houver assinatura)";
     if (!confirm(`Confirma ${action} para "${user.name || user.email || "usuário"}"?`)) {
       return;
     }
@@ -245,7 +247,11 @@ export default function AdminDashboard() {
             : u
         )
       );
-      toast.success(next ? "Influencer ativado (PRO, sem Stripe)." : "Influencer removido.");
+      toast.success(
+        next
+          ? "Influencer ativado. Cobrança Stripe pausada; o acesso Premium continua."
+          : "Influencer removido.",
+      );
     } catch {
       toast.error("Erro ao atualizar influenciador");
     } finally {

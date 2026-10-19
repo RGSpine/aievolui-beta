@@ -1,16 +1,23 @@
-import { HomeLandingHorizontalExperience } from "@/components/landing/HomeLandingHorizontalExperience";
-import { HomeLandingHero } from "@/components/landing/HomeLandingHero";
+import type { Metadata } from "next";
+import { AudienceGateway } from "@/components/landing/AudienceGateway";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { homePageJsonLdGraph } from "@/lib/seo/structured-data";
+import { gatewayPageJsonLdGraph } from "@/lib/seo/structured-data";
+import { SITE_NAME } from "@/lib/seo/site-config";
 
-/** Pré-render estático da home — hero e JSON-LD no HTML inicial para crawlers. */
+/** Pré-render estático do gateway de audiência. */
 export const dynamic = "force-static";
+
+export const metadata: Metadata = {
+  title: `${SITE_NAME} — Profissionais e pacientes`,
+  description:
+    "Escolha seu espaço no AI.Evolui: ferramentas clínicas para profissionais ou Mapa de Saúde para pacientes.",
+};
 
 export default function Home() {
   return (
     <>
-      <JsonLd data={homePageJsonLdGraph()} />
-      <HomeLandingHorizontalExperience hero={<HomeLandingHero variant="panel" />} />
+      <JsonLd data={gatewayPageJsonLdGraph()} />
+      <AudienceGateway />
     </>
   );
 }

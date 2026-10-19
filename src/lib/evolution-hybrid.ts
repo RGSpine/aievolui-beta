@@ -46,6 +46,8 @@ export type EvolutionExamPayload = {
 export type EvolutionAsyncRequestPayload = {
   mergeMode: boolean;
   existingContent?: string;
+  /** Integra áudio/anexos na última evolução clínica, sem colar parágrafo. */
+  clinicalContinuation?: boolean;
   /** Inline (legacy / sync curto). Mutuamente exclusivo com audioStoragePath no enqueue. */
   audioBase64: string | null;
   /** Referência no bucket direct-uploads — worker descarrega e remove após consumo. */
@@ -211,6 +213,7 @@ export async function runEvolutionFromPayload(
     mergeMode && existingContent ? existingContent : undefined,
     audioMimeForModel,
     payload.audioDurationSec ?? undefined,
+    Boolean(payload.clinicalContinuation && mergeMode && existingContent),
   );
 
   if ("error" in generated || !dbUserId) {

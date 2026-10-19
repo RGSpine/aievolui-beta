@@ -44,6 +44,16 @@ import {
   PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE,
   parseOptionalContactsFromAi,
 } from "@/lib/patient-optional-contacts";
+import {
+  auditClinicalFields,
+  CLINICAL_DEEPSEEK_SAMPLING,
+  CLINICAL_STRICT_EXTRACTION_POLICY,
+  clinicalGenerationConfig,
+  normalizeLlmEvolutionCoreFields,
+  normalizeNotInformed,
+  weakSentenceWarnings,
+} from "@/lib/clinical-harness";
+import { stripCommercialRegistrationActions } from "@/lib/evolution-commercial-plan";
 
 /** Alinhado a .cursor/skills/evolution-professional-action-items/SKILL.md — manter sincronizado. */
 const EVOLUTION_ARTEFACTOS_PROMPT_BLOCK = `
@@ -56,13 +66,13 @@ GATILHOS LINGUISTICOS (PT) → preencher patientHandout quando aparecerem:
 "orientacao(oes) ao paciente", "orientar o paciente", "handout", "cuidados em casa", "em casa o paciente deve", "sinais de alerta", "procurar pronto-socorro se", "avise o paciente", "instrucoes ao paciente", "educacao ao paciente", "para o paciente fazer", "exercicios domiciliares", "gelo/repouso em casa".
 SEPARACAO OBRIGATORIA: o que o PROFISSIONAL deve cumprir → professionalActions; o que o PACIENTE deve seguir/ler → patientHandout. Nunca deixar so na conduta/narrativa quando esses gatilhos existirem — espelhe tambem nos arrays.
 NAO INCLUIR em professionalActions: texto para o paciente ler (use patientHandout); relato apenas passado sem proximo passo; diagnostico isolado sem acao associada; itens sem evidencia no material.
-ORDEM DE GARIMPO: (1) falas e conduta no audio; (2) laudos ou anexos que impliquem proximo passo do profissional; (3) conduta e narrativa escrita da evolucao. Deduplicar mesma acao entre fontes.
+ORDEM DE GARIMPO: (1) falas e conduta no audio; (2) laudos ou anexos que indiquem EXPLICITAMENTE um proximo passo do profissional; (3) conduta e narrativa escrita da evolucao. Nunca deduza acao que nao foi dita/escrita. Deduplicar mesma acao entre fontes.
 - hasProfessionalActions: true quando existir pelo menos UM item concreto com base no material; nao deixar tudo vazio por economia de resposta nem por copiar o exemplo JSON vazio.
 - hasPatientEducation: true somente se houver orientacoes claras para o PACIENTE em linguagem simples.
 - professionalActions: array de ate 20 objetos { "label": "texto curto", "type": "schedule_exam|message|spreadsheet|referral|nutrition_plan|custom", "rationale": "opcional", "priority": "low|medium|high", "dueHint": "opcional" }. NUNCA duplicar o conteudo de patientHandoutBullets.
 - patientHandoutBullets: frases curtas para o PACIENTE (cuidados sinais de alerta adesao). Conteudo DIFERENTE de professionalActions.
 - patientHandoutSummary: paragrafo opcional em linguagem acessivel para o paciente.
-DEFINICAO DE medicationsAndSupplements: garimpar nomes de MEDICAMENTOS e SUPLEMENTOS (prescritos em uso ou mencionados) a partir do audio, anexos (receitas laudos rotulos) e texto da evolucao. Incluir dose frequencia via efeitos relatados interacoes e observacoes quando houver base no material. Nao inventar farmacos.
+DEFINICAO DE medicationsAndSupplements: garimpar nomes de MEDICAMENTOS e SUPLEMENTOS (prescritos em uso ou mencionados) a partir do audio, anexos (receitas laudos rotulos) e texto da evolucao. Incluir dose frequencia via efeitos relatados interacoes e observacoes SOMENTE quando ditos/escritos no material — nunca preencher efeitos ou interacoes por conhecimento farmacologico externo. Nao inventar farmacos.
 NAO INCLUIR em medicationsAndSupplements: orientacoes genericas de adesao sem nome do produto (use patientHandout); tarefas do profissional de "prescrever X" sem o farmaco ja citado (use professionalActions).
 - hasMedicationsAndSupplements: true quando existir pelo menos UM nome concreto de medicamento ou suplemento no material.
 - medicationsAndSupplements: array de ate 30 objetos { "name": "nome do farmaco ou suplemento", "kind": "medication|supplement|other", "dose": "opcional", "frequency": "opcional", "route": "opcional", "effects": "opcional", "interactions": "opcional", "notes": "opcional" }.
@@ -156,6 +166,52 @@ export interface ExtractedPatientData {
     amountReais?: number;
     sessionsAlreadyDone?: number;
   };
+  /** Avisos do harness clínico (siglas/métodos sem base na fonte). */
+  groundingWarnings?: string[];
+}
+
+/**
+ * Harness pós-LLM: nulos/placeholders → "" e auditoria de grounding contra a fonte.
+ * `full` quando a fonte é o texto completo (revisão, transcrição em 2 fases);
+ * `collapse-only` quando a fonte é parcial (termos literais declarados + evolução anterior).
+ */
+function applyClinicalGroundingHarness(
+  raw: Record<string, unknown>,
+  source: string,
+  mode: "full" | "collapse-only",
+): { data: ExtractedPatientData & Record<string, unknown>; groundingWarnings: string[] } {
+  const { termosLiterais, transcricaoLiteral: _literal, ...core } =
+    normalizeLlmEvolutionCoreFields(raw);
+  const auditSource = [source, ...termosLiterais].filter(Boolean).join("\n");
+  const { fields, warnings: termWarnings } = auditClinicalFields(
+    {
+      queixa: core.queixa,
+      diagnostico: core.diagnostico,
+      conduta: core.conduta,
+      technicalTranscription: core.technicalTranscription,
+      transcricao_corrigida: core.transcricao_corrigida,
+      examsAnalysis: core.examsAnalysis,
+    },
+    auditSource,
+    mode,
+  );
+  const warnings =
+    mode === "full" && auditSource.trim()
+      ? [
+          ...termWarnings,
+          ...weakSentenceWarnings(
+            [fields.technicalTranscription, fields.conduta].filter(Boolean).join("\n"),
+            auditSource,
+          ),
+        ]
+      : termWarnings;
+  if (warnings.length) {
+    console.warn("[clinical-harness] termos sem base na fonte:", warnings.length);
+  }
+  return {
+    data: { ...core, ...fields } as ExtractedPatientData & Record<string, unknown>,
+    groundingWarnings: warnings,
+  };
 }
 
 /** Extrai o primeiro objeto JSON balanceado (evita regex gananciosa com chaves dentro de strings). */
@@ -245,20 +301,24 @@ export async function reviseEvolutionContent(
 
     const clinicalTaggingInstruction = getClinicalTaggingInstruction(userProfession);
 
-    const systemInstruction = `Voce e um assistente medico especializado em organizar e estruturar evolucoes clinicas.
-Sua tarefa e revisar o texto de evolucao fornecido e:
-1. Organizar as informacoes de forma logica e profissional
-2. Corrigir erros gramaticais e de terminologia medica
-3. Adicionar codigos CID-10 quando aplicavel
-4. Manter TODAS as informacoes originais (nao remover nada)
-5. Estruturar em secoes claras (Queixa, Diagnostico, Conduta, etc.)
-6. Usar linguagem tecnica apropriada para prontuario
-7. Extrair Pontos de Acao (profissional) e Orientacoes para o Paciente com a mesma rigorosidade do fluxo por audio — ver bloco ARTEFACTOS
+    const systemInstruction = `Voce e um revisor de prontuario: organiza e corrige a evolucao clinica escrita pelo profissional, SEM acrescentar conteudo.
+Sua tarefa e revisar o texto fornecido e:
+1. Organizar o que foi escrito em ordem logica (queixa, achados, conduta) sem criar secoes vazias
+2. Corrigir gramatica, ortografia e trocar termo leigo pelo termo tecnico equivalente ao que foi escrito
+3. CID-10 apenas para condicoes que o profissional nomeou no texto
+4. Manter TODAS as informacoes originais (nao remover nada) e NAO adicionar nenhuma informacao nova
+5. Usar linguagem tecnica apropriada para prontuario
+6. Extrair Pontos de Acao (profissional) e Orientacoes para o Paciente com a mesma rigorosidade do fluxo por audio — ver bloco ARTEFACTOS
 ${userProfession ? `Contexto: Profissional da area de ${userProfession}` : ''}
+
+${CLINICAL_STRICT_EXTRACTION_POLICY}
 
 ${clinicalTaggingInstruction}`;
 
-    const model = getGeminiModel({ systemInstruction });
+    const model = getGeminiModel({
+      systemInstruction,
+      generationConfig: clinicalGenerationConfig(),
+    });
 
     const prompt = `Revise e organize o seguinte texto de evolucao clinica:
 
@@ -266,25 +326,25 @@ TEXTO ORIGINAL:
 ${content}
 
 TAREFAS:
-1. Extraia informacoes estruturadas (nome, idade, queixa, diagnostico, conduta, contatos opcionais se mencionados)
-2. Reescreva o texto de forma organizada e profissional
-3. Adicione codigos CID-10 quando aplicavel
-4. Mantenha TODAS as informacoes originais
+1. Extraia informacoes estruturadas (nome, idade, queixa, diagnostico, conduta, contatos opcionais) SOMENTE se estiverem no texto; senao null
+2. Reescreva o texto de forma organizada e tecnica, com exatamente o mesmo conteudo clinico (nada a mais, nada a menos)
+3. CID-10 apenas para condicoes nomeadas no texto
+4. Siglas permanecem como escritas; nao expanda sigla cujo significado nao esteja no texto
 5. Extraia metadados clinicos para o Clinical Tagger
 6. Garimpe professionalActions e patientHandout a partir do TEXTO (conduta, evolucao, exames mencionados) — mesma definicao do fluxo por audio
 
 FORMATO DE RESPOSTA (CRITICO):
-Responda APENAS com um objeto JSON valido:
+Responda APENAS com um objeto JSON valido (use null nativo para o que nao estiver no texto):
 {
-  "nome": "string ou vazio",
-  "idade": "string ou vazio",
+  "nome": string ou null,
+  "idade": string ou null,
   ${PATIENT_OPTIONAL_CONTACTS_JSON_FIELDS},
-  "queixa": "string ou vazio",
-  "diagnostico": "string ou vazio — OBRIGATORIO incluir CID-10 entre parenteses apos cada condicao (ex: Ruptura do LCA (S83.5); Lesao meniscal (S83.2))",
-  "conduta": "string ou vazio",
+  "queixa": string ou null,
+  "diagnostico": string ou null — CID-10 entre parenteses apos cada condicao NOMEADA no texto (ex: Ruptura do LCA (S83.5)); null se o texto nao nomeia condicao,
+  "conduta": string ou null,
   "transcricao_corrigida": "texto revisado e organizado",
   "technicalTranscription": "texto revisado completo, profissional, sem markdown",
-  "examsAnalysis": "analise de exames se mencionados, ou vazio",
+  "examsAnalysis": string ou null (somente exames citados no texto),
   "clinicalMeta": { ... metadados clinicos ... },
   ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
@@ -305,6 +365,7 @@ ${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}`;
           systemInstruction,
           userPrompt: prompt,
           timeoutMs: 90_000,
+          ...CLINICAL_DEEPSEEK_SAMPLING,
         });
       } else {
         throw geminiErr;
@@ -321,12 +382,9 @@ ${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}`;
       cleanedText = jsonMatch[0];
     }
 
-    const raw = JSON.parse(cleanedText) as ExtractedPatientData & Record<string, unknown>;
-    const data = attachOptionalContacts(postProcessEvolutionTranscriptionFields(raw));
-    
-    if (!data.examsAnalysis) {
-      data.examsAnalysis = '';
-    }
+    const raw = JSON.parse(cleanedText) as Record<string, unknown>;
+    const { data: grounded, groundingWarnings } = applyClinicalGroundingHarness(raw, content, "full");
+    const data = attachOptionalContacts(postProcessEvolutionTranscriptionFields(grounded));
 
     const { professionalActions, patientHandout, medicationsAndSupplements, commercialCarePlan } =
       parseAndSanitizeEvolutionArtifacts(raw);
@@ -337,6 +395,7 @@ ${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}`;
 
     return {
       ...data,
+      ...(groundingWarnings.length ? { groundingWarnings } : {}),
       professionalActions: filteredActions,
       patientHandout,
       medicationsAndSupplements,
@@ -357,6 +416,8 @@ export async function generateEvolution(
   existingContent?: string, // Conteudo existente para merge inteligente
   audioMimeType?: string | null,
   audioDurationSec?: number | null,
+  /** Última evolução do paciente: integrar só o que é novo, sem colar parágrafo. */
+  clinicalContinuation?: boolean,
 ): Promise<ExtractedPatientData & { patientMessage?: string } | { error: string }> {
   try {
     const currentDateBr = new Date().toLocaleDateString("pt-BR");
@@ -585,7 +646,9 @@ export async function generateEvolution(
     const systemInstruction = `Voce e um assistente medico especializado em extrair informacoes estruturadas de relatos de evolucao medica e corrigir textos medicos.
 
 CONTEXTO: Voce e um assistente especialista em saude${userProfession ? `, com foco em ${userProfession}` : ''}.
-TAREFA: Transcrever audios clinicos com precisao terminologica e extrair metadados estruturados.
+TAREFA: Transcrever audios clinicos com precisao terminologica e extrair metadados estruturados, sem acrescentar nada que nao tenha sido dito.
+
+${CLINICAL_STRICT_EXTRACTION_POLICY}
 
 REGRA CRITICA DE SEGURANCA CLINICA - CONTEXTO HUMANO vs VETERINARIO (OBRIGATORIA):
 
@@ -614,10 +677,11 @@ REGRA DE DESEMPATE (SAFEGUARD):
 - NUNCA assuma que um atendimento e veterinario baseando-se apenas em termos vagos ou metaforas.
 
 REGRA DE CODIFICACAO CID-10 (IMPORTANTE):
-Ao identificar diagnosticos, sintomas ou condicoes medicas, insira o codigo CID-10 correspondente entre parenteses. Use o padrao brasileiro (DATASUS).
+Ao identificar diagnosticos, sintomas ou condicoes medicas EFETIVAMENTE MENCIONADOS, insira o codigo CID-10 correspondente entre parenteses. Use o padrao brasileiro (DATASUS). O CID normaliza o que foi dito; nunca acrescenta condicao nova.
 
-CAMPO JSON "diagnostico" (OBRIGATORIO):
+CAMPO JSON "diagnostico":
 - Liste cada condicao ou hipotese diagnostica mencionada no audio com CID-10 entre parenteses.
+- Se nenhuma condicao/hipotese foi dita ou escrita, devolva null (nao deduza diagnostico dos sintomas).
 - Formato: "Condicao clinica (CID); Outra condicao (CID)" — separar por ponto e virgula quando houver mais de uma.
 - Exemplo: "Ruptura do ligamento cruzado anterior (S83.5); Lesao do menisco medial (S83.2); Pos-operatorio de joelho (Z96.6)"
 
@@ -653,8 +717,10 @@ REGRA DE DATA DO ATENDIMENTO (OBRIGATORIA):
 INSTRUCAO FINAL - EXAMES ANEXOS:
 Se voce receber arquivos visuais ou PDFs junto com o audio, processe-os separadamente.
 A transcricao tecnica do audio deve ir no campo 'technicalTranscription'.
-A analise dos exames anexados deve ir no campo 'examsAnalysis' (texto limpo e profissional, sem markdown).
-Se nao houver arquivos legiveis, deixe 'examsAnalysis' como string vazia.
+A analise dos exames anexados deve ir no campo 'examsAnalysis' (texto limpo e profissional, sem markdown), apenas com o que esta legivel no laudo.
+Se nao houver arquivos legiveis, devolva 'examsAnalysis' como null.
+
+CAMPO "termosLiterais" (harness de fidelidade): liste, exatamente como ditos/escritos na fonte, siglas, nomes de metodos, tecnicas, escalas, testes e farmacos citados (ex.: ["CME", "EVA 7"]). Lista vazia se nao houver. Nao inclua termos que voce mesmo acrescentou.
 
 ${clinicalTaggingInstruction}`;
 
@@ -673,8 +739,28 @@ Se forem exames ou laudos, resuma achados uteis para o documento em elaboracao.
 `
         : "";
 
-    // Instrucao de merge para adicionar ao prompt
-    const mergeInstruction = existingContent ? `
+    // Continuação clínica: uma evolução única. Merge genérico (documentos) preserva o texto.
+    const mergeInstruction =
+      existingContent && clinicalContinuation
+        ? `
+⚠️ CONTINUAÇÃO DA ÚLTIMA EVOLUÇÃO CLÍNICA:
+O bloco abaixo é a ÚLTIMA evolução já registrada deste paciente. O áudio e/ou anexos desta requisição são informações NOVAS desta consulta.
+
+--- ÚLTIMA EVOLUÇÃO ---
+${existingContent}
+--- FIM DA ÚLTIMA EVOLUÇÃO ---
+
+REGRAS (obrigatórias):
+1. Entregue UMA evolução clínica única e coerente. Não cole um parágrafo novo no final e não repita a evolução anterior na íntegra seguida do áudio.
+2. Interprete o que já estava registrado e o que o áudio/anexos acrescentam. Mantenha fatos clínicos ainda válidos que o material novo não contradiz.
+3. Não repita queixa, diagnóstico, conduta, achados ou orientações que continuam iguais. Inclua apenas informação nova ou que mudou.
+4. Se um dado mudou (dor, amplitude, adesão, medicação, conduta), atualize o trecho correspondente. Não deixe as duas versões lado a lado.
+5. Campos queixa, diagnostico, conduta e technicalTranscription devem refletir esse texto integrado — sem valor, preço, Pix ou status de pagamento (isso vai só em commercialCarePlan).
+6. professionalActions, patientHandoutBullets/patientHandoutSummary e medicationsAndSupplements: devolva as listas COMPLETAS já integradas. Mantenha Pontos de Ação, Orientações e Medicamentos/Suplementos da última evolução que continuam válidos; atualize o item se dose, prazo ou texto mudou; acrescente só o que é novo. Não duplique a mesma tarefa, orientação ou fármaco. Não devolva apenas o delta. Omita um item anterior só se o material novo disser que foi concluído, suspenso ou substituído.
+7. Se o nome do paciente já consta, mantenha-o.
+`
+        : existingContent
+          ? `
 ⚠️ MODO MERGE INTELIGENTE ATIVADO:
 Você está ADICIONANDO informações a um texto JÁ EXISTENTE. O usuário já escreveu/gravou o seguinte conteúdo:
 
@@ -691,7 +777,8 @@ REGRAS CRÍTICAS DE MERGE:
 6. Se o nome do paciente já estiver no conteúdo existente, MANTENHA esse nome
 7. COMBINE os diagnósticos, condutas e observações de ambas as fontes
 ${documentMergeFilesHint}
-` : '';
+`
+          : "";
 
     // Prompt diferente para quando temos apenas exames (sem áudio)
     const promptExamsOnly = `${mergeInstruction}Analise os arquivos de exame/laudo médico anexados e gere uma evolução clínica estruturada baseada nos dados encontrados.
@@ -705,9 +792,9 @@ TAREFAS:
    - Nome do paciente (se mencionado nos laudos)
    - Idade do paciente (se mencionada)
    - Telefone, nome do pai/mãe/acompanhante se constarem
-   - Queixa Principal (baseada na indicação clínica do exame, se houver)
-   - Diagnóstico (baseado nos achados e conclusões dos exames)
-   - Conduta Sugerida (se houver recomendações nos laudos)
+   - Queixa Principal (somente a indicação clínica escrita no exame; senão null)
+   - Diagnóstico (somente conclusões/impressões ESCRITAS no laudo; não deduza diagnóstico a partir dos valores)
+   - Conduta (somente recomendações ESCRITAS no laudo; senão null)
 
 2. ANÁLISE COMPLETA DOS EXAMES:
    - Ler e extrair TODOS os dados ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}
@@ -717,24 +804,24 @@ TAREFAS:
    - Identificar achados normais e anormais
    - Destacar valores alterados ou fora da normalidade
 
-3. GERAR EVOLUÇÃO TÉCNICA:
-   - Baseando-se nos achados dos exames, gere um texto de evolução clínica profissional
-   - Use terminologia médica correta e formal
-   - Estruture o texto de forma clara
+3. REDIGIR A EVOLUÇÃO TÉCNICA:
+   - Descreva em texto corrido os achados que constam nos laudos, com terminologia formal
+   - Não acrescente interpretação, hipótese, prognóstico ou conduta que o laudo não traz
 
 FORMATO DE RESPOSTA (CRITICO):
 Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem negrito **, sem titulos ##, sem crases):
 {
-  "nome": "string ou vazio (extraido dos exames)",
-  "idade": "string ou vazio (extraido dos exames)",
+  "nome": string ou null (extraido dos exames),
+  "idade": string ou null (extraido dos exames),
   ${PATIENT_OPTIONAL_CONTACTS_JSON_FIELDS},
   "dataAtendimento": "DD/MM/AAAA (data mencionada nos exames/relato; se ausente, use ${currentDateBr})",
-  "queixa": "string ou vazio (indicacao clinica do exame)",
-  "diagnostico": "string ou vazio (conclusao dos exames)",
-  "conduta": "string ou vazio (recomendacoes dos laudos)",
+  "queixa": string ou null (indicacao clinica escrita no exame),
+  "diagnostico": string ou null (conclusao escrita no laudo),
+  "conduta": string ou null (recomendacoes escritas no laudo),
   "transcricao_corrigida": "texto da evolucao baseada nos exames",
   "technicalTranscription": "texto completo da evolucao baseada nos achados dos exames, em portugues formal e tecnico. SEM markdown. Apenas texto limpo e profissional. Nao repetir bloco de identificacao do paciente (nome/idade/perfil).",
   "examsAnalysis": "resumo detalhado dos achados clinicos dos exames: valores, referencias, conclusoes. SEM markdown, texto limpo e profissional",
+  "termosLiterais": [],
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER acima ... },
   ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
@@ -743,7 +830,7 @@ ${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}
 REGRA DE TEXTO LIMPO:
 - NAO use Markdown (negrito **, titulos ##, listas com -, etc.)
 - Use texto limpo e profissional
-- Se alguma informacao nao estiver presente, use string vazia ""
+- Se alguma informacao nao estiver presente, use null (nunca "Nao informado")
 - Nao invente informacoes que nao estao nos exames
 - Nao inclua titulo de documento, secao IDENTIFICACAO nem dados demograficos em technicalTranscription/transcricao_corrigida; nome/idade/queixa/diagnostico/conduta vao nos campos JSON estruturados.
 - NUNCA inicie technicalTranscription/transcricao_corrigida com "Paciente, X anos", "EVOLUCAO FISIOTERAPUTICA" ou "IDENTIFICACAO"; comece direto pela HMA/anamnese/evolucao.
@@ -754,7 +841,7 @@ REGRA DE TEXTO LIMPO:
     const promptDocumentFileMergeOnly = `${mergeInstruction}
 Leia o(s) anexo(s) (imagem ou PDF). Extraia texto e dados visíveis (valores, datas, nomes, achados de exames, comprovativos de pagamento, etc.).
 
-Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use "" quando não houver dado.
+Responda APENAS com um objeto JSON válido (sem markdown, sem crases). Use null quando não houver dado. Não acrescente informação que não esteja no conteúdo existente ou legível nos anexos.
 {
   "nome": "",
   "idade": "",
@@ -773,8 +860,17 @@ ${EVOLUTION_ARTEFACTOS_PROMPT_BLOCK}
 ${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}
 Garimpe professionalActions, patientHandout e medicationsAndSupplements a partir do CONTEUDO EXISTENTE e do que extraiu dos anexos (nao invente).`;
 
-    const promptWithAudio = `${mergeInstruction}Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
-
+    /**
+     * `withLiteral`: chamada única com áudio — o modelo transcreve literalmente ANTES de redigir
+     * (campo transcricaoLiteral), o que ancora a redação e dá ao servidor a fonte do grounding.
+     * No pipeline 2 fases a transcrição já vem da fase 1, então o campo é omitido.
+     */
+    const buildPromptWithAudio = (withLiteral: boolean) => `${mergeInstruction}Analise o seguinte texto transcrito de uma gravação médica. O texto pode conter erros de fonética, gramaticais e terminologia médica incorreta.
+${withLiteral ? `
+ORDEM OBRIGATORIA (ancoragem anti-alucinacao):
+PASSO 1 — Preencha "transcricaoLiteral" com a fala do audio palavra por palavra, sem corrigir, resumir nem acrescentar. Siglas como pronunciadas. Trecho incompreensivel: [inaudível]. Frase interrompida: pare onde a fala parou.
+PASSO 2 — Redija technicalTranscription, queixa, diagnostico, conduta e artefactos USANDO SOMENTE o que esta em "transcricaoLiteral" (e anexos/evolucao anterior, quando houver). Cada frase da narrativa deve corresponder a algo da transcricao literal; se nao corresponder, nao escreva.
+` : ""}
 ${filesToProcess.length > 0 ? `⚠️ ATENÇÃO CRÍTICA: ${filesToProcess.length > 1 ? `${filesToProcess.length} arquivos de exame/laudo foram anexados` : `Um arquivo de exame/laudo (${filesToProcess[0].mimeType}) foi anexado`} junto com o áudio. Você DEVE analisar ${filesToProcess.length > 1 ? 'todos estes arquivos completamente' : 'este arquivo completamente'} e incluir seus achados na resposta final.` : ''}
 
 TAREFAS:
@@ -783,16 +879,16 @@ TAREFAS:
    - Nome do paciente (se mencionado)
    - Idade do paciente (se mencionada)
    - Telefone do paciente, nome do pai/mãe/acompanhante e telefone de contato, se ditos
-   - Queixa Principal (o motivo da consulta ou sintoma principal)
-   - Diagnóstico Sugerido (se houver menção a diagnóstico, hipótese ou impressão diagnóstica) — **com CID-10 entre parênteses em cada condição**
-   - Conduta Sugerida (se houver menção a tratamento, prescrição ou orientação)
+   - Queixa Principal (o motivo da consulta ou sintoma principal, como dito; senão null)
+   - Diagnóstico (somente diagnóstico, hipótese ou impressão diagnóstica DITA pelo profissional) — com CID-10 entre parênteses em cada condição dita; senão null
+   - Conduta (somente tratamento, técnica, prescrição ou orientação DITA; senão null)
    - Analise o texto transcrito, que pode conter erros de fonética
    - Corrija erros gramaticais
    - Corrija termos médicos errados pelo contexto (ex: 'dormir facial' para 'dor miofacial', 'dor lombar' para 'lombalgia')
-   - Reescreva o relato completo em português formal e técnico, adequado para prontuário médico
-   - Mantenha todas as informações clínicas importantes
+   - Reescreva o relato em português formal e técnico, adequado para prontuário, com exatamente o conteúdo falado (nada a mais)
+   - Mantenha todas as informações clínicas ditas; trecho inaudível ou frase interrompida: omita, não complete
+   - Siglas como foram ditas; não expanda sigla cujo significado não foi falado
    - Use terminologia médica correta e formal
-   - Estruture o texto de forma clara e profissional
    - **NÃO** inclua título do documento, seção IDENTIFICAÇÃO nem dados demográficos (já estão no cabeçalho do formulário)
    - Comece direto pela HMA/anamnese ou evolução clínica
 
@@ -808,8 +904,7 @@ ${filesToProcess.length > 0 ? `3. ANÁLISE OBRIGATÓRIA DE EXAME COMPLEMENTAR:
    - Transcrever os resultados principais encontrados ${filesToProcess.length > 1 ? 'em cada arquivo' : 'no arquivo'}
    - Incluir valores de referência quando disponíveis
    - Extrair as conclusões ${filesToProcess.length > 1 ? 'de cada laudo' : 'do laudo'}
-   - Cruzar esses dados com o áudio: ${filesToProcess.length > 1 ? 'Os exames confirmam ou negam' : 'O exame confirma ou nega'} a suspeita clínica do áudio?
-   - Identificar concordâncias ou discordâncias entre ${filesToProcess.length > 1 ? 'os exames' : 'o exame'} e o relato clínico
+   - Correlacionar com o áudio SOMENTE quando o áudio citou uma hipótese E o laudo traz conclusão escrita sobre ela; não crie hipótese para correlacionar
    
    NO TEXTO FINAL (campo "transcricao_corrigida"), você DEVE criar uma seção explícita chamada:
    "ANÁLISE DE EXAMES COMPLEMENTARES"
@@ -818,22 +913,22 @@ ${filesToProcess.length > 0 ? `3. ANÁLISE OBRIGATÓRIA DE EXAME COMPLEMENTAR:
    - Resumo dos achados principais ${filesToProcess.length > 1 ? 'de cada exame' : 'do exame'}
    - Valores numéricos relevantes (com unidades e valores de referência)
    - Conclusão ${filesToProcess.length > 1 ? 'de cada laudo' : 'do laudo'}
-   - Correlação com a queixa e sintomas mencionados no áudio
-   - Se ${filesToProcess.length > 1 ? 'os exames confirmam, negam' : 'o exame confirma, nega'} ou adiciona informações à suspeita clínica` : ''}
+   - Correlação com a hipótese dita no áudio, apenas se o laudo tratar explicitamente dela` : ''}
 
 FORMATO DE RESPOSTA (CRITICO):
 Responda APENAS com um objeto JSON valido neste formato exato (sem markdown, sem negrito **, sem titulos ##, sem crases):
 {
-  "nome": "string ou vazio",
-  "idade": "string ou vazio",
+${withLiteral ? `  "transcricaoLiteral": "fala integral do audio, palavra por palavra (PASSO 1)",\n` : ""}  "nome": string ou null,
+  "idade": string ou null,
   ${PATIENT_OPTIONAL_CONTACTS_JSON_FIELDS},
   "dataAtendimento": "DD/MM/AAAA (se houver data mencionada no audio/anexos; senao, use ${currentDateBr})",
-  "queixa": "string ou vazio",
-  "diagnostico": "string ou vazio — OBRIGATORIO incluir CID-10 entre parenteses apos cada condicao (ex: Ruptura do LCA (S83.5); Lesao meniscal (S83.2))",
-  "conduta": "string ou vazio",
+  "queixa": string ou null,
+  "diagnostico": string ou null — CID-10 entre parenteses apos cada condicao DITA (ex: Ruptura do LCA (S83.5)); null se nenhuma condicao foi dita,
+  "conduta": string ou null,
   "transcricao_corrigida": "texto da evolucao tecnica (para compatibilidade - use o mesmo texto de technicalTranscription)",
   "technicalTranscription": "texto completo da evolucao reescrito e corrigido em portugues formal e tecnico, SEM markdown, SEM negrito, SEM titulos com ##. Apenas texto limpo e profissional. CORPO narrativo apenas: sem titulo EVOLUCAO FISIOTERAPUTICA, sem secao IDENTIFICACAO, sem nome/idade/sexo/ocupacao. Comece pela HMA/anamnese. Inclua CID-10 ao mencionar diagnosticos.",
-  "examsAnalysis": "${filesToProcess.length > 0 ? 'resumo conciso dos achados clinicos dos exames anexados, valores de referencia, conclusoes dos laudos e correlacao com o audio. SEM markdown, texto limpo e profissional. Se os arquivos nao forem legiveis, use string vazia' : 'string vazia se nao houver exames anexados'}",
+  "examsAnalysis": ${filesToProcess.length > 0 ? '"resumo conciso dos achados clinicos dos exames anexados, valores de referencia e conclusoes escritas nos laudos. SEM markdown, texto limpo e profissional" (null se os arquivos nao forem legiveis)' : 'null (nao ha exames anexados)'},
+  "termosLiterais": [],
   "clinicalMeta": { ... metadados clinicos conforme instrucao do CLINICAL TAGGER ... },
   ${EVOLUTION_ARTEFACTOS_JSON_PLACEHOLDERS}
 }
@@ -842,11 +937,11 @@ ${PATIENT_OPTIONAL_CONTACTS_PROMPT_RULE}
 REGRA DE TEXTO LIMPO:
 - NAO use Markdown (negrito **, titulos ##, listas com -, etc.)
 - Use texto limpo e profissional
-- Se alguma informacao nao estiver presente, use string vazia ""
-- Nao invente informacoes que nao estao no texto original
+- Se alguma informacao nao estiver presente, use null (nunca "Nao informado")
+- Nao invente informacoes que nao estao no audio, nos anexos ou na evolucao anterior
 - Nao inclua titulo de documento, secao IDENTIFICACAO nem dados demograficos em technicalTranscription/transcricao_corrigida; nome/idade/queixa/diagnostico/conduta vao nos campos JSON estruturados.
 - NUNCA inicie technicalTranscription/transcricao_corrigida com "Paciente, X anos", "EVOLUCAO FISIOTERAPUTICA" ou "IDENTIFICACAO"; comece direto pela HMA/anamnese/evolucao.
-- OBRIGATORIO no campo "diagnostico": cada condicao com CID-10 entre parenteses quando houver base no audio.
+- No campo "diagnostico": cada condicao dita com CID-10 entre parenteses; null se nao houver.
 ${filesToProcess.length > 0 ? `- OBRIGATORIO: Se houver ${filesToProcess.length > 1 ? 'exames anexos' : 'exame anexo'}, preencha o campo "examsAnalysis" com os dados extraidos ${filesToProcess.length > 1 ? 'de todos os arquivos' : 'do arquivo'}. Mantenha "technicalTranscription" apenas com a evolucao do audio.` : ''}
 - OBRIGATORIO: Preencha o campo "clinicalMeta" conforme instrucao do CLINICAL TAGGER no System Prompt
 
@@ -859,7 +954,9 @@ Audio fornecido`;
         ? promptDocumentFileMergeOnly
         : isExamsOnly
           ? promptExamsOnly
-          : promptWithAudio;
+          : buildPromptWithAudio(true);
+    /** Fase 2 recebe a transcrição da fase 1 — sem pedir transcricaoLiteral de novo. */
+    const twoPhasePrompt = isExamsOnly ? prompt : buildPromptWithAudio(false);
 
     // Gemini: parts[] só com objetos Part — nunca push(string) no prompt (400 API).
     const parts: Part[] = [];
@@ -944,24 +1041,29 @@ Audio fornecido`;
     }
 
     let responseText: string;
+    /** Transcrição literal (2 fases): fonte completa para o harness de grounding. */
+    let groundingTranscript: string | null = null;
     if (preferTwoPhasePipeline && evolutionAudioPart) {
       console.log("[generateEvolution] Áudio longo — pipeline 2 fases (transcrever → estruturar)");
-      responseText = await generateEvolutionResponseViaTwoPhase({
+      const twoPhase = await generateEvolutionResponseViaTwoPhase({
         systemInstruction,
-        prompt,
+        prompt: twoPhasePrompt,
         audioPart: evolutionAudioPart,
         examFileParts,
         multimodalTimeoutMs,
       });
+      responseText = twoPhase.text;
+      groundingTranscript = twoPhase.transcript;
     } else {
       try {
         const { result, modelUsed } = await generateContentSafeWithModelFallback(
           {
             systemInstruction,
-            generationConfig: {
-              maxOutputTokens: 8192,
+            generationConfig: clinicalGenerationConfig({
+              // Áudio curto: transcrição literal (~1k tokens) + JSON; folga para modelos com thinking.
+              maxOutputTokens: evolutionAudioPart ? 12_288 : 8192,
               ...(useJsonMime ? { responseMimeType: "application/json" as const } : {}),
-            },
+            }),
           },
           parts,
           multimodalTimeoutMs,
@@ -975,50 +1077,86 @@ Audio fornecido`;
             "[generateEvolution] Multimodal falhou; tentativa em 2 fases…",
             multimodalErr instanceof Error ? multimodalErr.message : multimodalErr,
           );
-          responseText = await generateEvolutionResponseViaTwoPhase({
+          const twoPhase = await generateEvolutionResponseViaTwoPhase({
             systemInstruction,
-            prompt,
+            prompt: twoPhasePrompt,
             audioPart: evolutionAudioPart,
             examFileParts,
             multimodalTimeoutMs,
           });
+          responseText = twoPhase.text;
+          groundingTranscript = twoPhase.transcript;
           console.log("[generateEvolution] Sucesso via fallback 2 fases");
         } else {
           throw multimodalErr;
         }
       }
     }
-    const cleanedText = responseText
-      .replace(/```json\n?/g, "")
-      .replace(/```\n?/g, "")
-      .replace(/^\s*```\s*\n?/gm, "")
-      .trim();
+    const parseEvolutionJson = (
+      text: string,
+    ): { json: Record<string, unknown> } | { error: "no-json" | "invalid-json" } => {
+      const cleaned = text
+        .replace(/```json\n?/g, "")
+        .replace(/```\n?/g, "")
+        .replace(/^\s*```\s*\n?/gm, "")
+        .trim();
+      const slice =
+        extractFirstJsonObject(cleaned) ?? cleaned.match(/\{[\s\S]*\}/)?.[0] ?? null;
+      if (!slice) {
+        console.error("[generateEvolution] Resposta sem objeto JSON:", cleaned.slice(0, 600));
+        return { error: "no-json" };
+      }
+      try {
+        return { json: JSON.parse(slice) as Record<string, unknown> };
+      } catch (parseErr) {
+        console.error("[generateEvolution] JSON.parse falhou:", parseErr, slice.slice(0, 800));
+        return { error: "invalid-json" };
+      }
+    };
 
-    const jsonSlice =
-      extractFirstJsonObject(cleanedText) ?? cleanedText.match(/\{[\s\S]*\}/)?.[0] ?? null;
-    if (!jsonSlice) {
-      console.error(
-        "[generateEvolution] Resposta sem objeto JSON:",
-        cleanedText.slice(0, 600),
-      );
+    let parsedEvolution = parseEvolutionJson(responseText);
+    // Chamada única com transcrição literal: se o JSON vier truncado/inválido, 2 fases uma vez.
+    if ("error" in parsedEvolution && evolutionAudioPart && groundingTranscript === null) {
+      console.warn("[generateEvolution] JSON inválido na chamada única — retry via 2 fases");
+      const twoPhase = await generateEvolutionResponseViaTwoPhase({
+        systemInstruction,
+        prompt: twoPhasePrompt,
+        audioPart: evolutionAudioPart,
+        examFileParts,
+        multimodalTimeoutMs,
+      });
+      groundingTranscript = twoPhase.transcript;
+      parsedEvolution = parseEvolutionJson(twoPhase.text);
+    }
+    if ("error" in parsedEvolution) {
       throw new Error(
-        "A IA não devolveu um formato reconhecível. Tente novamente ou use outro ficheiro.",
+        parsedEvolution.error === "no-json"
+          ? "A IA não devolveu um formato reconhecível. Tente novamente ou use outro ficheiro."
+          : "A IA devolveu uma resposta inválida. Tente de novo ou use um PDF/imagem mais pequeno.",
+      );
+    }
+    let rawJson = parsedEvolution.json;
+
+    /** Transcrição literal da chamada única (passo 1 do prompt) vira fonte do grounding completo. */
+    const MIN_LITERAL_TRANSCRIPT_CHARS = 40;
+    const literalFrom = (json: Record<string, unknown>): string | null => {
+      const literal = normalizeNotInformed(json.transcricaoLiteral);
+      return literal.length >= MIN_LITERAL_TRANSCRIPT_CHARS ? literal : null;
+    };
+    if (groundingTranscript === null && evolutionAudioPart) {
+      groundingTranscript = literalFrom(rawJson);
+      console.log(
+        `[generateEvolution] grounding: ${groundingTranscript ? "transcrição literal (full)" : "termosLiterais (collapse-only)"}`,
       );
     }
 
-    let data: ExtractedPatientData & Record<string, unknown>;
-    try {
-      data = JSON.parse(jsonSlice) as ExtractedPatientData & Record<string, unknown>;
-    } catch (parseErr) {
-      console.error(
-        "[generateEvolution] JSON.parse falhou:",
-        parseErr,
-        jsonSlice.slice(0, 800),
+    const groundingFor = (json: Record<string, unknown>, transcript: string | null) =>
+      applyClinicalGroundingHarness(
+        json,
+        [transcript, existingContent].filter(Boolean).join("\n"),
+        transcript ? "full" : "collapse-only",
       );
-      throw new Error(
-        "A IA devolveu uma resposta inválida. Tente de novo ou use um PDF/imagem mais pequeno.",
-      );
-    }
+    let { data, groundingWarnings } = groundingFor(rawJson, groundingTranscript);
     
     // Garantir compatibilidade transcricao_corrigida / technicalTranscription
     if (data.technicalTranscription && !data.transcricao_corrigida) {
@@ -1039,14 +1177,14 @@ Audio fornecido`;
       console.warn(
         "[generateEvolution] Resposta sem transcrição útil — retry via pipeline 2 fases",
       );
-      const retryText = await generateEvolutionResponseViaTwoPhase({
+      const retry = await generateEvolutionResponseViaTwoPhase({
         systemInstruction,
-        prompt,
+        prompt: twoPhasePrompt,
         audioPart: evolutionAudioPart,
         examFileParts,
         multimodalTimeoutMs,
       });
-      const retryCleaned = retryText
+      const retryCleaned = retry.text
         .replace(/```json\n?/g, "")
         .replace(/```\n?/g, "")
         .replace(/^\s*```\s*\n?/gm, "")
@@ -1055,9 +1193,12 @@ Audio fornecido`;
         extractFirstJsonObject(retryCleaned) ?? retryCleaned.match(/\{[\s\S]*\}/)?.[0] ?? null;
       if (retrySlice) {
         try {
-          const retryData = JSON.parse(retrySlice) as ExtractedPatientData & Record<string, unknown>;
-          if (hasUsableEvolutionTranscription(retryData)) {
-            data = attachOptionalContacts(postProcessEvolutionTranscriptionFields(retryData));
+          const retryJson = JSON.parse(retrySlice) as Record<string, unknown>;
+          const retryGrounded = groundingFor(retryJson, retry.transcript);
+          if (hasUsableEvolutionTranscription(retryGrounded.data)) {
+            rawJson = retryJson;
+            groundingWarnings = retryGrounded.groundingWarnings;
+            data = attachOptionalContacts(postProcessEvolutionTranscriptionFields(retryGrounded.data));
           }
         } catch {
           /* mantém data original */
@@ -1077,7 +1218,7 @@ Audio fornecido`;
     }
 
     const { professionalActions, patientHandout, medicationsAndSupplements, commercialCarePlan } =
-      parseAndSanitizeEvolutionArtifacts(data);
+      parseAndSanitizeEvolutionArtifacts(rawJson);
     const filteredActions = stripCommercialRegistrationActions(
       professionalActions,
       commercialCarePlan,
@@ -1096,6 +1237,7 @@ Audio fornecido`;
 
     return {
       ...data,
+      ...(groundingWarnings.length ? { groundingWarnings } : {}),
       professionalActions: filteredActions,
       patientHandout,
       medicationsAndSupplements,
@@ -1160,7 +1302,8 @@ REGRAS:
 3. A data da métrica deve ser coerente com a evolução de origem.
 4. Não invente datas futuras.
 5. Use no máximo 5 tipos diferentes de métricas por paciente para manter o gráfico legível.
-6. Só gere métricas quando houver informação mínima para isso.
+6. Só gere uma métrica quando o NÚMERO estiver escrito na evolução (ex.: "EVA 7", "flexão 90°", "3x10 com 5 kg"). Não estime nem converta impressões qualitativas em nota.
+7. Sem números explícitos nas evoluções: devolva {"metrics": []}.
 
 FORMATO EXATO DE RESPOSTA (JSON PURO):
 {
@@ -1175,6 +1318,7 @@ FORMATO EXATO DE RESPOSTA (JSON PURO):
 }
 
 NÃO use markdown, não use comentários, não adicione texto fora do JSON.`,
+      generationConfig: clinicalGenerationConfig(),
     });
 
     const evolutionsSummary = patient.evolutions

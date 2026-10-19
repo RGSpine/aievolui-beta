@@ -36,6 +36,7 @@ describe("EvolutionFormSchema (POST /api/v1/evolution FormData fields)", () => {
     if (r.success) {
       assert.equal(r.data.mergeMode, false);
       assert.equal(r.data.revisionMode, false);
+      assert.equal(r.data.clinicalContinuation, false);
     }
   });
 });

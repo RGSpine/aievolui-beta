@@ -384,7 +384,10 @@ export async function syncAppointmentWithGoogleCalendar(
   }
 
   try {
-  if (appointment.status === AppointmentStatus.CANCELLED) {
+  if (
+    appointment.status === AppointmentStatus.CANCELLED ||
+    appointment.status === AppointmentStatus.NO_SHOW
+  ) {
     if (!appointment.googleCalendarEventId) {
       return { synced: true, action: "skip", reason: "Sem evento Google." };
     }

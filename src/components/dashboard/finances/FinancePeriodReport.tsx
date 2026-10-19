@@ -9,8 +9,9 @@ import { cn } from "@/lib/utils";
 import { getFinancePeriodReport } from "@/app/actions/clinic-finances";
 import type { FinancePeriodReport as ReportData } from "@/app/actions/clinic-finances";
 import { FINANCE_PERIOD_PRESETS, type FinancePeriodPreset } from "@/lib/finance/period";
-import { formatBrlFromCents, METHOD_PT } from "./finance-format";
+import { formatBrlFromCents } from "./finance-format";
 import { financeOutlineBtnClass } from "./finance-outline-btn";
+import { FinancePeriodBreakdown } from "./FinancePeriodBreakdown";
 
 const PRESET_LABEL: Record<FinancePeriodPreset, string> = {
   DAY: "Dia",
@@ -65,9 +66,6 @@ export function FinancePeriodReport({ reloadKey = 0 }: { reloadKey?: number }) {
   }, [load, reloadKey]);
 
   const totals = report?.totals;
-  const maxBar = report
-    ? Math.max(1, ...report.timeseries.map((t) => Math.max(t.incomeCents, t.expenseCents)))
-    : 1;
 
   return (
     <Card className="border-border bg-white shadow-sm dark:border-border dark:bg-card lg:col-span-2">
@@ -178,83 +176,7 @@ export function FinancePeriodReport({ reloadKey = 0 }: { reloadKey?: number }) {
           </div>
         )}
 
-        {/* Mini-gráfico de série temporal */}
-        {report && report.timeseries.length > 0 && (
-          <div className="rounded-xl border border-border p-4 dark:border-border">
-            <p className="mb-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Evolução no período (verde = receita · vermelho = despesa)
-            </p>
-            <div className="flex items-end gap-1 overflow-x-auto pb-2" style={{ minHeight: 88 }}>
-              {report.timeseries.map((t) => (
-                <div key={t.key} className="flex min-w-[18px] flex-1 flex-col items-center gap-1">
-                  <div className="flex h-16 items-end gap-0.5">
-                    <div
-                      className="w-2 rounded-t bg-clinical"
-                      style={{ height: `${Math.round((t.incomeCents / maxBar) * 100)}%` }}
-                      title={`Receita: ${formatBrlFromCents(t.incomeCents)}`}
-                    />
-                    <div
-                      className="w-2 rounded-t bg-destructive"
-                      style={{ height: `${Math.round((t.expenseCents / maxBar) * 100)}%` }}
-                      title={`Despesa: ${formatBrlFromCents(t.expenseCents)}`}
-                    />
-                  </div>
-                  <span className="whitespace-nowrap text-[10px] text-muted-foreground">{t.label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Quebras */}
-        {report && (report.byCategory.length > 0 || report.topPatients.length > 0) && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {report.byCategory.length > 0 && (
-              <div className="rounded-xl border border-border p-4 dark:border-border">
-                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Por categoria</p>
-                <ul className="space-y-1 text-sm">
-                  {report.byCategory.slice(0, 6).map((c) => (
-                    <li key={c.category} className="flex items-center justify-between gap-2">
-                      <span className="truncate text-foreground/90">{c.category}</span>
-                      <span className="font-medium">
-                        {c.expenseCents > 0
-                          ? `- ${formatBrlFromCents(c.expenseCents)}`
-                          : formatBrlFromCents(c.incomeCents)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {report.topPatients.length > 0 && (
-              <div className="rounded-xl border border-border p-4 dark:border-border">
-                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Pacientes que mais geraram receita
-                </p>
-                <ul className="space-y-1 text-sm">
-                  {report.topPatients.map((p) => (
-                    <li key={p.patientId} className="flex items-center justify-between gap-2">
-                      <span className="truncate text-foreground/90">{p.name}</span>
-                      <span className="font-medium text-clinical dark:text-clinical">
-                        {formatBrlFromCents(p.incomeCents)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        )}
-
-        {report && report.byMethod.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Recebido por:{" "}
-            {report.byMethod
-              .filter((m) => m.incomeCents > 0)
-              .map((m) => `${METHOD_PT[m.method]} ${formatBrlFromCents(m.incomeCents)}`)
-              .join(" · ") || "—"}
-          </p>
-        )}
+        {report ? <FinancePeriodBreakdown report={report} /> : null}
       </CardContent>
     </Card>
   );

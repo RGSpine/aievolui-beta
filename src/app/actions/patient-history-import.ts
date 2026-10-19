@@ -51,6 +51,7 @@ import {
   parseOptionalContactsFromAi,
   type PatientOptionalContacts,
 } from "@/lib/patient-optional-contacts";
+import { clinicalGenerationConfig } from "@/lib/clinical-harness";
 
 function persistImportedContacts(draft: {
   phone?: string | null;
@@ -358,10 +359,7 @@ Lote ${chunkIndex + 1}/${totalChunks}. Analise os anexos abaixo e devolva o JSON
 
   const { result } = await generateContentSafeWithModelFallback(
     {
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 8192,
-      },
+      generationConfig: clinicalGenerationConfig({ maxOutputTokens: 8192 }),
     },
     parts,
     ANALYZE_TIMEOUT_MS,

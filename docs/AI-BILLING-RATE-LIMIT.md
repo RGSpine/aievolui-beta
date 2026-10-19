@@ -1,5 +1,7 @@
 # Proteção de billing — rotas LLM (AI.Evolui)
 
+Este doc cobre o **teto por request** (anti-abuso). Economia por desenho de pipeline (risco, cache R0, zero-LLM, Flash vs Pro, DeepSeek condicional) e **orçamento soft diário de tokens** (`AI_TOKEN_BUDGET_*`, hard opcional `AI_TOKEN_BUDGET_HARD=1`) estão em [`AI-ORCHESTRATOR-TOKEN-ECONOMY.md`](./AI-ORCHESTRATOR-TOKEN-ECONOMY.md).
+
 ## Isolamento de API keys
 
 Chaves de LLM ficam **somente no servidor** (sem `NEXT_PUBLIC_`):

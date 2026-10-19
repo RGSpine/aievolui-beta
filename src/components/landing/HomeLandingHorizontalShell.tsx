@@ -11,6 +11,7 @@ import {
 } from "react";
 import { motion } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { clinicalPanelTransition } from "@/design/motion-presets";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
@@ -19,7 +20,7 @@ import {
   HOME_LANDING_PANELS,
   type HomeLandingPanelDef,
 } from "@/components/landing/home-landing-panels";
-import { landingMobileNavButtonClass } from "@/components/landing/landing-panel-styles";
+import { landingMobileNavButtonClass, landingPhotoSurfaceClass, landingPhotoTypeClass } from "@/components/landing/landing-panel-styles";
 
 type LandingScrollApi = {
   scrollToPanelId: (panelId: string) => void;
@@ -174,14 +175,35 @@ export function HomeLandingHorizontalShell({
 
   return (
     <LandingScrollContext.Provider value={{ scrollToPanelId, activeIndex }}>
-      <div className="relative h-dvh w-full overflow-hidden bg-background text-foreground">
+      <div className="relative h-dvh w-full overflow-hidden bg-transparent text-foreground">
+      <div className="pointer-events-none fixed inset-0 z-0">
+        <Image
+          src="/imagem%20de%20fundo%20p%C3%A1gina%20profissional%20mobile%20teste.jpg"
+          alt="imagem de fundo página profissional mobile teste"
+          fill
+          priority
+          unoptimized
+          sizes="100vw"
+          className="object-cover object-center md:hidden"
+        />
+        <Image
+          src="/imagem%20de%20fundo%20p%C3%A1gina%20profissional.jpg"
+          alt="imagem de fundo página profissional"
+          fill
+          priority
+          unoptimized
+          sizes="100vw"
+          className="hidden object-cover object-center md:block"
+        />
+        <div aria-hidden className="absolute inset-0 bg-[#0c1222]/22" />
+      </div>
       <div className="pointer-events-none absolute inset-x-0 top-0 z-50">
         <div className="pointer-events-auto">{header}</div>
       </div>
 
       <div
         ref={scrollRef}
-        className="flex h-dvh w-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&>[data-landing-panel]]:min-w-full [&>[data-landing-panel]]:flex-[0_0_100%] [&::-webkit-scrollbar]:hidden"
+        className="relative z-10 flex h-dvh w-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&>[data-landing-panel]]:min-w-full [&>[data-landing-panel]]:flex-[0_0_100%] [&::-webkit-scrollbar]:hidden"
         role="region"
         aria-roledescription="carrossel"
         aria-label="Apresentação da AI.Evolui"
@@ -206,12 +228,15 @@ export function HomeLandingHorizontalShell({
       {/* Dots — painel inicial sem hint textual (libera espaço para os botões) */}
       <div className="pointer-events-none absolute inset-x-0 bottom-3 z-40 flex flex-col items-center gap-1.5 safe-area-pb md:bottom-5 md:gap-2">
         {activeIndex > 0 ? (
-          <p className="text-center text-xs font-medium text-muted-foreground md:hidden">
+          <p className={cn("text-center text-xs font-medium text-white", landingPhotoTypeClass)}>
             Role para ver todo o conteúdo
           </p>
         ) : null}
         <div
-          className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/80 bg-background/90 px-3 py-2 shadow-[var(--shadow-elevation-2)] backdrop-blur-md"
+          className={cn(
+            "pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/80 bg-background/90 px-3 py-2 backdrop-blur-md",
+            landingPhotoSurfaceClass,
+          )}
           role="tablist"
           aria-label="Seções da apresentação"
         >
@@ -241,7 +266,10 @@ export function HomeLandingHorizontalShell({
           type="button"
           variant="outline"
           size="icon"
-          className="pointer-events-auto h-10 w-10 rounded-full border-border bg-background/90 shadow-[var(--shadow-elevation-2)] backdrop-blur-md disabled:opacity-30"
+          className={cn(
+            "pointer-events-auto h-10 w-10 rounded-full border-border bg-background/90 backdrop-blur-md disabled:opacity-30",
+            landingPhotoSurfaceClass,
+          )}
           disabled={activeIndex <= 0}
           aria-label="Painel anterior"
           onClick={() => scrollToIndex(activeIndex - 1)}
@@ -249,21 +277,14 @@ export function HomeLandingHorizontalShell({
           <ChevronLeft className="h-5 w-5" aria-hidden />
         </Button>
 
-        {activeIndex === 0 ? (
-          <button
-            type="button"
-            className="pointer-events-auto absolute right-14 top-1/2 max-w-[10.5rem] -translate-y-1/2 text-right text-sm font-semibold leading-snug text-primary [text-shadow:0_1px_0_rgb(255_255_255/0.85)] dark:text-white dark:[text-shadow:0_1px_3px_rgb(0_0_0/0.55),0_0_14px_rgb(0_0_0/0.2)] lg:right-16 lg:max-w-[12rem] lg:text-base"
-            onClick={() => scrollToIndex(1)}
-          >
-            Deslize para conhecer a plataforma
-          </button>
-        ) : null}
-
         <Button
           type="button"
           variant="outline"
           size="icon"
-          className="pointer-events-auto h-10 w-10 rounded-full border-border bg-background/90 shadow-[var(--shadow-elevation-2)] backdrop-blur-md disabled:opacity-30"
+          className={cn(
+            "pointer-events-auto h-10 w-10 rounded-full border-border bg-background/90 backdrop-blur-md disabled:opacity-30",
+            landingPhotoSurfaceClass,
+          )}
           disabled={activeIndex >= panelCount - 1}
           aria-label="Próximo painel"
           onClick={() => scrollToIndex(activeIndex + 1)}

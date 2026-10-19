@@ -26,6 +26,8 @@ export type AgendaAudioRecorderProps = {
   processingLabel?: string;
   onProcessingCancel?: () => void;
   exampleText?: string;
+  /** Quando definido, o teto é deste uso (não abre o modal de upgrade de plano). */
+  limitDescription?: string;
   onAudioReady: (blob: Blob, durationSec: number) => void | Promise<void>;
   /** Plano atual — usado no modal de upgrade ao atingir o teto de gravação. */
   currentPlan?: PlanType;
@@ -42,6 +44,7 @@ export function AgendaAudioRecorder({
   processingLabel = "Processando…",
   onProcessingCancel,
   exampleText,
+  limitDescription,
   onAudioReady,
   currentPlan = "PREMIUM",
 }: AgendaAudioRecorderProps) {
@@ -80,9 +83,11 @@ export function AgendaAudioRecorder({
 
   function notifyRecordingLimitReached() {
     toast.warning("Limite de gravação atingido", {
-      description: `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxSeconds)} por gravação.`,
+      description:
+        limitDescription ??
+        `Seu plano permite até ${formatAudioLimitPhraseFromSeconds(maxSeconds)} por gravação.`,
     });
-    if (currentPlan !== "PREMIUM") {
+    if (!limitDescription && currentPlan !== "PREMIUM") {
       setAudioLimitModalOpen(true);
     }
   }

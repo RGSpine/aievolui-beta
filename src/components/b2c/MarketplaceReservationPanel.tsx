@@ -37,7 +37,9 @@ export function MarketplaceReservationPanel({ slotId }: Props) {
       const booked = await bookScheduleSlot({ slotId });
       if (!booked.success) {
         if (booked.error.includes("login")) {
-          router.replace(`/login?redirect=/reservar?slot=${encodeURIComponent(slotId)}`);
+          router.replace(
+            `/paciente/login?redirect=${encodeURIComponent(`/reservar?slot=${slotId}`)}`,
+          );
           return;
         }
         setView(booked);

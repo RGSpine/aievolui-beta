@@ -12,6 +12,7 @@ export const EvolutionJobPayloadSchema = z
   .object({
     mergeMode: z.boolean(),
     existingContent: z.string().optional(),
+    clinicalContinuation: z.boolean().optional().default(false),
     audioBase64: z.string().nullable(),
     audioStoragePath: z.string().max(300).optional().nullable(),
     audioMimeForModel: z.string().nullable(),

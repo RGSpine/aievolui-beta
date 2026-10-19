@@ -15,6 +15,11 @@ import {
   clearStripePaymentFailed,
   markStripePaymentFailed,
 } from "@/lib/crm/payment-failed";
+import { ensureShowcaseProfileForUser } from "@/lib/marketplace/ensure-showcase-profile";
+import {
+  pauseStripeBillingForInfluencer,
+  subscriptionCollectsPayment,
+} from "@/lib/stripe-influencer-pause";
 
 /**
  * REGRA DE OURO — única fonte da verdade para ativar plano comercial:
@@ -197,6 +202,7 @@ export async function POST(request: NextRequest) {
             stripeEventId: event.id,
           });
           scheduleCrmAccountSync(dbUserId);
+          await ensureShowcaseProfileForUser(dbUserId);
         }
         break;
       }
@@ -286,6 +292,7 @@ export async function POST(request: NextRequest) {
             console.log(
               `[stripe/webhook] Assinatura cancelada; userId=${user.id} mantém PRO (influenciador)`
             );
+            await ensureShowcaseProfileForUser(user.id);
           } else {
             const fromPlan = user.plan;
             await prisma.user.update({
@@ -319,6 +326,37 @@ export async function POST(request: NextRequest) {
             },
             data: { status: "RESOLVED", resolvedAt: new Date() },
           }).catch(() => undefined);
+          scheduleCrmAccountSync(user.id);
+        } else if (user.isInfluencer) {
+          // Parceria: mantém Premium e, se a Stripe ainda for cobrar, pausa a coleta.
+          // O webhook é a rede de segurança caso o toggle admin e a Stripe cheguem fora de ordem.
+          if (subscriptionCollectsPayment(subscription)) {
+            await pauseStripeBillingForInfluencer({
+              stripeCustomerId: customerId,
+              stripeSubscriptionId: subscription.id,
+            });
+          }
+          const primaryItem = subscription.items.data?.[0];
+          const periodEndUnix = primaryItem?.current_period_end;
+          await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              plan: "PREMIUM",
+              accountStatus: "ACTIVE",
+              basicoCheckoutRequired: false,
+              stripeSubscriptionId: subscription.id,
+              ...(customerId ? { stripeCustomerId: customerId } : {}),
+              stripePriceId: primaryItem?.price?.id ?? null,
+              currentPeriodEnd: periodEndUnix
+                ? new Date(periodEndUnix * 1000)
+                : null,
+              stripeCancelAtPeriodEnd: false,
+            },
+          });
+          console.log(
+            `[stripe/webhook] Assinatura de influencer userId=${user.id} status=${subscription.status} pause=${Boolean(subscription.pause_collection)}`,
+          );
+          await ensureShowcaseProfileForUser(user.id);
           scheduleCrmAccountSync(user.id);
         } else {
           const fromPlan = user.plan;
@@ -383,6 +421,8 @@ export async function POST(request: NextRequest) {
           } else if (!cancelAtPeriodEnd && wasCancelScheduled) {
             await clearStripeCancelScheduled(user.id);
           }
+
+          await ensureShowcaseProfileForUser(user.id);
 
           if (fromPlan !== nextPlan) {
             scheduleCrmPlanChange({

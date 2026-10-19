@@ -4,12 +4,12 @@ import { useSyncExternalStore } from "react";
 import { PhoneDeviceMockup } from "@/components/landing/PhoneDeviceMockup";
 import { LaptopDeviceMockup } from "@/components/landing/LaptopDeviceMockup";
 import { LandingDeviceDemoPlaceholder } from "@/components/landing/LandingDeviceDemoPlaceholder";
+import { cn } from "@/lib/utils";
 import {
   landingBeneficiosPanelLayoutClass,
-  landingBeneficiosPanelLeadClass,
   landingBeneficiosPanelHeadingClass,
+  landingPhotoTypeClass,
 } from "@/components/landing/landing-panel-styles";
-import { LANDING_BENEFICIOS_LEAD } from "@/lib/seo/landing-copy";
 
 const MD_MEDIA = "(min-width: 768px)";
 
@@ -33,7 +33,6 @@ export function LandingBeneficiosPanel() {
   return (
     <div className={landingBeneficiosPanelLayoutClass}>
       <h2 className={landingBeneficiosPanelHeadingClass}>Veja na prática</h2>
-      <p className={landingBeneficiosPanelLeadClass}>{LANDING_BENEFICIOS_LEAD}</p>
 
       {isMdUp ? (
         <LaptopDeviceMockup
@@ -48,7 +47,7 @@ export function LandingBeneficiosPanel() {
         </PhoneDeviceMockup>
       )}
 
-      <p className="mt-3 text-center text-xs text-muted-foreground md:mt-4 md:text-sm">
+      <p className={cn("mt-3 text-center text-xs text-white md:mt-4 md:text-sm", landingPhotoTypeClass)}>
         Estamos preparando uma demonstração em vídeo da plataforma.
       </p>
     </div>

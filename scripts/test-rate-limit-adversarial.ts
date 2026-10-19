@@ -80,6 +80,10 @@ async function main() {
   else bad("GET /login wrongly limited");
   if (isAuthRateLimitedPath("/login", "POST")) ok("POST /login auth-limited");
   else bad("POST /login not limited");
+  if (!isAuthRateLimitedPath("/paciente/login", "GET")) ok("GET /paciente/login not auth-limited");
+  else bad("GET /paciente/login wrongly limited");
+  if (isAuthRateLimitedPath("/paciente/login", "POST")) ok("POST /paciente/login auth-limited");
+  else bad("POST /paciente/login not limited");
   if (isAuthRateLimitedPath("/api/auth/exchange", "GET")) ok("/api/auth covered");
   else bad("/api/auth not covered");
 

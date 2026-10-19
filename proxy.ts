@@ -14,7 +14,7 @@ import {
   safeMarketplaceRedirect,
 } from "@/lib/marketplace/paths";
 
-// B2B: sessão Supabase obrigatória. /buscar (B2C) fica público de propósito.
+// B2B: sessão Supabase obrigatória. /buscar e /vitrine (B2C) ficam públicos.
 const PROTECTED_ROUTES = ["/dashboard", "/admin"];
 
 const SENSITIVE_API_PREFIXES = [
@@ -32,7 +32,13 @@ const SENSITIVE_API_PREFIXES = [
 function isSensitivePath(pathname: string): boolean {
   if (PROTECTED_ROUTES.some((route) => pathname.startsWith(route))) return true;
   if (pathname.startsWith("/auth/")) return true;
-  if (pathname === "/login" || pathname === "/register") return true;
+  if (
+    pathname === "/login" ||
+    pathname === "/register" ||
+    pathname === "/paciente/login"
+  ) {
+    return true;
+  }
   return SENSITIVE_API_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
@@ -104,8 +110,11 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse;
   }
 
+  // Login paciente: precisa getUser() para redirecionar sessão ativa → mapa-saude.
+  const isPatientLoginPath = pathname === "/paciente/login";
+
   // Vitrine B2C: sem getUser() — busca pública; rate limit já rodou na borda.
-  if (isB2cPublicPath(pathname)) {
+  if (isB2cPublicPath(pathname) && !isPatientLoginPath) {
     return supabaseResponse;
   }
 
@@ -123,7 +132,8 @@ export async function proxy(request: NextRequest) {
     pathname === "/register" ||
     pathname === "/register/complete" ||
     pathname === "/reset-password" ||
-    pathname === "/forgot-password";
+    pathname === "/forgot-password" ||
+    isPatientLoginPath;
 
   if (!needsAuthCheck) {
     return supabaseResponse;
@@ -182,7 +192,7 @@ export async function proxy(request: NextRequest) {
     const isPatientAuthRoute = isB2cAuthPath(pathname);
 
     if (isPatientAuthRoute && (!user || error)) {
-      const url = new URL("/login", request.url);
+      const url = new URL("/paciente/login", request.url);
       url.searchParams.set("redirect", `${pathname}${request.nextUrl.search}`);
       return NextResponse.redirect(url);
     }
@@ -223,6 +233,30 @@ export async function proxy(request: NextRequest) {
       planosUrl.searchParams.set("from", "signup");
       return NextResponse.redirect(planosUrl);
     }
+    // Soft-redirect: /login com destino B2C → login paciente (mantém query).
+    if (pathname === "/login" && (!user || error)) {
+      const b2cReturn = safeMarketplaceRedirect(
+        request.nextUrl.searchParams.get("redirect"),
+      );
+      if (b2cReturn) {
+        const patientLogin = new URL("/paciente/login", request.url);
+        request.nextUrl.searchParams.forEach((value, key) => {
+          patientLogin.searchParams.set(key, value);
+        });
+        return NextResponse.redirect(patientLogin);
+      }
+    }
+
+    if (pathname === "/paciente/login" && user && !error) {
+      const b2cReturn = safeMarketplaceRedirect(
+        request.nextUrl.searchParams.get("redirect"),
+      );
+      if (b2cReturn) {
+        return NextResponse.redirect(new URL(b2cReturn, request.url));
+      }
+      return NextResponse.redirect(new URL("/mapa-saude", request.url));
+    }
+
     if (pathname === "/login" && user && !error) {
       // Sessão acabou de expirar: não bounce de volta a planos (evita 307 loop).
       const reason = request.nextUrl.searchParams.get("reason");
@@ -235,6 +269,10 @@ export async function proxy(request: NextRequest) {
       );
       if (b2cReturn) {
         return NextResponse.redirect(new URL(b2cReturn, request.url));
+      }
+      // Conta marcada como paciente (signup B2C): Mapa de Saúde.
+      if (user.user_metadata?.audience === "patient") {
+        return NextResponse.redirect(new URL("/mapa-saude", request.url));
       }
       // Sem assinatura: manda direto a planos (evita hub → redirect → planos).
       const paidCookie = request.cookies.get(PAID_ACCESS_COOKIE)?.value;

@@ -12,3 +12,13 @@ export const professionOptions = [
   { label: "Terapeuta Ocupacional", value: "Terapeuta-Ocupacional", council: "CREFITO" },
   { label: "Veterinário", value: "Veterinario", council: "CRMV" },
 ] as const;
+
+/** Rótulo público. Se o valor não estiver na lista, devolve o texto cadastrado. */
+export function professionPublicLabel(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  const found = professionOptions.find(
+    (item) => item.value === trimmed || item.label === trimmed,
+  );
+  return found?.label ?? trimmed;
+}

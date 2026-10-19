@@ -8,8 +8,6 @@ import {
   landingPanelCardLightInDarkShellClass,
   landingPanelCardLightInDarkTextClass,
   landingPanelCardLightInDarkTitleClass,
-  landingPanelHeadingClass,
-  landingPanelLeadClass,
 } from "@/components/landing/landing-panel-styles";
 import { cn } from "@/lib/utils";
 
@@ -37,12 +35,8 @@ const STEPS: ReadonlyArray<{
 
 export function LandingComoFuncionaPanel() {
   return (
-    <div className="container mx-auto max-w-6xl">
-      <h2 className={landingPanelHeadingClass}>Simples assim</h2>
-      <p className={landingPanelLeadClass}>
-        Três passos para manter o processo clínico organizado e pronto para revisão.
-      </p>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3 md:gap-6">
+    <div className="container mx-auto max-w-lg mt-8">
+      <div className="grid grid-cols-1 gap-3">
         {STEPS.map(({ icon: Icon, title, text }) => (
           <LandingScrollReveal key={title}>
             <Card

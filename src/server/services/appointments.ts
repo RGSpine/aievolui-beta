@@ -26,6 +26,7 @@ import {
 } from "@/lib/marketplace/native-agenda-lock";
 import { findResourceCapacityOverlap } from "@/lib/appointment-availability";
 import { unlinkGoogleCalendarEventForAppointment } from "@/lib/google-calendar-sync";
+import { unlinkPatientGoogleCalendarEvent } from "@/lib/google-calendar-patient-sync";
 import { logger } from "@/lib/logger";
 import { resolveTreatmentPlanSessionForAppointment } from "@/lib/appointment-plan-session";
 import { resolveConfirmationStatusFromGuess } from "@/lib/appointment-confirmation";
@@ -1003,6 +1004,9 @@ export async function updateAppointmentForUser(
 
   scheduleGoogleCalendarPush(userId, appointmentId);
   scheduleMarketplaceSlotSync(userId);
+  void import("@/lib/marketplace/dual-booking").then((mod) =>
+    mod.mirrorAppointmentOntoDualLink(appointmentId),
+  );
 
   return {
     success: true,
@@ -1066,14 +1070,40 @@ export async function cancelAppointmentForUser(
   // limpeza do Google ao push assíncrono — com status CANCELLED o sync apaga o
   // evento e zera o ID. Diferente do hard-delete, a linha persiste, então uma
   // falha no Google não gera órfão: fica retryável, sem travar o utilizador.
+  const dualLink = await prisma.showcaseDualBooking.findUnique({
+    where: { appointmentId },
+    select: { id: true },
+  });
+  if (dualLink) {
+    await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status: AppointmentStatus.CANCELLED },
+    });
+    const { mirrorAppointmentOntoDualLink } = await import("@/lib/marketplace/dual-booking");
+    await mirrorAppointmentOntoDualLink(appointmentId);
+    try {
+      const { syncAppointmentWithPatientGoogleCalendar } = await import(
+        "@/lib/google-calendar-patient-sync"
+      );
+      await syncAppointmentWithPatientGoogleCalendar(appointmentId);
+    } catch (err) {
+      logger.warn("Falha ao espelhar desmarcação na agenda do paciente", {
+        feature: "dual-booking",
+        appointmentId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    scheduleGoogleCalendarPush(userId, appointmentId);
+    scheduleMarketplaceSlotSync(userId);
+    return { success: true, data: { id: appointmentId, removal: "agenda" } };
+  }
+
   if (existing.status === AppointmentStatus.COMPLETED) {
     await prisma.appointment.update({
       where: { id: appointmentId },
       data: { status: AppointmentStatus.CANCELLED },
     });
-    if (existing.googleCalendarEventId) {
-      scheduleGoogleCalendarPush(userId, appointmentId);
-    }
+    scheduleGoogleCalendarPush(userId, appointmentId);
     scheduleMarketplaceSlotSync(userId);
     return { success: true, data: { id: appointmentId, removal: "agenda" } };
   }
@@ -1081,6 +1111,17 @@ export async function cancelAppointmentForUser(
   // Não realizada: a agenda interna é a fonte de verdade. Tenta limpar o evento
   // no Google quando houver ligação + permissão; se não houver Calendar ligado,
   // faltar escopo ou o sync falhar, a exclusão no sistema segue na mesma.
+  try {
+    await unlinkPatientGoogleCalendarEvent(appointmentId);
+  } catch (err) {
+    logger.warn("Falha best-effort ao remover evento Google do paciente", {
+      feature: "appointment-delete",
+      userId,
+      appointmentId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   if (existing.googleCalendarEventId) {
     try {
       const unlink = await unlinkGoogleCalendarEventForAppointment(userId, appointmentId);

@@ -101,6 +101,7 @@ método de pagamento e se registrar entrada.
 - **Só exames** (sem áudio, com anexos): **`promptExamsOnly`**.
 - **Merge documento só anexos** (`isExamsOnly && isMergeMode && files`): **`promptDocumentFileMergeOnly`** — JSON mínimo; comentário no código sobre timeout/fiabilidade.
 - **`mergeInstruction`**: quando `existingContent` vem preenchido (áudio ou exames adicionais ao texto já existente); regras de preservar / integrar / evitar redundância.
+- **`clinicalContinuation`**: na Nova Evolução, ao escolher «Evoluir paciente já cadastrado», o cliente envia a última evolução (`buildClinicalContinuationExistingContent`, incluindo Pontos de Ação, Orientações e Medicamentos) com `mergeMode` + `clinicalContinuation`. A IA devolve **um** texto clínico integrado (só informação nova ou alterada), sem colar parágrafo e sem valor/pagamento. No cliente, `mergeClinicalContinuationArtifacts` conserva os artefactos anteriores que a IA não repetiu e atualiza dose/prazo quando ela trouxer versão nova. Documentos (`generate-document`) não enviam esta flag.
 - **`revisionMode`** na rota: chama `reviseEvolutionContent` (texto digitado). **Também** deve devolver `professionalActions` / `patientHandout` (mesmo bloco `EVOLUTION_ARTEFACTOS_PROMPT_BLOCK` que o áudio). O cliente aplica via `applyEvolutionArtifactsFromApi` em `reviseWithAI`.
 
 Nunca fazer **`JSON.stringify` de objetos com base64** no fluxo de evolução (comentário explícito em `ai.ts` — risco OOM / 413).
@@ -112,6 +113,32 @@ Nunca fazer **`JSON.stringify` de objetos com base64** no fluxo de evolução (c
 - **`systemInstruction`**: papel do assistente, **segurança humano vs veterinário**, **CID-10** (campo `diagnostico` + narrativa), **separação cabeçalho vs corpo** (sem IDENTIFICAÇÃO em `technicalTranscription`), **data de atendimento**, separação áudio vs `examsAnalysis`, bloco **`getClinicalTaggingInstruction(userProfession)`**.
 - **Pós-processamento:** [`evolution-transcription-sanitize.ts`](../../../src/lib/evolution-transcription-sanitize.ts) remove título/identificação redundantes após parse JSON em `generateEvolution`.
 - **Prompt de utilizador** (`promptWithAudio` / `promptExamsOnly` / …): tarefa concreta, **formato JSON obrigatório**, texto limpo sem Markdown, **`evolutionArtefactosPromptBlock`**.
+
+### Extração estrita (obrigatória — áudio, anexos, continuação e Aprimorar com IA)
+
+Canônico: [`clinical-strict-extraction-harness`](../clinical-strict-extraction-harness/SKILL.md).
+
+- **Política:** `CLINICAL_STRICT_EXTRACTION_POLICY` entra no `systemInstruction` de `generateEvolution` e de `reviseEvolutionContent`.
+  - Só o que foi dito, escrito ou está legível.
+  - Termo técnico equivalente e CID-10 apenas para condição **nomeada**.
+  - Siglas como ditas; nada de completar frase cortada.
+  - Exames-only: diagnóstico e conduta só se **escritos no laudo**. Correlação exame↔áudio só se o áudio citou a hipótese.
+- **Amostragem:** `clinicalGenerationConfig()` (temp 0, top-P 0.1) na chamada multimodal, nas 2 fases e na revisão; DeepSeek com `CLINICAL_DEEPSEEK_SAMPLING`.
+- **Lacunas:**
+  - O JSON pede `null` nativo. `applyClinicalGroundingHarness` → `normalizeLlmEvolutionCoreFields` converte `null`/“Não informado” em `""`, antes de `postProcessEvolutionTranscriptionFields`.
+  - O cliente **não** envia “Diagnóstico: Não informado” na revisão; omite a linha.
+- **Grounding:**
+  - O prompt pede `termosLiterais`.
+  - Na chamada única com áudio, `buildPromptWithAudio(true)` impõe a ORDEM OBRIGATÓRIA:
+    - PASSO 1: `transcricaoLiteral`, palavra por palavra (`[inaudível]` no que não der para entender), como **primeiro** campo do JSON;
+    - PASSO 2: redigir a evolução só a partir dessa transcrição.
+  - `maxOutputTokens` 12288 com áudio; 8192 sem áudio.
+  - Se a `transcricaoLiteral` tiver 40 ou mais caracteres, vira a fonte do grounding em modo `full`. Abaixo disso, cai em `collapse-only` contra `termosLiterais`. A transcrição é removida antes da resposta e nunca é persistida.
+  - No modo `full`, `weakSentenceWarnings` também sinaliza (no máximo 3) frases com pouca cobertura de radicais na fonte.
+  - JSON ausente ou inválido na chamada única com áudio → retry automático via 2 fases (`twoPhasePrompt`, sem o campo literal). O erro antigo só aparece se as duas falharem.
+  - A revisão e as 2 fases auditam em modo `full`, contra o texto enviado ou a transcrição.
+  - `groundingWarnings` vira toast via `notifyGroundingWarnings` na página.
+- **Correção pós-salvamento:** na ficha do paciente, o lápis em cada evolução chama `updateEvolutionClinicalText` (zera `pdfUrl`). O resumo e os tópicos são corrigidos com `updatePatientClinicalReview` — ver [`evolution-clinical-case-highlights`](../evolution-clinical-case-highlights/SKILL.md).
 
 O bloco de artefactos **deve manter-se alinhado** com a skill [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md) (o próprio `ai.ts` referencia essa skill no comentário acima de `evolutionArtefactosPromptBlock`).
 

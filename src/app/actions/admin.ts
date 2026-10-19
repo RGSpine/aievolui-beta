@@ -462,9 +462,10 @@ export async function toggleUserBlockStatus(
 }
 
 /**
- * Marca ou remove parceria de influenciador: PRO com limites completos, sem Stripe.
- * Só ADMIN. Ao ativar: plano PREMIUM e limpa vínculos Stripe. Ao desativar: remove flag e volta a FREE
- * (quem paga via Stripe deve ser reativado pelo fluxo normal ou webhook).
+ * Marca ou remove parceria de influenciador: acesso Premium, sem novas cobranças.
+ * Ao ativar com assinatura Stripe aberta: pausa a cobrança (`pause_collection`)
+ * — o período já pago segue válido; as próximas faturas são anuladas.
+ * Os IDs Stripe permanecem para o webhook e para retomar a cobrança ao sair da parceria.
  */
 export async function setUserInfluencerStatus(
   userId: string,
@@ -482,7 +483,11 @@ export async function setUserInfluencerStatus(
 
     const target = await prisma.user.findUnique({
       where: { id: userId },
-      select: { role: true },
+      select: {
+        role: true,
+        stripeCustomerId: true,
+        stripeSubscriptionId: true,
+      },
     });
     if (!target) {
       return { success: false, error: "Usuário não encontrado." };
@@ -492,6 +497,22 @@ export async function setUserInfluencerStatus(
     }
 
     if (enabled) {
+      const { pauseStripeBillingForInfluencer } = await import(
+        "@/lib/stripe-influencer-pause"
+      );
+      const paused = await pauseStripeBillingForInfluencer({
+        stripeCustomerId: target.stripeCustomerId,
+        stripeSubscriptionId: target.stripeSubscriptionId,
+      });
+      if (!paused.ok) {
+        return {
+          success: false,
+          error:
+            paused.error ??
+            "Não foi possível pausar a cobrança na Stripe. A parceria não foi aplicada.",
+        };
+      }
+
       await prisma.user.update({
         where: { id: userId },
         data: {
@@ -499,26 +520,46 @@ export async function setUserInfluencerStatus(
           plan: "PREMIUM",
           accountStatus: "ACTIVE",
           basicoCheckoutRequired: false,
-          stripeCustomerId: null,
-          stripeSubscriptionId: null,
-          stripePriceId: null,
-          currentPeriodEnd: null,
-          planInterval: null,
+          stripeCancelAtPeriodEnd: false,
         },
       });
     } else {
+      const { resumeStripeBillingAfterInfluencer } = await import(
+        "@/lib/stripe-influencer-pause"
+      );
+      const resumed = await resumeStripeBillingAfterInfluencer({
+        stripeCustomerId: target.stripeCustomerId,
+        stripeSubscriptionId: target.stripeSubscriptionId,
+      });
+      if (!resumed.ok) {
+        return {
+          success: false,
+          error:
+            resumed.error ??
+            "Não foi possível retomar a cobrança na Stripe. A parceria não foi removida.",
+        };
+      }
+
+      const stillOnStripe = Boolean(
+        target.stripeSubscriptionId || target.stripeCustomerId,
+      );
       await prisma.user.update({
         where: { id: userId },
-        data: {
-          isInfluencer: false,
-          plan: "NONE",
-          accountStatus: "INCOMPLETE",
-          basicoCheckoutRequired: true,
-          stripeSubscriptionId: null,
-          stripePriceId: null,
-          currentPeriodEnd: null,
-          planInterval: null,
-        },
+        data: stillOnStripe
+          ? {
+              isInfluencer: false,
+              basicoCheckoutRequired: false,
+            }
+          : {
+              isInfluencer: false,
+              plan: "NONE",
+              accountStatus: "INCOMPLETE",
+              basicoCheckoutRequired: true,
+              stripeSubscriptionId: null,
+              stripePriceId: null,
+              currentPeriodEnd: null,
+              planInterval: null,
+            },
       });
     }
 

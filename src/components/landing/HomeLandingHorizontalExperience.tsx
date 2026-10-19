@@ -26,7 +26,6 @@ import {
 } from "@/components/landing/home-landing-panels";
 import { LandingBeneficiosPanel } from "@/components/landing/LandingBeneficiosPanel";
 import { LandingComoFuncionaPanel } from "@/components/landing/LandingComoFuncionaPanel";
-import { LandingPatientBookingFab } from "@/components/landing/LandingPatientBookingFab";
 import {
   landingPanelHeadingClass,
   landingPanelLeadClass,
@@ -35,18 +34,17 @@ import {
   landingFaqPanelHeadingClass,
   landingFaqPanelListClass,
   landingPanelAntesDepoisCardShellClass,
+  landingAntesDepoisCardContentClass,
   landingPanelAntesCardLabelClass,
   landingPanelAntesCardMutedTextClass,
   landingPanelDepoisCardAccentLabelClass,
   landingPanelDepoisCardAccentListTextClass,
-  landingPanelCardBelowHeadingLayoutClass,
   landingHeaderNavLinkClass,
   landingAntesPanelLayoutClass,
-  landingAntesPanelHeadingClass,
   landingAntesPanelLeadClass,
-  landingDepoisPanelHeadingClass,
-  landingDepoisPanelHeadingBlockClass,
-  landingDepoisPanelLeadClass,
+  landingAntesLeadCardClass,
+  landingPhotoSurfaceClass,
+  landingPhotoTypeClass,
   landingFaqItemShellClass,
   landingFaqQuestionClass,
   landingFaqChevronClass,
@@ -78,16 +76,18 @@ function PanelNavButton({
 function LandingHeader() {
   return (
     <>
-      <LandingPatientBookingFab />
-      <header className="w-full border-b border-border/80 bg-background/90 px-4 py-2.5 backdrop-blur-md safe-area-pt dark:border-border/80 dark:bg-background/90 md:px-8 md:py-3">
-        <div className="container mx-auto flex max-w-6xl items-center justify-between gap-3 pr-[9.5rem] md:pr-48">
-          <Link href="/" className="inline-flex min-w-0 shrink-0 items-center gap-2.5">
+      <header className="w-full px-4 py-2.5 safe-area-pt">
+        <div className="container mx-auto flex max-w-6xl items-center justify-center gap-3">
+          <Link
+            href="/"
+            className="inline-flex min-w-0 shrink-0 flex-col items-center gap-2"
+          >
             <Image
               src="/logo-light.png"
               alt=""
               width={258}
               height={168}
-              className="block h-8 w-auto shrink-0 object-contain object-left dark:hidden"
+              className="block h-8 w-auto shrink-0 object-contain object-left brightness-50 contrast-125 drop-shadow-[0_6px_14px_rgba(12,18,34,0.5)] dark:hidden md:h-10"
               unoptimized
               priority
             />
@@ -96,15 +96,15 @@ function LandingHeader() {
               alt=""
               width={264}
               height={183}
-              className="hidden h-8 w-auto shrink-0 object-contain object-left dark:block"
+              className="hidden h-8 w-auto shrink-0 object-contain object-left drop-shadow-[0_6px_14px_rgba(12,18,34,0.5)] dark:block md:h-10"
               unoptimized
               priority
             />
-            <span className="truncate text-xl font-bold leading-none text-foreground md:text-2xl">
-              AI.Evolui
+            <span className={cn("truncate text-center text-xl font-bold leading-none text-white md:text-2xl", landingPhotoTypeClass)}>
+              AI Evolui
             </span>
           </Link>
-          <nav className="hidden flex-wrap items-center justify-end gap-5 text-sm font-medium md:flex">
+          <nav className="hidden" aria-hidden>
             {HOME_LANDING_NAV_PANELS.map((panel) => (
               <PanelNavButton key={panel.id} panelId={panel.id}>
                 {panel.label}
@@ -156,7 +156,7 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
       <LandingSlide
         panelId="inicio"
         surfaceClassName="bg-gradient-to-b from-muted via-primary/10 to-background dark:from-background dark:via-primary/20 dark:to-background"
-        innerClassName="max-md:!pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] max-md:[&_.landing-panel-content]:flex max-md:[&_.landing-panel-content]:min-h-0 max-md:[&_.landing-panel-content]:flex-1 max-md:[&_.landing-panel-content]:flex-col md:!pt-[calc(4.75rem+env(safe-area-inset-top,0px))] md:!pb-[calc(3.75rem+env(safe-area-inset-bottom,0px))]"
+        innerClassName="!h-full !overflow-hidden !pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] [&_.landing-panel-content]:flex [&_.landing-panel-content]:h-full [&_.landing-panel-content]:min-h-0 [&_.landing-panel-content]:flex-1 [&_.landing-panel-content]:flex-col"
         disableMotion
       >
         {hero}
@@ -179,26 +179,27 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
 
       <LandingSlide panelId="antes" surfaceClassName="bg-muted dark:bg-background">
         <div className={landingAntesPanelLayoutClass}>
-          <h2 className={landingAntesPanelHeadingClass}>Do improviso ao padrão clínico</h2>
-          <p className={landingAntesPanelLeadClass}>
-            A ideia não é substituir o profissional — é automatizar o que cansa e liberar tempo para
-            o cuidado.
-          </p>
+          <div className={landingAntesLeadCardClass}>
+            <p className={landingAntesPanelLeadClass}>
+              A ideia não é substituir o profissional — é automatizar o que cansa e liberar tempo para
+              o cuidado.
+            </p>
+          </div>
           <Card
             className={cn(
-              "border transition-all hover:border-primary hover:shadow-[var(--shadow-elevation-2)]",
+              "gap-0 border py-4 transition-all hover:border-primary hover:shadow-[var(--shadow-elevation-2)] mt-[22vh] md:mt-0 md:py-8",
               landingPanelAntesDepoisCardShellClass,
             )}
           >
-            <CardContent className="pt-6">
-              <p className={cn("mb-4", landingPanelAntesCardLabelClass)}>Antes</p>
-              <ul className="space-y-3">
+            <CardContent className={landingAntesDepoisCardContentClass}>
+              <p className={cn("mb-3 md:mb-5", landingPanelAntesCardLabelClass)}>Antes</p>
+              <ul className="space-y-3 md:space-y-5">
                 {[
                   "Processos clínicos fragmentados em planilhas e anotações soltas",
                   "Retrabalho administrativo entre consultas",
                   "Risco de perder informação importante no corre do dia",
                 ].map((line) => (
-                  <li key={line} className={cn("flex gap-2", landingPanelAntesCardMutedTextClass)}>
+                  <li key={line} className={cn("flex items-start gap-2", landingPanelAntesCardMutedTextClass)}>
                     <span className="shrink-0 text-white/80 dark:text-[#94a3b8]">—</span>
                     {line}
                   </li>
@@ -210,57 +211,47 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
       </LandingSlide>
 
       <LandingSlide panelId="depois" surfaceClassName="bg-muted dark:bg-background">
-        <div
-          className={cn(
-            "container mx-auto max-w-lg md:max-w-xl",
-            landingPanelCardBelowHeadingLayoutClass,
-          )}
-        >
-          <div className={landingDepoisPanelHeadingBlockClass}>
-            <h2 className={landingDepoisPanelHeadingClass}>Do improviso ao padrão clínico</h2>
-            <p className={landingDepoisPanelLeadClass}>
+        <div className={landingAntesPanelLayoutClass}>
+          <div className={landingAntesLeadCardClass}>
+            <p className={landingAntesPanelLeadClass}>
               A ideia não é substituir o profissional — é automatizar o que cansa e liberar tempo para
               o cuidado.
             </p>
           </div>
-          <div className="flex flex-1 flex-col justify-center max-md:py-2 md:flex-none">
-            <Card
-              className={cn(
-                "border transition-all hover:border-primary hover:shadow-[var(--shadow-elevation-2)]",
-                landingPanelAntesDepoisCardShellClass,
-              )}
-            >
-              <CardContent className="pt-6">
-                <p className={cn("mb-4", landingPanelDepoisCardAccentLabelClass)}>
-                  Com a AI.Evolui
-                </p>
-                <ul className="space-y-3">
+          <Card
+            className={cn(
+              "gap-0 border py-4 transition-all hover:border-primary hover:shadow-[var(--shadow-elevation-2)] mt-[22vh] md:mt-0 md:py-8",
+              landingPanelAntesDepoisCardShellClass,
+            )}
+          >
+            <CardContent className={landingAntesDepoisCardContentClass}>
+              <p className={cn("mb-3 md:mb-5", landingPanelDepoisCardAccentLabelClass)}>
+                Com a AI.Evolui
+              </p>
+                <ul className="space-y-3 md:space-y-5">
                   {[
                     "Fluxos conectados: evolução, pacientes, agenda e financeiro",
                     "Você revisa, ajusta e segue o atendimento",
                     "Histórico clínico organizado no ritmo do consultório",
                   ].map((line) => (
-                    <li key={line} className={cn("flex gap-2", landingPanelDepoisCardAccentListTextClass)}>
-                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-white dark:text-[#2563eb]" />
+                    <li key={line} className={cn("flex items-start gap-2", landingPanelDepoisCardAccentListTextClass)}>
+                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-white dark:text-[#2563eb] md:h-6 md:w-6" />
                       {line}
                     </li>
                   ))}
                 </ul>
-              </CardContent>
-            </Card>
-          </div>
+            </CardContent>
+          </Card>
         </div>
       </LandingSlide>
 
       <LandingSlide panelId="para-quem" surfaceClassName="bg-muted dark:bg-background">
-        <div className="container mx-auto max-w-6xl">
-          <h2 className={landingPanelHeadingClass}>Para quem é o AI.Evolui</h2>
-          <p className={landingPanelLeadClass}>
-            Profissionais e equipes que querem automatizar o processo clínico sem perder qualidade
-            nem ritmo.
-          </p>
+        <div className="container mx-auto max-w-lg">
+          <h2 className={cn(landingPanelHeadingClass, "mb-5 mt-[1cm]")}>
+            Para quem é o AI.Evolui
+          </h2>
           <div
-            className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3"
+            className="grid grid-cols-2 gap-2.5"
             role="list"
             aria-label="Profissões atendidas pela plataforma"
           >
@@ -268,7 +259,10 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
               <div
                 key={option.value}
                 role="listitem"
-                className="flex min-h-[4.25rem] flex-col justify-center rounded-xl border border-border bg-card p-2.5 text-left shadow-sm sm:min-h-[4.75rem] sm:p-3"
+                className={cn(
+                  "flex min-h-[4.25rem] flex-col justify-center rounded-xl border border-border bg-card p-2.5 text-left sm:min-h-[4.75rem] sm:p-3",
+                  landingPhotoSurfaceClass,
+                )}
               >
                 <span className="text-sm font-bold leading-snug text-foreground">{option.label}</span>
                 <span className="mt-1.5 text-xs text-muted-foreground">{option.council}</span>
@@ -282,31 +276,52 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
         panelId="seguranca"
         surfaceClassName="border-y border-border bg-muted dark:bg-background"
       >
-        <div className="container mx-auto max-w-4xl">
-          <div className="mb-4 flex justify-center md:mb-6">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 text-primary md:h-14 md:w-14">
-              <Shield className="h-6 w-6 md:h-7 md:w-7" />
-            </div>
-          </div>
-          <h2 className={landingPanelHeadingClass}>Segurança e responsabilidade com dados</h2>
-          <p className={cn(landingPanelLeadClass, "mb-6 md:mb-8")}>
-            Dados de saúde exigem cuidado. A AI.Evolui é construída com princípios de privacidade e
-            governança desde o desenho do produto.
-          </p>
-          <ul className="mx-auto max-w-2xl space-y-3 text-foreground/90">
-            <li className="flex gap-2">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              Conformidade com a LGPD como referência no tratamento de dados pessoais e sensíveis
-            </li>
-            <li className="flex gap-2">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              Acesso autenticado às áreas do sistema que contêm informação clínica
-            </li>
-            <li className="flex gap-2">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              Boas práticas de validação e camadas de servidor para operações sensíveis
-            </li>
-          </ul>
+        <div className="container mx-auto max-w-lg">
+          <Card
+            className={cn(
+              "gap-0 border py-5 mt-[1cm]",
+              landingPanelAntesDepoisCardShellClass,
+            )}
+          >
+            <CardContent className="px-5">
+              <div className="mb-3 flex justify-center md:mb-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/20 text-white md:h-14 md:w-14 dark:bg-[#2563eb]/15 dark:text-[#2563eb]">
+                  <Shield className="h-6 w-6 md:h-7 md:w-7" />
+                </div>
+              </div>
+              <h2
+                className={cn(
+                  landingPanelHeadingClass,
+                  "text-balance text-white dark:text-[#0f172a]",
+                )}
+              >
+                Segurança e responsabilidade com dados
+              </h2>
+              <p
+                className={cn(
+                  landingPanelLeadClass,
+                  "mb-5 text-white [text-shadow:none] dark:text-[#2563eb] dark:[text-shadow:0_1px_0_rgb(255_255_255/0.92),0_2px_10px_rgb(29_111_184/0.22),0_1px_2px_rgb(29_111_184/0.35)] md:mb-6",
+                )}
+              >
+                Dados de saúde exigem cuidado. A AI.Evolui é construída com princípios de privacidade e
+                governança desde o desenho do produto.
+              </p>
+              <ul className="space-y-3 text-sm leading-snug text-white dark:text-[#0f172a]">
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-white dark:text-[#2563eb]" />
+                  <span>Conformidade com a LGPD como referência no tratamento de dados pessoais e sensíveis</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-white dark:text-[#2563eb]" />
+                  <span>Acesso autenticado às áreas do sistema que contêm informação clínica</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-white dark:text-[#2563eb]" />
+                  <span>Boas práticas de validação e camadas de servidor para operações sensíveis</span>
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
         </div>
       </LandingSlide>
 
@@ -338,35 +353,63 @@ export function HomeLandingHorizontalExperience({ hero }: ExperienceProps) {
       <LandingSlide
         panelId="cta"
         surfaceClassName="bg-gradient-to-b from-primary/15 to-background dark:from-primary/25 dark:to-background"
+        innerClassName="max-md:[&_.landing-panel-content]:flex max-md:[&_.landing-panel-content]:min-h-0 max-md:[&_.landing-panel-content]:flex-col"
       >
-        <div className="container mx-auto max-w-3xl text-center">
-          <h2 className={cn(landingPanelHeadingClass, "mb-3 md:mb-4")}>
-            Experimente na prática por 14 dias
-          </h2>
-          <p className={cn(landingPanelLeadClass, "mb-6 md:mb-8 md:text-lg")}>
-            Entre, teste o fluxo completo por 14 dias e veja como a plataforma se adapta ao seu jeito
-            de atender.
-          </p>
-          <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-center md:gap-4">
-            <TrackedCtaLink href="/register" placement="footer_trial">
-              <Button
-                size="lg"
-                className="w-full bg-primary px-6 py-5 text-base font-semibold hover:bg-primary/90 sm:w-auto md:px-8 md:py-6 md:text-lg"
-              >
-                Começar teste grátis por 14 dias
-              </Button>
-            </TrackedCtaLink>
-            <TrackedCtaLink href="/login" placement="footer_login">
-              <Button
-                size="lg"
-                variant="outline"
-                className="w-full border-border bg-card px-6 py-5 text-base sm:w-auto md:px-8 md:py-6 md:text-lg"
-              >
-                Fazer login
-              </Button>
-            </TrackedCtaLink>
+        <div className="container mx-auto flex max-w-lg flex-col text-center mb-[2cm]">
+          <div className="flex flex-col items-center gap-4">
+            <Card
+              className={cn(
+                "w-full gap-0 border py-5 mt-[1cm]",
+                landingPanelAntesDepoisCardShellClass,
+              )}
+            >
+              <CardContent className="px-5">
+                <h2
+                  className={cn(
+                    landingPanelHeadingClass,
+                    "text-balance text-white dark:text-[#0f172a]",
+                  )}
+                >
+                  Experimente na prática por 14 dias
+                </h2>
+                <p
+                  className={cn(
+                    landingPanelLeadClass,
+                    "mb-0 text-white [text-shadow:none] dark:text-[#2563eb] dark:[text-shadow:0_1px_0_rgb(255_255_255/0.92),0_2px_10px_rgb(29_111_184/0.22),0_1px_2px_rgb(29_111_184/0.35)]",
+                  )}
+                >
+                  Entre, teste o fluxo completo por 14 dias e veja como a plataforma se adapta ao seu
+                  jeito de atender.
+                </p>
+              </CardContent>
+            </Card>
+            <div className="flex w-full flex-col items-center gap-3">
+              <TrackedCtaLink href="/register" placement="footer_trial" className="w-full">
+                <Button
+                  size="lg"
+                  className={cn(
+                    "w-full bg-primary px-6 py-5 text-base font-semibold hover:bg-primary/90",
+                    landingPhotoSurfaceClass,
+                  )}
+                >
+                  Começar teste grátis por 14 dias
+                </Button>
+              </TrackedCtaLink>
+              <TrackedCtaLink href="/login" placement="footer_login" className="w-full">
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className={cn(
+                    "w-full border-border bg-card px-6 py-5 text-base",
+                    landingPhotoSurfaceClass,
+                  )}
+                >
+                  Fazer login
+                </Button>
+              </TrackedCtaLink>
+            </div>
           </div>
-          <footer className="mt-8 border-t border-border/60 pt-6 text-center text-sm text-muted-foreground md:mt-12 md:pt-8">
+          <footer className={cn("mt-8 border-t border-white/40 pt-6 text-center text-sm text-white md:mt-12 md:pt-8", landingPhotoTypeClass)}>
             <p>© {new Date().getFullYear()} AI.Evolui. Todos os direitos reservados.</p>
             <p className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
               <Link

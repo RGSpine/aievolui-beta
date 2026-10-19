@@ -20,6 +20,10 @@ import {
   CHAT_TOTAL_BUDGET,
 } from "@/lib/clinical-chat/constants";
 import {
+  formatCareTimelineBlock,
+  loadSharedCareTimelineForChart,
+} from "@/lib/b2c/care-timeline";
+import {
   coerceMedicationsAndSupplementsForReview,
   formatMedicationsAndSupplementsForDocument,
   medicationsAndSupplementsHasContent,
@@ -45,6 +49,7 @@ export type PatientChatContext = {
   examsBlock: string;
   medicationsBlock: string;
   metricsBlock: string;
+  journalBlock: string;
 };
 
 export type ChatHistoryMessage = {
@@ -210,6 +215,13 @@ export async function buildPatientContextForChat(
     metricsBlock:
       metricChunks.join("\n") ||
       "(Sem métricas clínicas estruturadas registradas.)",
+    journalBlock: formatCareTimelineBlock(
+      await loadSharedCareTimelineForChart({
+        tenantUserId: userId,
+        chartPatientId: patientId,
+      }),
+      { maxEvents: 16, chars: 900 },
+    ),
   };
 }
 
@@ -251,7 +263,7 @@ ${withOnDemandExam ? (evidenceQuotaExceeded ? "12" : "10") : evidenceQuotaExceed
     : "";
   return `${ESTER_SYSTEM_IDENTITY} Você apoia a decisão clínica com base no prontuário.${prof}
 Regras obrigatórias:
-1. Use informações da ficha, resumo clínico, tópicos do caso, métricas, pasta de exames (resumos IA), medicamentos/suplementos mencionados nas evoluções, evoluções e histórico desta conversa.
+1. Use informações da ficha, resumo clínico, tópicos do caso, métricas, pasta de exames (resumos IA), medicamentos/suplementos mencionados nas evoluções, evoluções, linha do cuidado compartilhada (quando o paciente tiver concedido acesso) e histórico desta conversa. Relatos e consultas gravadas nessa linha são do mapa do paciente, distintos da evolução registrada por você.
 2. Não invente diagnósticos, exames, medicamentos ou datas que não constem no contexto interno.
 3. Não prescreva tratamentos nem substitua o julgamento clínico do profissional.
 4. Responda em português brasileiro, com clareza e objetividade; pode usar markdown leve (listas, negrito).
@@ -324,6 +336,9 @@ ${medicationsBlock}
 
 Evoluções recentes (da mais recente para a mais antiga):
 ${context.evolutionBlock}
+
+Linha do cuidado compartilhada (relatos e consultas gravadas, só se o paciente concedeu acesso):
+${context.journalBlock}
 
 Histórico desta conversa:
 ${formatChatHistoryForPrompt(history)}

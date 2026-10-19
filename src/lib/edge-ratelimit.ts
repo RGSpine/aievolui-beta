@@ -26,6 +26,7 @@ const MARKETPLACE_WINDOW = "1 m" as const;
 const AUTH_PATH_PREFIXES = [
   "/api/auth",
   "/login",
+  "/paciente/login",
   "/register",
   "/forgot-password",
   "/reset-password",
@@ -34,6 +35,8 @@ const AUTH_PATH_PREFIXES = [
 const AI_PATH_PREFIXES = [
   "/api/evolution",
   "/api/clinical-chat",
+  "/api/b2c/health-intake",
+  "/api/b2c/health-chat",
   "/api/metrics/generate",
   "/api/metrics/suggestions",
   "/api/patients/",
@@ -198,11 +201,15 @@ export function isGeneralApiPath(pathname: string): boolean {
   return pathname.startsWith("/api/");
 }
 
-/** Vitrine B2C: GET (scraping) e POST (Server Actions em /buscar). */
+/** Vitrine B2C: GET (scraping) e POST (Server Actions em /buscar|/vitrine). */
 export function isMarketplaceB2cPath(pathname: string): boolean {
   return (
     pathname === "/buscar" ||
     pathname.startsWith("/buscar/") ||
+    pathname === "/vitrine" ||
+    pathname.startsWith("/vitrine/") ||
+    pathname === "/mapa-saude" ||
+    pathname.startsWith("/mapa-saude/") ||
     pathname === "/reservar" ||
     pathname.startsWith("/reservar/") ||
     pathname === "/cadastro-paciente" ||

@@ -43,7 +43,13 @@ Cada item deve ser **uma ação verificável ou rastreável** (não um resumo ge
 
 1. **Áudio** — transcrição / interpretação: condutas faladas, compromissos, orientações ao paciente que implicam **dever de seguimento pelo profissional**.
 2. **Arquivos** (PDF, imagem de laudo) — quando recomendam **próximo passo clínico-administrativo** (pedir exame, correlacionar, reavaliar, repassar ao paciente).
-3. **Texto da evolução** — campos `conduta`, `technicalTranscription`, `transcricao_corrigida` e secções de análise de exames: extrair ações **implícitas** na conduta escrita.
+3. **Texto da evolução** — campos `conduta`, `technicalTranscription`, `transcricao_corrigida` e secções de análise de exames: extrair ações **escritas** na conduta (mesmo embutidas em frase), nunca deduzidas.
+
+Extração estrita ([`clinical-strict-extraction-harness`](../clinical-strict-extraction-harness/SKILL.md)):
+
+- Arquivos só geram ação quando o laudo indica o próximo passo **explicitamente**.
+- Em `medicationsAndSupplements`, `effects` e `interactions` só entram se ditos ou escritos, nunca por conhecimento farmacológico externo.
+- Lista vazia é resposta válida.
 
 Se a mesma ação aparece em mais de uma fonte, **deduplicar** num único `professionalAction` com `label` claro.
 
@@ -151,6 +157,8 @@ Garimpar nomes, dose, frequência, via, efeitos, interações e notas a partir d
 - **Não** confundir com `patientHandout` (adesão genérica sem nome) nem `professionalActions` (tarefa “prescrever X” sem o fármaco já citado)
 
 Ao alterar o shape do draft ou a aplicação no cliente, atualizar este bloco e os testes em `evolution-copy-draft.test.ts`.
+
+**Continuar paciente já cadastrado:** `buildClinicalContinuationExistingContent` inclui Pontos de Ação, Orientações e Medicamentos no contexto da IA. A resposta é mesclada com `mergeClinicalContinuationArtifacts`: item igual é atualizado (dose, prazo), item novo entra, item anterior omitido pela IA permanece.
 
 ## Checklist ao alterar esta feature
 

@@ -1,7 +1,12 @@
 import { z } from "zod";
-import { getGeminiFastModel, generateContentSafe } from "@/lib/gemini";
+import {
+  getGeminiFastModel,
+  generateContentSafe,
+  GEMINI_FAST_MODEL,
+} from "@/lib/gemini";
 import { sanitizeText } from "@/lib/sanitize";
 import type { PatientChatContext } from "@/lib/clinical-chat/build-patient-context";
+import { logGeminiUsage } from "@/lib/ai-usage";
 
 const analyzeOutputSchema = z.object({
   needsLiterature: z.boolean(),
@@ -76,6 +81,11 @@ ${sanitizeText(userQuestion)}`;
     generationConfig: { temperature: 0.1 },
   });
   const result = await generateContentSafe(model, userBlock, 45_000, 1);
+  logGeminiUsage(result, {
+    service: "ester_analyze",
+    model: GEMINI_FAST_MODEL,
+    surface: "pro",
+  });
   const raw = result.response.text();
   let json: unknown;
   try {

@@ -13,6 +13,7 @@ import {
   enforceAiBillingRateLimit,
 } from "@/lib/ai-billing-rate-limit";
 import { getRequestClientIp } from "@/lib/request-client-ip";
+import { clinicalGenerationConfig } from "@/lib/clinical-harness";
 
 const MetricsGenerateSchema = z.object({
   patientId: z.string().uuid("patientId deve ser um UUID válido"),
@@ -224,7 +225,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const model = getGeminiModel({ systemInstruction: VISUAL_METRICS_SKILL });
+    const model = getGeminiModel({
+      systemInstruction: VISUAL_METRICS_SKILL,
+      generationConfig: clinicalGenerationConfig(),
+    });
 
     let patientExamId: string | null = null;
 

@@ -23,9 +23,16 @@ Exemplos de conteúdo adequado:
 
 - Diagnóstico ou eixo sindrómico principal **mencionado** nas evoluções.
 - Comorbidades, fatores de risco ou limitações relevantes **citados** no histórico recente.
-- Linha de tratamento ou intervenções em curso (sem redigir ordens operacionais tipo checklist).
-- Objetivos terapêuticos globais **implícitos ou explícitos** no registro.
+- Intervenções em curso **somente se escritas** pelo profissional (sem redigir ordens operacionais tipo checklist).
+- Objetivos terapêuticos **somente se escritos** no registro — nunca deduzidos.
 - Marcos temporais **só quando forem âncora do caso** (ex.: pós-operatório recente, início de fármaco).
+
+Extração estrita (ver [`clinical-strict-extraction-harness`](../clinical-strict-extraction-harness/SKILL.md)):
+
+- Proibido deduzir metodologia, conceito, linha de tratamento ou prognóstico.
+- Siglas ficam como escritas. Ex.: “CME” nunca vira “Conceito de Maturação Essencial (CME)”.
+- Não completar trecho marcado `[trecho seguinte omitido]`.
+- Com 1 evolução inicial, o esperado são poucos tópicos (2–4).
 
 Cada bullet: **uma frase curta**, linguagem profissional em português, **sem** numerização no texto (a UI numera).
 
@@ -41,7 +48,36 @@ Cada bullet: **uma frase curta**, linguagem profissional em português, **sem** 
 Saída da LLM no fluxo `updatePatientSummary` (ver `src/app/actions/patient.ts`):
 
 - Linha `TOPICOS:` seguida de **um array JSON** de strings (idealmente **uma linha**), **após** `RESUMO:` e **antes** de `METRICAS:`.
-- **5 a 12** strings é o alvo do prompt; o código limita a **15** (`clinical-case-highlights.ts`) e **220** caracteres por bullet após sanitização.
+- **0 a 12** strings (sem mínimo; `TOPICOS: []` quando não há base); o código limita a **15** (`clinical-case-highlights.ts`) e **220** caracteres por bullet após sanitização.
+- Cada evolução entra com até 1200 caracteres via `clipAtSentenceBoundary` (nunca cortada no meio da frase).
+- Chamada com `clinicalGenerationConfig()` (temperatura 0, top-P 0.1).
+- Após o parse, `filterGroundedBullets` (fonte = conteúdo integral das evoluções):
+  - colapsa siglas expandidas sem base;
+  - descarta tópicos com método, conceito ou sigla ausentes da fonte;
+  - faz o mesmo, frase a frase, no `RESUMO`.
+
+## Revisão manual pelo profissional
+
+Na ficha do paciente, o botão **Corrigir** (cards de tópicos e de resumo) abre `PatientClinicalReviewEditor`, que salva via `updatePatientClinicalReview` (Zod + `sanitizeText` + rate limit + escopo).
+
+- O JSON ganha campos opcionais, sem migração: `{ v: 1, bullets, userEditedAt?, rejected? }`.
+- `buildManualClinicalReview` compara o antes e o depois. Os tópicos e as frases do resumo que foram removidos entram em `rejected` (até 40). Se o profissional readicionar um item, ele sai de `rejected`.
+- Itens equivalentes são detectados por `isSameClinicalItem`: igualdade normalizada, inclusão com 12 ou mais caracteres, ou Jaccard ≥ 0.6. Uma correção pequena de termo não rejeita o tópico.
+- Com revisão salva, `updatePatientSummary`:
+  - injeta no prompt o resumo e os tópicos revisados e a lista de itens REMOVIDOS;
+  - passa a saída por `dropRejectedItems` antes do `filterGroundedBullets`;
+  - usa como fonte de grounding as evoluções mais o texto revisado.
+- Se não sobrar nenhum tópico, persiste `{ v:1, bullets: [] , userEditedAt, rejected }`. `parseClinicalCaseHighlightsStored` devolve `undefined` (a UI não mostra nada), e `parseClinicalCaseHighlightsReviewMeta` continua lendo a revisão.
+
+A correção de uma evolução salva (`EvolutionClinicalTextEditor` → `updateEvolutionClinicalText`):
+
+- grava `content` e `clinicalMeta.form*`;
+- marca `manualEditedAt` e `manualEditedByIntraUserId`;
+- zera `pdfUrl`, para que o download regenere o PDF.
+
+Depois, a UI sugere "Atualizar resumo".
+
+Testes: `src/lib/clinical-case-highlights.test.ts`.
 
 ## Sincronização obrigatória
 
@@ -55,7 +91,7 @@ A skill orienta agentes e desenvolvedores; o texto em `patient.ts` é o que o **
 ## Checklist ao alterar esta feature
 
 1. **Limites em três lugares** — manter coerentes:
-   - Prompt em `src/app/actions/patient.ts` pede **5–12** bullets.
+   - Prompt em `src/app/actions/patient.ts` pede **0–12** bullets (sem mínimo — mínimo força invenção).
    - Zod em [`src/lib/clinical-case-highlights.ts`](../../../src/lib/clinical-case-highlights.ts): `BULLETS_MAX_COUNT = 15`, `BULLET_MAX_LEN = 220`. Mexer aqui exige rever o número no prompt.
    - Sanitização (`sanitizeClinicalCaseHighlights`) faz `slice(0, BULLET_MAX_LEN)` por bullet via `sanitizeText` e remove vazios.
 2. **Versão do JSON persistido** — `CLINICAL_CASE_HIGHLIGHTS_VERSION = 1` (literal Zod em `clinicalCaseHighlightsStoredSchema`). Bumping para `2` exige migração de dados em `Patient.clinicalCaseHighlights` **ou** parser retro-compatível antes do release.

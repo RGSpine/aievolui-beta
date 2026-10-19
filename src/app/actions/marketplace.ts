@@ -3,6 +3,7 @@
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { getExistingB2cPatientViewer } from "@/lib/b2c/patient-session";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { sanitizeText } from "@/lib/sanitize";
@@ -23,6 +24,7 @@ import {
   type MarketplaceProfessional,
   type MarketplaceSearchRow,
 } from "@/lib/marketplace/schemas";
+import { isShowcaseEligibleProfession } from "@/lib/marketplace/showcase-eligibility";
 import { SLOT_HOLD_MINUTES } from "@/lib/marketplace/paths";
 import { matchingSpecialtySlugs } from "@/lib/marketplace/specialties";
 import {
@@ -187,6 +189,14 @@ export async function searchProfessionals(
     return { success: false, error: firstZodError(parsed.error) };
   }
 
+  const viewer = await getExistingB2cPatientViewer();
+  if (!viewer) {
+    return {
+      success: false,
+      error: "Entre na conta de paciente para buscar por local e horários.",
+    };
+  }
+
   const { latitude, longitude, specialty, radiusKm } = parsed.data;
   const specialtySlugs = matchingSpecialtySlugs(specialty);
   if (specialtySlugs.length === 0) {
@@ -245,7 +255,9 @@ export async function searchProfessionals(
       INNER JOIN "Specialty" s ON s.id = ps.specialty_id
       INNER JOIN "ScheduleSlot" ss ON ss.professional_profile_id = pp.id
       WHERE pp.location IS NOT NULL
+        AND pp.showcase_approved = true
         AND u."isBlocked" = false
+        AND u.profession IS DISTINCT FROM 'Estudante'
         AND s.active = true
         AND (
           s.slug IN (${Prisma.join(specialtySlugs)})
@@ -720,4 +732,59 @@ class BookingConflictError extends Error {
     super(message);
     this.name = "BookingConflictError";
   }
+}
+
+/**
+ * Marca na hora um horário publicado na vitrine.
+ * Desconto (yield) vale para quem o profissional ofertou.
+ * Horário comum só entra se ele liberou a agenda.
+ * A confirmação grava a consulta na agenda do profissional.
+ */
+export async function bookPublishedShowcaseSlot(
+  raw: unknown,
+): Promise<{ success: true } | { success: false; error: string }> {
+  const parsed = bookScheduleSlotSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { success: false, error: firstZodError(parsed.error) };
+  }
+  const authUser = await getAuthUser();
+  if (!authUser) {
+    return { success: false, error: "Faça login para marcar o horário." };
+  }
+
+  const slot = await prisma.scheduleSlot.findUnique({
+    where: { id: parsed.data.slotId },
+    select: {
+      yieldActive: true,
+      manualOffer: true,
+      professional: {
+        select: {
+          showcaseApproved: true,
+          allowPatientAgendaBooking: true,
+          user: { select: { isBlocked: true, profession: true } },
+        },
+      },
+    },
+  });
+  if (
+    !slot ||
+    !slot.manualOffer ||
+    !slot.professional.showcaseApproved ||
+    slot.professional.user.isBlocked ||
+    !isShowcaseEligibleProfession(slot.professional.user.profession)
+  ) {
+    return { success: false, error: "Este horário não está disponível." };
+  }
+  if (!slot.yieldActive && !slot.professional.allowPatientAgendaBooking) {
+    return {
+      success: false,
+      error: "Este profissional ainda não liberou a agenda. Envie uma mensagem para combinar.",
+    };
+  }
+
+  const held = await bookScheduleSlot(parsed.data);
+  if (!held.success) return held;
+  const confirmed = await confirmMarketplaceBooking(parsed.data);
+  if (!confirmed.success) return confirmed;
+  return { success: true };
 }

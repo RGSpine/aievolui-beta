@@ -1,17 +1,20 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ListTree } from "lucide-react";
+import { ListTree, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface PatientClinicalCaseHighlightsProps {
   bullets: string[] | null;
   className?: string;
+  /** Abre a revisão manual do resumo e dos tópicos. */
+  onEdit?: () => void;
 }
 
 export function PatientClinicalCaseHighlights({
   bullets,
   className,
+  onEdit,
 }: PatientClinicalCaseHighlightsProps) {
   const hasBullets = bullets && bullets.length > 0;
 
@@ -23,10 +26,23 @@ export function PatientClinicalCaseHighlights({
       )}
     >
       <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center gap-2 text-foreground">
-          <ListTree className="h-5 w-5 text-clinical" />
-          Tópicos principais do caso
-        </CardTitle>
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="text-base flex items-center gap-2 text-foreground">
+            <ListTree className="h-5 w-5 text-clinical" />
+            Tópicos principais do caso
+          </CardTitle>
+          {onEdit ? (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-clinical transition-colors hover:bg-clinical/10"
+              title="Corrigir resumo e tópicos"
+            >
+              <Pencil className="h-4 w-4" />
+              Corrigir
+            </button>
+          ) : null}
+        </div>
         <p className="text-xs text-muted-foreground">
           Panorama clínico sucinto ao longo das evoluções — gerado junto ao
           resumo clínico (botão Atualizar ou após novas evoluções).

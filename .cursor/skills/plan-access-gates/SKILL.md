@@ -22,6 +22,8 @@ description: >-
 | Clínica | `CLINICA` | `PREMIUM` (features) | **10** |
 | Pré-pagamento | `PENDING` / `NONE` | limites zero + flags negadas | ∞ (não expulsar checkout) |
 
+**Influencer com Stripe já ativo:** ao marcar parceria no admin, a cobrança é pausada (`pause_collection: void`) — o período já pago não é reembolsado e as próximas faturas não são cobradas. O acesso permanece Premium. O webhook `customer.subscription.updated` repete a pausa se a assinatura ainda estiver coletando. Ao remover a parceria, a cobrança é retomada se a assinatura ainda existir. Não apagar `stripeCustomerId` / `stripeSubscriptionId` nesse fluxo.
+
 **Regra:** Premium, Consultório e Clínica têm **todas** as features Premium. Consultório/Clínica diferem no teto de dispositivos (`getMaxConcurrentSessionsForPlan` em `access-session.ts`) e no teto de Intra Users (`maxIntraUsersForPlan` em `intra-user/constants.ts`) — ambos **5 / 10**. Gestão da equipe continua só com perfil **ADMIN** (PIN). **Repasse/comissão:** só CONSULTORIO/CLINICA — ver skill `consultorio-financeiro` (Balanço dos colaboradores).
 
 ### Sessões simultâneas (`access-session.ts`)

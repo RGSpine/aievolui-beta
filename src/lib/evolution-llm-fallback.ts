@@ -8,10 +8,13 @@ import {
 import { generateTextWithDeepSeek, isDeepSeekConfigured } from "@/lib/deepseek";
 import { evolutionTranscribePhaseTimeoutMs } from "@/lib/evolution-long-audio";
 import { logger } from "@/lib/logger";
+import { CLINICAL_DEEPSEEK_SAMPLING, clinicalGenerationConfig } from "@/lib/clinical-harness";
 
 const TRANSCRIBE_PROMPT =
   "Transcreva integralmente o áudio em português brasileiro (pt-BR), linguagem clínica quando aplicável. " +
   "Não resuma. Não invente dados que não estejam no áudio. " +
+  "Transcrição literal: siglas e nomes de métodos exatamente como pronunciados (não expanda siglas). " +
+  "Trecho inaudível ou frase interrompida: escreva [inaudível] ou pare onde a fala parou — nunca complete a frase. " +
   "Não inclua título de documento (ex.: EVOLUÇÃO FISIOTERAPÊUTICA) nem bloco de IDENTIFICAÇÃO com dados demográficos — apenas o relato clínico. " +
   "Devolva apenas o texto da transcrição, sem JSON.";
 
@@ -23,7 +26,7 @@ export async function transcribeEvolutionAudioWithGeminiFlash(
   timeoutMs: number,
 ): Promise<string> {
   const { result, modelUsed } = await generateContentSafeWithModelFallback(
-    { generationConfig: { maxOutputTokens: 8192 } },
+    { generationConfig: clinicalGenerationConfig({ maxOutputTokens: 8192 }) },
     [{ text: TRANSCRIBE_PROMPT }, audioPart],
     timeoutMs,
     getAudioMultimodalModelIds(),
@@ -64,6 +67,7 @@ export async function structureEvolutionJsonFromParts(
         userPrompt: userText,
         timeoutMs,
         maxTokens: 8192,
+        ...CLINICAL_DEEPSEEK_SAMPLING,
       });
       logger.info("evolution-llm-fallback: JSON via DeepSeek", {
         feature: "evolution-llm-fallback",
@@ -81,7 +85,7 @@ export async function structureEvolutionJsonFromParts(
   const { result, modelUsed } = await generateContentSafeWithModelFallback(
     {
       systemInstruction,
-      generationConfig: { maxOutputTokens: 8192 },
+      generationConfig: clinicalGenerationConfig({ maxOutputTokens: 8192 }),
     },
     parts,
     timeoutMs,
@@ -109,10 +113,20 @@ export type EvolutionTwoPhaseInput = {
 /**
  * Pipeline 2 fases: transcrever áudio → estruturar JSON (sem reenviar áudio ao modelo).
  * Mais fiável para consultas longas (>4 min).
+ * Alinha ao orquestrador: extract econômico (Flash) → draft estruturado sem áudio bruto no Pro.
  */
 export async function generateEvolutionResponseViaTwoPhase(
   input: EvolutionTwoPhaseInput,
-): Promise<string> {
+): Promise<{ text: string; transcript: string }> {
+  const { assertNoRawAudioOnAdvancedRoute } = await import(
+    "@/lib/ai-orchestrator/pipeline"
+  );
+  assertNoRawAudioOnAdvancedRoute({
+    hasRawAudio: true,
+    route: "Modelo_Economico",
+    stage: "extract",
+  });
+
   const transcribeTimeout = evolutionTranscribePhaseTimeoutMs(input.multimodalTimeoutMs);
   const transcript = await transcribeEvolutionAudioWithGeminiFlash(
     input.audioPart,
@@ -124,9 +138,10 @@ export async function generateEvolutionResponseViaTwoPhase(
     },
     ...input.examFileParts,
   ];
-  return structureEvolutionJsonFromParts(
+  const text = await structureEvolutionJsonFromParts(
     input.systemInstruction,
     phase2Parts,
     input.multimodalTimeoutMs,
   );
+  return { text, transcript };
 }

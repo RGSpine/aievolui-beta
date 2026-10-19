@@ -626,6 +626,167 @@ export type EvolutionArtifactsBundle = {
   medicationsAndSupplements: MedicationsAndSupplementsStored;
 };
 
+function normalizeArtifactKey(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Igualdade ou inclusão, para não duplicar «marcar retorno» e «marcar retorno em 15 dias». */
+function artifactKeysMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  if (shorter.length < 8) return false;
+  return longer.includes(shorter);
+}
+
+function mergeOptionalClinicalText(
+  previous: string | undefined,
+  next: string | undefined,
+  max: number,
+): string | undefined {
+  const a = sanitizeText(previous ?? "").trim();
+  const b = sanitizeText(next ?? "").trim();
+  if (!a) return b ? b.slice(0, max) : undefined;
+  if (!b) return a.slice(0, max);
+  const na = normalizeArtifactKey(a);
+  const nb = normalizeArtifactKey(b);
+  if (artifactKeysMatch(na, nb)) {
+    return (b.length >= a.length ? b : a).slice(0, max);
+  }
+  return `${a}\n${b}`.slice(0, max);
+}
+
+function preferFilled(previous: string | undefined, next: string | undefined, max: number): string | undefined {
+  const n = sanitizeText(next ?? "").trim();
+  if (n) return n.slice(0, max);
+  const p = sanitizeText(previous ?? "").trim();
+  return p ? p.slice(0, max) : undefined;
+}
+
+/**
+ * Continuação da última evolução: a IA integra o que mudou, e o que ela omitir
+ * da lista anterior permanece (Pontos de Ação, Orientações, Medicamentos).
+ */
+export function mergeClinicalContinuationArtifacts(
+  fromApi: EvolutionArtifactsBundle,
+  previous?: Partial<EvolutionArtifactsBundle>,
+): EvolutionArtifactsBundle {
+  const prevActions = previous?.professionalActions?.items ?? [];
+  const apiActions = fromApi.professionalActions.items ?? [];
+  const usedPrevActions = new Set<number>();
+  const actions: ProfessionalActionItem[] = [];
+  for (const next of apiActions) {
+    const key = normalizeArtifactKey(next.label);
+    const idx = prevActions.findIndex(
+      (item, i) => !usedPrevActions.has(i) && artifactKeysMatch(normalizeArtifactKey(item.label), key),
+    );
+    if (idx >= 0) {
+      usedPrevActions.add(idx);
+      const prev = prevActions[idx]!;
+      actions.push({
+        label: next.label.trim() || prev.label,
+        type: preferFilled(prev.type, next.type, 80),
+        rationale: preferFilled(prev.rationale, next.rationale, 2000),
+        priority: next.priority ?? prev.priority,
+        dueHint: preferFilled(prev.dueHint, next.dueHint, 200),
+        completed: typeof next.completed === "boolean" ? next.completed : prev.completed,
+      });
+    } else {
+      actions.push(next);
+    }
+  }
+  prevActions.forEach((item, i) => {
+    if (!usedPrevActions.has(i)) actions.push(item);
+  });
+
+  const prevBullets = previous?.patientHandout?.bullets ?? [];
+  const apiBullets = fromApi.patientHandout.bullets ?? [];
+  const usedPrevBullets = new Set<number>();
+  const bullets: string[] = [];
+  for (const next of apiBullets) {
+    const key = normalizeArtifactKey(next);
+    const idx = prevBullets.findIndex(
+      (item, i) => !usedPrevBullets.has(i) && artifactKeysMatch(normalizeArtifactKey(item), key),
+    );
+    if (idx >= 0) {
+      usedPrevBullets.add(idx);
+      const prev = prevBullets[idx]!;
+      bullets.push(next.trim().length >= prev.trim().length ? next : prev);
+    } else if (next.trim()) {
+      bullets.push(next);
+    }
+  }
+  prevBullets.forEach((item, i) => {
+    if (!usedPrevBullets.has(i) && item.trim()) bullets.push(item);
+  });
+
+  const prevMeds = previous?.medicationsAndSupplements?.items ?? [];
+  const apiMeds = fromApi.medicationsAndSupplements.items ?? [];
+  const usedPrevMeds = new Set<number>();
+  const meds: MedicationSupplementItem[] = [];
+  for (const next of apiMeds) {
+    const key = normalizeArtifactKey(next.name);
+    const idx = prevMeds.findIndex(
+      (item, i) => !usedPrevMeds.has(i) && artifactKeysMatch(normalizeArtifactKey(item.name), key),
+    );
+    if (idx >= 0) {
+      usedPrevMeds.add(idx);
+      const prev = prevMeds[idx]!;
+      meds.push({
+        name: next.name.trim() || prev.name,
+        kind: next.kind ?? prev.kind,
+        dose: preferFilled(prev.dose, next.dose, 200),
+        frequency: preferFilled(prev.frequency, next.frequency, 200),
+        route: preferFilled(prev.route, next.route, 120),
+        effects: preferFilled(prev.effects, next.effects, 2000),
+        interactions: preferFilled(prev.interactions, next.interactions, 2000),
+        notes: preferFilled(prev.notes, next.notes, 2000),
+      });
+    } else {
+      meds.push(next);
+    }
+  }
+  prevMeds.forEach((item, i) => {
+    if (!usedPrevMeds.has(i)) meds.push(item);
+  });
+
+  return {
+    clinicalMeta: clinicalMetaHasContent(fromApi.clinicalMeta)
+      ? fromApi.clinicalMeta
+      : clinicalMetaHasContent(previous?.clinicalMeta)
+        ? previous!.clinicalMeta
+        : undefined,
+    professionalActions: {
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      items: actions.slice(0, 20),
+    },
+    patientHandout: {
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      summary: mergeOptionalClinicalText(
+        previous?.patientHandout?.summary,
+        fromApi.patientHandout.summary,
+        4000,
+      ),
+      bullets: bullets.slice(0, 30),
+    },
+    medicationsAndSupplements: {
+      v: EVOLUTION_ARTIFACTS_VERSION,
+      summary: mergeOptionalClinicalText(
+        previous?.medicationsAndSupplements?.summary,
+        fromApi.medicationsAndSupplements.summary,
+        4000,
+      ),
+      items: meds.slice(0, 30),
+    },
+  };
+}
+
 /**
  * Mescla artefactos da IA com rascunho anterior (ex.: «Continuar da última»).
  * A IA só substitui um campo quando trouxer conteúdo significativo; senão mantém o anterior.

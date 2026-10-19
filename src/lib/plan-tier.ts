@@ -61,6 +61,16 @@ export function isClinicaPlanTier(tier: PlanTier): boolean {
   return planSegment(tier) === "CLINICA";
 }
 
+/** Consultório e Clínica aparecem na vitrine como o estabelecimento, não como cada pessoa da equipe. */
+export function organizationPlanLabel(
+  value: string | null | undefined,
+): "Consultório" | "Clínica" | null {
+  const tier = normalizePlanTier(value);
+  if (tier === "CONSULTORIO") return "Consultório";
+  if (tier === "CLINICA") return "Clínica";
+  return null;
+}
+
 /**
  * Converte valor persistido em tier comercial.
  * Incomplete/null/PENDING → **null** (NÃO inventa BASICO — herança Free morta).

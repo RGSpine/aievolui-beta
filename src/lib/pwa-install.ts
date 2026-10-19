@@ -85,9 +85,12 @@ export function shouldOfferPwaInstallOnPath(pathname: string | null): boolean {
   if (pathname.startsWith("/admin")) return false;
   return (
     pathname === "/" ||
+    pathname.startsWith("/profissional") ||
+    pathname.startsWith("/paciente") ||
     pathname.startsWith("/login") ||
     pathname.startsWith("/register") ||
-    pathname.startsWith("/dashboard")
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/mapa-saude")
   );
 }
 

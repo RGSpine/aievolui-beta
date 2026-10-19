@@ -22,7 +22,7 @@ const MODES: {
 /**
  * Seletor de tema Clinical Calm — auto (horário clínico), claro, escuro, sistema.
  */
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
@@ -57,10 +57,17 @@ export function ThemeToggle() {
   }, [mounted, highLegibility]);
 
   if (!mounted) {
+    // Mesma árvore do botão real — evita mismatch de hidratação (div vs button).
     return (
-      <div
-        className="h-9 w-9 rounded-lg border border-border bg-muted shadow-[var(--shadow-elevation-1)]"
+      <button
+        type="button"
+        disabled
         aria-hidden
+        tabIndex={-1}
+        className={cn(
+          "flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-2",
+          "shadow-[var(--shadow-elevation-1)] opacity-0",
+        )}
       />
     );
   }
@@ -90,6 +97,7 @@ export function ThemeToggle() {
           "shadow-[var(--shadow-elevation-1)] transition-[box-shadow,transform] hover:shadow-[var(--shadow-elevation-2)]",
           "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "active:scale-[0.98]",
+          className,
         )}
         aria-expanded={open}
         aria-haspopup="listbox"

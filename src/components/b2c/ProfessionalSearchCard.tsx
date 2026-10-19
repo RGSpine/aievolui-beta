@@ -30,7 +30,9 @@ export function ProfessionalSearchCard({ professional, onBooked }: Props) {
       const result = await bookScheduleSlot({ slotId: slot.id });
       if (!result.success) {
         if (result.error.includes("login")) {
-          router.push(`/login?redirect=/reservar?slot=${encodeURIComponent(slot.id)}`);
+          router.push(
+            `/paciente/login?redirect=${encodeURIComponent(`/reservar?slot=${slot.id}`)}`,
+          );
           return;
         }
         toast.error(result.error);
@@ -64,12 +66,17 @@ export function ProfessionalSearchCard({ professional, onBooked }: Props) {
           <h2 className="truncate text-base font-semibold text-foreground">
             {professional.name}
           </h2>
-          <p className="truncate text-sm text-muted-foreground">
-            {professional.publicHeadline ||
-              professional.profession ||
+          <p className="truncate text-sm font-medium text-clinical">
+            {professional.profession ||
+              professional.publicHeadline ||
               professional.specialties[0]?.name ||
               "Especialista"}
           </p>
+          {professional.publicHeadline && professional.profession ? (
+            <p className="truncate text-sm text-muted-foreground">
+              {professional.publicHeadline}
+            </p>
+          ) : null}
           <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-clinical" aria-hidden />
             <span>

@@ -21,6 +21,8 @@ import {
   Pencil,
 } from "lucide-react";
 import { PatientClinicalCaseHighlights } from "@/components/dashboard/PatientClinicalCaseHighlights";
+import { PatientClinicalReviewEditor } from "@/components/dashboard/PatientClinicalReviewEditor";
+import { EvolutionClinicalTextEditor } from "@/components/dashboard/EvolutionClinicalTextEditor";
 import { PatientAgendaColorPicker } from "@/components/dashboard/PatientAgendaColorPicker";
 import { PatientFiscalPanel } from "@/components/dashboard/PatientFiscalPanel";
 import { PatientServicesPanel } from "@/components/dashboard/finances/PatientServicesPanel";
@@ -53,6 +55,7 @@ import { PatientExamFolder } from "@/components/dashboard/PatientExamFolder";
 import { EsterBrandName } from "@/components/dashboard/clinical-chat/EsterBrandName";
 import { getPatientDocumentsAccess } from "@/app/actions/patient-exams";
 import { PatientProfileEditPanel } from "@/components/dashboard/PatientProfileEditPanel";
+import { PatientHealthJournalPanel } from "@/components/dashboard/PatientHealthJournalPanel";
 import {
   PatientFichaHistoryImport,
   PatientFichaHistoryImportButton,
@@ -67,6 +70,10 @@ export default function PatientDetailsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [patient, setPatient] = useState<PatientDetails | null>(null);
   const [isRefreshingSummary, setIsRefreshingSummary] = useState(false);
+  const [clinicalReviewOpen, setClinicalReviewOpen] = useState(false);
+  const [editingEvolution, setEditingEvolution] = useState<{ id: string; dateLabel: string } | null>(
+    null,
+  );
   const [deleteConfirm, setDeleteConfirm] = useState<{ show: boolean; evolutionId: string }>({
     show: false,
     evolutionId: "",
@@ -216,6 +223,18 @@ export default function PatientDetailsPage() {
     } finally {
       setIsRefreshingSummary(false);
     }
+  };
+
+  const handleEvolutionCorrected = async () => {
+    setEditingEvolution(null);
+    await reloadPatientDetails();
+    toast.success("Evolução corrigida", {
+      description: "Atualize o resumo clínico para refletir a correção.",
+      action: {
+        label: "Atualizar resumo",
+        onClick: () => void handleRefreshSummary(),
+      },
+    });
   };
 
   // Deletar evolução
@@ -594,40 +613,79 @@ export default function PatientDetailsPage() {
           onPersistedChange={reloadPatientDetails}
         />
 
-        <PatientClinicalCaseHighlights bullets={patient.clinicalCaseHighlights} />
+        {clinicalReviewOpen ? (
+          <PatientClinicalReviewEditor
+            patientId={patient.id}
+            summary={patient.clinicalSummary}
+            bullets={patient.clinicalCaseHighlights}
+            onCancel={() => setClinicalReviewOpen(false)}
+            onSaved={({ summary, caseHighlights }) => {
+              setPatient((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      clinicalSummary: summary || null,
+                      clinicalCaseHighlights: caseHighlights.length > 0 ? caseHighlights : null,
+                    }
+                  : prev,
+              );
+              setClinicalReviewOpen(false);
+            }}
+          />
+        ) : (
+          <>
+            <PatientClinicalCaseHighlights
+              bullets={patient.clinicalCaseHighlights}
+              onEdit={() => setClinicalReviewOpen(true)}
+            />
 
-        {/* Resumo Clínico (Destaque) */}
-        <Card className="clinical-grouped mb-8 border-clinical/30 bg-clinical/5 dark:bg-clinical/10">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="flex items-center gap-2 text-foreground">
-                <Stethoscope className="h-5 w-5 text-clinical" />
-                Resumo Clínico Atualizado
-              </CardTitle>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRefreshSummary}
-                disabled={isRefreshingSummary}
-                className="border-clinical/50 text-clinical hover:bg-clinical/10"
-              >
-                {isRefreshingSummary ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <>
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                    Atualizar
-                  </>
-                )}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="px-4 pb-6 pt-0 sm:px-6">
-            <p className="text-pretty break-words text-base leading-relaxed text-foreground/90 dark:text-foreground sm:text-lg">
-              {patient.clinicalSummary || "Nenhum resumo clínico gerado ainda. Clique em 'Atualizar' para gerar ou crie novas evoluções."}
-            </p>
-          </CardContent>
-        </Card>
+            {/* Resumo Clínico (Destaque) */}
+            <Card className="clinical-grouped mb-8 border-clinical/30 bg-clinical/5 dark:bg-clinical/10">
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-foreground">
+                    <Stethoscope className="h-5 w-5 text-clinical" />
+                    Resumo Clínico Atualizado
+                  </CardTitle>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setClinicalReviewOpen(true)}
+                      disabled={isRefreshingSummary}
+                      className="min-h-[2.75rem] text-clinical hover:bg-clinical/10"
+                      title="Corrigir resumo e tópicos"
+                    >
+                      <Pencil className="h-4 w-4 mr-2" />
+                      Corrigir
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRefreshSummary}
+                      disabled={isRefreshingSummary}
+                      className="min-h-[2.75rem] border-clinical/50 text-clinical hover:bg-clinical/10"
+                    >
+                      {isRefreshingSummary ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <>
+                          <RefreshCw className="h-4 w-4 mr-2" />
+                          Atualizar
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="px-4 pb-6 pt-0 sm:px-6">
+                <p className="text-pretty break-words text-base leading-relaxed text-foreground/90 dark:text-foreground sm:text-lg">
+                  {patient.clinicalSummary || "Nenhum resumo clínico gerado ainda. Clique em 'Atualizar' para gerar ou crie novas evoluções."}
+                </p>
+              </CardContent>
+            </Card>
+          </>
+        )}
 
         {/* Tabs: Histórico x Evolução Visual x Exames/Documentos */}
         <div className="clinical-grouped-inset mb-4 flex flex-wrap items-center gap-2 p-1.5">
@@ -723,6 +781,7 @@ export default function PatientDetailsPage() {
           />
         ) : (
           <>
+            <PatientHealthJournalPanel patientId={patient.id} />
             {/* Gráfico de Métricas (se houver dados) */}
             {metricsChartData && metricsChartData.length > 1 && (
               <Card className="bg-card border-border mb-8">
@@ -891,6 +950,20 @@ export default function PatientDetailsPage() {
                                 hidden={!isStarterPlus}
                               />
                               <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingEvolution({
+                                    id: evolution.id,
+                                    dateLabel: formatDate(evolution.date),
+                                  })
+                                }
+                                className="shrink-0 rounded-lg bg-muted p-1.5 text-muted-foreground transition-colors hover:bg-primary/20 hover:text-primary dark:bg-muted/50 dark:text-muted-foreground"
+                                title="Corrigir evolução"
+                                aria-label="Corrigir evolução"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                              <button
                                 onClick={() => setDeleteConfirm({ show: true, evolutionId: evolution.id })}
                                 className="shrink-0 rounded-lg bg-muted p-1.5 text-muted-foreground transition-colors hover:bg-destructive/20 hover:text-destructive dark:bg-muted/50 dark:text-muted-foreground"
                                 title="Deletar evolução"
@@ -916,6 +989,15 @@ export default function PatientDetailsPage() {
         )}
 
         </div>
+
+        {editingEvolution && (
+          <EvolutionClinicalTextEditor
+            evolutionId={editingEvolution.id}
+            dateLabel={editingEvolution.dateLabel}
+            onClose={() => setEditingEvolution(null)}
+            onSaved={() => void handleEvolutionCorrected()}
+          />
+        )}
 
         {/* Modal de Confirmação de Deletar */}
         {deleteConfirm.show && (

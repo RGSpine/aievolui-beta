@@ -88,6 +88,10 @@ Em `generateEvolution` (`promptWithAudio` + `systemInstruction`):
 - Timeout escala com `approxAudioBytes` (≥6 MB → 255 s; ≥12 MB → 285 s).
 - Modelos: `getAudioMultimodalModelIds()` quando há áudio; fallback documentado em [`gemini.ts`](../../../src/lib/gemini.ts).
 - Pipeline 2 fases: fase 1 (`TRANSCRIBE_PROMPT`) também proíbe IDENTIFICAÇÃO redundante.
+- **Fidelidade (harness):** ver [`clinical-strict-extraction-harness`](../clinical-strict-extraction-harness/SKILL.md).
+  - A fase 1 é **literal**: siglas como pronunciadas; `[inaudível]` ou parada onde a fala parou, sem completar frase.
+  - As duas fases usam `clinicalGenerationConfig` (temp 0, top-P 0.1); DeepSeek usa `CLINICAL_DEEPSEEK_SAMPLING`.
+  - `generateEvolutionResponseViaTwoPhase` devolve `{ text, transcript }`. A transcrição é a fonte do grounding `full`: siglas expandidas sem base são colapsadas, e métodos ou siglas ausentes geram `groundingWarnings`.
 
 Ao melhorar transcrição longa, preferir ajustes em **prompt/systemInstruction** + **sanitize pós-IA** antes de fragmentar áudio.
 

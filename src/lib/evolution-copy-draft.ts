@@ -1,4 +1,5 @@
 import { sanitizeText } from "@/lib/sanitize";
+import { stripFinancialMentionsFromClinicalText } from "@/lib/evolution-transcription-sanitize";
 import {
   coerceMedicationsAndSupplementsForReview,
   coercePatientHandoutForReview,
@@ -310,6 +311,90 @@ export function ensureEvolutionCopyDraftArtifacts(
       draft.medicationsAndSupplements,
     ),
   };
+}
+
+/**
+ * Texto da última evolução enviado à IA no modo continuação clínica.
+ * A IA reescreve um documento único (sem colar um parágrafo no final).
+ * Valor/pagamento não entram neste bloco.
+ */
+function formatContinuationArtifacts(
+  draft: Partial<
+    Pick<
+      EvolutionCopyDraft,
+      "professionalActions" | "patientHandout" | "medicationsAndSupplements"
+    >
+  >,
+): string {
+  const arts = ensureEvolutionCopyDraftArtifacts(draft);
+  const blocks: string[] = [];
+
+  if (arts.professionalActions.items.length > 0) {
+    const lines = arts.professionalActions.items.map((item) => {
+      const bits = [item.label];
+      if (item.dueHint) bits.push(item.dueHint);
+      if (item.completed) bits.push("concluído");
+      return `- ${bits.join(" — ")}`;
+    });
+    blocks.push(`PONTOS DE AÇÃO JÁ REGISTRADOS:\n${lines.join("\n")}`);
+  }
+
+  const handoutLines = [
+    ...(arts.patientHandout.summary?.trim()
+      ? [`Resumo: ${arts.patientHandout.summary.trim()}`]
+      : []),
+    ...arts.patientHandout.bullets.filter((b) => b.trim()).map((b) => `- ${b.trim()}`),
+  ];
+  if (handoutLines.length > 0) {
+    blocks.push(`ORIENTAÇÕES AO PACIENTE JÁ REGISTRADAS:\n${handoutLines.join("\n")}`);
+  }
+
+  if (
+    arts.medicationsAndSupplements.items.length > 0 ||
+    arts.medicationsAndSupplements.summary?.trim()
+  ) {
+    const lines = arts.medicationsAndSupplements.items.map((item) => {
+      const bits = [item.name];
+      if (item.dose) bits.push(item.dose);
+      if (item.frequency) bits.push(item.frequency);
+      if (item.route) bits.push(item.route);
+      return `- ${bits.join(" — ")}`;
+    });
+    if (arts.medicationsAndSupplements.summary?.trim()) {
+      lines.unshift(`Resumo: ${arts.medicationsAndSupplements.summary.trim()}`);
+    }
+    blocks.push(`MEDICAMENTOS E SUPLEMENTOS JÁ REGISTRADOS:\n${lines.join("\n")}`);
+  }
+
+  return blocks.join("\n\n");
+}
+
+export function buildClinicalContinuationExistingContent(
+  draft: Pick<
+    EvolutionCopyDraft,
+    "queixa" | "diagnostico" | "conduta" | "content" | "examsAnalysis"
+  > &
+    Partial<
+      Pick<
+        EvolutionCopyDraft,
+        "professionalActions" | "patientHandout" | "medicationsAndSupplements"
+      >
+    >,
+): string {
+  const parts: string[] = [];
+  const queixa = draft.queixa?.trim();
+  const diagnostico = draft.diagnostico?.trim();
+  const conduta = draft.conduta?.trim();
+  const content = draft.content?.trim();
+  const exams = draft.examsAnalysis?.trim();
+  if (queixa) parts.push(`Queixa: ${queixa}`);
+  if (diagnostico) parts.push(`Diagnóstico: ${diagnostico}`);
+  if (conduta) parts.push(`Conduta: ${conduta}`);
+  if (content) parts.push(content);
+  if (exams) parts.push(`Exames complementares:\n${exams}`);
+  const clinical = stripFinancialMentionsFromClinicalText(parts.join("\n\n")).trim();
+  const artifacts = formatContinuationArtifacts(draft);
+  return [clinical, artifacts].filter(Boolean).join("\n\n").trim();
 }
 
 /** Resumo do que o draft carrega (toast / hints). */

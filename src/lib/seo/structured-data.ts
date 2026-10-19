@@ -139,11 +139,69 @@ export function globalJsonLdGraph(): JsonLd {
   };
 }
 
-/** Schemas específicos da home (SoftwareApplication + FAQ). */
+/** Schemas do gateway em `/` (escolha profissional × paciente). */
+export function gatewayPageJsonLdGraph(): JsonLd {
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      organizationSchema(),
+      webSiteSchema(),
+      {
+        "@type": "WebPage",
+        "@id": `${SITE_URL}/#gateway`,
+        url: SITE_URL,
+        name: `${SITE_NAME} — Profissionais e pacientes`,
+        description:
+          "Escolha seu espaço no AI.Evolui: ferramentas clínicas para profissionais ou Mapa de Saúde para pacientes.",
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        about: { "@id": `${SITE_URL}/#organization` },
+        mainEntity: [
+          {
+            "@type": "WebPage",
+            name: "Profissional",
+            url: `${SITE_URL}/profissional`,
+          },
+          {
+            "@type": "WebPage",
+            name: "Paciente",
+            url: `${SITE_URL}/paciente`,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** @deprecated Use gatewayPageJsonLdGraph — home agora é o gateway. */
 export function homePageJsonLdGraph(): JsonLd {
+  return gatewayPageJsonLdGraph();
+}
+
+/** Schemas da landing do profissional em `/profissional`. */
+export function profissionalPageJsonLdGraph(): JsonLd {
   return {
     "@context": "https://schema.org",
     "@graph": [softwareApplicationSchema(), faqPageSchema()],
+  };
+}
+
+/** Schemas da landing do paciente em `/paciente`. */
+export function pacientePageJsonLdGraph(): JsonLd {
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      organizationSchema(),
+      {
+        "@type": "WebPage",
+        "@id": `${SITE_URL}/paciente#webpage`,
+        url: `${SITE_URL}/paciente`,
+        name: `${SITE_NAME} para pacientes`,
+        description:
+          "Mapa de Saúde, exames traduzidos e horários com desconto perto de você.",
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        about: { "@id": `${SITE_URL}/#organization` },
+      },
+    ],
   };
 }
 

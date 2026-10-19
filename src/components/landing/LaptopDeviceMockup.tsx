@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   landingDeviceMockupAccentDetailClass,
   landingDeviceMockupBorderClass,
+  landingPhotoSurfaceClass,
 } from "@/components/landing/landing-panel-styles";
 import { cn } from "@/lib/utils";
 
@@ -30,8 +31,9 @@ export function LaptopDeviceMockup({
       {/* Tampa / tela */}
       <div
         className={cn(
-          "relative rounded-t-[0.85rem] border bg-gradient-to-b from-muted via-card to-muted p-[0.45rem] shadow-[var(--shadow-elevation-3)] dark:from-muted/90 dark:via-card dark:to-muted/80",
+          "relative rounded-t-[0.85rem] border bg-gradient-to-b from-muted via-card to-muted p-[0.45rem] dark:from-muted/90 dark:via-card dark:to-muted/80",
           landingDeviceMockupBorderClass,
+          landingPhotoSurfaceClass,
         )}
       >
         {/* Webcam */}
@@ -60,7 +62,10 @@ export function LaptopDeviceMockup({
       {/* Base / teclado */}
       <div className="relative mx-auto w-[106%] -translate-x-[3%]">
         <div
-          className="h-[0.85rem] rounded-b-[0.55rem] bg-gradient-to-b from-muted-foreground/20 via-muted to-border/70 shadow-[var(--shadow-elevation-2)] dark:from-muted-foreground/30 dark:via-muted/90 dark:to-border/60"
+          className={cn(
+            "h-[0.85rem] rounded-b-[0.55rem] bg-gradient-to-b from-muted-foreground/20 via-muted to-border/70 dark:from-muted-foreground/30 dark:via-muted/90 dark:to-border/60",
+            landingPhotoSurfaceClass,
+          )}
           aria-hidden
         />
         <div

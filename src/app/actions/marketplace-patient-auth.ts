@@ -1,30 +1,13 @@
 "use server";
 
-import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { enforceRateLimit, SIGNUP_RATE_LIMIT } from "@/lib/rate-limit";
 import { firstZodError } from "@/lib/marketplace/schemas";
 import { safeMarketplaceRedirect } from "@/lib/marketplace/paths";
-
-const registerPatientSchema = z.object({
-  name: z
-    .string({ error: "Informe seu nome." })
-    .trim()
-    .min(2, "Informe seu nome.")
-    .max(200, "Nome muito longo."),
-  email: z
-    .string({ error: "Informe um e-mail válido." })
-    .trim()
-    .email("Informe um e-mail válido.")
-    .max(320),
-  password: z
-    .string({ error: "Informe a senha." })
-    .min(6, "A senha deve ter pelo menos 6 caracteres.")
-    .max(200),
-  redirect: z.string().optional(),
-});
+import { registerB2cPatientSchema } from "@/lib/b2c/schemas";
+import { ensureB2cPatientAndPrimaryProfile } from "@/lib/b2c/patient-session";
 
 export type RegisterMarketplacePatientResult =
   | { success: true; redirectTo: string; needsEmailConfirmation: boolean }
@@ -33,7 +16,7 @@ export type RegisterMarketplacePatientResult =
 export async function registerMarketplacePatient(
   raw: unknown,
 ): Promise<RegisterMarketplacePatientResult> {
-  const parsed = registerPatientSchema.safeParse(raw);
+  const parsed = registerB2cPatientSchema.safeParse(raw);
   if (!parsed.success) {
     return { success: false, error: firstZodError(parsed.error) };
   }
@@ -44,41 +27,69 @@ export async function registerMarketplacePatient(
     return { success: false, error: `Muitas tentativas. Tente em ${rl.resetIn}s.` };
   }
 
+  const name = sanitizeText(parsed.data.name).slice(0, 200) || "Paciente";
+  const phone = parsed.data.phone ?? null;
+  let dateOfBirth: Date | null = null;
+  if (parsed.data.dateOfBirth) {
+    const birth = new Date(`${parsed.data.dateOfBirth}T12:00:00.000Z`);
+    if (Number.isNaN(birth.getTime()) || birth.getTime() > Date.now()) {
+      return { success: false, error: "Data de nascimento inválida." };
+    }
+    dateOfBirth = birth;
+  }
+
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password: parsed.data.password,
     options: {
-      data: { full_name: sanitizeText(parsed.data.name), audience: "patient" },
+      data: {
+        full_name: name,
+        audience: "patient",
+        ...(phone ? { phone } : {}),
+      },
     },
   });
 
   if (error || !data.user) {
     const message = error?.message ?? "";
     if (message.toLowerCase().includes("already registered")) {
-      return { success: false, error: "Este e-mail já possui conta. Entre para reservar." };
+      return {
+        success: false,
+        error: "Este e-mail já possui conta. Entre para continuar.",
+      };
     }
     return { success: false, error: "Não foi possível criar a conta." };
   }
 
-  const name = sanitizeText(parsed.data.name).slice(0, 200) || "Paciente";
   try {
     await prisma.patient.upsert({
       where: { authUserId: data.user.id },
-      update: { name, email },
+      update: {
+        name,
+        email,
+        ...(phone ? { phone } : {}),
+        ...(dateOfBirth ? { dateOfBirth } : {}),
+      },
       create: {
         authUserId: data.user.id,
         name,
         email,
+        phone,
+        dateOfBirth,
       },
     });
+    await ensureB2cPatientAndPrimaryProfile(data.user);
   } catch {
-    return { success: false, error: "Conta criada, mas o perfil do paciente falhou. Entre e tente de novo." };
+    return {
+      success: false,
+      error: "Conta criada, mas o perfil do paciente falhou. Entre e tente de novo.",
+    };
   }
 
   return {
     success: true,
-    redirectTo: safeMarketplaceRedirect(parsed.data.redirect) ?? "/buscar",
+    redirectTo: safeMarketplaceRedirect(parsed.data.redirect) ?? "/mapa-saude",
     needsEmailConfirmation: !data.session,
   };
 }

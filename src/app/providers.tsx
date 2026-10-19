@@ -15,6 +15,7 @@ function useShowFloatingThemeToggle(): boolean {
   const pathname = usePathname();
   if (!pathname) return true;
   if (pathname.startsWith("/dashboard")) return false;
+  if (pathname === "/paciente") return false;
   return true;
 }
 
@@ -24,7 +25,7 @@ function FloatingThemeToggle() {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] flex justify-end p-4 safe-area-pt">
       <div className="pointer-events-auto">
-        <ThemeToggle />
+        <ThemeToggle className="!shadow-[0_1px_0_rgba(255,255,255,0.55),0_10px_24px_rgba(12,18,34,0.46)] hover:!shadow-[0_1px_0_rgba(255,255,255,0.55),0_10px_24px_rgba(12,18,34,0.46)]" />
       </div>
     </div>
   );

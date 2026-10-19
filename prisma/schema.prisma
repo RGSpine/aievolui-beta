@@ -672,6 +672,14 @@ model Patient {
   financialTransactions   FinancialTransaction[]
   chatSession             PatientChatSession?
   scheduleSlots           ScheduleSlot[]
+  /**
+   * Perfis do Mapa de Saúde B2C (titular + dependentes na mesma conta).
+   */
+  healthProfiles          HealthProfile[]
+  googleCalendarAccount   PatientGoogleCalendarAccount?
+  showcaseInquiries       ShowcaseInquiry[]
+  showcaseMessages        ShowcaseMessage[]
+  showcaseDualBookings    ShowcaseDualBooking[]
 
   @@index([userId])
   @@index([userId, agendaOnly])
@@ -1055,6 +1063,11 @@ model Appointment {
    * `updated` do evento Google (resolução de conflitos na importação).
    */
   googleCalendarUpdatedAt DateTime?         @map("google_calendar_updated_at") @db.Timestamptz(6)
+  /**
+   * Evento correspondente na Google Agenda da conta B2C do paciente.
+   */
+  patientGoogleCalendarEventId   String?    @map("patient_google_calendar_event_id")
+  patientGoogleCalendarUpdatedAt DateTime?  @map("patient_google_calendar_updated_at") @db.Timestamptz(6)
   createdAt               DateTime          @default(now()) @map("created_at")
   updatedAt               DateTime          @updatedAt @map("updated_at")
 
@@ -1069,6 +1082,7 @@ model Appointment {
   financialTransaction     FinancialTransaction?
   originatedPurchase       PatientServicePurchase?      @relation("PurchaseOriginAppointment")
   marketplaceSlot          ScheduleSlot?
+  showcaseDualBooking      ShowcaseDualBooking?
 
   @@index([professionalUserId, startAt])
   @@index([intraUserId])
@@ -1076,6 +1090,26 @@ model Appointment {
   @@index([serviceSpaceId])
   @@index([recurrenceSeriesId])
   @@map("Appointment")
+}
+
+/**
+ * OAuth Google Calendar do paciente B2C (mapa de saúde).
+ * Tokens só no servidor — nunca NEXT_PUBLIC_.
+ */
+model PatientGoogleCalendarAccount {
+  id                String   @id @default(cuid())
+  patientId         String   @unique @map("patient_id")
+  providerAccountId String?  @map("provider_account_id")
+  accessToken       String?  @map("access_token") @db.Text
+  refreshToken      String?  @map("refresh_token") @db.Text
+  expiresAt         Int?     @map("expires_at")
+  scope             String?  @db.Text
+  connectedAt       DateTime @default(now()) @map("connected_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@map("patient_google_calendar_account")
 }
 
 /**
@@ -1764,19 +1798,141 @@ model ProfessionalProfile {
    * Frase curta na vitrine (ex.: "Quiropraxia e pilates clínico").
    */
   publicHeadline         String?  @map("public_headline") @db.VarChar(160)
+  /**
+   * Especialidade escrita pelo profissional para o card da vitrine.
+   */
+  publicSpecialty        String?  @map("public_specialty") @db.VarChar(120)
+  /**
+   * Média de valores publicada só se o profissional preencher.
+   */
+  publicAveragePrice     Decimal? @map("public_average_price") @db.Decimal(10, 2)
+  /**
+   * Opt-in explícito do card na vitrine. Plano Premium, Consultório ou Clínica
+   * continua obrigatório na hora de listar.
+   */
+  showcaseApproved       Boolean  @default(false) @map("showcase_approved")
+  /**
+   * Se verdadeiro, o paciente logado escolhe um horário livre e a marcação
+   * entra na agenda do profissional. Horário com desconto não depende disto.
+   */
+  allowPatientAgendaBooking Boolean @default(false) @map("allow_patient_agenda_booking")
   yieldManagementEnabled Boolean  @default(false) @map("yield_management_enabled")
   createdAt              DateTime @default(now()) @map("created_at")
   updatedAt              DateTime @updatedAt @map("updated_at")
 
-  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  specialties   ProfessionalSpecialty[]
-  scheduleSlots ScheduleSlot[]
-  yieldRules    YieldRule[]
-  offerWindows  YieldOfferWindow[]
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialties       ProfessionalSpecialty[]
+  scheduleSlots     ScheduleSlot[]
+  yieldRules        YieldRule[]
+  offerWindows      YieldOfferWindow[]
+  healthShareGrants HealthShareGrant[]
+  showcaseInquiries ShowcaseInquiry[]
+  showcaseMessages  ShowcaseMessage[]
+  agendaOpenings    ShowcaseAgendaOpening[]
+  dualBookings      ShowcaseDualBooking[]
 
   @@index([yieldManagementEnabled])
+  @@index([showcaseApproved])
   @@index([city, state])
   @@map("ProfessionalProfile")
+}
+
+/**
+ * Mensagem do paciente logado para o profissional da vitrine, para agendar.
+ * Sem telefone e sem e-mail do paciente no card público.
+ */
+model ShowcaseInquiry {
+  id                    String    @id @default(cuid())
+  professionalProfileId String    @map("professional_profile_id")
+  patientId             String    @map("patient_id")
+  body                  String    @db.Text
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  readAt                DateTime? @map("read_at") @db.Timestamptz(6)
+
+  professionalProfile ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+  patient             Patient             @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([professionalProfileId, createdAt])
+  @@index([patientId, createdAt])
+  @@map("ShowcaseInquiry")
+}
+
+/**
+ * Horário livre da agenda do profissional, sem dados do paciente.
+ * A vitrine consulta esta projeção. Ela é refeita quando a agenda muda.
+ */
+model ShowcaseAgendaOpening {
+  id                    String   @id @default(cuid())
+  professionalProfileId String   @map("professional_profile_id")
+  startAt               DateTime @map("start_at") @db.Timestamptz(6)
+  endAt                 DateTime @map("end_at") @db.Timestamptz(6)
+
+  professionalProfile ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+
+  @@index([professionalProfileId, startAt])
+  @@index([startAt, endAt])
+  @@map("ShowcaseAgendaOpening")
+}
+
+enum ShowcaseMessageAuthor {
+  PATIENT
+  PROFESSIONAL
+}
+
+/**
+ * Conversa entre o paciente logado e o profissional da vitrine para marcar consulta.
+ * O profissional responde em Meu perfil. Sem telefone e sem e-mail.
+ */
+model ShowcaseMessage {
+  id                    String                 @id @default(cuid())
+  professionalProfileId String                 @map("professional_profile_id")
+  patientId             String                 @map("patient_id")
+  author                ShowcaseMessageAuthor
+  body                  String                 @db.Text
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  readAt                DateTime?              @map("read_at") @db.Timestamptz(6)
+
+  professionalProfile ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+  patient             Patient             @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([professionalProfileId, patientId, createdAt])
+  @@index([patientId, createdAt])
+  @@map("ShowcaseMessage")
+}
+
+/**
+ * Marcação nascida na conversa da vitrine.
+ * A mesma consulta existe na agenda do profissional e na agenda do paciente.
+ * Confirmar ou desmarcar de um lado replica no outro.
+ */
+enum ShowcaseDualBookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+model ShowcaseDualBooking {
+  id                    String                    @id @default(cuid())
+  professionalProfileId String                    @map("professional_profile_id")
+  /** Conta B2C do paciente (agenda do Mapa de Saúde). */
+  b2cPatientId          String                    @map("b2c_patient_id")
+  healthProfileId       String                    @map("health_profile_id")
+  /** Consulta na agenda do profissional. Some se a marcação for apagada. */
+  appointmentId         String?                   @unique @map("appointment_id")
+  startAt               DateTime                  @map("start_at") @db.Timestamptz(6)
+  endAt                 DateTime                  @map("end_at") @db.Timestamptz(6)
+  status                ShowcaseDualBookingStatus @default(PENDING)
+  createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  professionalProfile ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+  b2cPatient          Patient             @relation(fields: [b2cPatientId], references: [id], onDelete: Cascade)
+  healthProfile       HealthProfile       @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+  appointment         Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([professionalProfileId, b2cPatientId, startAt])
+  @@index([b2cPatientId, healthProfileId, startAt])
+  @@map("ShowcaseDualBooking")
 }
 
 /**
@@ -1846,6 +2002,10 @@ model ScheduleSlot {
   yieldRule    YieldRule?          @relation(fields: [yieldRuleId], references: [id], onDelete: SetNull)
   appointment  Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   serviceSpace ServiceSpace?       @relation(fields: [serviceSpaceId], references: [id], onDelete: SetNull)
+  /**
+   * Tarefa do Mapa de Saúde gerada ao agendar pela vitrine B2C.
+   */
+  healthTasks  HealthTask[]
 
   @@unique([professionalProfileId, datetime])
   @@index([status, datetime])
@@ -1919,4 +2079,234 @@ model YieldOfferWindow {
   @@index([professionalProfileId, isActive])
   @@index([recurrence, specificDate])
   @@map("YieldOfferWindow")
+}
+
+// =============================================================================
+// B2C — Mapa de Saúde (prontuário pessoal do paciente / dependentes)
+// =============================================================================
+
+/**
+ * Tipo de lembrete/ação no cronograma de saúde do paciente.
+ */
+enum HealthTaskType {
+  MEDICATION
+  EXAM
+  RETURN_VISIT
+  WATER
+  OTHER
+}
+
+/**
+ * Perfil de saúde sob a conta B2C do paciente (titular ou dependente).
+ * Uma conta (`Patient.authUserId`) pode gerenciar vários perfis.
+ */
+model HealthProfile {
+  id           String    @id @default(cuid())
+  patientId    String    @map("patient_id")
+  /**
+   * Nome de exibição do perfil (ex.: "Maria", "João — filho").
+   */
+  name         String
+  /**
+   * Relação com o titular: self | child | spouse | parent | other.
+   */
+  relationship String?   @db.VarChar(40)
+  dateOfBirth  DateTime? @map("date_of_birth") @db.Date
+  isPrimary    Boolean   @default(false) @map("is_primary")
+  /**
+   * Panorama geral da saúde (atualizado a cada intake B2C).
+   */
+  healthPanorama String? @map("health_panorama") @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  patient           Patient            @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  clinicalSummaries ClinicalSummary[]
+  healthTasks       HealthTask[]
+  dailyHealthChecks DailyHealthCheck[]
+  healthJournalEntries HealthJournalEntry[]
+  healthShareGrants HealthShareGrant[]
+  /**
+   * Thread única do assistente de saúde B2C (1:1 por perfil).
+   */
+  healthChatSession PatientHealthChatSession?
+  dualBookings      ShowcaseDualBooking[]
+
+  @@index([patientId])
+  @@index([patientId, isPrimary])
+  @@map("HealthProfile")
+}
+
+/**
+ * Resultado do processamento de IA (exame OCR / áudio de consulta).
+ * Guarda o texto original e a explicação em linguagem coloquial.
+ */
+model ClinicalSummary {
+  id                    String   @id @default(cuid())
+  healthProfileId       String   @map("health_profile_id")
+  /**
+   * Texto bruto (transcrição, OCR ou jargão clínico).
+   */
+  originalText          String   @map("original_text") @db.Text
+  /**
+   * Explicação traduzida pela LLM para o paciente.
+   */
+  translatedExplanation String   @map("translated_explanation") @db.Text
+  /**
+   * Referências / fontes opcionais (JSON: [{ title, url? }]).
+   */
+  references            Json?
+  /**
+   * Estrutura da consulta/exame para o hub do paciente
+   * (profissional, especialidade, recomendações, pontos de atenção, orientações).
+   */
+  structured            Json?
+  /**
+   * Origem: exam_ocr | consultation_audio | manual.
+   */
+  sourceType            String?  @map("source_type") @db.VarChar(40)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  healthProfile HealthProfile @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+  healthTasks   HealthTask[]
+
+  @@index([healthProfileId, createdAt])
+  @@map("ClinicalSummary")
+}
+
+/**
+ * Tarefa do cronograma de saúde (medicação, retorno, exame, etc.).
+ */
+model HealthTask {
+  id                String         @id @default(cuid())
+  healthProfileId   String         @map("health_profile_id")
+  clinicalSummaryId String?        @map("clinical_summary_id")
+  /**
+   * Slot da vitrine quando a tarefa veio de um agendamento B2C.
+   */
+  scheduleSlotId    String?        @map("schedule_slot_id")
+  title             String
+  scheduledTime     DateTime?      @map("scheduled_time") @db.Timestamptz(6)
+  type              HealthTaskType @default(OTHER)
+  isCompleted       Boolean        @default(false) @map("is_completed")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  healthProfile   HealthProfile    @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+  clinicalSummary ClinicalSummary? @relation(fields: [clinicalSummaryId], references: [id], onDelete: SetNull)
+  scheduleSlot    ScheduleSlot?    @relation(fields: [scheduleSlotId], references: [id], onDelete: SetNull)
+
+  @@index([healthProfileId, isCompleted, scheduledTime])
+  @@index([clinicalSummaryId])
+  @@index([scheduleSlotId])
+  @@map("HealthTask")
+}
+
+/**
+ * Check-in diário do paciente (água, sono, urina, Bristol, atividade).
+ * Campos de relógio são complementares e nunca obrigatórios.
+ * Um registro por perfil e dia (calendário America/Sao_Paulo).
+ */
+model DailyHealthCheck {
+  id                   String    @id @default(cuid())
+  healthProfileId      String    @map("health_profile_id")
+  day                  DateTime  @db.Date
+  waterMl              Int?      @map("water_ml")
+  sleepMinutes         Int?      @map("sleep_minutes")
+  /** 1 péssima … 5 ótima */
+  sleepQuality         Int?      @map("sleep_quality") @db.SmallInt
+  /** pale | yellow | dark | amber */
+  urineColor           String?   @map("urine_color") @db.VarChar(20)
+  /** Escala de Bristol, 1–7 */
+  bristolType          Int?      @map("bristol_type") @db.SmallInt
+  /** brown | yellow | green | pale | black | red */
+  stoolColor           String?   @map("stool_color") @db.VarChar(20)
+  activityMinutes      Int?      @map("activity_minutes")
+  /** apple_health | health_connect | garmin | other */
+  wearableSource       String?   @map("wearable_source") @db.VarChar(40)
+  wearableSteps        Int?      @map("wearable_steps")
+  wearableSleepMinutes Int?      @map("wearable_sleep_minutes")
+  wearableActiveMinutes Int?     @map("wearable_active_minutes")
+  wearableSyncedAt     DateTime? @map("wearable_synced_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  healthProfile HealthProfile @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([healthProfileId, day])
+  @@index([healthProfileId, day])
+  @@map("DailyHealthCheck")
+}
+
+/**
+ * Relato livre do paciente (diário). Distinto da gravação da consulta
+ * e do check-in numérico. Visível ao profissional com reserva vinculada.
+ */
+model HealthJournalEntry {
+  id              String   @id @default(cuid())
+  healthProfileId String   @map("health_profile_id")
+  body            String   @db.Text
+  /** text | audio | mixed */
+  source          String   @default("text") @db.VarChar(20)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  healthProfile HealthProfile @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+
+  @@index([healthProfileId, createdAt])
+  @@map("HealthJournalEntry")
+}
+
+/**
+ * Paciente escolhe qual profissional vê a linha do cuidado
+ * (relatos + consultas gravadas deste perfil).
+ */
+model HealthShareGrant {
+  id                    String   @id @default(cuid())
+  healthProfileId       String   @map("health_profile_id")
+  professionalProfileId String   @map("professional_profile_id")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  healthProfile HealthProfile       @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+  professional  ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([healthProfileId, professionalProfileId])
+  @@index([professionalProfileId])
+  @@map("HealthShareGrant")
+}
+
+/**
+ * Sessão de chat do assistente de saúde do paciente (análogo à Ester, escopo 1:1).
+ * Uma thread por HealthProfile — sem lista multi-paciente.
+ */
+model PatientHealthChatSession {
+  id              String   @id @default(cuid())
+  healthProfileId String   @unique @map("health_profile_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  healthProfile HealthProfile              @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+  messages      PatientHealthChatMessage[]
+
+  @@map("PatientHealthChatSession")
+}
+
+model PatientHealthChatMessage {
+  id        String   @id @default(cuid())
+  sessionId String   @map("session_id")
+  /**
+   * user | assistant
+   */
+  role      String   @db.VarChar(20)
+  content   String   @db.Text
+  /**
+   * Flags e citações (ex.: evidenceSearchUsed, citations[]).
+   */
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  session PatientHealthChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("PatientHealthChatMessage")
 }

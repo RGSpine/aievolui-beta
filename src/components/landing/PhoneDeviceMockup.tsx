@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   landingDeviceMockupAccentDetailClass,
   landingDeviceMockupBorderClass,
+  landingPhotoSurfaceClass,
 } from "@/components/landing/landing-panel-styles";
 import { cn } from "@/lib/utils";
 
@@ -60,8 +61,9 @@ export function PhoneDeviceMockup({
 
       <div
         className={cn(
-          "relative rounded-[2.35rem] border-[3px] bg-gradient-to-b from-muted to-card p-[6px] shadow-[var(--shadow-elevation-3)] dark:from-muted/80 dark:to-card",
+          "relative rounded-[2.35rem] border-[3px] bg-gradient-to-b from-muted to-card p-[6px] dark:from-muted/80 dark:to-card",
           landingDeviceMockupBorderClass,
+          landingPhotoSurfaceClass,
         )}
       >
         <div className="relative overflow-hidden rounded-[1.95rem] bg-black ring-1 ring-black/20">

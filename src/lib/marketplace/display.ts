@@ -28,6 +28,18 @@ export function formatDistanceKm(km: number): string {
   return `${km.toFixed(km < 10 ? 1 : 0).replace(".", ",")} km`;
 }
 
+/**
+ * Nome público antes do login: primeiro nome e inicial do sobrenome.
+ * Um único nome permanece, porque uma inicial sozinha não identifica o card.
+ */
+export function maskProfessionalPublicName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "Profissional";
+  if (parts.length === 1) return parts[0]!;
+  const last = parts[parts.length - 1]!;
+  return `${parts[0]} ${last.slice(0, 1).toUpperCase()}.`;
+}
+
 export function professionalInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "P";

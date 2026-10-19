@@ -1,5 +1,13 @@
 import { cn } from "@/lib/utils";
 
+/** Sombra de profundidade sobre a foto — borda clara e queda escura, no máximo 2 camadas. */
+export const landingPhotoSurfaceClass =
+  "!shadow-[0_1px_0_rgba(255,255,255,0.55),0_10px_24px_rgba(12,18,34,0.46)]";
+
+/** Texto sobre a foto — contraste com áreas claras e escuras da imagem. */
+export const landingPhotoTypeClass =
+  "[text-shadow:0_1px_0_rgba(255,255,255,0.62),0_2px_1px_rgba(12,18,34,0.45),0_8px_16px_rgba(12,18,34,0.4)]";
+
 /** Área rolável de cada painel — mobile com scroll vertical. */
 export const landingPanelScrollClass =
   "landing-panel-scroll landing-panel-scroll-mobile max-md:touch-pan-y max-md:overscroll-y-contain";
@@ -7,13 +15,11 @@ export const landingPanelScrollClass =
 /** Padding e overflow do container interno do painel. */
 export const landingPanelInnerClass = cn(
   landingPanelScrollClass,
-  "!overflow-y-auto md:!overflow-hidden",
+  "!overflow-y-auto",
   "!pt-[calc(4.25rem+env(safe-area-inset-top,0px))]",
   "!pb-[calc(9rem+env(safe-area-inset-bottom,0px))]",
-  "md:!pt-[calc(5.5rem+env(safe-area-inset-top,0px))]",
-  "md:!pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))]",
-  "max-md:!px-11",
-  "flex min-h-0 w-full min-w-0 flex-1 flex-col md:justify-center",
+  "!px-11",
+  "flex min-h-0 w-full min-w-0 flex-1 flex-col",
 );
 
 /** Conteúdo do painel — largura total do slide; altura natural no mobile para scroll. */
@@ -21,7 +27,8 @@ export const landingPanelContentClass =
   "landing-panel-content w-full min-w-0 max-md:shrink-0";
 
 export const landingPanelHeadingClass =
-  "mb-2 text-center text-2xl font-bold tracking-tight text-foreground md:mb-3 md:text-4xl";
+  "mb-2 text-center text-2xl font-bold tracking-tight text-foreground md:mb-3 md:text-4xl " +
+  landingPhotoTypeClass;
 
 /** Azul accent + profundidade tipográfica — claro e escuro (todos os breakpoints). */
 export const landingPanelMobileLeadAccentClass =
@@ -41,34 +48,35 @@ export const landingPanelCardTextClass = cn(
 
 /** Card com interior claro (tema light) quando a página está no dark mode. */
 export const landingPanelCardLightInDarkShellClass =
-  "dark:bg-white dark:border-[#e2e8f0] dark:shadow-[0_4px_12px_rgba(15,23,42,0.08)]";
+  "dark:bg-white dark:border-[#e2e8f0] " + landingPhotoSurfaceClass;
 
 /** Shell — cards Antes/Depois: light → azul do subtítulo; dark → card branco. */
 export const landingPanelAntesDepoisCardShellClass = cn(
-  "border-[color:var(--primary-light)] bg-[color:var(--primary-light)] shadow-[0_4px_12px_rgba(37,99,235,0.22)]",
+  "border-[color:var(--primary-light)] bg-[color:var(--primary-light)]",
+  landingPhotoSurfaceClass,
   landingPanelCardLightInDarkShellClass,
 );
 
 /** Rótulo — card Antes: branco no light / cinza no dark. */
 export const landingPanelAntesCardLabelClass = cn(
-  "text-sm font-semibold uppercase tracking-wide text-white [text-shadow:none]",
+  "text-sm font-semibold uppercase tracking-wide text-white [text-shadow:none] md:text-xl",
   "dark:text-[#64748b] dark:[text-shadow:none]",
 );
 
 /** Lista — card Antes: branco no light / cinza no dark. */
 export const landingPanelAntesCardMutedTextClass = cn(
-  "text-sm leading-snug text-white [text-shadow:none]",
+  "text-sm leading-snug text-white [text-shadow:none] md:text-lg md:leading-relaxed",
   "dark:font-normal dark:text-[#64748b] dark:[text-shadow:none]",
 );
 
 /** Rótulo e lista — card Depois: branco no light / azul no dark. */
 export const landingPanelDepoisCardAccentLabelClass = cn(
-  "text-sm font-semibold uppercase tracking-wide font-bold text-white [text-shadow:none]",
+  "text-sm font-semibold uppercase tracking-wide font-bold text-white [text-shadow:none] md:text-xl",
   "dark:text-[#2563eb] dark:[text-shadow:none]",
 );
 
 export const landingPanelDepoisCardAccentListTextClass = cn(
-  "text-sm leading-snug font-bold text-white [text-shadow:none]",
+  "text-sm leading-snug font-bold text-white [text-shadow:none] md:text-lg md:leading-relaxed",
   "dark:text-[#2563eb] dark:[text-shadow:none]",
 );
 
@@ -112,7 +120,7 @@ export const landingHeroPanelSubheadlineClass = cn(
 
 /** Layout do painel hero — mobile distribui na altura; desktop preenche o slide. */
 export const landingHeroPanelSectionClass =
-  "flex w-full min-w-0 flex-1 flex-col max-md:min-h-0 max-md:flex-1 md:min-h-0 md:w-full md:flex-1 md:justify-center";
+  "flex w-full min-w-0 flex-1 flex-col min-h-0";
 
 /** Mobile: distribui na altura útil acima dos dots; desktop: fluxo normal. */
 export const landingHeroPanelInnerClass =
@@ -147,13 +155,28 @@ export const landingHeaderNavLinkClass = cn(
   "dark:font-bold dark:!text-white dark:![text-shadow:0_1px_0_rgb(255_255_255/0.15),0_1px_3px_rgb(0_0_0/0.5),0_2px_10px_rgb(0_0_0/0.28)]",
 );
 
-/** Painel Antes (4) — espaçamento uniforme título · subtítulo · card (altura natural p/ scroll). */
+/** Painel Antes (4) — título, subtítulo e card com o mesmo ritmo. */
 export const landingAntesPanelLayoutClass =
-  "container mx-auto flex max-w-lg shrink-0 flex-col gap-5 md:max-w-xl md:gap-6";
+  "container mx-auto flex w-full max-w-lg shrink-0 flex-col gap-3 md:w-[min(70vw,52rem)] md:max-w-none md:gap-[0.75cm]";
 
-export const landingAntesPanelHeadingClass = cn(landingPanelHeadingClass, "mb-0");
+export const landingAntesPanelHeadingClass = cn(
+  landingPanelHeadingClass,
+  "mb-0 text-balance leading-tight",
+);
 
-export const landingAntesPanelLeadClass = cn(landingPanelLeadClass, "mb-0");
+export const landingAntesPanelLeadClass = cn(
+  landingPanelLeadClass,
+  "mb-0 max-w-none text-balance leading-snug text-[#2563eb]",
+  "![text-shadow:none] dark:text-[#2563eb] dark:![text-shadow:none]",
+);
+
+/** Card branco do texto de apoio — painéis Antes e Depois. */
+export const landingAntesLeadCardClass =
+  "mx-auto mt-[1.5cm] w-full max-w-md rounded-xl border border-[#e2e8f0] bg-white px-5 py-4 text-center md:max-w-xl md:px-8 md:py-5 " +
+  landingPhotoSurfaceClass;
+
+/** Card Antes/Depois — um único respiro no topo, sem o py do card somado ao pt do conteúdo. */
+export const landingAntesDepoisCardContentClass = "px-5 py-0 md:px-10";
 
 /** Painel Depois (5) — mais espaço título→subtítulo; subtítulo→card inalterado. */
 export const landingDepoisPanelHeadingBlockClass =
@@ -170,12 +193,14 @@ export const landingDepoisPanelLeadClass = cn(landingPanelLeadClass, "mb-5 max-m
 export const landingPanelCardBelowHeadingLayoutClass =
   "flex min-h-[calc(100dvh-14rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex-col md:min-h-0";
 export const landingMobileNavButtonClass =
-  "pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/80 bg-background/90 text-primary shadow-[var(--shadow-elevation-2)] backdrop-blur-md dark:border-white/15 dark:bg-card/90 dark:text-white";
+  "pointer-events-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/80 bg-background/90 text-primary backdrop-blur-md dark:border-white/15 dark:bg-card/90 dark:text-white " +
+  landingPhotoSurfaceClass;
 
 /** FAQ — card branco no dark; resposta em azul accent (claro e escuro). */
 export const landingFaqItemShellClass = cn(
   "group rounded-xl border border-border bg-muted px-4 py-3",
   "dark:bg-white dark:border-[#e2e8f0]",
+  landingPhotoSurfaceClass,
 );
 
 export const landingFaqQuestionClass = cn(

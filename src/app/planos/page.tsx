@@ -21,7 +21,7 @@ export default function PublicPlanosPage() {
     <div className="min-h-screen bg-background text-foreground ">
       <header className="border-b border-border bg-card/80 px-4 py-4 backdrop-blur dark:bg-card/80">
         <div className="container mx-auto flex max-w-5xl items-center justify-between gap-4">
-          <BackNavLink href="/" />
+          <BackNavLink href="/profissional" />
           <Link href="/login">
             <Button
               variant="outline"

@@ -18,7 +18,11 @@ import {
   type PatientOptionalContacts,
   type PatientOptionalContactsInput,
 } from "@/lib/patient-optional-contacts";
-import { enforceRateLimit, PATIENT_PROFILE_UPDATE_RATE_LIMIT } from "@/lib/rate-limit";
+import {
+  API_V1_READ_RATE_LIMIT,
+  enforceRateLimit,
+  PATIENT_PROFILE_UPDATE_RATE_LIMIT,
+} from "@/lib/rate-limit";
 import {
   formatMedicationsAndSupplementsForDocument,
   medicationsAndSupplementsStoredSchema,
@@ -31,9 +35,23 @@ import type {
   ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
 import {
+  BULLET_MAX_LEN,
+  BULLETS_MAX_COUNT,
   buildClinicalCaseHighlightsFromBullets,
+  buildManualClinicalReview,
+  CLINICAL_SUMMARY_MAX_LEN,
+  dropRejectedItems,
+  parseClinicalCaseHighlightsReviewMeta,
   parseClinicalCaseHighlightsStored,
+  splitSummarySentences,
 } from "@/lib/clinical-case-highlights";
+import {
+  CLINICAL_STRICT_EXTRACTION_POLICY,
+  clinicalGenerationConfig,
+  clipAtSentenceBoundary,
+  filterGroundedBullets,
+  normalizeNotInformed,
+} from "@/lib/clinical-harness";
 import { onEvolutionRecorded } from "@/lib/finance/reconcile-session";
 import type { EvolutionSessionConsumptionSummary } from "@/lib/finance/evolution-session-consumption";
 import { runAppointmentCompletionFinanceEffects } from "@/lib/finance/appointment-income";
@@ -56,7 +74,10 @@ import {
   resolvePatientAgendaColor,
 } from "@/lib/patient-agenda-color";
 import { evolutionRowToCopyDraft, type EvolutionCopyDraft } from "@/lib/evolution-copy-draft";
-import { mergeFormFieldsIntoClinicalMeta } from "@/lib/evolution-copy-draft";
+import {
+  EVOLUTION_FORM_META_KEYS,
+  mergeFormFieldsIntoClinicalMeta,
+} from "@/lib/evolution-copy-draft";
 import {
   getPatientAccessScope,
   ownerIdForNewPatient,
@@ -1270,6 +1291,195 @@ export async function deleteEvolution(evolutionId: string): Promise<DeleteEvolut
   }
 }
 
+const EVOLUTION_CONTENT_MAX = 60_000;
+const EVOLUTION_FORM_FIELD_MAX = 4000;
+
+const updateEvolutionClinicalTextSchema = z.object({
+  evolutionId: z.string().uuid(),
+  content: z.string().trim().min(1, "O texto da evolução não pode ficar vazio.").max(EVOLUTION_CONTENT_MAX),
+  queixa: z.string().max(EVOLUTION_FORM_FIELD_MAX).optional(),
+  diagnostico: z.string().max(EVOLUTION_FORM_FIELD_MAX).optional(),
+  conduta: z.string().max(EVOLUTION_FORM_FIELD_MAX).optional(),
+});
+
+export type EditableEvolutionClinicalText = {
+  id: string;
+  content: string;
+  queixa: string;
+  diagnostico: string;
+  conduta: string;
+};
+
+async function findEvolutionInActiveScope(evolutionId: string) {
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied || !scope.activeIntraUser) return { scope: null, evolution: null };
+  const evolution = await prisma.evolution.findFirst({
+    where: {
+      id: evolutionId,
+      patient: { ...buildPatientScopeWhere(scope), ...clinicalPatientWhere },
+    },
+    select: { id: true, patientId: true, content: true, clinicalMeta: true },
+  });
+  return { scope, evolution };
+}
+
+/** Texto e campos do formulário de uma evolução salva, para correção manual na ficha. */
+export async function getEvolutionClinicalTextForEdit(
+  evolutionId: string,
+): Promise<{ success: true; data: EditableEvolutionClinicalText } | { success: false; error: string }> {
+  const dbUser = await getAuthenticatedUser();
+  if (!dbUser) return { success: false, error: "Usuário não autenticado" };
+  if (!z.string().uuid().safeParse(evolutionId).success) {
+    return { success: false, error: "Evolução inválida." };
+  }
+  const { scope, evolution } = await findEvolutionInActiveScope(evolutionId);
+  if (!scope) return { success: false, error: PROFILE_REQUIRED_ERROR };
+  if (!evolution) return { success: false, error: "Evolução não encontrada ou não pertence a você" };
+
+  const meta =
+    evolution.clinicalMeta && typeof evolution.clinicalMeta === "object" && !Array.isArray(evolution.clinicalMeta)
+      ? (evolution.clinicalMeta as Record<string, unknown>)
+      : {};
+  const metaText = (key: string) => (typeof meta[key] === "string" ? (meta[key] as string) : "");
+  return {
+    success: true,
+    data: {
+      id: evolution.id,
+      content: evolution.content ?? "",
+      queixa: metaText(EVOLUTION_FORM_META_KEYS.queixa),
+      diagnostico: metaText(EVOLUTION_FORM_META_KEYS.diagnostico),
+      conduta: metaText(EVOLUTION_FORM_META_KEYS.conduta),
+    },
+  };
+}
+
+/**
+ * Correção manual de uma evolução salva (ex.: termo alucinado pela IA).
+ * Invalida o PDF gravado para que o próximo download reflita o texto corrigido.
+ */
+export async function updateEvolutionClinicalText(
+  input: unknown,
+): Promise<{ success: true } | { success: false; error: string }> {
+  try {
+    const dbUser = await getAuthenticatedUser();
+    if (!dbUser) return { success: false, error: "Usuário não autenticado" };
+
+    const parsed = updateEvolutionClinicalTextSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+    }
+
+    const rl = await enforceRateLimit(`evolution-edit:${dbUser.id}`, PATIENT_PROFILE_UPDATE_RATE_LIMIT);
+    if (!rl.allowed) return { success: false, error: `Tente em ${rl.resetIn}s.` };
+
+    const { scope, evolution } = await findEvolutionInActiveScope(parsed.data.evolutionId);
+    if (!scope?.activeIntraUser) return { success: false, error: PROFILE_REQUIRED_ERROR };
+    if (!evolution) return { success: false, error: "Evolução não encontrada ou não pertence a você" };
+
+    const content = sanitizeText(parsed.data.content).trim();
+    if (!content) return { success: false, error: "O texto da evolução não pode ficar vazio." };
+
+    const meta: Record<string, unknown> =
+      evolution.clinicalMeta && typeof evolution.clinicalMeta === "object" && !Array.isArray(evolution.clinicalMeta)
+        ? { ...(evolution.clinicalMeta as Record<string, unknown>) }
+        : {};
+    const applyField = (key: string, value: string | undefined) => {
+      if (value === undefined) return;
+      const clean = sanitizeText(value).trim().slice(0, EVOLUTION_FORM_FIELD_MAX);
+      if (clean) meta[key] = clean;
+      else delete meta[key];
+    };
+    applyField(EVOLUTION_FORM_META_KEYS.queixa, parsed.data.queixa);
+    applyField(EVOLUTION_FORM_META_KEYS.diagnostico, parsed.data.diagnostico);
+    applyField(EVOLUTION_FORM_META_KEYS.conduta, parsed.data.conduta);
+    meta.manualEditedAt = new Date().toISOString();
+    meta.manualEditedByIntraUserId = scope.activeIntraUser.id;
+
+    await prisma.evolution.update({
+      where: { id: evolution.id },
+      data: {
+        content,
+        clinicalMeta: JSON.parse(JSON.stringify(meta)),
+        pdfUrl: null,
+      },
+    });
+
+    revalidatePath(`/dashboard/patients/${evolution.patientId}`);
+    return { success: true };
+  } catch (error) {
+    console.error("[updateEvolutionClinicalText] Erro:", error);
+    return { success: false, error: "Não foi possível salvar a correção da evolução." };
+  }
+}
+
+const updatePatientClinicalReviewSchema = z.object({
+  patientId: z.string().uuid(),
+  summary: z.string().max(CLINICAL_SUMMARY_MAX_LEN),
+  bullets: z.array(z.string().max(BULLET_MAX_LEN)).max(BULLETS_MAX_COUNT),
+});
+
+/**
+ * Revisão manual do resumo clínico e dos tópicos do caso.
+ * O que o profissional remove vai para `rejected` e não volta nas regenerações da IA.
+ */
+export async function updatePatientClinicalReview(
+  input: unknown,
+): Promise<
+  | { success: true; summary: string; caseHighlights: string[] }
+  | { success: false; error: string }
+> {
+  try {
+    const dbUser = await getAuthenticatedUser();
+    if (!dbUser) return { success: false, error: "Usuário não autenticado" };
+
+    const parsed = updatePatientClinicalReviewSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+    }
+
+    const rl = await enforceRateLimit(`patient-review:${dbUser.id}`, PATIENT_PROFILE_UPDATE_RATE_LIMIT);
+    if (!rl.allowed) return { success: false, error: `Tente em ${rl.resetIn}s.` };
+
+    const scope = await getPatientAccessScope();
+    if (!scope || scope.denied || !scope.activeIntraUser) {
+      return { success: false, error: PROFILE_REQUIRED_ERROR };
+    }
+    const patient = await prisma.patient.findFirst({
+      where: {
+        id: parsed.data.patientId,
+        ...buildPatientScopeWhere(scope),
+        ...clinicalPatientWhere,
+      },
+      select: { id: true, clinicalSummary: true },
+    });
+    if (!patient) return { success: false, error: "Paciente não encontrado ou acesso negado" };
+
+    const prevJson = await fetchPatientClinicalCaseHighlightsJson(patient.id);
+    const { stored, summary } = buildManualClinicalReview({
+      previousBullets: parseClinicalCaseHighlightsStored(prevJson)?.bullets ?? [],
+      previousSummary: patient.clinicalSummary ?? "",
+      previousRejected: parseClinicalCaseHighlightsReviewMeta(prevJson).rejected,
+      nextBullets: parsed.data.bullets,
+      nextSummary: parsed.data.summary,
+      editedAt: new Date(),
+    });
+
+    await prisma.patient.update({
+      where: { id: patient.id },
+      data: {
+        clinicalSummary: summary || null,
+        clinicalCaseHighlights: JSON.parse(JSON.stringify(stored)),
+      },
+    });
+
+    revalidatePath(`/dashboard/patients/${patient.id}`);
+    return { success: true, summary, caseHighlights: stored.bullets };
+  } catch (error) {
+    console.error("[updatePatientClinicalReview] Erro:", error);
+    return { success: false, error: "Não foi possível salvar a revisão do resumo." };
+  }
+}
+
 // ========== PRONTUÁRIO VIVO - RESUMO CLÍNICO ==========
 
 export interface PatientMetrics {
@@ -1307,6 +1517,7 @@ export async function updatePatientSummary(patientId: string): Promise<UpdatePat
       select: {
         id: true,
         name: true,
+        clinicalSummary: true,
         user: {
           select: { profession: true, name: true },
         },
@@ -1332,14 +1543,27 @@ export async function updatePatientSummary(patientId: string): Promise<UpdatePat
     }
 
     const prevHighlightsJson = await fetchPatientClinicalCaseHighlightsJson(patientId);
+    const reviewMeta = parseClinicalCaseHighlightsReviewMeta(prevHighlightsJson);
+    const prevBullets = parseClinicalCaseHighlightsStored(prevHighlightsJson)?.bullets ?? [];
+    const professionalReviewBlock = reviewMeta.userEditedAt
+      ? `
+REVISÃO DO PROFISSIONAL (prevalece sobre a sua leitura):
+O profissional corrigiu manualmente o resumo/tópicos em ${new Date(reviewMeta.userEditedAt).toLocaleDateString("pt-BR")}.
+${patient.clinicalSummary ? `Resumo revisado: ${patient.clinicalSummary}\n` : ""}${prevBullets.length ? `Tópicos revisados: ${JSON.stringify(prevBullets)}\n` : ""}${reviewMeta.rejected.length ? `Itens REMOVIDOS pelo profissional — nunca reintroduza, nem reescritos: ${JSON.stringify(reviewMeta.rejected)}\n` : ""}Mantenha os tópicos revisados que continuam válidos e acrescente só o que vier de evoluções posteriores à revisão.
+`
+      : "";
 
     // Preparar contexto das evoluções
     const evolutionsContext = patient.evolutions.map((e, index) => {
       const dateStr = new Date(e.date).toLocaleDateString('pt-BR');
-      // Limitar cada evolução a 500 caracteres para não sobrecarregar
-      const contentPreview = e.content?.slice(0, 500) || "Sem conteúdo";
+      const contentPreview = e.content ? clipAtSentenceBoundary(e.content, 1200) : "Sem conteúdo";
       return `[Evolução ${index + 1} - ${dateStr}]:\n${contentPreview}`;
     }).join("\n\n---\n\n");
+    const groundingSource = patient.evolutions.map((e) => e.content ?? "").join("\n");
+    /** Texto revisado pelo profissional também é fonte válida (ele pode reescrever com termos próprios). */
+    const reviewSource = reviewMeta.userEditedAt
+      ? [groundingSource, patient.clinicalSummary ?? "", ...prevBullets].join("\n")
+      : groundingSource;
 
     const profession = patient.user?.profession || "Profissional de Saúde";
     const patientName = patient.name;
@@ -1357,33 +1581,38 @@ export async function updatePatientSummary(patientId: string): Promise<UpdatePat
       `${Math.ceil(daysDiff / 30)} meses`;
 
     // Prompt para a IA
-    const prompt = `Atue como um ${profession}. Analise o histórico das últimas ${numEvolutions} evoluções do paciente ${patientName}.
+    const prompt = `Você organiza o prontuário de ${profession}. Resuma SOMENTE o que está escrito nas últimas ${numEvolutions} evoluções do paciente ${patientName}.
+
+${CLINICAL_STRICT_EXTRACTION_POLICY}
 
 HISTÓRICO DE EVOLUÇÕES:
 ${evolutionsContext}
-
+${professionalReviewBlock}
 TAREFA:
-1. Gere um RESUMO CLÍNICO ATUALIZADO em um parágrafo (máximo 50 palavras) focado em:
+1. RESUMO CLÍNICO em um parágrafo (máximo 50 palavras) com:
    - Tempo de tratamento: ${treatmentDuration}
-   - Diagnóstico principal
-   - Progresso recente (melhora de dor, ganho de amplitude, mudança de humor, etc.)
+   - Diagnóstico principal, somente se escrito nas evoluções
+   - Progresso recente, somente se as evoluções registram mudança (dor, amplitude, humor etc.)
 
-2. Liste de 5 a 12 TÓPICOS DO CASO: fatores clínicos sucintos (uma frase curta por tópico, português profissional) — diagnóstico/eixo principal, comorbidades ou riscos citados, linha de tratamento, objetivos globais, limitações funcionais relevantes, marcos temporais só quando forem âncora do caso. NÃO inclua checklist de tarefas do profissional, NÃO use texto de orientação ao paciente (handout), NÃO repita o parágrafo do resumo como bullets.
+2. TÓPICOS DO CASO: de 0 a 12 frases curtas, uma por fator clínico ESCRITO nas evoluções — diagnóstico/eixo principal, comorbidades ou riscos citados, intervenções e objetivos SOMENTE se o profissional os registrou, limitações funcionais relatadas, marcos temporais quando forem âncora do caso.
+   - Não existe quantidade mínima: com uma única evolução inicial, normalmente bastam 2 a 4 tópicos.
+   - Não deduza metodologia, conceito, linha de tratamento, objetivo ou prognóstico que não esteja escrito.
+   - Siglas exatamente como escritas; não expanda sigla cujo significado não esteja nas evoluções.
+   - Trecho marcado "[trecho seguinte omitido]" não deve ser completado.
+   - NÃO inclua checklist de tarefas do profissional, NÃO use texto de orientação ao paciente (handout), NÃO repita o parágrafo do resumo como bullets.
 
-3. Se houver dados numéricos claros nas evoluções (como EVA/dor, peso, amplitude, percentuais), extraia em um JSON separado.
+3. Se houver números escritos nas evoluções (EVA/dor, peso, amplitude, percentuais), extraia em um JSON separado. Não estime valores.
 
-FORMATO DE RESPOSTA (exatamente assim, três linhas/bloques nesta ordem):
+FORMATO DE RESPOSTA (exatamente assim, três linhas/blocos nesta ordem):
 RESUMO: [seu resumo aqui]
-TOPICOS: ["tópico 1","tópico 2",...]
+TOPICOS: ["tópico 1","tópico 2",...] ou TOPICOS: [] se não houver base
 METRICAS: {"eva": [valores], "peso": [valores], ...} ou METRICAS: null se não houver dados numéricos
 
-A linha TOPICOS deve ser um único array JSON válido em uma linha.
-
-Seja objetivo e profissional. Não invente dados que não estejam nas evoluções.`;
+A linha TOPICOS deve ser um único array JSON válido em uma linha.`;
 
     // Chamar Gemini
     const getGeminiModel = await lazyGemini();
-    const model = getGeminiModel();
+    const model = getGeminiModel({ generationConfig: clinicalGenerationConfig() });
 
     const result = await model.generateContent(prompt);
     const response = result.response.text();
@@ -1395,7 +1624,15 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
     // Extrair RESUMO (parar antes de TOPICOS ou METRICAS)
     const summaryMatch = response.match(/RESUMO:\s*([\s\S]+?)(?=TOPICOS:|METRICAS:|$)/);
     if (summaryMatch) {
-      summary = summaryMatch[1].trim();
+      const sentences = dropRejectedItems(
+        splitSummarySentences(summaryMatch[1].trim()),
+        reviewMeta.rejected,
+      );
+      const { kept, dropped } = filterGroundedBullets(sentences, reviewSource);
+      if (dropped.length) {
+        console.warn(`[updatePatientSummary] ${dropped.length} frase(s) do resumo sem base nas evoluções descartada(s)`);
+      }
+      summary = kept.join(" ").trim();
     }
 
     let caseHighlights: string[] | undefined;
@@ -1410,14 +1647,27 @@ Seja objetivo e profissional. Não invente dados que não estejam nas evoluçõe
       try {
         const parsedTopicos = JSON.parse(jsonSlice) as unknown;
         const asStrings = Array.isArray(parsedTopicos)
-          ? parsedTopicos.map((x) => String(x))
+          ? parsedTopicos.map((x) => normalizeNotInformed(x)).filter(Boolean)
           : [];
-        const built = buildClinicalCaseHighlightsFromBullets(asStrings);
+        const { kept, dropped } = filterGroundedBullets(
+          dropRejectedItems(asStrings, reviewMeta.rejected),
+          reviewSource,
+        );
+        if (dropped.length) {
+          console.warn(`[updatePatientSummary] ${dropped.length} tópico(s) sem base nas evoluções descartado(s)`);
+        }
+        const built = buildClinicalCaseHighlightsFromBullets(kept);
+        const reviewFields = {
+          ...(reviewMeta.userEditedAt ? { userEditedAt: reviewMeta.userEditedAt } : {}),
+          ...(reviewMeta.rejected.length ? { rejected: reviewMeta.rejected } : {}),
+        };
         if (built) {
-          nextClinicalCaseHighlights = JSON.parse(JSON.stringify(built));
+          nextClinicalCaseHighlights = JSON.parse(JSON.stringify({ ...built, ...reviewFields }));
           caseHighlights = built.bullets;
         } else {
-          nextClinicalCaseHighlights = null;
+          nextClinicalCaseHighlights = reviewMeta.userEditedAt
+            ? { v: 1, bullets: [], ...reviewFields }
+            : null;
         }
       } catch {
         console.warn("[updatePatientSummary] Falha ao parsear TOPICOS — mantendo JSON anterior");
@@ -1822,6 +2072,95 @@ export async function getLastEvolutionCopyDraft(
   }
 
   return { success: true, data: evolutionRowToCopyDraft(row) };
+}
+
+export type EvolutionPatientSearchHit = {
+  id: string;
+  name: string;
+  ageLabel: string | null;
+  diagnosis: string | null;
+  lastEvolutionLabel: string | null;
+};
+
+const patientSearchSchema = z.object({
+  query: z.string().trim().min(2).max(80),
+});
+
+/** Busca pacientes clínicos do profissional pelo nome (Nova Evolução). */
+export async function searchPatientsForEvolution(
+  query: string,
+): Promise<
+  | { success: true; patients: EvolutionPatientSearchHit[] }
+  | { success: false; error: string }
+> {
+  const dbUser = await getAuthenticatedUser();
+  if (!dbUser) {
+    return { success: false, error: "Usuário não autenticado" };
+  }
+
+  const parsed = patientSearchSchema.safeParse({ query });
+  if (!parsed.success) {
+    return { success: false, error: "Digite pelo menos 2 letras do nome." };
+  }
+
+  const rl = await enforceRateLimit(
+    `patient-search:${dbUser.id}`,
+    API_V1_READ_RATE_LIMIT,
+  );
+  if (!rl.allowed) {
+    return { success: false, error: `Tente em ${rl.resetIn}s.` };
+  }
+
+  const scope = await getPatientAccessScope();
+  if (!scope || scope.denied) {
+    return { success: false, error: PROFILE_REQUIRED_ERROR };
+  }
+
+  const patients = await prisma.patient.findMany({
+    where: {
+      ...buildPatientScopeWhere(scope),
+      ...clinicalPatientWhere,
+      name: { contains: parsed.data.query, mode: "insensitive" },
+    },
+    select: {
+      id: true,
+      name: true,
+      age: true,
+      dateOfBirth: true,
+      diagnosis: true,
+      evolutions: {
+        orderBy: { date: "desc" },
+        take: 1,
+        select: { date: true },
+      },
+    },
+    orderBy: { name: "asc" },
+    take: 8,
+  });
+
+  return {
+    success: true,
+    patients: patients.map((patient) => {
+      const last = patient.evolutions[0]?.date ?? null;
+      const diagnosis = sanitizeText(patient.diagnosis ?? "").trim();
+      return {
+        id: patient.id,
+        name: patient.name,
+        ageLabel: resolvePatientAgeLabel({
+          dateOfBirth: patient.dateOfBirth,
+          fallbackAge: patient.age,
+        }),
+        diagnosis: diagnosis ? diagnosis.slice(0, 80) : null,
+        lastEvolutionLabel: last
+          ? last.toLocaleDateString("pt-BR", {
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric",
+            })
+          : null,
+      };
+    }),
+  };
 }
 
 const updateAgendaColorSchema = z.object({

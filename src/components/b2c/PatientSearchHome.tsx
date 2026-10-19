@@ -1,71 +1,55 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Loader2, MapPin, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { searchProfessionals } from "@/app/actions/marketplace";
-import type { MarketplaceProfessional } from "@/lib/marketplace/schemas";
-import { MARKETPLACE_SPECIALTY_SUGGESTIONS } from "@/lib/marketplace/display";
-import { ProfessionalSearchCard } from "@/components/b2c/ProfessionalSearchCard";
+import { professionOptions } from "@/lib/profession-options";
+import { isShowcaseEligibleProfession } from "@/lib/marketplace/showcase-eligibility";
+import { cn } from "@/lib/utils";
 
 const RADIUS_OPTIONS = [5, 10, 25, 50] as const;
 
 export function PatientSearchHome() {
+  const router = useRouter();
   const [specialty, setSpecialty] = useState("");
-  const [radiusKm, setRadiusKm] = useState<(typeof RADIUS_OPTIONS)[number]>(10);
-  const [results, setResults] = useState<MarketplaceProfessional[] | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [city, setCity] = useState("");
+  const [neighborhood, setNeighborhood] = useState("");
+  const [radiusKm, setRadiusKm] = useState<number | null>(null);
   const [locating, setLocating] = useState(false);
 
-  function removeBookedSlot(slotId: string) {
-    setResults((current) =>
-      current
-        ?.map((professional) => ({
-          ...professional,
-          slots: professional.slots.filter((slot) => slot.id !== slotId),
-        }))
-        .filter((professional) => professional.slots.length > 0) ?? null,
-    );
+  function go(coords?: { latitude: number; longitude: number }) {
+    const params = new URLSearchParams();
+    if (specialty.trim()) params.set("profissao", specialty.trim());
+    if (city.trim()) params.set("cidade", city.trim());
+    if (neighborhood.trim()) params.set("bairro", neighborhood.trim());
+    if (radiusKm && coords) {
+      params.set("raio", String(radiusKm));
+      params.set("lat", coords.latitude.toFixed(5));
+      params.set("lng", coords.longitude.toFixed(5));
+    }
+    const qs = params.toString();
+    router.push(qs ? `/vitrine?${qs}` : "/vitrine");
   }
 
-  function runSearch(coords: { latitude: number; longitude: number }) {
-    const trimmed = specialty.trim();
-    if (!trimmed) {
-      toast.error("Informe a especialidade.");
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!radiusKm) {
+      go();
       return;
     }
-
-    startTransition(async () => {
-      const result = await searchProfessionals({
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        specialty: trimmed,
-        radiusKm,
-      });
-      if (!result.success) {
-        toast.error(result.error);
-        setResults([]);
-        return;
-      }
-      setResults(result.data);
-      if (result.data.length === 0) {
-        toast.message("Nenhum horário disponível neste raio.");
-      }
-    });
-  }
-
-  function handleNearMe() {
     if (!navigator.geolocation) {
-      toast.error("Seu navegador não oferece geolocalização.");
+      toast.error("Seu navegador não oferece geolocalização. Use cidade ou bairro.");
       return;
     }
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (position) => {
         setLocating(false);
-        runSearch({
+        go({
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
         });
@@ -73,7 +57,7 @@ export function PatientSearchHome() {
       (error) => {
         setLocating(false);
         if (error.code === error.PERMISSION_DENIED) {
-          toast.error("Permita o acesso à localização para buscar perto de você.");
+          toast.error("Permita a localização ou busque por cidade e bairro.");
           return;
         }
         toast.error("Não foi possível obter sua localização.");
@@ -81,8 +65,6 @@ export function PatientSearchHome() {
       { enableHighAccuracy: false, timeout: 12_000, maximumAge: 60_000 },
     );
   }
-
-  const busy = isPending || locating;
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
@@ -92,89 +74,95 @@ export function PatientSearchHome() {
             Você quer marcar uma consulta?
           </h1>
           <p className="text-sm text-muted-foreground">
-            Veja profissionais próximos, foto, descrição e localização. Horários
-            em destaque verde têm desconto de ociosidade. Conta só na hora de
-            reservar.
+            Veja profissionais, foto, descrição e local sem entrar na conta. Cidade, bairro e raio são opcionais. A agenda e a marcação pelo aplicativo pedem conta de paciente.
           </p>
         </div>
 
-        <form
-          className="mt-5 space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleNearMe();
-          }}
-        >
+        <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
           <div className="space-y-2">
-            <Label htmlFor="specialty">Especialidade</Label>
+            <Label htmlFor="specialty">Profissão</Label>
             <select
               id="specialty"
               value={specialty}
               onChange={(event) => setSpecialty(event.target.value)}
-              className="h-11 min-touch w-full rounded-md border border-input bg-background px-3 text-sm text-foreground md:text-base"
+              className="h-11 min-h-[2.75rem] w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
-              <option value="">Selecione</option>
-              {MARKETPLACE_SPECIALTY_SUGGESTIONS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
+              <option value="">Todas</option>
+              {professionOptions
+                .filter((item) => isShowcaseEligibleProfession(item.value))
+                .map((item) => (
+                  <option key={item.value} value={item.label}>
+                    {item.label}
+                  </option>
+                ))}
             </select>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="cidade">Cidade</Label>
+              <Input
+                id="cidade"
+                value={city}
+                onChange={(event) => setCity(event.target.value)}
+                maxLength={80}
+                placeholder="Opcional"
+                className="min-h-[2.75rem]"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="bairro">Bairro</Label>
+              <Input
+                id="bairro"
+                value={neighborhood}
+                onChange={(event) => setNeighborhood(event.target.value)}
+                maxLength={80}
+                placeholder="Opcional"
+                className="min-h-[2.75rem]"
+              />
+            </div>
           </div>
 
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-foreground">Raio</legend>
+            <p className="text-xs text-muted-foreground">
+              Opcional. O profissional só aparece no raio se o endereço de atendimento estiver cadastrado.
+            </p>
             <div className="flex flex-wrap gap-2">
-              {RADIUS_OPTIONS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => setRadiusKm(option)}
-                  className={`min-h-[2.75rem] rounded-full border px-3 text-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    radiusKm === option
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-background text-foreground hover:bg-muted"
-                  }`}
-                >
-                  {option} km
-                </button>
-              ))}
+              {RADIUS_OPTIONS.map((option) => {
+                const selected = radiusKm === option;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setRadiusKm(selected ? null : option)}
+                    className={cn(
+                      "min-h-[2.75rem] rounded-full border px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      selected
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:bg-muted",
+                    )}
+                  >
+                    {option} km
+                  </button>
+                );
+              })}
             </div>
           </fieldset>
 
-          <Button
-            type="submit"
-            disabled={busy}
-            className="min-h-[2.75rem] w-full"
-            variant="clinical"
-          >
-            {busy ? (
+          <Button type="submit" disabled={locating} className="min-h-[2.75rem] w-full" variant="clinical">
+            {locating ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            ) : (
+            ) : radiusKm ? (
               <MapPin className="h-4 w-4" aria-hidden />
+            ) : (
+              <Search className="h-4 w-4" aria-hidden />
             )}
-            Buscar perto de mim
+            {radiusKm ? "Buscar neste raio" : "Ver profissionais"}
           </Button>
         </form>
       </section>
-
-      {results ? (
-        <section className="space-y-3" aria-live="polite">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Search className="h-4 w-4" aria-hidden />
-            {results.length === 1
-              ? "1 profissional encontrado"
-              : `${results.length} profissionais encontrados`}
-          </div>
-          {results.map((professional) => (
-            <ProfessionalSearchCard
-              key={professional.profileId}
-              professional={professional}
-              onBooked={removeBookedSlot}
-            />
-          ))}
-        </section>
-      ) : null}
     </div>
   );
 }

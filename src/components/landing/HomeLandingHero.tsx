@@ -14,6 +14,8 @@ import {
   landingHeroPanelInnerClass,
   landingHeroPanelSectionClass,
   landingHeroPanelSubheadlineClass,
+  landingPhotoSurfaceClass,
+  landingPhotoTypeClass,
 } from "@/components/landing/landing-panel-styles";
 import { cn } from "@/lib/utils";
 
@@ -55,7 +57,10 @@ export function HomeLandingHero({ variant = "page" }: Props) {
         className={cn(
           "mx-auto w-full text-center",
           isPanel
-            ? cn(landingHeroPanelInnerClass, "max-md:px-0 md:container md:max-w-4xl md:px-4")
+            ? cn(
+                landingHeroPanelInnerClass,
+                "!grid mx-auto h-[calc(100dvh-4.25rem-5.5rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] max-w-xl grid-rows-[auto_minmax(0,1fr)] items-center px-0 pt-1 text-center",
+              )
             : "container max-w-4xl px-4",
         )}
       >
@@ -64,29 +69,32 @@ export function HomeLandingHero({ variant = "page" }: Props) {
           className={cn(
             HERO_TITLE_CLASS,
             isPanel &&
-              "mb-0 max-md:text-[1.35rem] max-md:leading-[1.12] md:mb-3 md:text-[clamp(1.5rem,2.8vw,2.125rem)] md:leading-[1.15] lg:mb-4 lg:text-[clamp(1.625rem,2.5vw,2.375rem)]",
+              cn(
+                "mb-0 mt-[1cm] text-center text-[1.35rem] leading-[1.12] md:mb-0 md:text-[clamp(1.75rem,2.2vw,2.15rem)]",
+                landingPhotoTypeClass,
+              ),
           )}
         >
-          <span className="md:hidden max-md:overflow-x-hidden">
-            <span className="block whitespace-nowrap">Faça seus atendimentos,</span>
+          <span className="overflow-x-hidden">
+            <span className="block whitespace-nowrap text-white">Faça seus atendimentos,</span>
             <span className="block text-primary">
               <span className="block whitespace-nowrap">deixe a burocracia com a</span>
               <span className="block text-center">IA</span>
             </span>
           </span>
-          <span className="hidden md:inline">
-            {LANDING_HERO.titleLine1}
-            <br />
-            <span className="text-primary">{LANDING_HERO.titleAccent}</span>
-          </span>
         </h1>
-        <p className={cn(isPanel ? landingHeroPanelSubheadlineClass : HERO_SUBTITLE_CLASS)}>
+        <p
+          className={cn(
+            isPanel ? landingHeroPanelSubheadlineClass : HERO_SUBTITLE_CLASS,
+            isPanel && "hidden",
+          )}
+        >
           {LANDING_HERO.subheadline}
         </p>
         <div
           className={cn(
             HERO_CTA_STACK_CLASS,
-            isPanel && "max-md:gap-2 md:max-w-md md:gap-2 lg:max-w-lg lg:gap-2.5",
+            isPanel && "row-start-2 self-end !mb-0 !mt-0 w-full shrink-0 gap-2",
           )}
         >
           <TrackedCtaLink
@@ -95,6 +103,7 @@ export function HomeLandingHero({ variant = "page" }: Props) {
             className={cn(
               isPanel ? HERO_CTA_LOGIN_PANEL_CLASS : HERO_CTA_LOGIN_CLASS,
               "bg-white text-primary hover:bg-muted dark:bg-white dark:text-primary dark:hover:bg-muted",
+              isPanel && landingPhotoSurfaceClass,
             )}
           >
             Fazer Login
@@ -105,6 +114,7 @@ export function HomeLandingHero({ variant = "page" }: Props) {
             className={cn(
               isPanel ? HERO_CTA_PRIMARY_PANEL_CLASS : HERO_CTA_PRIMARY_CLASS,
               "bg-primary text-primary-foreground hover:bg-primary/90",
+              isPanel && landingPhotoSurfaceClass,
             )}
           >
             Cadastre-se (14 dias grátis)
@@ -115,6 +125,7 @@ export function HomeLandingHero({ variant = "page" }: Props) {
             className={cn(
               isPanel ? HERO_CTA_SECONDARY_PANEL_CLASS : HERO_CTA_SECONDARY_CLASS,
               "bg-primary text-primary-foreground hover:bg-primary/90",
+              isPanel && landingPhotoSurfaceClass,
             )}
           >
             Ver planos e preços
@@ -125,6 +136,7 @@ export function HomeLandingHero({ variant = "page" }: Props) {
             className={cn(
               isPanel ? HERO_CTA_APP_PANEL_CLASS : HERO_CTA_APP_CLASS,
               "bg-white text-primary hover:bg-muted dark:bg-white dark:text-primary dark:hover:bg-muted",
+              isPanel && landingPhotoSurfaceClass,
             )}
           >
             Baixe o App

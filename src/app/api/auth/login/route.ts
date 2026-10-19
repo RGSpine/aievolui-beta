@@ -143,11 +143,19 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  if (!dbUser && marketplaceNext) {
+  const audienceMeta = data.user.user_metadata?.audience;
+  const isPatientAudience = audienceMeta === "patient";
+  const b2cPatient = await prisma.patient.findUnique({
+    where: { authUserId: data.user.id },
+    select: { id: true },
+  });
+
+  // Paciente B2C: não cria User profissional nem manda para /dashboard.
+  if (!dbUser && (marketplaceNext || isPatientAudience || b2cPatient)) {
     response = NextResponse.json({
       success: true,
       needsCheckout: false,
-      redirectTo: marketplaceNext,
+      redirectTo: marketplaceNext ?? "/mapa-saude",
       audience: "patient",
     });
     applyPending(response);

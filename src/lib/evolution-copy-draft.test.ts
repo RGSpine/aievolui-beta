@@ -9,6 +9,7 @@ import {
   formatEvolutionCopyDateLabel,
   mergeFormFieldsIntoClinicalMeta,
   splitEvolutionContentSections,
+  buildClinicalContinuationExistingContent,
 } from "@/lib/evolution-copy-draft";
 
 describe("evolution-copy-draft", () => {
@@ -273,6 +274,47 @@ describe("evolution-copy-draft", () => {
     assert.equal(draft!.medicationsAndSupplements.items[0]!.name, "Losartana");
     assert.equal(draft!.medicationsAndSupplements.items[1]!.name, "Vitamina D");
     assert.equal(draft!.medicationsAndSupplements.items[1]!.kind, undefined);
+  });
+
+  it("monta continuação clínica sem valor pago", () => {
+    const text = buildClinicalContinuationExistingContent({
+      queixa: "Dor lombar",
+      diagnostico: "Lombalgia",
+      conduta: "Alongamento",
+      content: "EVA 4/10. Pagou no Pix 200 reais.",
+      examsAnalysis: "",
+    });
+    assert.match(text, /Dor lombar/);
+    assert.match(text, /EVA 4\/10/);
+    assert.doesNotMatch(text, /Pix|reais/i);
+  });
+
+  it("leva pontos de ação, orientações e medicamentos para a continuação", () => {
+    const text = buildClinicalContinuationExistingContent({
+      queixa: "",
+      diagnostico: "",
+      conduta: "",
+      content: "Mantém dor lombar.",
+      examsAnalysis: "",
+      professionalActions: {
+        v: EVOLUTION_ARTIFACTS_VERSION,
+        items: [{ label: "Marcar retorno em 15 dias" }],
+      },
+      patientHandout: {
+        v: EVOLUTION_ARTIFACTS_VERSION,
+        summary: "Cuidados em casa",
+        bullets: ["Gelo 15 min"],
+      },
+      medicationsAndSupplements: {
+        v: EVOLUTION_ARTIFACTS_VERSION,
+        summary: "",
+        items: [{ name: "Losartana", dose: "50 mg", frequency: "1x ao dia" }],
+      },
+    });
+    assert.match(text, /Marcar retorno em 15 dias/);
+    assert.match(text, /Gelo 15 min/);
+    assert.match(text, /Losartana/);
+    assert.match(text, /50 mg/);
   });
 
   it("ensureEvolutionCopyDraftArtifacts preenche artefactos ausentes", () => {

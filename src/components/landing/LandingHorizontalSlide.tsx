@@ -44,7 +44,7 @@ export function LandingHorizontalSlide({
       data-landing-panel={id}
       aria-hidden={!isActive}
       className={cn(
-        "flex h-dvh min-w-full flex-[0_0_100%] basis-full snap-start snap-always flex-col",
+        "flex h-dvh min-w-full flex-[0_0_100%] basis-full snap-start snap-always flex-col !bg-transparent !bg-none",
         surfaceClassName,
         className,
       )}

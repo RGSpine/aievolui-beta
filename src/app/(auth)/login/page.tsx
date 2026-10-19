@@ -39,8 +39,6 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
-  const [patientSignupHref, setPatientSignupHref] = useState("/register");
-
   const {
     register,
     handleSubmit,
@@ -132,10 +130,6 @@ export default function LoginPage() {
         "Login com Google está disponível apenas para contas de teste internas.",
         { duration: 9000 },
       );
-    }
-    const marketplaceNext = safeMarketplaceRedirect(p.get("redirect"));
-    if (marketplaceNext) {
-      setPatientSignupHref(`/cadastro-paciente?redirect=${encodeURIComponent(marketplaceNext)}`);
     }
   }, []);
 
@@ -253,13 +247,13 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto max-w-md space-y-6">
-      <BackNavLink href="/" />
+      <BackNavLink href="/profissional" />
       <div className="space-y-2 text-center">
         <h1 className="text-3xl font-semibold text-foreground">
           Bem-vindo de volta
         </h1>
         <p className="text-sm text-muted-foreground">
-          Acesse sua conta do AI.Evolui
+          Acesse sua conta profissional do AI.Evolui
         </p>
       </div>
 
@@ -378,10 +372,16 @@ export default function LoginPage() {
 
       <div className="text-center text-sm text-muted-foreground">
         Não tem conta?{" "}
-        <Link href={patientSignupHref} className="text-primary hover:text-primary/80">
+        <Link href="/register" className="text-primary hover:text-primary/80">
           Crie agora
         </Link>
       </div>
+      <p className="text-center text-xs text-muted-foreground">
+        É paciente?{" "}
+        <Link href="/paciente/login" className="text-primary hover:text-primary/80">
+          Entrar no Mapa de Saúde
+        </Link>
+      </p>
     </div>
   );
 }
