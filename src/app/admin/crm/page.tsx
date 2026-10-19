@@ -28,7 +28,7 @@ import {
   type CrmRenewalQueueItem,
 } from "@/app/actions/crm";
 import { formatCentsBrl } from "@/lib/crm/plan-pricing-cents";
-import { formatAdminDateTime } from "@/lib/admin-user-activity";
+import { formatAdminDateTime } from "@/lib/admin-datetime";
 import { CrmWhatsAppButton } from "@/components/admin/CrmWhatsAppButton";
 import { cn } from "@/lib/utils";
 

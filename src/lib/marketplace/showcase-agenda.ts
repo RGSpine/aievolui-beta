@@ -6,7 +6,6 @@ import { appointmentIntervalsOverlap } from "@/lib/appointment-availability";
 import { APPOINTMENT_STATUSES_FREEING_SLOT } from "@/lib/appointment-status";
 import { buildIdleSlotWindows, MARKETPLACE_SLOT_MINUTES } from "@/lib/marketplace/slot-grid";
 import { sanitizeText } from "@/lib/sanitize";
-import { scheduleGoogleCalendarPush } from "@/lib/google-calendar-push";
 import { isShowcaseEligibleProfession } from "@/lib/marketplace/showcase-eligibility";
 
 /** Horizonte da busca por dia na vitrine. */
@@ -271,6 +270,7 @@ export async function bookAgendaOpeningForPatient(input: {
     },
     select: { id: true },
   });
+  const { scheduleGoogleCalendarPush } = await import("@/lib/google-calendar-push");
   scheduleGoogleCalendarPush(profile.userId, appointment.id);
   scheduleShowcaseAgendaRefresh(profile.userId);
   return { success: true };

@@ -49,7 +49,7 @@ import {
   CARD_ENTITY_TEXT_COLUMN_CLASS,
 } from "@/lib/card-entity-name";
 import { cn } from "@/lib/utils";
-import { formatAdminDateTime } from "@/lib/admin-user-activity";
+import { formatAdminDateTime } from "@/lib/admin-datetime";
 import { planDisplayName } from "@/lib/plan-tier";
 
 function formatUserPlanLabel(user: {
