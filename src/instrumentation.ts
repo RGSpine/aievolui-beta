@@ -13,6 +13,10 @@ export async function register() {
     startEvolutionAudioDailyScheduler();
     const { startFinanceDailyScheduler } = await import("./lib/finance-daily/scheduler");
     startFinanceDailyScheduler();
+    const { registerShowcaseAgendaRefresh } = await import(
+      "./lib/marketplace/register-showcase-agenda-refresh"
+    );
+    registerShowcaseAgendaRefresh();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("./sentry.edge.config");

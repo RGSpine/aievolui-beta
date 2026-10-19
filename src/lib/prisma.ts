@@ -3,6 +3,7 @@ import {
   resolvePrismaDatabaseUrl,
   resolvePrismaDirectUrl,
 } from "@/lib/prisma-db-url";
+import { runShowcaseAgendaRefresh } from "@/lib/showcase-agenda-refresh-hook";
 
 // Singleton pattern para prevenir múltiplas instâncias do PrismaClient
 // Compatível com Next.js 16 e Turbopack
@@ -89,11 +90,7 @@ const prismaClient =
         async $allOperations({ operation, args, query }) {
           const result = await query(args);
           const userId = agendaUserIdFromWrite(operation, args, result);
-          if (userId) {
-            void import("@/lib/marketplace/showcase-agenda").then((mod) => {
-              mod.scheduleShowcaseAgendaRefresh(userId);
-            });
-          }
+          if (userId) runShowcaseAgendaRefresh(userId);
           return result;
         },
       },
