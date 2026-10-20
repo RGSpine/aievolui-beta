@@ -13,6 +13,8 @@ export default function robots(): MetadataRoute.Robots {
     "/auth/",
     "/sentry-test",
     "/register/complete",
+    "/mapa-saude",
+    "/reservar",
   ];
 
   return {
@@ -30,7 +32,9 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: "anthropic-ai", allow: "/", disallow },
       { userAgent: "PerplexityBot", allow: "/", disallow },
       { userAgent: "Google-Extended", allow: "/", disallow },
+      { userAgent: "GoogleOther", allow: "/", disallow },
       { userAgent: "Googlebot", allow: "/", disallow },
+      { userAgent: "Claude-SearchBot", allow: "/", disallow },
       { userAgent: "Bingbot", allow: "/", disallow },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,

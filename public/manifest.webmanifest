@@ -1,7 +1,7 @@
 {
   "name": "AI.Evolui",
   "short_name": "AI.Evolui",
-  "description": "Evoluções clínicas inteligentes para profissionais de saúde.",
+  "description": "Assistente de saúde para pacientes e profissionais: automações clínicas, Mapa de Saúde e marcação de consultas.",
   "lang": "pt-BR",
   "start_url": "/dashboard",
   "scope": "/",

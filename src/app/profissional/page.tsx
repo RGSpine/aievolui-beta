@@ -3,15 +3,24 @@ import { HomeLandingHorizontalExperience } from "@/components/landing/HomeLandin
 import { HomeLandingHero } from "@/components/landing/HomeLandingHero";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { profissionalPageJsonLdGraph } from "@/lib/seo/structured-data";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE } from "@/lib/seo/site-config";
+import { SITE_URL } from "@/lib/seo/site-config";
 
 /** Landing do profissional (antiga home). */
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: SITE_TITLE,
-  description: SITE_DESCRIPTION,
+  title: {
+    absolute: "Automações clínicas para profissionais | AI.Evolui",
+  },
+  description:
+    "Copiloto de saúde no consultório: evoluções, agenda, documentos e financeiro — conectado ao Mapa de Saúde e à marcação de consultas dos pacientes.",
   alternates: { canonical: "/profissional" },
+  openGraph: {
+    title: "Automações clínicas para profissionais | AI.Evolui",
+    description:
+      "Assistente de saúde para profissionais, conectado aos pacientes: burocracia clínica automatizada e agenda ligada ao Mapa de Saúde.",
+    url: `${SITE_URL}/profissional`,
+  },
 };
 
 export default function ProfissionalLandingPage() {

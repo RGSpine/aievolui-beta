@@ -8,7 +8,7 @@ import { SITE_NAME } from "@/lib/seo/site-config";
 export const metadata: Metadata = {
   title: `Vitrine · ${SITE_NAME}`,
   description:
-    "Veja profissionais, profissão, especialidade e local. Cidade, bairro e raio são opcionais. A agenda e a marcação pelo aplicativo pedem conta de paciente.",
+    "Vitrine de profissionais na AI.Evolui: encontre especialidade e local e marque consulta ligada ao Mapa de Saúde.",
 };
 
 type PageProps = {

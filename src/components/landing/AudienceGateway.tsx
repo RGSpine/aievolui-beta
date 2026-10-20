@@ -73,11 +73,11 @@ export function AudienceGateway() {
               className="mx-auto max-w-2xl text-center"
             >
               <h1 className="text-3xl font-semibold tracking-tight text-white md:text-4xl">
-                Quem está acessando?
+                Assistente de saúde para pacientes e profissionais
               </h1>
               <p className="mx-auto mt-3 max-w-lg text-base leading-relaxed text-white/85">
-                Escolha seu espaço. Profissionais gerenciam o consultório;
-                pacientes cuidam da própria saúde.
+                Conectamos os dois lados: automações do consultório e Mapa de Saúde
+                com marcação de consultas.
               </p>
             </motion.div>
 

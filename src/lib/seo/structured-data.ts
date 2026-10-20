@@ -5,6 +5,7 @@ import {
   ORGANIZATION_NAME,
   SITE_DESCRIPTION,
   SITE_NAME,
+  SITE_TITLE,
   SITE_URL,
 } from "@/lib/seo/site-config";
 
@@ -68,12 +69,17 @@ function softwareApplicationSchema(): JsonLd {
     "@id": `${SITE_URL}/#software`,
     name: SITE_NAME,
     applicationCategory: "HealthApplication",
-    applicationSubCategory: "Medical Practice Management Software",
+    applicationSubCategory:
+      "Copiloto de saúde para profissionais e pacientes",
     operatingSystem: "Web, iOS, Android",
     url: SITE_URL,
     image: OG_IMAGE_URL,
     description: SITE_DESCRIPTION,
     inLanguage: "pt-BR",
+    audience: [
+      { "@type": "MedicalAudience", audienceType: "Clinician" },
+      { "@type": "PeopleAudience", audienceType: "Patient" },
+    ],
     offers: {
       "@type": "AggregateOffer",
       priceCurrency: "BRL",
@@ -82,13 +88,12 @@ function softwareApplicationSchema(): JsonLd {
       offerCount: 5,
     },
     featureList: [
-      "Evolução clínica por áudio com transcrição e estruturação por IA",
-      "Prontuário eletrônico e gestão de pacientes",
-      "Agenda semanal com agendamento por áudio ou foto",
-      "Assistente financeiro e projeção de receita",
-      "Geração de documentos clínicos com IA",
-      "Evolução Visual com gráficos de progresso do paciente",
-      "Ester — agente clínica de pesquisa por paciente",
+      "Assistente de saúde que conecta profissionais e pacientes",
+      "Automações clínicas: evolução por áudio, prontuário, documentos e financeiro",
+      "Mapa de Saúde do paciente: exames, tarefas e memória em linguagem clara",
+      "Marcação de consultas na vitrine, ligando horário do profissional ao mapa do paciente",
+      "Copiloto e gestor de saúde com IA, com revisão humana",
+      "Agenda, Evolução Visual e agente clínica Ester no consultório",
       "Conformidade com a LGPD",
     ],
     provider: { "@id": `${SITE_URL}/#organization` },
@@ -150,9 +155,8 @@ export function gatewayPageJsonLdGraph(): JsonLd {
         "@type": "WebPage",
         "@id": `${SITE_URL}/#gateway`,
         url: SITE_URL,
-        name: `${SITE_NAME} — Profissionais e pacientes`,
-        description:
-          "Escolha seu espaço no AI.Evolui: ferramentas clínicas para profissionais ou Mapa de Saúde para pacientes.",
+        name: SITE_TITLE,
+        description: SITE_DESCRIPTION,
         isPartOf: { "@id": `${SITE_URL}/#website` },
         about: { "@id": `${SITE_URL}/#organization` },
         mainEntity: [
@@ -195,9 +199,9 @@ export function pacientePageJsonLdGraph(): JsonLd {
         "@type": "WebPage",
         "@id": `${SITE_URL}/paciente#webpage`,
         url: `${SITE_URL}/paciente`,
-        name: `${SITE_NAME} para pacientes`,
+        name: "AI.Evolui para pacientes — Mapa de Saúde",
         description:
-          "Mapa de Saúde, exames traduzidos e horários com desconto perto de você.",
+          "Mapa de Saúde, exames em linguagem clara e marcação de consultas com profissionais na AI.Evolui.",
         isPartOf: { "@id": `${SITE_URL}/#website` },
         about: { "@id": `${SITE_URL}/#organization` },
       },

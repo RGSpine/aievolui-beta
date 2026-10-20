@@ -2,15 +2,21 @@ import type { Metadata } from "next";
 import { PatientAudienceLanding } from "@/components/landing/PatientAudienceLanding";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { pacientePageJsonLdGraph } from "@/lib/seo/structured-data";
-import { SITE_NAME } from "@/lib/seo/site-config";
+import { SITE_URL } from "@/lib/seo/site-config";
 
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: `${SITE_NAME} para pacientes`,
+  title: { absolute: "Mapa de Saúde e marcação de consultas | AI.Evolui" },
   description:
-    "Mapa de Saúde, exames traduzidos e horários com desconto perto de você.",
+    "Assistente de saúde para pacientes, conectado aos profissionais: Mapa de Saúde, exames em linguagem clara e marcação de consultas.",
   alternates: { canonical: "/paciente" },
+  openGraph: {
+    title: "Mapa de Saúde e marcação de consultas | AI.Evolui",
+    description:
+      "Copiloto de saúde do paciente na AI.Evolui: organize exames e tarefas e marque consulta com profissionais.",
+    url: `${SITE_URL}/paciente`,
+  },
 };
 
 export default function PacienteLandingPage() {

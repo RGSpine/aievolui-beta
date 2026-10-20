@@ -5,7 +5,7 @@ import { SITE_NAME } from "@/lib/seo/site-config";
 export const metadata: Metadata = {
   title: `Buscar horários · ${SITE_NAME}`,
   description:
-    "Encontre profissionais próximos e horários com desconto de ociosidade.",
+    "Encontre profissionais e horários na AI.Evolui e marque consulta no seu Mapa de Saúde.",
 };
 
 export default function BuscarPage() {

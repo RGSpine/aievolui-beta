@@ -5,7 +5,8 @@ import { SITE_NAME } from "@/lib/seo/site-config";
 
 export const metadata: Metadata = {
   title: `Cadastro do paciente · ${SITE_NAME}`,
-  description: "Crie sua conta para reservar horários no marketplace.",
+  description:
+    "Crie sua conta de paciente na AI.Evolui para o Mapa de Saúde e a marcação de consultas.",
 };
 
 export default function CadastroPacientePage() {

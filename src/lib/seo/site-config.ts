@@ -3,27 +3,34 @@ export const SITE_URL = "https://www.aievolui.com.br" as const;
 
 export const SITE_NAME = "AI.Evolui" as const;
 
-/** Tagline pública — título HTML, Open Graph, Twitter e og-image. */
-export const SITE_TAGLINE = "Assistente de IA para Profissionais da Saúde" as const;
+/**
+ * Tagline pública — título HTML, Open Graph (WhatsApp), Twitter e og-image.
+ * Frase de posicionamento: assistente dos dois lados, com a conexão entre eles.
+ */
+export const SITE_TAGLINE =
+  "Assistente de saúde para pacientes e profissionais" as const;
 
 export const SITE_TITLE = `${SITE_NAME} — ${SITE_TAGLINE}` as const;
 
 export const ORGANIZATION_NAME = "Spine Labs" as const;
 
 export const SITE_DESCRIPTION =
-  "Plataforma que automatiza o processo clínico para profissionais de saúde: evoluções, pacientes, agenda, financeiro, documentos clínicos e chat de caso — com IA e conformidade LGPD.";
+  "Copiloto de saúde que conecta profissionais e pacientes: automações clínicas do consultório e Mapa de Saúde com marcação de consultas. Gestor de saúde com IA, em conformidade com a LGPD.";
 
 export const SITE_KEYWORDS = [
+  "assistente de saúde",
+  "copiloto de saúde",
+  "gestor de saúde",
+  "automações de saúde",
+  "mapa de saúde",
+  "marcação de consultas",
+  "agenda médica",
   "prontuário eletrônico",
   "evolução clínica",
-  "documentação clínica",
   "inteligência artificial saúde",
-  "transcrição de consulta",
-  "agenda médica",
-  "gestão de consultório",
-  "assistente financeiro clínica",
-  "LGPD saúde",
+  "app de saúde para pacientes",
   "software para profissionais de saúde",
+  "LGPD saúde",
 ] as const;
 
 export const CONTACT_EMAILS = {

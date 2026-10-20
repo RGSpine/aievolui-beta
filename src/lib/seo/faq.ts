@@ -21,6 +21,10 @@ export const LANDING_FAQ = [
     a: "O acesso é vinculado à sua conta autenticada e às regras do produto. Detalhes de plano e equipe aparecem na área logada.",
   },
   {
+    q: "A AI.Evolui é só para profissionais?",
+    a: "Não. É um assistente de saúde para pacientes e profissionais, conectando os dois: automações do consultório de um lado e Mapa de Saúde com marcação de consultas do outro.",
+  },
+  {
     q: "A AI.Evolui substitui o profissional de saúde?",
     a: "Não. A plataforma automatiza documentação e organização clínica com IA como assistente. O diagnóstico, a conduta e a revisão final continuam sendo de responsabilidade do profissional habilitado.",
   },
