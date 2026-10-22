@@ -5,42 +5,41 @@ import {
   ensureB2cPatientAndPrimaryProfile,
   getB2cAuthUser,
 } from "@/lib/b2c/patient-session";
-import { getHealthMapSnapshot } from "@/app/actions/b2c-health";
-import { HealthMapClient } from "@/components/b2c/HealthMapClient";
+import { getPatientMapHome } from "@/app/actions/b2c-health";
+import { HealthMapHome } from "@/components/b2c/HealthMapHome";
+import { PatientMapChrome } from "@/components/b2c/PatientMapChrome";
 
 export const metadata: Metadata = {
   title: `Mapa de Saúde · ${SITE_NAME}`,
   description:
-    "Tarefas de saúde, resumos clínicos traduzidos, gravação de consultas e assistente pessoal.",
+    "Funções do Mapa de Saúde: consultas, estado, agenda, relatos e assistente.",
 };
 
 type Props = {
   searchParams?: Promise<{ agendado?: string; slot?: string }>;
 };
 
-/**
- * Dashboard B2C — Mapa de Saúde.
- * URL `/mapa-saude` (não `/dashboard`: path exclusivo do profissional B2B).
- */
 export default async function MapaSaudePage({ searchParams }: Props) {
   const authUser = await getB2cAuthUser();
   if (!authUser) {
     redirect("/paciente/login?redirect=/mapa-saude");
   }
 
+  const params = searchParams ? await searchParams : {};
+  if (params.agendado === "1") {
+    const slot = params.slot ? `&slot=${encodeURIComponent(params.slot)}` : "";
+    redirect(`/mapa-saude/agenda?agendado=1${slot}`);
+  }
+
   await ensureB2cPatientAndPrimaryProfile(authUser);
-  const snapshot = await getHealthMapSnapshot();
-  if (!snapshot.success) {
+  const home = await getPatientMapHome();
+  if (!home.success) {
     redirect("/paciente/login?redirect=/mapa-saude");
   }
 
-  const params = searchParams ? await searchParams : {};
-
   return (
-    <HealthMapClient
-      snapshot={snapshot.data}
-      justBooked={params.agendado === "1"}
-      bookedSlotId={params.slot ?? null}
-    />
+    <PatientMapChrome>
+      <HealthMapHome {...home.data} />
+    </PatientMapChrome>
   );
 }

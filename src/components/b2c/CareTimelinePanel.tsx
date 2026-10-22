@@ -7,7 +7,7 @@ import { setHealthShare } from "@/app/actions/b2c-health";
 import type {
   CareTimelineEvent,
   HealthShareCandidate,
-} from "@/lib/b2c/care-timeline";
+} from "@/lib/b2c/care-timeline-display";
 import { cn } from "@/lib/utils";
 
 export function CareTimelinePanel({

@@ -8,12 +8,13 @@ import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder"
 import {
   journalSourceLabel,
   type HealthJournalEntryView,
-} from "@/lib/b2c/health-journal";
+} from "@/lib/b2c/health-journal-display";
 import {
   MAX_HEALTH_JOURNAL_AUDIO_SECONDS,
   MAX_HEALTH_JOURNAL_CHARS,
 } from "@/lib/b2c/schemas";
 import { Button } from "@/components/ui/button";
+import { ShareHealthUpdateButton } from "@/components/b2c/ShareHealthUpdateButton";
 
 export function HealthJournalPanel({
   healthProfileId,
@@ -221,6 +222,12 @@ export function HealthJournalPanel({
                   >
                     Corrigir
                   </button>
+                  <ShareHealthUpdateButton
+                    healthProfileId={healthProfileId}
+                    sourceId={entry.id}
+                    kind="JOURNAL"
+                    label="Compartilhar com um profissional"
+                  />
                 </>
               )}
             </li>

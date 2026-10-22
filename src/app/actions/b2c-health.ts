@@ -18,6 +18,7 @@ import {
   updateHealthJournalEntrySchema,
   updateHealthPanoramaSchema,
   createHealthProfileSchema,
+  updateHealthCareProfileSchema,
   MAX_HEALTH_PROFILES_PER_ACCOUNT,
   setActiveHealthProfileSchema,
   saveDailyHealthCheckSchema,
@@ -45,6 +46,7 @@ import {
   listHealthChatMessages,
   type HealthChatMessageView,
 } from "@/lib/b2c/health-chat";
+import type { PatientMapSectionSlug } from "@/lib/b2c/patient-map-sections";
 import {
   parseConsultationReviewMeta,
   parseStoredConsultationStructured,
@@ -143,7 +145,9 @@ function toProfileView(profile: {
   };
 }
 
-export async function getHealthMapSnapshot(): Promise<
+export async function getHealthMapSnapshot(
+  focus?: PatientMapSectionSlug,
+): Promise<
   | { success: true; data: HealthMapSnapshot }
   | { success: false; error: string }
 > {
@@ -170,87 +174,111 @@ export async function getHealthMapSnapshot(): Promise<
     },
   } as const;
 
-  const [tasks, summaries, profileRow, upcomingSlots, pastSlots, dailyChecks, journalEntries, careTimeline, shareCandidates] =
-    await Promise.all([
-      prisma.healthTask.findMany({
-        where: { healthProfileId: auth.ctx.healthProfileId },
-        orderBy: [
-          { isCompleted: "asc" },
-          { scheduledTime: "asc" },
-          { createdAt: "desc" },
-        ],
-        take: 40,
-        select: {
-          id: true,
-          title: true,
-          type: true,
-          isCompleted: true,
-          scheduledTime: true,
-        },
-      }),
-      prisma.clinicalSummary.findMany({
-        where: { healthProfileId: auth.ctx.healthProfileId },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: {
-          id: true,
-          translatedExplanation: true,
-          sourceType: true,
-          createdAt: true,
-          structured: true,
-        },
-      }),
-      prisma.healthProfile.findUnique({
+  // Cada página lê só o que mostra. connection_limit=1: leituras seguem em série.
+  const needsTasks = !focus || focus === "estado" || focus === "agenda";
+  const needsSummaries = !focus || focus === "consultas";
+  const needsPanorama = !focus || focus === "estado";
+  const needsSlots = !focus || focus === "agenda";
+  const needsDaily = !focus || focus === "hoje";
+  const needsJournal = !focus || focus === "relato";
+  const needsTimeline = !focus || focus === "linha";
+
+  const tasks = needsTasks
+    ? await prisma.healthTask.findMany({
+    where: { healthProfileId: auth.ctx.healthProfileId },
+    orderBy: [
+      { isCompleted: "asc" },
+      { scheduledTime: "asc" },
+      { createdAt: "desc" },
+    ],
+    take: 40,
+    select: {
+      id: true,
+      title: true,
+      type: true,
+      isCompleted: true,
+      scheduledTime: true,
+    },
+  })
+    : [];
+  const summaries = needsSummaries
+    ? await prisma.clinicalSummary.findMany({
+    where: { healthProfileId: auth.ctx.healthProfileId },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+    select: {
+      id: true,
+      translatedExplanation: true,
+      sourceType: true,
+      createdAt: true,
+      structured: true,
+    },
+  })
+    : [];
+  const profileRow = needsPanorama
+    ? await prisma.healthProfile.findUnique({
         where: { id: auth.ctx.healthProfileId },
         select: { healthPanorama: true },
-      }),
-      prisma.scheduleSlot.findMany({
-        where: {
-          patientId: auth.ctx.patientId,
-          status: "BOOKED",
-          datetime: { gte: now },
-        },
-        orderBy: { datetime: "asc" },
-        take: 12,
-        select: slotSelect,
-      }),
-      prisma.scheduleSlot.findMany({
-        where: {
-          patientId: auth.ctx.patientId,
-          status: "BOOKED",
-          datetime: { lt: now },
-        },
-        orderBy: { datetime: "desc" },
-        take: 12,
-        select: slotSelect,
-      }),
-      prisma.dailyHealthCheck.findMany({
-        where: { healthProfileId: auth.ctx.healthProfileId },
-        orderBy: { day: "desc" },
-        take: 7,
-        select: {
-          day: true,
-          waterMl: true,
-          sleepMinutes: true,
-          sleepQuality: true,
-          urineColor: true,
-          bristolType: true,
-          stoolColor: true,
-          activityMinutes: true,
-          wearableSource: true,
-          wearableSteps: true,
-          wearableSleepMinutes: true,
-          wearableActiveMinutes: true,
-          wearableSyncedAt: true,
-        },
-      }),
-      listHealthJournal(auth.ctx.healthProfileId, 30),
-      buildCareTimeline(auth.ctx.healthProfileId, 40),
-      listHealthShareCandidates({
+      })
+    : null;
+  const upcomingSlots = needsSlots
+    ? await prisma.scheduleSlot.findMany({
+    where: {
+      patientId: auth.ctx.patientId,
+      status: "BOOKED",
+      datetime: { gte: now },
+    },
+    orderBy: { datetime: "asc" },
+    take: 12,
+    select: slotSelect,
+  })
+    : [];
+  const pastSlots = needsSlots
+    ? await prisma.scheduleSlot.findMany({
+    where: {
+      patientId: auth.ctx.patientId,
+      status: "BOOKED",
+      datetime: { lt: now },
+    },
+    orderBy: { datetime: "desc" },
+    take: 12,
+    select: slotSelect,
+  })
+    : [];
+  const dailyChecks = needsDaily
+    ? await prisma.dailyHealthCheck.findMany({
+    where: { healthProfileId: auth.ctx.healthProfileId },
+    orderBy: { day: "desc" },
+    take: 7,
+    select: {
+      day: true,
+      waterMl: true,
+      sleepMinutes: true,
+      sleepQuality: true,
+      urineColor: true,
+      bristolType: true,
+      stoolColor: true,
+      activityMinutes: true,
+      wearableSource: true,
+      wearableSteps: true,
+      wearableSleepMinutes: true,
+      wearableActiveMinutes: true,
+      wearableSyncedAt: true,
+    },
+  })
+    : [];
+  const journalEntries = needsJournal
+    ? await listHealthJournal(auth.ctx.healthProfileId, 30)
+    : [];
+  const careTimeline = needsTimeline
+    ? await buildCareTimeline(auth.ctx.healthProfileId, 40)
+    : [];
+  const shareCandidates = needsTimeline
+    ? await listHealthShareCandidates({
         patientId: auth.ctx.patientId,
         healthProfileId: auth.ctx.healthProfileId,
-      }),
-    ]);
+      })
+    : [];
 
   const consultations: HealthMapConsultationView[] = summaries.map((summary) => {
     const structured = parseStoredConsultationStructured(summary.structured);
@@ -286,7 +314,8 @@ export async function getHealthMapSnapshot(): Promise<
     };
   }
 
-  const dualRows = await prisma.showcaseDualBooking.findMany({
+  const dualRows = needsSlots
+    ? await prisma.showcaseDualBooking.findMany({
     where: {
       b2cPatientId: auth.ctx.patientId,
       healthProfileId: auth.ctx.healthProfileId,
@@ -306,7 +335,8 @@ export async function getHealthMapSnapshot(): Promise<
         },
       },
     },
-  });
+  })
+    : [];
   const dualViews: HealthMapAppointmentView[] = dualRows.map((row) => ({
     id: `dual-${row.id}`,
     datetime: row.startAt.toISOString(),
@@ -381,6 +411,34 @@ export async function getHealthMapSnapshot(): Promise<
   };
 }
 
+export async function getPatientMapHome(): Promise<
+  | {
+      success: true;
+      data: {
+        firstName: string;
+        activeProfileName: string;
+        relationship: string | null;
+        profileComplete: boolean;
+      };
+    }
+  | { success: false; error: string }
+> {
+  const auth = await requireB2cPatientContext();
+  if (!auth.ok) return { success: false, error: auth.error };
+  const active = toProfileView(auth.ctx.activeProfile);
+  const firstName =
+    active.name.split(" ")[0] || auth.ctx.patientName.split(" ")[0] || "paciente";
+  return {
+    success: true,
+    data: {
+      firstName,
+      activeProfileName: active.name,
+      relationship: active.relationship,
+      profileComplete: auth.ctx.profileComplete,
+    },
+  };
+}
+
 export async function setActiveHealthProfile(
   raw: unknown,
 ): Promise<{ success: true } | { success: false; error: string }> {
@@ -395,8 +453,15 @@ export async function setActiveHealthProfile(
   if (!auth.ok) return { success: false, error: auth.error };
 
   await writeActiveHealthProfileCookie(parsed.data.healthProfileId);
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   return { success: true };
+}
+
+function careDateOrNull(value: string | undefined): Date | null | "invalid" {
+  if (!value) return null;
+  const birth = new Date(`${value}T12:00:00.000Z`);
+  if (Number.isNaN(birth.getTime()) || birth.getTime() > Date.now()) return "invalid";
+  return birth;
 }
 
 export async function createHealthProfile(
@@ -420,13 +485,9 @@ export async function createHealthProfile(
     };
   }
 
-  let dateOfBirth: Date | null = null;
-  if (parsed.data.dateOfBirth) {
-    const birth = new Date(`${parsed.data.dateOfBirth}T12:00:00.000Z`);
-    if (Number.isNaN(birth.getTime()) || birth.getTime() > Date.now()) {
-      return { success: false, error: "Data de nascimento inválida." };
-    }
-    dateOfBirth = birth;
+  const dateOfBirth = careDateOrNull(parsed.data.dateOfBirth);
+  if (dateOfBirth === "invalid") {
+    return { success: false, error: "Data de nascimento inválida." };
   }
 
   const created = await prisma.healthProfile.create({
@@ -435,13 +496,17 @@ export async function createHealthProfile(
       name: sanitizeText(parsed.data.name).slice(0, 200),
       relationship: parsed.data.relationship,
       dateOfBirth,
+      phone: parsed.data.phone ?? null,
+      insuranceName: parsed.data.insuranceName || null,
+      treatments: parsed.data.treatments || null,
+      profileNotes: parsed.data.profileNotes || null,
       isPrimary: false,
     },
     select: { id: true },
   });
 
   await writeActiveHealthProfileCookie(created.id);
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   return { success: true, healthProfileId: created.id };
 }
 
@@ -486,7 +551,125 @@ export async function updateB2cPatientProfile(
     }),
   ]);
 
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
+  return { success: true };
+}
+
+export type HealthCareProfileView = HealthMapProfileView & {
+  phone: string | null;
+  insuranceName: string | null;
+  treatments: string;
+  profileNotes: string;
+};
+
+export async function getHealthCareProfiles(): Promise<
+  | {
+      success: true;
+      data: {
+        email: string | null;
+        activeProfileId: string;
+        profiles: HealthCareProfileView[];
+      };
+    }
+  | { success: false; error: string }
+> {
+  const auth = await requireB2cPatientContext();
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  const rows = await prisma.healthProfile.findMany({
+    where: { patientId: auth.ctx.patientId },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      relationship: true,
+      dateOfBirth: true,
+      isPrimary: true,
+      phone: true,
+      insuranceName: true,
+      treatments: true,
+      profileNotes: true,
+    },
+  });
+
+  return {
+    success: true,
+    data: {
+      email: auth.ctx.email,
+      activeProfileId: auth.ctx.healthProfileId,
+      profiles: rows.map((row) => ({
+        ...toProfileView({
+          ...row,
+          dateOfBirth:
+            row.dateOfBirth ?? (row.isPrimary ? auth.ctx.dateOfBirth : null),
+        }),
+        phone: row.phone ?? (row.isPrimary ? auth.ctx.phone : null),
+        insuranceName: row.insuranceName,
+        treatments: row.treatments ?? "",
+        profileNotes: row.profileNotes ?? "",
+      })),
+    },
+  };
+}
+
+export async function updateHealthCareProfile(
+  raw: unknown,
+): Promise<{ success: true } | { success: false; error: string }> {
+  const parsed = updateHealthCareProfileSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { success: false, error: firstZodError(parsed.error) };
+  }
+
+  const auth = await requireB2cPatientContext({
+    healthProfileId: parsed.data.healthProfileId,
+  });
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  const current = auth.ctx.profiles.find(
+    (profile) => profile.id === parsed.data.healthProfileId,
+  );
+  if (!current) {
+    return { success: false, error: "Perfil de saúde não encontrado nesta conta." };
+  }
+
+  const dateOfBirth = careDateOrNull(parsed.data.dateOfBirth);
+  if (dateOfBirth === "invalid") {
+    return { success: false, error: "Data de nascimento inválida." };
+  }
+
+  const name = sanitizeText(parsed.data.name).slice(0, 200);
+  const relationship = current.isPrimary
+    ? "self"
+    : parsed.data.relationship && parsed.data.relationship !== "self"
+      ? parsed.data.relationship
+      : current.relationship ?? "other";
+
+  await prisma.healthProfile.update({
+    where: { id: current.id },
+    data: {
+      name,
+      relationship,
+      dateOfBirth,
+      phone: parsed.data.phone ?? null,
+      insuranceName: parsed.data.insuranceName || null,
+      treatments: parsed.data.treatments || null,
+      profileNotes: parsed.data.profileNotes || null,
+      isPrimary: current.isPrimary,
+    },
+  });
+
+  if (current.isPrimary) {
+    await prisma.patient.update({
+      where: { id: auth.ctx.patientId },
+      data: {
+        name,
+        phone: parsed.data.phone ?? null,
+        dateOfBirth,
+      },
+    });
+  }
+
+  revalidatePath("/mapa-saude", "layout");
   return { success: true };
 }
 
@@ -516,7 +699,7 @@ export async function toggleHealthTask(
     where: { id: task.id },
     data: { isCompleted: parsed.data.isCompleted },
   });
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   return { success: true };
 }
 
@@ -599,7 +782,7 @@ export async function saveDailyHealthCheck(
     },
   });
 
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   return { success: true, check: toDailyHealthCheckView(saved) };
 }
 
@@ -656,7 +839,7 @@ export async function setHealthShare(
     });
   }
 
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   return {
     success: true,
     candidates: await listHealthShareCandidates({
@@ -698,7 +881,7 @@ export async function addHealthJournalEntry(
     },
   });
 
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   const entries = await listHealthJournal(auth.ctx.healthProfileId, 30);
   return { success: true, entries };
 }
@@ -730,7 +913,7 @@ export async function updateHealthJournalEntry(
     where: { id: entry.id },
     data: { body: parsed.data.body },
   });
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   return { success: true };
 }
 
@@ -778,7 +961,7 @@ export async function updateHealthConsultationReview(
       structured: JSON.parse(JSON.stringify(structured)),
     },
   });
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   return { success: true };
 }
 
@@ -831,7 +1014,7 @@ export async function updateHealthPanoramaReview(
     });
   }
 
-  revalidatePath("/mapa-saude");
+  revalidatePath("/mapa-saude", "layout");
   return { success: true, panorama };
 }
 

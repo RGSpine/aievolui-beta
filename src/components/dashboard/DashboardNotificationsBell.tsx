@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, CalendarDays, CheckCheck, ListChecks, Loader2, Settings, Wallet } from "lucide-react";
+import { Bell, CalendarDays, CheckCheck, ListChecks, Loader2, Settings, Share2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -21,6 +21,8 @@ function kindIcon(kind: DashboardNotificationItem["kind"]) {
       return Wallet;
     case "monthly_mid_period":
       return Wallet;
+    case "health_share":
+      return Share2;
     default:
       return Settings;
   }

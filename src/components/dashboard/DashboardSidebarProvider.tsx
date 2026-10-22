@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  DASHBOARD_SIDEBAR_PINNED_KEY,
   readDashboardSidebarPinned,
   writeDashboardSidebarPinned,
 } from "@/lib/dashboard-sidebar-preference";
@@ -29,7 +30,13 @@ type DashboardSidebarContextValue = {
 
 const DashboardSidebarContext = createContext<DashboardSidebarContextValue | null>(null);
 
-export function DashboardSidebarProvider({ children }: { children: ReactNode }) {
+export function DashboardSidebarProvider({
+  children,
+  storageKey = DASHBOARD_SIDEBAR_PINNED_KEY,
+}: {
+  children: ReactNode;
+  storageKey?: string;
+}) {
   const [mounted, setMounted] = useState(false);
   const [pinned, setPinnedState] = useState(true);
   const [overlayOpen, setOverlayOpen] = useState(false);
@@ -37,17 +44,17 @@ export function DashboardSidebarProvider({ children }: { children: ReactNode }) 
   useEffect(() => {
     // Lê preferência após o paint — evita setState síncrono no primeiro commit.
     const id = window.setTimeout(() => {
-      setPinnedState(readDashboardSidebarPinned());
+      setPinnedState(readDashboardSidebarPinned(storageKey));
       setMounted(true);
     }, 0);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [storageKey]);
 
   const setPinned = useCallback((next: boolean) => {
     setPinnedState(next);
-    writeDashboardSidebarPinned(next);
+    writeDashboardSidebarPinned(next, storageKey);
     if (next) setOverlayOpen(false);
-  }, []);
+  }, [storageKey]);
 
   const openOverlay = useCallback(() => setOverlayOpen(true), []);
   const closeOverlay = useCallback(() => setOverlayOpen(false), []);

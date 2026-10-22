@@ -92,34 +92,32 @@ async function buildMemoryPack(
   const maxSummaries = options?.maxSummaries ?? 3;
   const maxTasks = options?.maxTasks ?? 8;
 
-  const [profile, summaries, tasks] = await Promise.all([
-    prisma.healthProfile.findUnique({
-      where: { id: healthProfileId },
-      select: {
-        name: true,
-        relationship: true,
-        dateOfBirth: true,
-        healthPanorama: true,
-      },
-    }),
-    prisma.clinicalSummary.findMany({
-      where: { healthProfileId },
-      orderBy: { createdAt: "desc" },
-      take: maxSummaries,
-      select: {
-        translatedExplanation: true,
-        sourceType: true,
-        createdAt: true,
-        structured: true,
-      },
-    }),
-    prisma.healthTask.findMany({
-      where: { healthProfileId, isCompleted: false },
-      orderBy: { createdAt: "desc" },
-      take: maxTasks,
-      select: { title: true, type: true, scheduledTime: true },
-    }),
-  ]);
+  const profile = await prisma.healthProfile.findUnique({
+    where: { id: healthProfileId },
+    select: {
+      name: true,
+      relationship: true,
+      dateOfBirth: true,
+      healthPanorama: true,
+    },
+  });
+  const summaries = await prisma.clinicalSummary.findMany({
+    where: { healthProfileId },
+    orderBy: { createdAt: "desc" },
+    take: maxSummaries,
+    select: {
+      translatedExplanation: true,
+      sourceType: true,
+      createdAt: true,
+      structured: true,
+    },
+  });
+  const tasks = await prisma.healthTask.findMany({
+    where: { healthProfileId, isCompleted: false },
+    orderBy: { createdAt: "desc" },
+    take: maxTasks,
+    select: { title: true, type: true, scheduledTime: true },
+  });
 
   const consultBlock =
     summaries.length === 0
@@ -159,10 +157,8 @@ async function buildMemoryPack(
           .join("\n");
 
   const panorama = (profile?.healthPanorama?.trim() || "(vazio)").slice(0, 800);
-  const [dailyBlock, journalEntries] = await Promise.all([
-    formatDailyHealthContextBlock(healthProfileId),
-    listHealthJournal(healthProfileId, 8),
-  ]);
+  const dailyBlock = await formatDailyHealthContextBlock(healthProfileId);
+  const journalEntries = await listHealthJournal(healthProfileId, 8);
   const journalBlock = formatHealthJournalBlock(journalEntries);
 
   return `Perfil: ${profile?.name ?? "Paciente"} (${profile?.relationship ?? "self"})
@@ -426,17 +422,15 @@ export async function runPatientHealthManager(input: {
     (input.userQuestion == null || !input.userQuestion.trim());
 
   try {
-    const [memoryPack, latestSummary] = await Promise.all([
-      buildMemoryPack(input.healthProfileId, {
-        maxSummaries: includeCatalog ? 5 : 3,
-        maxTasks: 8,
-      }),
-      prisma.clinicalSummary.findFirst({
-        where: { healthProfileId: input.healthProfileId },
-        orderBy: { createdAt: "desc" },
-        select: { structured: true },
-      }),
-    ]);
+    const memoryPack = await buildMemoryPack(input.healthProfileId, {
+      maxSummaries: includeCatalog ? 5 : 3,
+      maxTasks: 8,
+    });
+    const latestSummary = await prisma.clinicalSummary.findFirst({
+      where: { healthProfileId: input.healthProfileId },
+      orderBy: { createdAt: "desc" },
+      select: { structured: true },
+    });
     const panoramaRejected = readPanoramaReview(latestSummary?.structured).rejected;
     const memory = panoramaRejected.length
       ? `${memoryPack}\n\nItens REMOVIDOS pelo paciente do panorama — nunca reintroduza, nem reescritos: ${JSON.stringify(panoramaRejected)}`

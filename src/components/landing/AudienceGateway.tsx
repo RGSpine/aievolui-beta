@@ -75,9 +75,10 @@ export function AudienceGateway() {
               <h1 className="text-3xl font-semibold tracking-tight text-white md:text-4xl">
                 Assistente de saúde para pacientes e profissionais
               </h1>
-              <p className="mx-auto mt-3 max-w-lg text-base leading-relaxed text-white/85">
-                Conectamos os dois lados: automações do consultório e Mapa de Saúde
-                com marcação de consultas.
+              <p className="mx-auto mt-3 max-w-2xl text-base leading-relaxed text-white/85">
+                Conectamos os dois lados: você pode enviar as informações para o seu
+                profissional (médico, nutricionista, psicólogo etc.) e ele para você,
+                além de poderem marcar consultas de forma automática.
               </p>
             </motion.div>
 

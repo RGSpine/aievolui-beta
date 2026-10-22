@@ -6,7 +6,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { logoutAction } from "@/app/actions/auth";
 import { refreshAuthSessionClient } from "@/lib/auth-exchange-client";
-import { ACCESS_SESSION_HEARTBEAT_MS } from "@/lib/access-session";
+import { ACCESS_SESSION_HEARTBEAT_MS } from "@/lib/access-session-timing";
 import { getOrCreateDeviceId } from "@/lib/device-id-client";
 
 type Props = {

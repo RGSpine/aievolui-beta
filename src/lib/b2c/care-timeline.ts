@@ -1,23 +1,16 @@
 import { prisma } from "@/lib/prisma";
 import { parseStoredConsultationStructured } from "@/lib/b2c/consultation-structured";
-import { journalSourceLabel } from "@/lib/b2c/health-journal";
+import { journalSourceLabel } from "@/lib/b2c/health-journal-display";
+import type {
+  CareTimelineEvent,
+  HealthShareCandidate,
+} from "@/lib/b2c/care-timeline-display";
 
-export type CareTimelineKind = "consultation" | "journal";
-
-export type CareTimelineEvent = {
-  id: string;
-  kind: CareTimelineKind;
-  at: string;
-  title: string;
-  body: string;
-};
-
-export type HealthShareCandidate = {
-  professionalProfileId: string;
-  name: string;
-  specialty: string | null;
-  shared: boolean;
-};
+export type {
+  CareTimelineEvent,
+  CareTimelineKind,
+  HealthShareCandidate,
+} from "@/lib/b2c/care-timeline-display";
 
 function consultationLabel(sourceType: string | null): string {
   if (sourceType === "consultation_audio") return "Consulta gravada";
@@ -30,26 +23,24 @@ export async function buildCareTimeline(
   healthProfileId: string,
   take = 40,
 ): Promise<CareTimelineEvent[]> {
-  const [summaries, journals] = await Promise.all([
-    prisma.clinicalSummary.findMany({
-      where: { healthProfileId },
-      orderBy: { createdAt: "desc" },
-      take,
-      select: {
-        id: true,
-        createdAt: true,
-        sourceType: true,
-        translatedExplanation: true,
-        structured: true,
-      },
-    }),
-    prisma.healthJournalEntry.findMany({
-      where: { healthProfileId },
-      orderBy: { createdAt: "desc" },
-      take,
-      select: { id: true, createdAt: true, body: true, source: true },
-    }),
-  ]);
+  const summaries = await prisma.clinicalSummary.findMany({
+    where: { healthProfileId },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: {
+      id: true,
+      createdAt: true,
+      sourceType: true,
+      translatedExplanation: true,
+      structured: true,
+    },
+  });
+  const journals = await prisma.healthJournalEntry.findMany({
+    where: { healthProfileId },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: { id: true, createdAt: true, body: true, source: true },
+  });
 
   const events: CareTimelineEvent[] = [
     ...summaries.map((item) => {
@@ -108,33 +99,31 @@ export async function listHealthShareCandidates(params: {
   patientId: string;
   healthProfileId: string;
 }): Promise<HealthShareCandidate[]> {
-  const [slots, grants] = await Promise.all([
-    prisma.scheduleSlot.findMany({
-      where: {
-        patientId: params.patientId,
-        status: "BOOKED",
-      },
-      select: {
-        professionalProfileId: true,
-        professional: {
-          select: {
-            id: true,
-            publicHeadline: true,
-            user: { select: { name: true, profession: true } },
-            specialties: {
-              take: 1,
-              select: { specialty: { select: { name: true } } },
-            },
+  const slots = await prisma.scheduleSlot.findMany({
+    where: {
+      patientId: params.patientId,
+      status: "BOOKED",
+    },
+    select: {
+      professionalProfileId: true,
+      professional: {
+        select: {
+          id: true,
+          publicHeadline: true,
+          user: { select: { name: true, profession: true } },
+          specialties: {
+            take: 1,
+            select: { specialty: { select: { name: true } } },
           },
         },
       },
-      take: 40,
-    }),
-    prisma.healthShareGrant.findMany({
-      where: { healthProfileId: params.healthProfileId },
-      select: { professionalProfileId: true },
-    }),
-  ]);
+    },
+    take: 40,
+  });
+  const grants = await prisma.healthShareGrant.findMany({
+    where: { healthProfileId: params.healthProfileId },
+    select: { professionalProfileId: true },
+  });
 
   const shared = new Set(grants.map((grant) => grant.professionalProfileId));
   const byId = new Map<string, HealthShareCandidate>();

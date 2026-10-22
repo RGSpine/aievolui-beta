@@ -680,6 +680,7 @@ model Patient {
   showcaseInquiries       ShowcaseInquiry[]
   showcaseMessages        ShowcaseMessage[]
   showcaseDualBookings    ShowcaseDualBooking[]
+  sharedHealthUpdates     SharedHealthUpdate[]
 
   @@index([userId])
   @@index([userId, agendaOnly])
@@ -1826,6 +1827,8 @@ model ProfessionalProfile {
   yieldRules        YieldRule[]
   offerWindows      YieldOfferWindow[]
   healthShareGrants HealthShareGrant[]
+  professionalLinks ProfessionalPatientLink[]
+  sharedHealthUpdates SharedHealthUpdate[]
   showcaseInquiries ShowcaseInquiry[]
   showcaseMessages  ShowcaseMessage[]
   agendaOpenings    ShowcaseAgendaOpening[]
@@ -2112,6 +2115,22 @@ model HealthProfile {
    */
   relationship String?   @db.VarChar(40)
   dateOfBirth  DateTime? @map("date_of_birth") @db.Date
+  /**
+   * Telefone deste perfil. No titular, espelha Patient.phone.
+   */
+  phone        String?   @db.VarChar(40)
+  /**
+   * Nome do convênio / plano de saúde informado pelo paciente.
+   */
+  insuranceName String?  @map("insurance_name") @db.VarChar(160)
+  /**
+   * Tratamentos em andamento, um por linha, escritos pelo paciente.
+   */
+  treatments   String?   @db.Text
+  /**
+   * Outras informações que o paciente quer lembrar neste perfil.
+   */
+  profileNotes String?   @map("profile_notes") @db.Text
   isPrimary    Boolean   @default(false) @map("is_primary")
   /**
    * Panorama geral da saúde (atualizado a cada intake B2C).
@@ -2126,6 +2145,8 @@ model HealthProfile {
   dailyHealthChecks DailyHealthCheck[]
   healthJournalEntries HealthJournalEntry[]
   healthShareGrants HealthShareGrant[]
+  professionalLinks ProfessionalPatientLink[]
+  sharedHealthUpdates SharedHealthUpdate[]
   /**
    * Thread única do assistente de saúde B2C (1:1 por perfil).
    */
@@ -2273,6 +2294,59 @@ model HealthShareGrant {
   @@unique([healthProfileId, professionalProfileId])
   @@index([professionalProfileId])
   @@map("HealthShareGrant")
+}
+
+/**
+ * Vínculo voluntário entre um perfil do Mapa de Saúde e um profissional.
+ * PENDING = convite do profissional aguardando o paciente.
+ */
+model ProfessionalPatientLink {
+  id                    String   @id @default(cuid())
+  healthProfileId       String   @map("health_profile_id")
+  professionalProfileId String   @map("professional_profile_id")
+  /** PENDING | ACTIVE | REVOKED */
+  status                String   @default("PENDING") @db.VarChar(20)
+  /** PATIENT | PROFESSIONAL */
+  initiatedBy           String   @map("initiated_by") @db.VarChar(20)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  healthProfile HealthProfile       @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+  professional  ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([healthProfileId, professionalProfileId])
+  @@index([professionalProfileId, status])
+  @@map("ProfessionalPatientLink")
+}
+
+/**
+ * Informação que o paciente escolheu enviar a um profissional vinculado.
+ * INBOX = ficha já existia, espera o profissional incorporar.
+ * ATTACHED = já está na ficha (cadastro novo ou o profissional aceitou).
+ */
+model SharedHealthUpdate {
+  id                    String   @id @default(cuid())
+  healthProfileId       String   @map("health_profile_id")
+  professionalProfileId String   @map("professional_profile_id")
+  professionalUserId    String   @map("professional_user_id")
+  chartPatientId        String?  @map("chart_patient_id")
+  /** JOURNAL | CONSULTATION | EXAM */
+  kind                  String   @db.VarChar(20)
+  sourceId              String   @map("source_id")
+  title                 String   @db.VarChar(180)
+  body                  String   @db.Text
+  /** INBOX | ATTACHED | DISMISSED */
+  status                String   @default("INBOX") @db.VarChar(20)
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  healthProfile HealthProfile       @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+  professional  ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+  chartPatient  Patient?            @relation(fields: [chartPatientId], references: [id], onDelete: SetNull)
+
+  @@unique([professionalProfileId, kind, sourceId])
+  @@index([professionalUserId, status, createdAt])
+  @@index([chartPatientId, status])
+  @@map("SharedHealthUpdate")
 }
 
 /**

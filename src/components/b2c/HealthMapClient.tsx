@@ -27,12 +27,11 @@ import type {
   HealthMapSnapshot,
 } from "@/app/actions/b2c-health";
 import { toggleHealthTask } from "@/app/actions/b2c-health";
-import { PatientProfileForm } from "@/components/b2c/PatientProfileForm";
 import { HealthIntakePanel } from "@/components/b2c/HealthIntakePanel";
 import { HealthChatPanel } from "@/components/b2c/HealthChatPanel";
-import { HealthProfileSwitcher } from "@/components/b2c/HealthProfileSwitcher";
 import { DailyHealthCheckPanel } from "@/components/b2c/DailyHealthCheckPanel";
 import { HealthJournalPanel } from "@/components/b2c/HealthJournalPanel";
+import { ShareHealthUpdateButton } from "@/components/b2c/ShareHealthUpdateButton";
 import { CareTimelinePanel } from "@/components/b2c/CareTimelinePanel";
 import {
   HealthConsultationEditor,
@@ -40,10 +39,12 @@ import {
 } from "@/components/b2c/HealthRecordEditors";
 import { PatientGoogleCalendarCard } from "@/components/b2c/PatientGoogleCalendarCard";
 import { relationshipLabel } from "@/lib/b2c/active-profile";
+import type { PatientMapSectionSlug } from "@/lib/b2c/patient-map-sections";
 import { cn } from "@/lib/utils";
 
 type Props = {
   snapshot: HealthMapSnapshot;
+  section: PatientMapSectionSlug;
   justBooked?: boolean;
   bookedSlotId?: string | null;
 };
@@ -55,17 +56,6 @@ const TASK_TYPE_LABEL: Record<string, string> = {
   WATER: "Hidratação",
   OTHER: "Outro",
 };
-
-const NAV_ITEMS = [
-  { id: "zona-captar", label: "Captar", icon: Mic },
-  { id: "zona-estado", label: "Estado", icon: Sparkles },
-  { id: "zona-hoje", label: "Hoje", icon: Activity },
-  { id: "zona-relato", label: "Relato", icon: NotebookPen },
-  { id: "zona-agenda", label: "Agenda", icon: CalendarClock },
-  { id: "zona-consultas", label: "Consultas", icon: Stethoscope },
-  { id: "zona-linha", label: "Linha", icon: GitBranch },
-  { id: "zona-assistente", label: "Perguntas", icon: MessageCircle },
-] as const;
 
 function sourceLabel(sourceType: string | null): string {
   if (sourceType === "consultation_audio") return "Áudio";
@@ -102,7 +92,7 @@ function SectionShell({
     <section
       id={id}
       className={cn(
-        "scroll-mt-28 clinical-grouped overflow-hidden rounded-2xl border border-border bg-card shadow-[var(--shadow-elevation-1)]",
+        "scroll-mt-28 clinical-grouped overflow-hidden rounded-2xl border border-white/80 bg-card shadow-[var(--shadow-elevation-2)] ring-1 ring-white/70",
         className,
       )}
     >
@@ -341,6 +331,11 @@ function ConsultationCard({
             <Pencil className="h-4 w-4" />
             Corrigir
           </button>
+          <ShareHealthUpdateButton
+            healthProfileId={healthProfileId}
+            sourceId={consult.id}
+            kind={consult.sourceType === "exam_ocr" ? "EXAM" : "CONSULTATION"}
+          />
         </div>
       ) : null}
       {editing ? (
@@ -360,6 +355,7 @@ function ConsultationCard({
 
 export function HealthMapClient({
   snapshot,
+  section,
   justBooked = false,
   bookedSlotId = null,
 }: Props) {
@@ -393,11 +389,7 @@ export function HealthMapClient({
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 pb-8">
-      <header className="relative overflow-hidden rounded-2xl border border-border bg-card px-4 py-5 shadow-[var(--shadow-elevation-1)] sm:px-6 sm:py-6">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(29,111,184,0.12),transparent_55%),linear-gradient(180deg,rgba(248,250,252,0.9),transparent)]"
-        />
+      <header className="relative overflow-hidden rounded-2xl border border-white/80 bg-card px-4 py-5 shadow-[var(--shadow-elevation-2)] ring-1 ring-white/70 sm:px-6 sm:py-6 dark:border-border dark:bg-card dark:ring-0">
         <div className="relative space-y-3">
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
             Mapa de saúde
@@ -416,31 +408,7 @@ export function HealthMapClient({
         </div>
       </header>
 
-      <nav
-        aria-label="Seções do mapa"
-        className="sticky top-14 z-20 -mx-1 overflow-x-auto px-1 py-1 backdrop-blur-sm"
-      >
-        <ul className="flex min-w-max gap-2">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-            <li key={id}>
-              <a
-                href={`#${id}`}
-                className="inline-flex min-h-[2.5rem] items-center gap-1.5 rounded-full border border-border bg-card/95 px-3.5 text-sm font-medium text-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden />
-                {label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-
-      <HealthProfileSwitcher
-        profiles={snapshot.profiles}
-        activeProfileId={snapshot.healthProfileId}
-      />
-
-      {justBooked ? (
+      {section === "agenda" && justBooked ? (
         <div
           role="status"
           className="rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-foreground"
@@ -461,13 +429,16 @@ export function HealthMapClient({
       ) : null}
 
       {!snapshot.profileComplete ? (
-        <PatientProfileForm
-          initialName={snapshot.patient.name}
-          initialPhone={snapshot.patient.phone}
-          initialDateOfBirth={snapshot.patient.dateOfBirth}
-        />
+        <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          Complete nome, telefone e nascimento em{" "}
+          <Link href="/mapa-saude/perfil" className="font-medium text-primary">
+            Meu perfil
+          </Link>
+          .
+        </p>
       ) : null}
 
+      {section === "captar" ? (
       <SectionShell
         id="zona-captar"
         step="1 · Captar"
@@ -482,7 +453,9 @@ export function HealthMapClient({
           embedded
         />
       </SectionShell>
+      ) : null}
 
+      {section === "estado" ? (
       <SectionShell
         id="zona-estado"
         step="2 · Agora"
@@ -516,8 +489,11 @@ export function HealthMapClient({
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-border bg-muted/30 px-4 py-5 text-sm text-muted-foreground">
-            Ainda sem panorama. Quando você captar a primeira consulta, a IA
-            monta aqui uma visão clara do seu cuidado.
+            Ainda sem panorama.{" "}
+            <Link href="/mapa-saude/captar" className="font-medium text-primary">
+              Registre uma consulta
+            </Link>{" "}
+            para a IA montar uma visão clara do seu cuidado.
           </div>
         )}
         {openTasks.length > 0 ? (
@@ -527,7 +503,9 @@ export function HealthMapClient({
           </p>
         ) : null}
       </SectionShell>
+      ) : null}
 
+      {section === "hoje" ? (
       <SectionShell
         id="zona-hoje"
         step="3 · Hoje"
@@ -542,7 +520,9 @@ export function HealthMapClient({
           recentDailyChecks={snapshot.recentDailyChecks}
         />
       </SectionShell>
+      ) : null}
 
+      {section === "relato" ? (
       <SectionShell
         id="zona-relato"
         step="4 · Relato"
@@ -556,7 +536,9 @@ export function HealthMapClient({
           entries={snapshot.journalEntries}
         />
       </SectionShell>
+      ) : null}
 
+      {section === "agenda" ? (
       <SectionShell
         id="zona-agenda"
         step="5 · Agenda"
@@ -680,7 +662,9 @@ export function HealthMapClient({
           </div>
         </div>
       </SectionShell>
+      ) : null}
 
+      {section === "consultas" ? (
       <SectionShell
         id="zona-consultas"
         step="6 · Memória"
@@ -690,8 +674,11 @@ export function HealthMapClient({
       >
         {snapshot.consultations.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border bg-muted/30 px-4 py-5 text-sm text-muted-foreground">
-            Ainda não há consultas captadas. Use a zona Captar acima — o
-            conteúdo aparece aqui em linguagem simples.
+            Ainda não há consultas captadas.{" "}
+            <Link href="/mapa-saude/captar" className="font-medium text-primary">
+              Registre a primeira
+            </Link>{" "}
+            para ler aqui, em linguagem simples.
           </div>
         ) : (
           <ul className="space-y-3">
@@ -706,7 +693,9 @@ export function HealthMapClient({
           </ul>
         )}
       </SectionShell>
+      ) : null}
 
+      {section === "linha" ? (
       <SectionShell
         id="zona-linha"
         step="7 · Linha"
@@ -721,7 +710,9 @@ export function HealthMapClient({
           candidates={snapshot.shareCandidates}
         />
       </SectionShell>
+      ) : null}
 
+      {section === "perguntas" ? (
       <SectionShell
         id="zona-assistente"
         step="8 · Perguntas"
@@ -738,6 +729,7 @@ export function HealthMapClient({
           embedded
         />
       </SectionShell>
+      ) : null}
     </div>
   );
 }

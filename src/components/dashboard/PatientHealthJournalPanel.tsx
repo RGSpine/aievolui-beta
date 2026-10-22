@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { GitBranch } from "lucide-react";
 import { getSharedPatientCareTimeline } from "@/app/actions/health-journal-professional";
-import type { CareTimelineEvent } from "@/lib/b2c/care-timeline";
+import type { CareTimelineEvent } from "@/lib/b2c/care-timeline-display";
 
 export function PatientHealthJournalPanel({
   patientId,

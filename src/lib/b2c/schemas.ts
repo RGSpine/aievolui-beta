@@ -223,6 +223,26 @@ export const setActiveHealthProfileSchema = z.object({
   healthProfileId: z.string().trim().min(1).max(64),
 });
 
+const optionalCareDate = z.preprocess(
+  (value) => (value === "" || value == null ? undefined : value),
+  z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data de nascimento inválida.")
+    .optional(),
+);
+
+const optionalCareLine = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .transform((value) => {
+      if (!value) return "";
+      return sanitizeText(value).slice(0, max);
+    });
+
 export const createHealthProfileSchema = z.object({
   name: z
     .string({ error: "Informe o nome." })
@@ -233,14 +253,27 @@ export const createHealthProfileSchema = z.object({
   relationship: z.enum(["child", "spouse", "parent", "other"], {
     error: "Informe o parentesco.",
   }),
-  dateOfBirth: z.preprocess(
-    (value) => (value === "" || value == null ? undefined : value),
-    z
-      .string()
-      .trim()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Data de nascimento inválida.")
-      .optional(),
-  ),
+  dateOfBirth: optionalCareDate,
+  phone: optionalPhone,
+  insuranceName: optionalCareLine(160),
+  treatments: optionalCareLine(2000),
+  profileNotes: optionalCareLine(2000),
+});
+
+export const updateHealthCareProfileSchema = z.object({
+  healthProfileId: z.string().trim().min(1).max(64),
+  name: z
+    .string({ error: "Informe o nome." })
+    .trim()
+    .min(2, "Informe o nome.")
+    .max(200)
+    .transform((value) => sanitizeText(value)),
+  relationship: z.enum(["self", "child", "spouse", "parent", "other"]).optional(),
+  dateOfBirth: optionalCareDate,
+  phone: optionalPhone,
+  insuranceName: optionalCareLine(160),
+  treatments: optionalCareLine(2000),
+  profileNotes: optionalCareLine(2000),
 });
 
 /** Limite de perfis por conta B2C (titular + dependentes). */

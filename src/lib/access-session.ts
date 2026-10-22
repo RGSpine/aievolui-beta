@@ -11,8 +11,8 @@ export const ACCESS_SESSION_COOKIE = "aievolui_device_id";
  */
 export const ACCESS_SESSION_CONCURRENT_MS = 10 * 60 * 1000;
 
-/** Heartbeat do cliente. */
-export const ACCESS_SESSION_HEARTBEAT_MS = 2 * 60 * 1000;
+/** Heartbeat do cliente. A constante vive fora deste arquivo para o navegador não carregar o Prisma. */
+export { ACCESS_SESSION_HEARTBEAT_MS } from "@/lib/access-session-timing";
 
 /**
  * Registro do deviceId no banco pode permanecer por mais tempo (mesmo aparelho).

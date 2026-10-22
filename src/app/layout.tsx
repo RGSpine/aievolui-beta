@@ -7,7 +7,7 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { RecoveryHashRedirect } from "@/components/auth/RecoveryHashRedirect";
 import { CookieConsentBanner } from "@/components/analytics/CookieConsentBanner";
 import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
-import { CLINICAL_THEME_BOOTSTRAP_SCRIPT } from "@/lib/clinical-theme";
+import { ClinicalThemeBootstrap } from "@/components/theme/ClinicalThemeBootstrap";
 import { globalJsonLdGraph } from "@/lib/seo/structured-data";
 import {
   SITE_DESCRIPTION,
@@ -96,15 +96,11 @@ export default function RootLayout({
     <html lang="pt-BR" suppressHydrationWarning className="scroll-smooth">
       <head>
         <JsonLd data={globalJsonLdGraph()} />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: CLINICAL_THEME_BOOTSTRAP_SCRIPT,
-          }}
-        />
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
+        <ClinicalThemeBootstrap />
         <Providers>
           <RecoveryHashRedirect />
           {children}

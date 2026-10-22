@@ -25,6 +25,16 @@ import {
   type HealthManagerProfessionalSuggestion,
   type HealthManagerResult,
 } from "@/lib/b2c/health-manager";
+import type {
+  HealthChatCitationView,
+  HealthChatMessageView,
+} from "@/lib/b2c/health-chat-display";
+
+export type {
+  HealthChatCitationView,
+  HealthChatMessageView,
+  HealthChatProfessionalSuggestion,
+} from "@/lib/b2c/health-chat-display";
 import {
   B2C_EMERGENCY_CANONICAL_REPLY,
   classifyB2cOrchestratorRisk,
@@ -48,28 +58,6 @@ import {
 
 /** Limite mensal de buscas de evidência por perfil (B2C). */
 const B2C_EVIDENCE_MONTHLY_LIMIT = 40;
-
-export type HealthChatCitationView = {
-  id: string;
-  title: string;
-  url: string;
-  source: string;
-  snippet?: string | null;
-};
-
-export type HealthChatMessageView = {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  createdAt: string;
-  citations?: HealthChatCitationView[];
-  evidenceSearchUsed?: boolean;
-  /** Só true quando o paciente pediu fontes/referências. */
-  showCitations?: boolean;
-  professionalSuggestions?: HealthManagerProfessionalSuggestion[];
-  conclusions?: string[];
-  urgency?: "routine" | "soon" | "urgent_care_advice";
-};
 
 function patientAskedForReferences(text: string): boolean {
   return /\b(fonte|fontes|refer[eê]ncia|refer[eê]ncias|pubmed|perplexity|bibliograf|cite|citar|mostrar\s+as?\s+fontes|links?\s+cient[ií]ficos?)\b/i.test(
@@ -190,55 +178,53 @@ async function buildHealthContextBlock(
     },
   } as const;
 
-  const [summaries, tasks, upcomingSlots, pastSlots] = await Promise.all([
-    prisma.clinicalSummary.findMany({
-      where: { healthProfileId },
-      orderBy: { createdAt: "desc" },
-      take: maxSummaries,
-      select: {
-        translatedExplanation: true,
-        originalText: true,
-        sourceType: true,
-        createdAt: true,
-        structured: true,
-      },
-    }),
-    prisma.healthTask.findMany({
-      where: { healthProfileId },
-      orderBy: [{ isCompleted: "asc" }, { scheduledTime: "asc" }],
-      take: maxTasks,
-      select: {
-        title: true,
-        type: true,
-        isCompleted: true,
-        scheduledTime: true,
-      },
-    }),
-    profile
-      ? prisma.scheduleSlot.findMany({
-          where: {
-            patientId: profile.patientId,
-            status: "BOOKED",
-            datetime: { gte: now },
-          },
-          orderBy: { datetime: "asc" },
-          take: 8,
-          select: slotSelect,
-        })
-      : Promise.resolve([]),
-    profile
-      ? prisma.scheduleSlot.findMany({
-          where: {
-            patientId: profile.patientId,
-            status: "BOOKED",
-            datetime: { lt: now },
-          },
-          orderBy: { datetime: "desc" },
-          take: 6,
-          select: slotSelect,
-        })
-      : Promise.resolve([]),
-  ]);
+  const summaries = await prisma.clinicalSummary.findMany({
+    where: { healthProfileId },
+    orderBy: { createdAt: "desc" },
+    take: maxSummaries,
+    select: {
+      translatedExplanation: true,
+      originalText: true,
+      sourceType: true,
+      createdAt: true,
+      structured: true,
+    },
+  });
+  const tasks = await prisma.healthTask.findMany({
+    where: { healthProfileId },
+    orderBy: [{ isCompleted: "asc" }, { scheduledTime: "asc" }],
+    take: maxTasks,
+    select: {
+      title: true,
+      type: true,
+      isCompleted: true,
+      scheduledTime: true,
+    },
+  });
+  const upcomingSlots = profile
+    ? await prisma.scheduleSlot.findMany({
+        where: {
+          patientId: profile.patientId,
+          status: "BOOKED",
+          datetime: { gte: now },
+        },
+        orderBy: { datetime: "asc" },
+        take: 8,
+        select: slotSelect,
+      })
+    : [];
+  const pastSlots = profile
+    ? await prisma.scheduleSlot.findMany({
+        where: {
+          patientId: profile.patientId,
+          status: "BOOKED",
+          datetime: { lt: now },
+        },
+        orderBy: { datetime: "desc" },
+        take: 6,
+        select: slotSelect,
+      })
+    : [];
 
   const summaryBlock =
     summaries.length === 0
@@ -338,11 +324,9 @@ async function buildHealthContextBlock(
       : "Sem temas clínicos ainda.",
   ].join("\n");
 
-  const [dailyBlock, journalEntries, careTimeline] = await Promise.all([
-    formatDailyHealthContextBlock(healthProfileId),
-    listHealthJournal(healthProfileId, 12),
-    buildCareTimeline(healthProfileId, 16),
-  ]);
+  const dailyBlock = await formatDailyHealthContextBlock(healthProfileId);
+  const journalEntries = await listHealthJournal(healthProfileId, 12);
+  const careTimeline = await buildCareTimeline(healthProfileId, 16);
   const journalBlock = formatHealthJournalBlock(journalEntries);
   const careTimelineBlock = formatCareTimelineBlock(careTimeline);
   const panorama = (profile?.healthPanorama?.trim() || "").slice(0, 1600);
@@ -694,26 +678,26 @@ Use só o contexto. Não invente exames/diagnósticos. Não substitui consulta. 
     }
 
     const historyLimit = 10;
-    const [{ contextBlock, anonymizedHint }, history, manager] =
-      await Promise.all([
-        buildHealthContextBlock(input.healthProfileId, {
-          maxSummaries: 8,
-          maxTasks: 12,
-          includeRaw: true,
-        }),
-        prisma.patientHealthChatMessage.findMany({
-          where: { sessionId: session.id },
-          orderBy: { createdAt: "desc" },
-          take: historyLimit,
-          select: { role: true, content: true },
-        }),
-        runPatientHealthManager({
-          healthProfileId: input.healthProfileId,
-          userQuestion: text,
-          persistPanorama: true,
-          includeCatalog: decision.wantsProfessional,
-        }),
-      ]);
+    const { contextBlock, anonymizedHint } = await buildHealthContextBlock(
+      input.healthProfileId,
+      {
+        maxSummaries: 8,
+        maxTasks: 12,
+        includeRaw: true,
+      },
+    );
+    const history = await prisma.patientHealthChatMessage.findMany({
+      where: { sessionId: session.id },
+      orderBy: { createdAt: "desc" },
+      take: historyLimit,
+      select: { role: true, content: true },
+    });
+    const manager = await runPatientHealthManager({
+      healthProfileId: input.healthProfileId,
+      userQuestion: text,
+      persistPanorama: true,
+      includeCatalog: decision.wantsProfessional,
+    });
 
     let evidenceCitations: ClinicalChatCitation[] = [];
     let evidenceSearchAttempted = false;

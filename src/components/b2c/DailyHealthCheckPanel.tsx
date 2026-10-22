@@ -5,7 +5,7 @@ import { Minus, Plus, Watch } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { saveDailyHealthCheck } from "@/app/actions/b2c-health";
-import type { DailyHealthCheckView } from "@/lib/b2c/daily-health";
+import type { DailyHealthCheckView } from "@/lib/b2c/daily-health-display";
 import {
   ACTIVITY_PRESETS,
   BRISTOL_TYPES,
@@ -14,7 +14,7 @@ import {
   URINE_COLORS,
   WATER_CUP_ML,
   formatDailyHealthLine,
-} from "@/lib/b2c/daily-health";
+} from "@/lib/b2c/daily-health-display";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 

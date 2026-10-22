@@ -6,7 +6,7 @@ import { ExternalLink, Loader2, Send, Stethoscope, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getPatientHealthChatMessages } from "@/app/actions/b2c-health";
-import type { HealthChatMessageView } from "@/lib/b2c/health-chat";
+import type { HealthChatMessageView } from "@/lib/b2c/health-chat-display";
 import { cn } from "@/lib/utils";
 
 type Props = {

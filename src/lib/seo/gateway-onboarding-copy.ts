@@ -64,6 +64,8 @@ export const GATEWAY_PRO = {
 
 export const GATEWAY_PATIENT = {
   eyebrow: "Para pacientes",
+  heroTitle:
+    "Seu assistente de saúde pessoal, que se lembra e organiza pensando em você",
   title: "Seu Mapa de Saúde, com clareza",
   lead: "Organize exames, entenda o que importa e encontre horários com desconto perto de você — no seu ritmo.",
   benefits: [

@@ -29,6 +29,10 @@ const PRO_BENEFIT_ICONS = [Sparkles, Clock, Stethoscope] as const;
 const PRO_STEP_ICONS = [Mic, Brain, FileText] as const;
 const PATIENT_BENEFIT_ICONS = [MapPinned, FileHeart, CalendarClock] as const;
 
+/** Cards da landing do paciente sobre a foto: superfície clara, sombra alta. */
+const PATIENT_PHOTO_CARD =
+  "!shadow-[0_18px_40px_rgba(12,18,34,0.45)] ring-1 ring-white/80";
+
 function SectionShell({
   id,
   className,
@@ -105,7 +109,13 @@ function BeforeAfterGrid({
 }) {
   return (
     <div className="grid gap-6 md:grid-cols-2">
-      <Card className={light ? "border-[#e2e8f0] bg-white" : "border-border bg-background"}>
+      <Card
+        className={
+          light
+            ? cn("border-[#e2e8f0] bg-white", PATIENT_PHOTO_CARD)
+            : "border-border bg-background"
+        }
+      >
         <CardContent className="pt-6">
           <p
             className={cn(
@@ -130,7 +140,7 @@ function BeforeAfterGrid({
       <Card
         className={
           light
-            ? "border-white/30 bg-[#2563eb] text-white"
+            ? cn("border-white/30 bg-[#2563eb] text-white", PATIENT_PHOTO_CARD)
             : "border-primary/30 bg-primary/10 dark:border-primary/40 dark:bg-primary/15"
         }
       >
@@ -174,7 +184,7 @@ function FeatureList({
           className={cn(
             "flex items-start gap-3 rounded-xl border px-4 py-3 shadow-[var(--shadow-elevation-1)]",
             light
-              ? "border-[#e2e8f0] bg-white text-[#0f172a]"
+              ? cn("border-[#e2e8f0] bg-white text-[#0f172a]", PATIENT_PHOTO_CARD)
               : "border-border bg-card text-foreground",
           )}
         >
@@ -201,7 +211,9 @@ export function PatientOnboardingSections({
     <>
       <SectionShell id="para-pacientes" className="bg-transparent">
         <GatewayScrollReveal>
-          <SectionHeading className={headingOnPhoto}>{GATEWAY_PATIENT.title}</SectionHeading>
+          <SectionHeading className={headingOnPhoto}>
+            {onPhoto ? GATEWAY_PATIENT.heroTitle : GATEWAY_PATIENT.title}
+          </SectionHeading>
           <SectionLead className={cn(onPhoto ? leadOnPhoto : "font-bold text-white")}>
             {GATEWAY_PATIENT.lead}
           </SectionLead>
@@ -211,7 +223,12 @@ export function PatientOnboardingSections({
               return (
                 <Card
                   key={item.title}
-                  className="border-[#e2e8f0] bg-white text-left !shadow-[0_1px_0_rgba(255,255,255,0.55),0_10px_24px_rgba(12,18,34,0.46)]"
+                  className={cn(
+                    "border-[#e2e8f0] bg-white text-left",
+                    onPhoto
+                      ? PATIENT_PHOTO_CARD
+                      : "!shadow-[0_1px_0_rgba(255,255,255,0.55),0_10px_24px_rgba(12,18,34,0.46)]",
+                  )}
                 >
                   <CardContent className="flex gap-3 pt-6">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2563eb]/15 text-[#2563eb]">
@@ -229,7 +246,7 @@ export function PatientOnboardingSections({
         </GatewayScrollReveal>
       </SectionShell>
 
-      <SectionShell className={onPhoto ? "bg-transparent" : "bg-card"}>
+      <SectionShell id="como-funciona-paciente" className={onPhoto ? "bg-transparent" : "bg-card"}>
         <GatewayScrollReveal>
           <SectionHeading className={headingOnPhoto}>{GATEWAY_PATIENT.stepsTitle}</SectionHeading>
           <SectionLead className={leadOnPhoto}>{GATEWAY_PATIENT.stepsLead}</SectionLead>
@@ -241,7 +258,7 @@ export function PatientOnboardingSections({
                   key={step.title}
                   className={
                     onPhoto
-                      ? "border-white/30 bg-[#2563eb] text-white shadow-[var(--shadow-elevation-2)]"
+                      ? cn("border-white/30 bg-[#2563eb] text-white", PATIENT_PHOTO_CARD)
                       : "border-border bg-background transition-colors hover:border-primary/40"
                   }
                 >
@@ -270,7 +287,10 @@ export function PatientOnboardingSections({
         </GatewayScrollReveal>
       </SectionShell>
 
-      <SectionShell className={onPhoto ? "bg-transparent" : "bg-muted/60 dark:bg-background"}>
+      <SectionShell
+        id="antes-depois-paciente"
+        className={onPhoto ? "bg-transparent" : "bg-muted/60 dark:bg-background"}
+      >
         <GatewayScrollReveal>
           <SectionHeading className={headingOnPhoto}>{GATEWAY_PATIENT.beforeAfterTitle}</SectionHeading>
           <SectionLead className={leadOnPhoto}>{GATEWAY_PATIENT.beforeAfterLead}</SectionLead>
@@ -282,7 +302,7 @@ export function PatientOnboardingSections({
         </GatewayScrollReveal>
       </SectionShell>
 
-      <SectionShell className={onPhoto ? "bg-transparent" : "bg-card"}>
+      <SectionShell id="espaco-paciente" className={onPhoto ? "bg-transparent" : "bg-card"}>
         <GatewayScrollReveal>
           <SectionHeading className={headingOnPhoto}>{GATEWAY_PATIENT.featuresTitle}</SectionHeading>
           <SectionLead className={leadOnPhoto}>{GATEWAY_PATIENT.featuresLead}</SectionLead>

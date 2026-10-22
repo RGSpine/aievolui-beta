@@ -1,14 +1,14 @@
 import { prisma } from "@/lib/prisma";
+import {
+  type HealthJournalEntryView,
+  type HealthJournalSource,
+} from "@/lib/b2c/health-journal-display";
 
-export type HealthJournalSource = "text" | "audio" | "mixed";
-
-export type HealthJournalEntryView = {
-  id: string;
-  body: string;
-  source: HealthJournalSource;
-  createdAt: string;
-  profileName: string | null;
-};
+export {
+  journalSourceLabel,
+  type HealthJournalEntryView,
+  type HealthJournalSource,
+} from "@/lib/b2c/health-journal-display";
 
 const ENTRY_SELECT = {
   id: true,
@@ -21,12 +21,6 @@ const ENTRY_SELECT = {
 function asSource(value: string): HealthJournalSource {
   if (value === "audio" || value === "mixed") return value;
   return "text";
-}
-
-export function journalSourceLabel(source: HealthJournalSource): string {
-  if (source === "audio") return "Áudio";
-  if (source === "mixed") return "Texto e áudio";
-  return "Texto";
 }
 
 function toView(row: {

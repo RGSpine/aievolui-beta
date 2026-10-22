@@ -26,7 +26,7 @@ import { EvolutionClinicalTextEditor } from "@/components/dashboard/EvolutionCli
 import { PatientAgendaColorPicker } from "@/components/dashboard/PatientAgendaColorPicker";
 import { PatientFiscalPanel } from "@/components/dashboard/PatientFiscalPanel";
 import { PatientServicesPanel } from "@/components/dashboard/finances/PatientServicesPanel";
-import { PatientShareToggle } from "@/components/dashboard/team/PatientShareToggle";
+import { PatientSharedUpdatesPanel } from "@/components/dashboard/PatientSharedUpdatesPanel";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -84,7 +84,7 @@ export default function PatientDetailsPage() {
   const [examUploadAllowed, setExamUploadAllowed] = useState(false);
   const isStarterPlus = userPlan === "PROFISSIONAL" || userPlan === "PREMIUM";
   const [activeTab, setActiveTab] = useState<
-    "cadastro" | "history" | "visual" | "exams" | "services"
+    "cadastro" | "history" | "visual" | "exams" | "services" | "mapa"
   >("history");
   const [cadastroEditorOpen, setCadastroEditorOpen] = useState(false);
   const [historyImportOpen, setHistoryImportOpen] = useState(false);
@@ -101,7 +101,13 @@ export default function PatientDetailsPage() {
     if (tab === "cadastro") {
       setCadastroEditorOpen(true);
       setActiveTab("history");
-    } else if (tab === "services" || tab === "history" || tab === "visual" || tab === "exams") {
+    } else if (
+      tab === "services" ||
+      tab === "history" ||
+      tab === "visual" ||
+      tab === "exams" ||
+      tab === "mapa"
+    ) {
       setActiveTab(tab);
     }
     const sessionId = q.get("session")?.trim();
@@ -747,6 +753,17 @@ export default function PatientDetailsPage() {
           >
             Serviços / Fiscal
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("mapa")}
+            className={`min-h-[2.75rem] rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
+              activeTab === "mapa"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-transparent bg-transparent text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            Informações do mapa
+          </button>
         </div>
 
         <div className="clinical-grouped mb-8 overflow-hidden p-4 sm:p-6">
@@ -764,6 +781,8 @@ export default function PatientDetailsPage() {
               highlightSessionId={highlightSessionId}
             />
           </div>
+        ) : activeTab === "mapa" ? (
+          <PatientSharedUpdatesPanel patientId={patient.id} />
         ) : activeTab === "exams" ? (
           <PatientExamFolder
             patientId={patient.id}

@@ -23,7 +23,8 @@ export type DashboardNotificationKind =
   | "appointment"
   | "system"
   | "package_ending"
-  | "monthly_mid_period";
+  | "monthly_mid_period"
+  | "health_share";
 
 export type DashboardNotificationItem = {
   id: string;
@@ -165,6 +166,24 @@ export async function buildDashboardNotificationsFeed(
       select: { dashboardInboxReadIds: true },
     }),
   ]);
+
+  const sharedUpdates = await prisma.sharedHealthUpdate.findMany({
+    where: {
+      professionalUserId: userId,
+      status: { in: ["INBOX", "ATTACHED"] },
+      createdAt: { gte: now.minus({ days: 21 }).toJSDate() },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 12,
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      createdAt: true,
+      chartPatientId: true,
+      healthProfile: { select: { name: true } },
+    },
+  });
 
   const readIds = new Set(parseDashboardInboxReadIds(userRow?.dashboardInboxReadIds));
   const items: DashboardNotificationItem[] = [];
@@ -312,6 +331,23 @@ export async function buildDashboardNotificationsFeed(
       href: "/dashboard/profile#notificacoes-push",
       sortAt: now.toUTC().toISO() ?? now.toJSDate().toISOString(),
       priority: "low",
+    });
+  }
+
+  for (const update of sharedUpdates) {
+    if (!update.chartPatientId) continue;
+    const patientName = update.healthProfile.name?.trim() || "Paciente";
+    items.push({
+      id: `health-share:${update.id}`,
+      kind: "health_share",
+      title:
+        update.status === "INBOX"
+          ? `Informação nova — ${patientName}`
+          : `Informação do mapa — ${patientName}`,
+      body: update.title,
+      href: `/dashboard/patients/${update.chartPatientId}?tab=mapa`,
+      sortAt: update.createdAt.toISOString(),
+      priority: update.status === "INBOX" ? "high" : "medium",
     });
   }
 
