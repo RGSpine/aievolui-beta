@@ -53,7 +53,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from "recharts";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme/ClinicalThemeProvider";
 
 type ChartView = 'daily' | 'weekly' | 'monthly';
 

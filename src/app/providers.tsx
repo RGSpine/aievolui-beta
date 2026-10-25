@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { ThemeProvider } from "next-themes";
+import { ThemeProvider } from "@/components/theme/ClinicalThemeProvider";
 import { Toaster } from "sonner";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { ClinicalThemeSync } from "@/components/theme/ClinicalThemeSync";
@@ -33,13 +33,7 @@ function FloatingThemeToggle() {
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeProvider
-      attribute="class"
-      defaultTheme="auto"
-      enableSystem
-      storageKey="theme"
-      themes={["auto", "light", "dark", "system"]}
-    >
+    <ThemeProvider>
       <ClinicalThemeSync />
       <PwaInstallProvider>
         <RateLimitFetchGuard />

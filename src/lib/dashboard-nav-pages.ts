@@ -30,7 +30,8 @@ export type DashboardNavIcon =
   | "bot"
   | "sparkles"
   | "lightbulb"
-  | "zap";
+  | "zap"
+  | "link";
 
 export type DashboardNavPageDef = {
   href: string;
@@ -69,6 +70,12 @@ export const DASHBOARD_NAV_PAGES: readonly DashboardNavPageDef[] = [
     title: "Pacientes",
     description: "Lista, fichas e histórico de evoluções",
     icon: "users",
+  },
+  {
+    href: "/dashboard/vinculos",
+    title: "Convites",
+    description: "WhatsApp para o paciente criar conta e vincular",
+    icon: "link",
   },
   {
     href: "/dashboard/clinical-chat",

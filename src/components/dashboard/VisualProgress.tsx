@@ -8,7 +8,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme/ClinicalThemeProvider";
 import { toJpeg, toPng } from "html-to-image";
 import {
   RadarChart,

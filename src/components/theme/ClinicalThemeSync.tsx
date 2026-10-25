@@ -1,20 +1,17 @@
 "use client";
 
 import { useEffect } from "react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme/ClinicalThemeProvider";
 import { applyThemeClass } from "@/lib/clinical-theme";
 import type { ClinicalCalmThemeMode } from "@/design/tokens";
 
 /** Sincroniza tema auto (horário clínico BRT) e system com a classe .dark */
 export function ClinicalThemeSync() {
-  const { theme, setTheme } = useTheme();
+  const { theme } = useTheme();
 
   useEffect(() => {
     const stored = theme as ClinicalCalmThemeMode | undefined;
-    if (!stored) {
-      setTheme("auto");
-      return;
-    }
+    if (!stored) return;
 
     const sync = () => {
       const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -34,7 +31,7 @@ export function ClinicalThemeSync() {
       if (interval) clearInterval(interval);
       mq.removeEventListener("change", onMq);
     };
-  }, [theme, setTheme]);
+  }, [theme]);
 
   return null;
 }

@@ -1,18 +1,23 @@
 "use client";
 
+import { useRef } from "react";
 import { useServerInsertedHTML } from "next/navigation";
 import { CLINICAL_THEME_BOOTSTRAP_SCRIPT } from "@/lib/clinical-theme";
 
 /**
- * O mesmo script de tema de antes, inserido só no HTML do servidor.
- * No cliente o componente não renderiza <script>, então o React 19
- * não dispara o erro de script ao navegar.
+ * O script de tema entra uma vez no HTML do servidor, fora da árvore
+ * que o React hidrata. No cliente este componente não renderiza <script>.
  */
 export function ClinicalThemeBootstrap() {
-  useServerInsertedHTML(() => (
-    <script
-      dangerouslySetInnerHTML={{ __html: CLINICAL_THEME_BOOTSTRAP_SCRIPT }}
-    />
-  ));
+  const inserted = useRef(false);
+  useServerInsertedHTML(() => {
+    if (inserted.current) return null;
+    inserted.current = true;
+    return (
+      <script
+        dangerouslySetInnerHTML={{ __html: CLINICAL_THEME_BOOTSTRAP_SCRIPT }}
+      />
+    );
+  });
   return null;
 }

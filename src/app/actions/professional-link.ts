@@ -7,8 +7,10 @@ import { sanitizeText } from "@/lib/sanitize";
 import { requireB2cPatientContext } from "@/lib/b2c/patient-session";
 import { firstZodError } from "@/lib/marketplace/schemas";
 import {
+  createMapWhatsAppInvite,
   invitePatientByEmail,
   linkProfessionalAsPatient,
+  listPatientsWithoutMapAccount,
   listProfessionalLinks,
   listSharedUpdatesForChart,
   respondToProfessionalInvite,
@@ -18,6 +20,7 @@ import {
   shareHealthUpdateWithLinks,
 } from "@/lib/b2c/professional-link";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 const shareSchema = z.object({
   healthProfileId: z.string().trim().min(1).max(64),
@@ -51,9 +54,12 @@ export async function linkProfessional(raw: unknown) {
   if (!auth.ok) return { success: false as const, error: auth.error };
   const profile = await prisma.professionalProfile.findUnique({
     where: { id: parsed.data.professionalProfileId },
-    select: { id: true },
+    select: { id: true, user: { select: { profession: true } } },
   });
   if (!profile) return { success: false as const, error: "Profissional não encontrado." };
+  if (profile.user.profession === "Estudante") {
+    return { success: false as const, error: "Esse cadastro não recebe vinculação." };
+  }
   await linkProfessionalAsPatient({
     healthProfileId: auth.ctx.healthProfileId,
     professionalProfileId: profile.id,
@@ -171,7 +177,7 @@ export async function getChartSharedUpdates(chartPatientId: string) {
   if (!userId) return { success: false as const, error: "Faça login para continuar." };
   const owns = await prisma.patient.findFirst({
     where: { id: chartPatientId, userId },
-    select: { id: true, email: true },
+    select: { id: true, email: true, phone: true },
   });
   if (!owns) return { success: false as const, error: "Paciente não encontrado." };
   const updates = await listSharedUpdatesForChart({
@@ -181,6 +187,7 @@ export async function getChartSharedUpdates(chartPatientId: string) {
   return {
     success: true as const,
     email: owns.email,
+    phone: owns.phone,
     updates: updates.map((row) => ({
       ...row,
       createdAt: row.createdAt.toISOString(),
@@ -232,4 +239,37 @@ export async function inviteChartPatientToMap(raw: unknown) {
   });
   if (!result.ok) return { success: false as const, error: result.error };
   return { success: true as const, already: result.already };
+}
+
+export async function listMapInvitePatients() {
+  const userId = await requireProfessionalUserId();
+  if (!userId) return { success: false as const, error: "Faça login para continuar." };
+  const data = await listPatientsWithoutMapAccount(userId);
+  return { success: true as const, ...data };
+}
+
+export async function openMapWhatsAppInvite(raw: unknown) {
+  const parsed = z
+    .object({
+      chartPatientId: z.string().trim().min(1).max(64),
+      phone: z.string().trim().min(8).max(40),
+    })
+    .safeParse(raw);
+  if (!parsed.success) return { success: false as const, error: firstZodError(parsed.error) };
+  const userId = await requireProfessionalUserId();
+  if (!userId) return { success: false as const, error: "Faça login para continuar." };
+  const rl = await enforceRateLimit(`map-invite:${userId}`, {
+    maxRequests: 30,
+    windowSeconds: 3600,
+  });
+  if (!rl.allowed) {
+    return { success: false as const, error: `Tente de novo em ${rl.resetIn}s.` };
+  }
+  const result = await createMapWhatsAppInvite({
+    professionalUserId: userId,
+    chartPatientId: parsed.data.chartPatientId,
+    phone: parsed.data.phone,
+  });
+  if (!result.ok) return { success: false as const, error: result.error };
+  return { success: true as const, whatsappUrl: result.whatsappUrl };
 }

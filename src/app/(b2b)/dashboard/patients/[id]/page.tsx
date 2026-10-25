@@ -47,7 +47,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from "recharts";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme/ClinicalThemeProvider";
 import { getClinicalCalmChartColors } from "@/lib/chart-colors";
 import { VisualProgress } from "@/components/dashboard/VisualProgress";
 import { PatientEvolutionArtifacts } from "@/components/dashboard/PatientEvolutionArtifacts";

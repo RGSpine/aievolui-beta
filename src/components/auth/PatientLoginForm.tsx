@@ -50,10 +50,12 @@ export function PatientLoginForm() {
       const params = new URLSearchParams(window.location.search);
       const emailFromQuery = (params.get("email") ?? "").trim();
       const marketplaceNext = safeMarketplaceRedirect(params.get("redirect"));
-      if (marketplaceNext) {
-        setSignupHref(
-          `/cadastro-paciente?redirect=${encodeURIComponent(marketplaceNext)}`,
-        );
+      const convite = params.get("convite");
+      if (marketplaceNext || convite) {
+        const next = new URLSearchParams();
+        if (marketplaceNext) next.set("redirect", marketplaceNext);
+        if (convite) next.set("convite", convite);
+        setSignupHref(`/cadastro-paciente?${next.toString()}`);
       }
 
       if (params.get("reason") === "blocked") {
@@ -109,6 +111,8 @@ export function PatientLoginForm() {
             email: data.email,
             password: data.password,
             redirect: marketplaceRedirect,
+            inviteToken:
+              new URLSearchParams(window.location.search).get("convite") ?? undefined,
           }),
         });
         result = (await res.json()) as typeof result;

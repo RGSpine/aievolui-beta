@@ -13,7 +13,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { Stethoscope, TrendingUp, Tag } from "lucide-react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme/ClinicalThemeProvider";
 import { getClinicalCalmChartColors } from "@/lib/chart-colors";
 
 const CHART_H = 256;

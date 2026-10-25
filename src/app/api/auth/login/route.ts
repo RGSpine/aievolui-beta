@@ -11,11 +11,15 @@ import {
 } from "@/lib/subscription-access";
 import { INTRA_USER_COOKIE } from "@/lib/intra-user/constants";
 import { safeMarketplaceRedirect } from "@/lib/marketplace/paths";
+import { ensureB2cPatientAndPrimaryProfile } from "@/lib/b2c/patient-session";
+import { isMapInviteToken, redeemMapInviteForAuthUser } from "@/lib/b2c/professional-link";
+import { MAP_INVITE_COOKIE } from "@/lib/b2c/map-invite-cookie";
 
 const LoginBodySchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(6).max(200),
   redirect: z.string().max(400).optional(),
+  inviteToken: z.string().trim().max(80).optional(),
 });
 
 type PendingCookie = {
@@ -159,6 +163,29 @@ export async function POST(request: NextRequest) {
       audience: "patient",
     });
     applyPending(response);
+    const fromBody = parsed.data.inviteToken ?? "";
+    const fromCookie = request.cookies.get(MAP_INVITE_COOKIE)?.value ?? "";
+    const inviteToken = isMapInviteToken(fromBody)
+      ? fromBody
+      : isMapInviteToken(fromCookie)
+        ? fromCookie
+        : "";
+    if (inviteToken) {
+      try {
+        await ensureB2cPatientAndPrimaryProfile(data.user);
+        const linked = await redeemMapInviteForAuthUser(data.user.id, inviteToken);
+        if (linked) {
+          response.cookies.set(MAP_INVITE_COOKIE, "", {
+            ...mergeAuthCookieOptions(),
+            httpOnly: true,
+            maxAge: 0,
+            path: "/",
+          });
+        }
+      } catch {
+        // O login segue mesmo se o convite não puder ser aplicado.
+      }
+    }
     return response;
   }
 

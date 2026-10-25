@@ -681,6 +681,7 @@ model Patient {
   showcaseMessages        ShowcaseMessage[]
   showcaseDualBookings    ShowcaseDualBooking[]
   sharedHealthUpdates     SharedHealthUpdate[]
+  mapInvites              ProfessionalMapInvite[]
 
   @@index([userId])
   @@index([userId, agendaOnly])
@@ -1829,6 +1830,7 @@ model ProfessionalProfile {
   healthShareGrants HealthShareGrant[]
   professionalLinks ProfessionalPatientLink[]
   sharedHealthUpdates SharedHealthUpdate[]
+  mapInvites          ProfessionalMapInvite[]
   showcaseInquiries ShowcaseInquiry[]
   showcaseMessages  ShowcaseMessage[]
   agendaOpenings    ShowcaseAgendaOpening[]
@@ -2147,6 +2149,7 @@ model HealthProfile {
   healthShareGrants HealthShareGrant[]
   professionalLinks ProfessionalPatientLink[]
   sharedHealthUpdates SharedHealthUpdate[]
+  mapInvitesAccepted ProfessionalMapInvite[]
   /**
    * Thread única do assistente de saúde B2C (1:1 por perfil).
    */
@@ -2347,6 +2350,30 @@ model SharedHealthUpdate {
   @@index([professionalUserId, status, createdAt])
   @@index([chartPatientId, status])
   @@map("SharedHealthUpdate")
+}
+
+/**
+ * Convite do profissional para um paciente da ficha criar conta no Mapa
+ * e ficar vinculado. O token vai no link do WhatsApp; o uso é único.
+ */
+model ProfessionalMapInvite {
+  id                       String    @id @default(cuid())
+  token                    String    @unique @db.VarChar(80)
+  professionalProfileId    String    @map("professional_profile_id")
+  professionalUserId       String    @map("professional_user_id")
+  chartPatientId           String    @map("chart_patient_id")
+  acceptedHealthProfileId  String?   @map("accepted_health_profile_id")
+  expiresAt                DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedAt               DateTime? @map("accepted_at") @db.Timestamptz(6)
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  professional    ProfessionalProfile @relation(fields: [professionalProfileId], references: [id], onDelete: Cascade)
+  chartPatient    Patient             @relation(fields: [chartPatientId], references: [id], onDelete: Cascade)
+  acceptedProfile HealthProfile?      @relation(fields: [acceptedHealthProfileId], references: [id], onDelete: SetNull)
+
+  @@index([chartPatientId, acceptedAt])
+  @@index([professionalUserId, createdAt])
+  @@map("ProfessionalMapInvite")
 }
 
 /**

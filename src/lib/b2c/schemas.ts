@@ -87,6 +87,7 @@ export const registerB2cPatientSchema = z.object({
       .optional(),
   ),
   redirect: z.string().optional(),
+  inviteToken: z.string().trim().max(80).optional(),
 });
 
 export const updateB2cPatientProfileSchema = z.object({

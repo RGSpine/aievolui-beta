@@ -8,6 +8,8 @@ import { firstZodError } from "@/lib/marketplace/schemas";
 import { safeMarketplaceRedirect } from "@/lib/marketplace/paths";
 import { registerB2cPatientSchema } from "@/lib/b2c/schemas";
 import { ensureB2cPatientAndPrimaryProfile } from "@/lib/b2c/patient-session";
+import { isMapInviteToken, redeemMapInviteForAuthUser } from "@/lib/b2c/professional-link";
+import { clearMapInviteCookie, readMapInviteToken } from "@/lib/b2c/map-invite-cookie";
 
 export type RegisterMarketplacePatientResult =
   | { success: true; redirectTo: string; needsEmailConfirmation: boolean }
@@ -85,6 +87,19 @@ export async function registerMarketplacePatient(
       success: false,
       error: "Conta criada, mas o perfil do paciente falhou. Entre e tente de novo.",
     };
+  }
+
+  const inviteToken =
+    parsed.data.inviteToken && isMapInviteToken(parsed.data.inviteToken)
+      ? parsed.data.inviteToken
+      : await readMapInviteToken();
+  if (inviteToken) {
+    try {
+      const linked = await redeemMapInviteForAuthUser(data.user.id, inviteToken);
+      if (linked) await clearMapInviteCookie();
+    } catch {
+      // A conta fica válida. O login seguinte tenta o convite de novo.
+    }
   }
 
   return {

@@ -16,6 +16,7 @@ export function PatientSignupForm() {
   const searchParams = useSearchParams();
   const redirectTo =
     safeMarketplaceRedirect(searchParams.get("redirect")) ?? "/mapa-saude";
+  const inviteToken = searchParams.get("convite");
   const [isPending, startTransition] = useTransition();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -33,6 +34,7 @@ export function PatientSignupForm() {
         phone: phone.trim() || undefined,
         dateOfBirth: dateOfBirth || undefined,
         redirect: redirectTo,
+        inviteToken: searchParams.get("convite") ?? undefined,
       });
       if (!result.success) {
         toast.error(result.error);
@@ -58,8 +60,9 @@ export function PatientSignupForm() {
           Criar conta de paciente
         </h1>
         <p className="text-sm text-muted-foreground">
-          Cadastre seus dados para o Mapa de Saúde, gravações, exames e a
-          vitrine de horários.
+          {inviteToken
+            ? "Ao criar a conta, você fica vinculado ao profissional que enviou o convite. Você escolhe o que compartilhar."
+            : "Cadastre seus dados para o Mapa de Saúde, gravações, exames e a vitrine de horários."}
         </p>
       </div>
       <div className="space-y-2">

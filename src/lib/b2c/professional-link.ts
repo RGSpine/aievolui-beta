@@ -1,5 +1,8 @@
+import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
+import { getAppBaseUrl } from "@/lib/app-url";
+import { buildCrmWhatsAppOutreachUrl } from "@/lib/crm/whatsapp-outreach";
 
 export type ProfessionalLinkView = {
   id: string;
@@ -169,13 +172,49 @@ export async function revokeProfessionalLink(params: {
   return true;
 }
 
+async function chartStillOwned(professionalUserId: string, chartPatientId: string) {
+  return prisma.patient.findFirst({
+    where: { id: chartPatientId, userId: professionalUserId, agendaOnly: false },
+    select: { id: true },
+  });
+}
+
 async function ensureProfessionalChart(params: {
   professionalUserId: string;
+  healthProfileId: string;
   name: string;
   email: string | null;
   phone: string | null;
   dateOfBirth: Date | null;
 }): Promise<{ id: string; created: boolean }> {
+  const invited = await prisma.professionalMapInvite.findFirst({
+    where: {
+      professionalUserId: params.professionalUserId,
+      acceptedHealthProfileId: params.healthProfileId,
+      acceptedAt: { not: null },
+    },
+    orderBy: { acceptedAt: "desc" },
+    select: { chartPatientId: true },
+  });
+  if (invited) {
+    const chart = await chartStillOwned(params.professionalUserId, invited.chartPatientId);
+    if (chart) return { id: chart.id, created: false };
+  }
+
+  const prior = await prisma.sharedHealthUpdate.findFirst({
+    where: {
+      healthProfileId: params.healthProfileId,
+      professionalUserId: params.professionalUserId,
+      chartPatientId: { not: null },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { chartPatientId: true },
+  });
+  if (prior?.chartPatientId) {
+    const chart = await chartStillOwned(params.professionalUserId, prior.chartPatientId);
+    if (chart) return { id: chart.id, created: false };
+  }
+
   const email = params.email?.trim().toLowerCase() || null;
   if (email) {
     const existing = await prisma.patient.findFirst({
@@ -243,6 +282,7 @@ export async function shareHealthUpdateWithLinks(params: {
     }
     const chart = await ensureProfessionalChart({
       professionalUserId: link.professional.userId,
+      healthProfileId: params.healthProfileId,
       name: params.patientName,
       email: params.email,
       phone: params.phone,
@@ -361,6 +401,229 @@ export async function invitePatientByEmail(params: {
     });
   }
   return { ok: true as const, already: false };
+}
+
+const INVITE_TTL_MS = 1000 * 60 * 60 * 24 * 14;
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,80}$/;
+
+export function isMapInviteToken(value: string): boolean {
+  return TOKEN_PATTERN.test(value);
+}
+
+async function activateProfessionalLink(params: {
+  healthProfileId: string;
+  professionalProfileId: string;
+}) {
+  const existing = await prisma.professionalPatientLink.findUnique({
+    where: {
+      healthProfileId_professionalProfileId: {
+        healthProfileId: params.healthProfileId,
+        professionalProfileId: params.professionalProfileId,
+      },
+    },
+    select: { id: true, status: true },
+  });
+  if (existing?.status === "ACTIVE") return;
+  if (existing) {
+    await prisma.professionalPatientLink.update({
+      where: { id: existing.id },
+      data: { status: "ACTIVE", initiatedBy: "PROFESSIONAL" },
+    });
+    return;
+  }
+  await prisma.professionalPatientLink.create({
+    data: {
+      healthProfileId: params.healthProfileId,
+      professionalProfileId: params.professionalProfileId,
+      status: "ACTIVE",
+      initiatedBy: "PROFESSIONAL",
+    },
+  });
+}
+
+export async function listPatientsWithoutMapAccount(professionalUserId: string) {
+  const charts = await prisma.patient.findMany({
+    where: { userId: professionalUserId, agendaOnly: false },
+    orderBy: { name: "asc" },
+    take: 200,
+    select: { id: true, name: true, email: true, phone: true },
+  });
+  const emails = [
+    ...new Set(
+      charts
+        .map((chart) => chart.email?.trim().toLowerCase())
+        .filter((email): email is string => Boolean(email)),
+    ),
+  ];
+  const registeredEmails = new Set<string>();
+  if (emails.length > 0) {
+    const accounts = await prisma.patient.findMany({
+      where: {
+        authUserId: { not: null },
+        OR: emails.map((email) => ({
+          email: { equals: email, mode: "insensitive" as const },
+        })),
+      },
+      select: { email: true },
+    });
+    for (const account of accounts) {
+      const email = account.email?.trim().toLowerCase();
+      if (email) registeredEmails.add(email);
+    }
+  }
+  const professional = await prisma.user.findUnique({
+    where: { id: professionalUserId },
+    select: { name: true },
+  });
+  return {
+    professionalName: professional?.name?.trim() || "seu profissional",
+    patients: charts
+      .filter((chart) => {
+        const email = chart.email?.trim().toLowerCase();
+        return !email || !registeredEmails.has(email);
+      })
+      .map((chart) => ({
+        id: chart.id,
+        name: chart.name,
+        phone: chart.phone,
+      })),
+  };
+}
+
+export async function createMapWhatsAppInvite(params: {
+  professionalUserId: string;
+  chartPatientId: string;
+  phone: string;
+}) {
+  const profile = await prisma.professionalProfile.findUnique({
+    where: { userId: params.professionalUserId },
+    select: { id: true, user: { select: { name: true } } },
+  });
+  if (!profile) return { ok: false as const, error: "Seu perfil profissional não foi encontrado." };
+  const chart = await prisma.patient.findFirst({
+    where: {
+      id: params.chartPatientId,
+      userId: params.professionalUserId,
+      agendaOnly: false,
+    },
+    select: { id: true, name: true, phone: true },
+  });
+  if (!chart) return { ok: false as const, error: "Paciente não encontrado." };
+
+  const whatsapp = buildCrmWhatsAppOutreachUrl({
+    phone: params.phone,
+    text: "convite",
+  });
+  if (!whatsapp.ok) {
+    return { ok: false as const, error: "Informe um WhatsApp com DDD." };
+  }
+  if (!chart.phone?.trim()) {
+    await prisma.patient.update({
+      where: { id: chart.id },
+      data: { phone: sanitizeText(params.phone).slice(0, 40) },
+    });
+  }
+
+  const now = new Date();
+  await prisma.professionalMapInvite.updateMany({
+    where: { chartPatientId: chart.id, acceptedAt: null, expiresAt: { gt: now } },
+    data: { expiresAt: now },
+  });
+  const token = randomBytes(24).toString("base64url");
+  await prisma.professionalMapInvite.create({
+    data: {
+      token,
+      professionalProfileId: profile.id,
+      professionalUserId: params.professionalUserId,
+      chartPatientId: chart.id,
+      expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
+    },
+  });
+
+  const inviteUrl = `${getAppBaseUrl()}/convite/${token}`;
+  const firstName = chart.name.trim().split(/\s+/)[0] || "olá";
+  const professionalName = profile.user.name?.trim() || "seu profissional";
+  const text = [
+    `Olá, ${firstName}! Aqui é ${professionalName}.`,
+    "Crie sua conta no Mapa de Saúde da AI.Evolui por este link.",
+    "Ao se cadastrar, sua conta fica vinculada a mim. Você escolhe o que compartilhar.",
+    inviteUrl,
+  ].join("\n");
+  const link = buildCrmWhatsAppOutreachUrl({ phone: params.phone, text });
+  if (!link.ok) return { ok: false as const, error: link.reason };
+  return { ok: true as const, whatsappUrl: link.url };
+}
+
+export async function previewMapInvite(token: string) {
+  if (!isMapInviteToken(token)) return null;
+  const invite = await prisma.professionalMapInvite.findUnique({
+    where: { token },
+    select: {
+      expiresAt: true,
+      acceptedAt: true,
+      professional: { select: { user: { select: { name: true } } } },
+    },
+  });
+  if (!invite || invite.acceptedAt || invite.expiresAt.getTime() < Date.now()) return null;
+  return {
+    professionalName: invite.professional.user.name?.trim() || "seu profissional",
+  };
+}
+
+export async function redeemMapInviteForAuthUser(authUserId: string, token: string) {
+  if (!isMapInviteToken(token)) return false;
+  const patient = await prisma.patient.findUnique({
+    where: { authUserId },
+    select: { id: true, email: true, phone: true },
+  });
+  if (!patient) return false;
+  const healthProfile = await prisma.healthProfile.findFirst({
+    where: { patientId: patient.id, isPrimary: true },
+    select: { id: true },
+  });
+  if (!healthProfile) return false;
+  const invite = await prisma.professionalMapInvite.findUnique({
+    where: { token },
+    select: {
+      id: true,
+      professionalProfileId: true,
+      professionalUserId: true,
+      chartPatientId: true,
+      expiresAt: true,
+      acceptedAt: true,
+    },
+  });
+  if (!invite || invite.acceptedAt || invite.expiresAt.getTime() < Date.now()) return false;
+
+  await activateProfessionalLink({
+    healthProfileId: healthProfile.id,
+    professionalProfileId: invite.professionalProfileId,
+  });
+  const chart = await prisma.patient.findFirst({
+    where: {
+      id: invite.chartPatientId,
+      userId: invite.professionalUserId,
+      agendaOnly: false,
+    },
+    select: { id: true, email: true, phone: true },
+  });
+  if (chart && !chart.email && patient.email) {
+    await prisma.patient.update({
+      where: { id: chart.id },
+      data: {
+        email: patient.email,
+        ...(chart.phone ? {} : patient.phone ? { phone: patient.phone } : {}),
+      },
+    });
+  }
+  await prisma.professionalMapInvite.update({
+    where: { id: invite.id },
+    data: {
+      acceptedAt: new Date(),
+      acceptedHealthProfileId: healthProfile.id,
+    },
+  });
+  return true;
 }
 
 export async function listIncomingShareNotifications(professionalUserId: string) {

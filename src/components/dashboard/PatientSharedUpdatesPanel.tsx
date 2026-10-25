@@ -5,9 +5,11 @@ import { toast } from "sonner";
 import {
   getChartSharedUpdates,
   inviteChartPatientToMap,
+  openMapWhatsAppInvite,
   reviewSharedUpdate,
 } from "@/app/actions/professional-link";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 const KIND_LABEL: Record<string, string> = {
   JOURNAL: "Relato",
@@ -18,6 +20,7 @@ const KIND_LABEL: Record<string, string> = {
 export function PatientSharedUpdatesPanel({ patientId }: { patientId: string }) {
   const [pending, startTransition] = useTransition();
   const [email, setEmail] = useState<string | null>(null);
+  const [phone, setPhone] = useState("");
   const [updates, setUpdates] = useState<
     {
       id: string;
@@ -37,6 +40,7 @@ export function PatientSharedUpdatesPanel({ patientId }: { patientId: string }) 
         return;
       }
       setEmail(result.email);
+      setPhone(result.phone ?? "");
       setUpdates(result.updates);
     });
   }
@@ -73,6 +77,17 @@ export function PatientSharedUpdatesPanel({ patientId }: { patientId: string }) 
     });
   }
 
+  function sendWhatsApp() {
+    startTransition(async () => {
+      const result = await openMapWhatsAppInvite({ chartPatientId: patientId, phone });
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      window.location.href = result.whatsappUrl;
+    });
+  }
+
   const inbox = updates.filter((item) => item.status === "INBOX");
   const attached = updates.filter((item) => item.status === "ATTACHED");
 
@@ -91,6 +106,26 @@ export function PatientSharedUpdatesPanel({ patientId }: { patientId: string }) 
             Convidar para vincular
           </Button>
         ) : null}
+      </div>
+
+      <div className="rounded-xl border border-border bg-muted/30 p-4">
+        <p className="text-sm font-medium text-foreground">Paciente ainda sem conta</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          O WhatsApp abre com o convite. Ao se cadastrar, a conta fica vinculada a você.
+        </p>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <Input
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            className="h-11"
+            inputMode="tel"
+            placeholder="WhatsApp com DDD"
+            aria-label="WhatsApp do paciente"
+          />
+          <Button type="button" className="min-h-11" disabled={pending} onClick={sendWhatsApp}>
+            Enviar pelo WhatsApp
+          </Button>
+        </div>
       </div>
 
       {inbox.length === 0 && attached.length === 0 ? (

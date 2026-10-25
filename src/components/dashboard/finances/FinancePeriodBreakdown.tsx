@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme/ClinicalThemeProvider";
 import type { FinancePeriodReport } from "@/app/actions/clinic-finances";
 import { clinicalCalmColors } from "@/design/tokens";
 import { getClinicalCalmChartColors } from "@/lib/chart-colors";

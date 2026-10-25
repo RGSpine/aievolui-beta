@@ -1,6 +1,6 @@
 "use client";
 
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme/ClinicalThemeProvider";
 import { Sun, Moon, Monitor, Clock, Type } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
