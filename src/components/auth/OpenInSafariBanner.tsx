@@ -7,6 +7,7 @@ import {
   needsSafariAuthHardening,
   openInSafariHintMessage,
 } from "@/lib/auth/ios-browser";
+import { isPwaStandalone } from "@/lib/pwa-install";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -23,6 +24,7 @@ export function OpenInSafariBanner({ className, onlyInApp = false }: Props) {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
+    if (isPwaStandalone()) return;
     const show = onlyInApp ? isInAppBrowser() : needsSafariAuthHardening();
     if (!show) return;
     if (onlyInApp && !isInAppBrowser()) return;
@@ -46,8 +48,8 @@ export function OpenInSafariBanner({ className, onlyInApp = false }: Props) {
       </p>
       {isInAppBrowser() ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          No Safari, abra <strong>aievolui.com.br</strong> e faça login de novo antes de
-          escolher o plano.
+          Abra <strong>aievolui.com.br</strong> no Safari ou toque no ícone do AI.Evolui
+          na tela de início e entre de novo.
         </p>
       ) : null}
     </div>

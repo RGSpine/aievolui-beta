@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,9 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { registerMarketplacePatient } from "@/app/actions/marketplace-patient-auth";
 import { patientLoginHref, safeMarketplaceRedirect } from "@/lib/marketplace/paths";
+import { hardNavigate, waitForAuthSession } from "@/lib/auth/ensure-session-client";
+import { OpenInSafariBanner } from "@/components/auth/OpenInSafariBanner";
 
 export function PatientSignupForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo =
     safeMarketplaceRedirect(searchParams.get("redirect")) ?? "/mapa-saude";
@@ -40,13 +41,34 @@ export function PatientSignupForm() {
         toast.error(result.error);
         return;
       }
-      if (result.needsEmailConfirmation) {
-        toast.message("Confirme o e-mail para entrar no Mapa de Saúde.");
-        router.replace(patientLoginHref(redirectTo));
+
+      const loginRes = await fetch("/api/auth/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          email,
+          password,
+          redirect: redirectTo,
+          inviteToken: searchParams.get("convite") ?? undefined,
+        }),
+      });
+      const login = (await loginRes.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        redirectTo?: string;
+      } | null;
+      if (!loginRes.ok || !login?.success) {
+        toast.error(login?.error ?? "Conta criada. Entre com o mesmo e-mail e senha.");
+        hardNavigate(patientLoginHref(redirectTo));
         return;
       }
+
+      await waitForAuthSession();
       toast.success("Conta criada.");
-      router.replace(result.redirectTo);
+      hardNavigate(
+        safeMarketplaceRedirect(login.redirectTo) ?? redirectTo,
+      );
     });
   }
 
@@ -65,6 +87,7 @@ export function PatientSignupForm() {
             : "Cadastre seus dados para o Mapa de Saúde, gravações, exames e a vitrine de horários."}
         </p>
       </div>
+      <OpenInSafariBanner onlyInApp />
       <div className="space-y-2">
         <Label htmlFor="patient-name">Nome completo</Label>
         <Input
@@ -81,6 +104,10 @@ export function PatientSignupForm() {
         <Input
           id="patient-email"
           type="email"
+          inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           className="h-11 min-touch"

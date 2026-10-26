@@ -63,7 +63,7 @@ export function PatientLoginForm() {
       }
       if (params.get("reason") === "session_expired") {
         toast.error(
-          "Sua sessão expirou. No iPhone, abra o Safari (não o WhatsApp) e entre de novo.",
+          "Sua sessão expirou. Abra o AI.Evolui no Safari ou pelo ícone na tela de início e entre de novo.",
           { duration: 10000 },
         );
       }
@@ -181,7 +181,7 @@ export function PatientLoginForm() {
         </p>
       </div>
 
-      <OpenInSafariBanner />
+      <OpenInSafariBanner onlyInApp />
 
       <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
         <div className="space-y-2">
@@ -191,6 +191,10 @@ export function PatientLoginForm() {
           <Input
             id="patient-email"
             type="email"
+            inputMode="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder="voce@email.com"
             autoComplete="email"
             {...register("email")}

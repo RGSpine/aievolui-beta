@@ -14,6 +14,8 @@ import { safeMarketplaceRedirect } from "@/lib/marketplace/paths";
 import { ensureB2cPatientAndPrimaryProfile } from "@/lib/b2c/patient-session";
 import { isMapInviteToken, redeemMapInviteForAuthUser } from "@/lib/b2c/professional-link";
 import { MAP_INVITE_COOKIE } from "@/lib/b2c/map-invite-cookie";
+import { isUnconfirmedEmailError } from "@/lib/auth/email-confirmation";
+import { signInConfirmingEmail } from "@/lib/auth/confirm-auth-email";
 
 const LoginBodySchema = z.object({
   email: z.string().email().max(320),
@@ -102,10 +104,12 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  const { data, error: signInError } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
+  const { data, error: signInError } = await signInConfirmingEmail(email, () =>
+    supabase.auth.signInWithPassword({
+      email,
+      password,
+    }),
+  );
 
   if (signInError || !data.user) {
     const errMsg = signInError?.message ?? "";
@@ -115,11 +119,11 @@ export async function POST(request: NextRequest) {
         { status: 401 },
       );
     }
-    if (errMsg.includes("Email not confirmed")) {
+    if (isUnconfirmedEmailError(errMsg)) {
       return NextResponse.json(
         {
           success: false,
-          error: "Confirme seu e-mail antes de fazer login. Verifique sua caixa de entrada.",
+          error: "Não foi possível liberar o acesso agora. Tente entrar de novo em instantes.",
         },
         { status: 403 },
       );
@@ -170,9 +174,9 @@ export async function POST(request: NextRequest) {
       : isMapInviteToken(fromCookie)
         ? fromCookie
         : "";
-    if (inviteToken) {
-      try {
-        await ensureB2cPatientAndPrimaryProfile(data.user);
+    try {
+      await ensureB2cPatientAndPrimaryProfile(data.user);
+      if (inviteToken) {
         const linked = await redeemMapInviteForAuthUser(data.user.id, inviteToken);
         if (linked) {
           response.cookies.set(MAP_INVITE_COOKIE, "", {
@@ -182,9 +186,9 @@ export async function POST(request: NextRequest) {
             path: "/",
           });
         }
-      } catch {
-        // O login segue mesmo se o convite não puder ser aplicado.
       }
+    } catch {
+      // O login segue mesmo se o perfil ou o convite não puder ser aplicado.
     }
     return response;
   }

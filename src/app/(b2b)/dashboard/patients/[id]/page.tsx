@@ -27,6 +27,7 @@ import { PatientAgendaColorPicker } from "@/components/dashboard/PatientAgendaCo
 import { PatientFiscalPanel } from "@/components/dashboard/PatientFiscalPanel";
 import { PatientServicesPanel } from "@/components/dashboard/finances/PatientServicesPanel";
 import { PatientSharedUpdatesPanel } from "@/components/dashboard/PatientSharedUpdatesPanel";
+import { PatientShareToggle } from "@/components/dashboard/team/PatientShareToggle";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";

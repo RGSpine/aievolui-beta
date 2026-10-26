@@ -11,6 +11,8 @@ import {
 } from "@/lib/rate-limit";
 import { isPlatformOwnerEmail } from "@/lib/plan-limits";
 import { isProfessionalProfileComplete } from "@/lib/auth/google-profile";
+import { isUnconfirmedEmailError } from "@/lib/auth/email-confirmation";
+import { signInConfirmingEmail } from "@/lib/auth/confirm-auth-email";
 import { syncGoogleAuthUser } from "@/lib/auth/sync-google-auth-user";
 import { getPasswordResetRedirectUrl, getPasswordRecoveryLandingUrl } from "@/lib/app-url";
 import { cookies } from "next/headers";
@@ -632,7 +634,9 @@ export async function loginAction(email: string, password: string): Promise<Logi
     let data: any = null;
 
     try {
-      const result = await supabase.auth.signInWithPassword({ email, password });
+      const result = await signInConfirmingEmail(email, () =>
+        supabase.auth.signInWithPassword({ email, password }),
+      );
       data = result.data;
       signInError = result.error;
     } catch (networkError) {
@@ -663,8 +667,11 @@ export async function loginAction(email: string, password: string): Promise<Logi
       if (errMsg.includes("Invalid login credentials")) {
         return { success: false, error: "E-mail ou senha incorretos." };
       }
-      if (errMsg.includes("Email not confirmed")) {
-        return { success: false, error: "Confirme seu e-mail antes de fazer login. Verifique sua caixa de entrada." };
+      if (isUnconfirmedEmailError(errMsg)) {
+        return {
+          success: false,
+          error: "Não foi possível liberar o acesso agora. Tente entrar de novo em instantes.",
+        };
       }
 
       return { success: false, error: errMsg || "Erro ao fazer login." };

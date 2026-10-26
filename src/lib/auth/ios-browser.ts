@@ -27,20 +27,14 @@ export function isAppleMobileDevice(ua?: string | null): boolean {
 export function isInAppBrowser(ua?: string | null): boolean {
   const s = getBrowserUserAgent(ua);
   if (!s) return false;
-  // Apps sociais / mensagens
+  // Apps sociais / mensagens. O PWA da tela de início do iPhone NÃO entra aqui:
+  // a UA dele é AppleWebKit + Mobile, sem "Safari" e sem token de app.
   if (
-    /FBAN|FBAV|FB_IAB|Instagram|Line\/|LinkedInApp|Twitter|TikTok|BytedanceWebview|Snapchat|WhatsApp|MicroMessenger|GSA\//i.test(
+    /FBAN|FBAV|FB_IAB|Instagram|Line\/|LinkedInApp|Twitter|TikTok|BytedanceWebview|Snapchat|WhatsApp|MicroMessenger|GSA\/|DuckDuckGo/i.test(
       s,
     )
   ) {
     return true;
-  }
-  // WKWebView sem Safari na UA (exceto Chrome/Firefox/Edge iOS)
-  if (isAppleMobileDevice(s) && /AppleWebKit/i.test(s)) {
-    const isRealSafari = /Safari/i.test(s) && !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(s);
-    // Instagram etc. às vezes incluem Safari; já cobertos acima.
-    // WKWebView puro: sem Version/X Safari pattern típico — difícil; FB/IG já pegos.
-    if (!isRealSafari && !/CriOS|FxiOS|EdgiOS/i.test(s)) return true;
   }
   return false;
 }
@@ -63,7 +57,7 @@ export function needsSafariAuthHardening(ua?: string | null): boolean {
 
 export function openInSafariHintMessage(): string {
   if (isInAppBrowser()) {
-    return "Você está no navegador do app (WhatsApp/Instagram). Toque em ⋯ ou Compartilhar → Abrir no Safari para concluir o cadastro e o pagamento.";
+    return "Você está no navegador do WhatsApp ou do Instagram. Abra o AI.Evolui pelo ícone na tela de início ou no Safari para entrar.";
   }
-  return "No iPhone, use o Safari (não o navegador dentro de outros apps) para login e pagamento funcionarem sem erro.";
+  return "No iPhone, entre pelo Safari ou pelo ícone do AI.Evolui na tela de início.";
 }

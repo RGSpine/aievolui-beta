@@ -47,6 +47,12 @@ test("isInAppBrowser detecta WhatsApp / Instagram / Facebook", () => {
     ),
     false,
   );
+  assert.equal(
+    isInAppBrowser(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    ),
+    false,
+  );
 });
 
 test("isAppleMobileSafari distingue Safari de CriOS", () => {

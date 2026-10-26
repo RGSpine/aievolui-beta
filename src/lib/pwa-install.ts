@@ -83,6 +83,7 @@ export function shouldOfferPwaInstallOnPath(pathname: string | null): boolean {
   if (!pathname) return false;
   if (pathname.startsWith("/como-baixar-app")) return false;
   if (pathname.startsWith("/admin")) return false;
+  if (isAuthFormPath(pathname)) return false;
   return (
     pathname === "/" ||
     pathname.startsWith("/profissional") ||
@@ -91,6 +92,22 @@ export function shouldOfferPwaInstallOnPath(pathname: string | null): boolean {
     pathname.startsWith("/register") ||
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/mapa-saude")
+  );
+}
+
+/** Login e cadastro: o banner fixo cobre o botão Entrar no iPhone. */
+function isAuthFormPath(pathname: string): boolean {
+  return (
+    pathname === "/login" ||
+    pathname.startsWith("/login/") ||
+    pathname === "/register" ||
+    pathname.startsWith("/register/") ||
+    pathname === "/paciente/login" ||
+    pathname.startsWith("/paciente/login/") ||
+    pathname === "/cadastro-paciente" ||
+    pathname.startsWith("/cadastro-paciente/") ||
+    pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/auth/")
   );
 }
 
