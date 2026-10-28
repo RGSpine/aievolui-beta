@@ -24,7 +24,7 @@
     },
     {
       "path": "/api/cron/evolution-audio-monitor",
-      "schedule": "0 */6 * * *"
+      "schedule": "0 12 * * *"
     },
     {
       "path": "/api/cron/finance-daily-tests",
