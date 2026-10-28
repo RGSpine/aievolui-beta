@@ -4,6 +4,7 @@ import {
   isAppleMobileDevice,
   isInAppBrowser,
   isAppleMobileSafari,
+  isIosHomeScreenUserAgent,
   needsSafariAuthHardening,
 } from "./ios-browser";
 
@@ -50,6 +51,21 @@ test("isInAppBrowser detecta WhatsApp / Instagram / Facebook", () => {
   assert.equal(
     isInAppBrowser(
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    ),
+    false,
+  );
+});
+
+test("isIosHomeScreenUserAgent reconhece o PWA e ignora o Safari", () => {
+  assert.equal(
+    isIosHomeScreenUserAgent(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    ),
+    true,
+  );
+  assert.equal(
+    isIosHomeScreenUserAgent(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
     ),
     false,
   );

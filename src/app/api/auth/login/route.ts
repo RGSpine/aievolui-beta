@@ -158,8 +158,13 @@ export async function POST(request: NextRequest) {
     select: { id: true },
   });
 
-  // Paciente B2C: não cria User profissional nem manda para /dashboard.
-  if (!dbUser && (marketplaceNext || isPatientAudience || b2cPatient)) {
+  const payingProfessional =
+    Boolean(dbUser?.stripeSubscriptionId) || Boolean(dbUser?.isInfluencer);
+  // Paciente B2C não vira conta profissional só porque abriu o app em /dashboard.
+  if (
+    ((isPatientAudience || b2cPatient) && !payingProfessional) ||
+    (!dbUser && marketplaceNext)
+  ) {
     response = NextResponse.json({
       success: true,
       needsCheckout: false,

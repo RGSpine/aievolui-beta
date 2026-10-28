@@ -21,6 +21,18 @@ export function isAppleMobileDevice(ua?: string | null): boolean {
 }
 
 /**
+ * App na tela de início do iOS (PWA). A UA traz AppleWebKit + Mobile e omite "Safari".
+ * O Safari normal e o Chrome/Firefox/Edge do iPhone continuam com o token do browser.
+ */
+export function isIosHomeScreenUserAgent(ua?: string | null): boolean {
+  const s = getBrowserUserAgent(ua);
+  if (!/iPhone|iPod|iPad/i.test(s)) return false;
+  if (!/AppleWebKit/i.test(s) || !/Mobile\//i.test(s)) return false;
+  if (/Safari|CriOS|FxiOS|EdgiOS|OPiOS/i.test(s)) return false;
+  return true;
+}
+
+/**
  * Navegador embutido (SFSafariViewController / WKWebView de apps).
  * Sessão Auth costuma falhar no redirect Login → Planos → Stripe.
  */

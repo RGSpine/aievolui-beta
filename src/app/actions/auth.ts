@@ -22,6 +22,7 @@ import {
 } from "@/lib/subscription-access";
 import { isIncompletePlan } from "@/lib/plan-tier";
 import { INTRA_USER_COOKIE } from "@/lib/intra-user/constants";
+import { APP_AREA_COOKIE } from "@/lib/auth/app-area";
 
 const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
@@ -584,6 +585,29 @@ export async function updatePasswordAction(password: string): Promise<UpdatePass
 export async function logoutAction(): Promise<{ success: boolean; error?: string }> {
   try {
     const supabase = await createSupabaseServerClient();
+    const { data: sessionData } = await supabase.auth.getSession();
+    const sessionUserId = sessionData.session?.user.id ?? null;
+    if (sessionUserId) {
+      // Mesma sessão: o atalho leva à página da área sem sair da conta.
+      const { APP_AREA_MAX_AGE_SEC } = await import("@/lib/auth/app-area");
+      const area = data === "professional" ? "professional" : "patient";
+      try {
+        (await cookies()).set(APP_AREA_COOKIE, area, {
+          httpOnly: true,
+          path: "/",
+          maxAge: APP_AREA_MAX_AGE_SEC,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+        });
+      } catch {
+        // cookie opcional: a navegação decide se faltar
+      }
+      return {
+        success: true,
+        redirectTo: area === "professional" ? "/login" : "/paciente/login",
+      };
+    }
+
     const { error } = await supabase.auth.signOut();
     
     if (error) {
@@ -597,7 +621,13 @@ export async function logoutAction(): Promise<{ success: boolean; error?: string
       // cookie opcional no logout
     }
     await clearIntraUserCookie();
-    
+    try {
+      const jar = await cookies();
+      jar.set(APP_AREA_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
+    } catch {
+      // cookie opcional no logout
+    }
+
     return { success: true };
   } catch (error) {
     console.error("Erro no logoutAction:", error);

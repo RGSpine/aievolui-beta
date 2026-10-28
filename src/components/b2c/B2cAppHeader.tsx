@@ -15,9 +15,11 @@ const BAR_PILL =
 
 type Props = {
   signedIn: boolean;
+  /** Mesma sessão também tem conta profissional. */
+  showProfessionalSwitch?: boolean;
 };
 
-export function B2cAppHeader({ signedIn }: Props) {
+export function B2cAppHeader({ signedIn, showProfessionalSwitch = false }: Props) {
   const pathname = usePathname();
   const onMap = pathname === "/mapa-saude" || pathname.startsWith("/mapa-saude/");
 
@@ -51,7 +53,14 @@ export function B2cAppHeader({ signedIn }: Props) {
             Vitrine
           </Link>
           {signedIn ? (
-            <B2cLogoutButton className={BAR_PILL} />
+            <>
+              {showProfessionalSwitch ? (
+                <Link href="/login" className={BAR_PILL}>
+                  Consultório
+                </Link>
+              ) : null}
+              <B2cLogoutButton className={BAR_PILL} />
+            </>
           ) : (
             <>
               <Link

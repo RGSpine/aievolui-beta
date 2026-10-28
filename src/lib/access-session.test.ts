@@ -5,6 +5,7 @@ import {
   getMaxConcurrentSessionsForPlan,
   isLastLoginWinsSessionPlan,
   isWinningAccessSession,
+  planKeepsExistingDevices,
 } from "@/lib/access-session";
 import { ADMIN_EMAIL } from "@/lib/plan-limits";
 
@@ -29,6 +30,9 @@ describe("getMaxConcurrentSessionsForPlan", () => {
   it("permite múltiplas sessões em planos clínica", () => {
     assert.equal(getMaxConcurrentSessionsForPlan("CONSULTORIO", null, false), 5);
     assert.equal(getMaxConcurrentSessionsForPlan("CLINICA", null, false), 10);
+    assert.equal(planKeepsExistingDevices("CONSULTORIO"), true);
+    assert.equal(planKeepsExistingDevices("CLINICA"), true);
+    assert.equal(planKeepsExistingDevices("PREMIUM"), false);
   });
 
   it("não aplica teto individual a NONE/PENDING/null (checkout pendente)", () => {

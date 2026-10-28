@@ -93,6 +93,15 @@ export function isLastLoginWinsSessionPlan(maxSessions: number): boolean {
   return maxSessions === 1;
 }
 
+/**
+ * Consultório e Clínica não derrubam o PWA quando outro aparelho entra.
+ * O teto continua valendo para um aparelho novo; o que já estava logado fica.
+ */
+export function planKeepsExistingDevices(plan: string | null | undefined): boolean {
+  const tier = normalizePlanTier(plan);
+  return tier === "CONSULTORIO" || tier === "CLINICA";
+}
+
 export type AccessSessionRecency = {
   id: string;
   lastSeenAt: Date;
@@ -285,7 +294,7 @@ export async function registerAccessSession(input: {
       if (activeSessions >= maxSessions) {
         if (input.claimSlot && isLastLoginWinsSessionPlan(maxSessions)) {
           await reclaimForIndividualClaim(user.id);
-        } else {
+        } else if (!planKeepsExistingDevices(user.plan)) {
           return { ok: false, reason: "limit_exceeded", maxSessions, activeSessions };
         }
       }
@@ -377,7 +386,7 @@ export async function touchAccessSession(input: {
   const alreadyStreaming = existing.lastSeenAt >= cutoff;
   if (!alreadyStreaming && Number.isFinite(maxSessions)) {
     const active = await countActiveSessions(input.userId);
-    if (active >= maxSessions) {
+    if (active >= maxSessions && !planKeepsExistingDevices(user.plan)) {
       // Heartbeat de aparelho ocioso não pode “roubar” tela de quem está ativo.
       return false;
     }

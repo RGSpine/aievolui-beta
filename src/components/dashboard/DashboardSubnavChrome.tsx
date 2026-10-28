@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
 import { AnimatePresence } from "motion/react";
 import { BackNavButton, BackNavLink } from "@/components/navigation/BackNav";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -35,11 +36,13 @@ export type { DashboardIntraChromeProps };
 function DashboardChromeToolbar({
   className,
   intra,
+  showPatientMap,
   /** Inclui o toggle da sidebar (desktop). No mobile o menu fica à esquerda. */
   showDesktopSidebarToggle = true,
 }: {
   className?: string;
   intra: DashboardIntraChromeProps;
+  showPatientMap: boolean;
   showDesktopSidebarToggle?: boolean;
 }) {
   return (
@@ -50,6 +53,14 @@ function DashboardChromeToolbar({
         canSwitch={intra.canSwitchIntraUser}
         compact
       />
+      {showPatientMap ? (
+        <Link
+          href="/paciente/login"
+          className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-primary hover:bg-muted/70"
+        >
+          Mapa
+        </Link>
+      ) : null}
       <DashboardNotificationsBell />
       {showDesktopSidebarToggle ? (
         <DashboardSidebarToggle className="hidden lg:inline-flex" />
@@ -62,9 +73,11 @@ function DashboardChromeToolbar({
 function DashboardShell({
   children,
   intra,
+  showPatientMap,
 }: {
   children: React.ReactNode;
   intra: DashboardIntraChromeProps;
+  showPatientMap: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -116,6 +129,7 @@ function DashboardShell({
               <DashboardChromeToolbar
                 className="ml-auto flex shrink-0 items-center gap-2"
                 intra={intra}
+                showPatientMap={showPatientMap}
               />
             </div>
           ) : (
@@ -155,6 +169,7 @@ function DashboardShell({
                   <DashboardChromeToolbar
                     className="flex shrink-0 items-center gap-2"
                     intra={intra}
+                    showPatientMap={showPatientMap}
                   />
                 </div>
               </div>
@@ -173,8 +188,10 @@ export function DashboardSubnavChrome({
   activeIntraUser = null,
   isTeamPlan = false,
   canSwitchIntraUser = false,
+  showPatientMap = false,
 }: {
   children: React.ReactNode;
+  showPatientMap?: boolean;
 } & Partial<DashboardIntraChromeProps>) {
   const intra: DashboardIntraChromeProps = {
     activeIntraUser,
@@ -183,7 +200,9 @@ export function DashboardSubnavChrome({
   };
   return (
     <DashboardSidebarProvider>
-      <DashboardShell intra={intra}>{children}</DashboardShell>
+      <DashboardShell intra={intra} showPatientMap={showPatientMap}>
+        {children}
+      </DashboardShell>
     </DashboardSidebarProvider>
   );
 }

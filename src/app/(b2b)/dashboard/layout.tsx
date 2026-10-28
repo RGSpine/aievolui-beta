@@ -18,6 +18,7 @@ import {
 } from "@/lib/access-session";
 import { resolveSessionEmail } from "@/lib/plan-limits";
 import { needsBasicoCheckout } from "@/lib/basico-plan";
+import { canOfferAudienceSwitch, hasPatientLogin } from "@/lib/auth/dual-audience";
 
 export default async function DashboardLayout({
   children,
@@ -56,6 +57,11 @@ export default async function DashboardLayout({
   });
 
   if (!dbUser) {
+    const b2cPatient = await prisma.patient.findUnique({
+      where: { authUserId: authUser.id },
+      select: { id: true },
+    });
+    if (b2cPatient) redirect("/mapa-saude");
     redirect("/register/complete");
   }
 
@@ -135,6 +141,10 @@ export default async function DashboardLayout({
   const canSwitchIntraUser = Boolean(
     isTeamPlan && (intraCtx?.intraUserCount ?? 0) > 1,
   );
+  const showPatientMap = canOfferAudienceSwitch({
+    hasProfessionalAccount: true,
+    hasPatientLogin: await hasPatientLogin(authUser.id),
+  });
 
   const product = intraCtx?.requiresProfileSelection ? (
     <IntraUserProfileGate profiles={intraCtx.profiles} />
@@ -147,6 +157,7 @@ export default async function DashboardLayout({
       activeIntraUser={activeIntraUser}
       isTeamPlan={isTeamPlan}
       canSwitchIntraUser={canSwitchIntraUser}
+      showPatientMap={showPatientMap}
     >
       <Suspense fallback={null}>
         <EvolutionJobRecoveryBanner />

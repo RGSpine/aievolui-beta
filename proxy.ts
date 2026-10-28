@@ -7,6 +7,8 @@ import {
 } from "@/lib/subscription-access";
 import { mergeAuthCookieOptions } from "@/lib/auth/cookie-options";
 import { isAuthSessionMutationPath } from "@/lib/auth/session-mutation-paths";
+import { isIosHomeScreenUserAgent } from "@/lib/auth/ios-browser";
+import { APP_AREA_COOKIE, APP_AREA_MAX_AGE_SEC, type AppArea } from "@/lib/auth/app-area";
 import {
   isB2bProtectedPath,
   isB2cAuthPath,
@@ -40,6 +42,23 @@ function isSensitivePath(pathname: string): boolean {
     return true;
   }
   return SENSITIVE_API_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
+/** Abertura do ícone (sem página anterior). Clique interno manda sec-fetch-site same-origin. */
+function isColdNavigation(request: NextRequest): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  if (site === "none") return true;
+  if (site === "same-origin" || site === "same-site" || site === "cross-site") return false;
+  return !request.headers.get("referer");
+}
+
+function rememberArea(response: NextResponse, area: AppArea) {
+  response.cookies.set(APP_AREA_COOKIE, area, {
+    ...mergeAuthCookieOptions(),
+    httpOnly: true,
+    maxAge: APP_AREA_MAX_AGE_SEC,
+  });
+  return response;
 }
 
 function isRefreshTokenError(error: { code?: string; message?: string } | null): boolean {
@@ -191,6 +210,10 @@ export async function proxy(request: NextRequest) {
     const isProtectedRoute = isB2bProtectedPath(pathname);
     const isPatientAuthRoute = isB2cAuthPath(pathname);
 
+    const iosHomeLaunch =
+      isIosHomeScreenUserAgent(request.headers.get("user-agent")) &&
+      isColdNavigation(request);
+
     if (isPatientAuthRoute && (!user || error)) {
       const url = new URL("/paciente/login", request.url);
       url.searchParams.set("redirect", `${pathname}${request.nextUrl.search}`);
@@ -201,6 +224,9 @@ export async function proxy(request: NextRequest) {
       // Em /planos: layout decide (uma redirect). Edge 307 aqui alimenta o loop.
       if (onCheckoutPath) {
         return supabaseResponse;
+      }
+      if (iosHomeLaunch) {
+        return NextResponse.redirect(new URL("/abrir", request.url));
       }
       const url = new URL("/login", request.url);
       url.searchParams.set("redirect", pathname);
@@ -245,16 +271,19 @@ export async function proxy(request: NextRequest) {
         });
         return NextResponse.redirect(patientLogin);
       }
+      // Ícone do iPhone salvo no login do consultório: abre a escolha de audiência.
+      // Clique vindo de /profissional traz referer e não entra aqui.
+      if (iosHomeLaunch && request.nextUrl.searchParams.get("entrada") !== "profissional") {
+        return NextResponse.redirect(new URL("/", request.url));
+      }
     }
 
     if (pathname === "/paciente/login" && user && !error) {
       const b2cReturn = safeMarketplaceRedirect(
         request.nextUrl.searchParams.get("redirect"),
       );
-      if (b2cReturn) {
-        return NextResponse.redirect(new URL(b2cReturn, request.url));
-      }
-      return NextResponse.redirect(new URL("/mapa-saude", request.url));
+      const target = b2cReturn ?? "/mapa-saude";
+      return rememberArea(NextResponse.redirect(new URL(target, request.url)), "patient");
     }
 
     if (pathname === "/login" && user && !error) {
@@ -263,25 +292,35 @@ export async function proxy(request: NextRequest) {
       if (reason === "session_expired") {
         return supabaseResponse;
       }
-      // Paciente voltando da vitrine B2C: não empurrar para o dashboard clínico.
+      // Mesma sessão: /login entra no consultório sem deslogar.
+      // Destino B2C explícito continua no Mapa.
       const b2cReturn = safeMarketplaceRedirect(
         request.nextUrl.searchParams.get("redirect"),
       );
       if (b2cReturn) {
-        return NextResponse.redirect(new URL(b2cReturn, request.url));
+        return rememberArea(
+          NextResponse.redirect(new URL(b2cReturn, request.url)),
+          "patient",
+        );
       }
-      // Conta marcada como paciente (signup B2C): Mapa de Saúde.
-      if (user.user_metadata?.audience === "patient") {
-        return NextResponse.redirect(new URL("/mapa-saude", request.url));
-      }
-      // Sem assinatura: manda direto a planos (evita hub → redirect → planos).
       const paidCookie = request.cookies.get(PAID_ACCESS_COOKIE)?.value;
       if (paidCookie === "0") {
         const planosUrl = new URL("/dashboard/planos", request.url);
         planosUrl.searchParams.set("from", "signup");
-        return NextResponse.redirect(planosUrl);
+        return rememberArea(NextResponse.redirect(planosUrl), "professional");
       }
-      return NextResponse.redirect(new URL("/dashboard", request.url));
+      return rememberArea(
+        NextResponse.redirect(new URL("/dashboard", request.url)),
+        "professional",
+      );
+    }
+
+    if (user && !error) {
+      if (pathname === "/mapa-saude" || pathname.startsWith("/mapa-saude/")) {
+        rememberArea(supabaseResponse, "patient");
+      } else if (pathname.startsWith("/dashboard")) {
+        rememberArea(supabaseResponse, "professional");
+      }
     }
   } catch (err) {
     console.error("[Proxy] Erro ao atualizar sessão:", err);
