@@ -10,6 +10,12 @@
 
 const DEFAULT_BASE = "https://api.deepseek.com/v1";
 const DEFAULT_MODEL = "deepseek-v4-flash";
+/**
+ * Piso de tokens de saída. Os modelos V4-Flash (1017+) emitem `reasoning_content`
+ * que consome o orçamento de `max_tokens`; com teto baixo o `content` volta vazio
+ * (finish_reason=length). Medido em 28/10/2026: respostas curtas consumiram ~130–300 tokens.
+ */
+const MIN_OUTPUT_TOKENS = 512;
 
 export function isDeepSeekConfigured(): boolean {
   return (
@@ -80,7 +86,9 @@ export async function generateTextWithDeepSeekDetailed(
     const requestBody: Record<string, unknown> = {
       model,
       messages,
-      max_tokens: options.maxTokens ?? 8192,
+      // V4-Flash (1017+) gasta tokens em reasoning interno: teto baixo devolve
+      // content vazio com finish_reason=length. Nunca abaixo de 512.
+      max_tokens: Math.max(options.maxTokens ?? 8192, MIN_OUTPUT_TOKENS),
       temperature: options.temperature ?? 0.2,
       ...(options.topP != null ? { top_p: options.topP } : {}),
     };
@@ -104,7 +112,7 @@ export async function generateTextWithDeepSeekDetailed(
 
     const body = (await res.json().catch(() => ({}))) as {
       error?: { message?: string };
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
       usage?: {
         prompt_tokens?: number;
         completion_tokens?: number;
@@ -122,7 +130,12 @@ export async function generateTextWithDeepSeekDetailed(
 
     const text = body.choices?.[0]?.message?.content?.trim();
     if (!text) {
-      throw new Error("DeepSeek devolveu resposta vazia.");
+      const truncated = body.choices?.[0]?.finish_reason === "length";
+      throw new Error(
+        truncated
+          ? "DeepSeek esgotou o limite de tokens antes de responder (reasoning interno). Aumente maxTokens."
+          : "DeepSeek devolveu resposta vazia.",
+      );
     }
     return {
       text,
