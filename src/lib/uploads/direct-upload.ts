@@ -224,6 +224,7 @@ export async function downloadDirectUpload(
   dbUserId: string,
   storagePath: string,
   kind: DirectUploadKind,
+  bucket: string = DIRECT_UPLOADS_BUCKET,
 ): Promise<DirectUploadDownload | DirectUploadFailure> {
   if (
     !STORAGE_PATH_REGEX.test(storagePath) ||
@@ -239,7 +240,7 @@ export async function downloadDirectUpload(
 
   const { allowedMime, maxBytes } = limitsForKind(kind);
   const admin = createSupabaseAdminClient();
-  const { data, error } = await admin.storage.from(DIRECT_UPLOADS_BUCKET).download(storagePath);
+  const { data, error } = await admin.storage.from(bucket).download(storagePath);
 
   if (error || !data) {
     logger.warn("Direct upload: objeto não encontrado no Storage", {
@@ -280,6 +281,7 @@ export async function downloadDirectUpload(
 
 /** Remove o objeto após consumo (best-effort) — não persistimos áudio bruto. */
 export async function removeDirectUploadBestEffort(storagePath: string): Promise<void> {
+  if (!storagePath.trim()) return;
   try {
     const admin = createSupabaseAdminClient();
     await admin.storage.from(DIRECT_UPLOADS_BUCKET).remove([storagePath]);

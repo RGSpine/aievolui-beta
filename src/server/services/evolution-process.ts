@@ -73,6 +73,13 @@ export type EvolutionProcessResult =
   | EvolutionProcessAsync
   | EvolutionProcessError;
 
+/** Opções internas — a suite E2E usa outro bucket e limpa o job ao terminar. */
+export type EvolutionProcessOptions = {
+  audioStorageBucket?: string;
+};
+
+const E2E_EVOLUTION_JOB_KIND = "e2e-audio-suite";
+
 function parseExamStoragePaths(formData: FormData): string[] {
   const paths: string[] = [];
   const repeated = formData.getAll("examStoragePath");
@@ -144,6 +151,7 @@ export async function processEvolutionFormData(
   authUser: EvolutionAuthUser,
   dbUserId: string | null,
   formData: FormData,
+  options: EvolutionProcessOptions = {},
 ): Promise<EvolutionProcessResult> {
   const parsedForm = parseEvolutionFormData(formData);
   if (!parsedForm.success) {
@@ -251,7 +259,12 @@ export async function processEvolutionFormData(
     if (willDeferToWorker) {
       deferredAudioStoragePath = audioStoragePath;
     } else {
-      const download = await downloadDirectUpload(dbUserId, audioStoragePath, "audio");
+      const download = await downloadDirectUpload(
+      dbUserId,
+      audioStoragePath,
+      "audio",
+      options.audioStorageBucket,
+    );
       if (!download.ok) {
         return { kind: "error", message: download.error, httpStatus: download.httpStatus };
       }
@@ -331,6 +344,7 @@ export async function processEvolutionFormData(
         userId: dbUserId,
         status: "QUEUED",
         requestData: {
+          ...(options.audioStorageBucket ? { jobKind: E2E_EVOLUTION_JOB_KIND } : {}),
           mergeMode,
           clinicalContinuation: Boolean(
             clinicalContinuation && mergeMode && existingContent,

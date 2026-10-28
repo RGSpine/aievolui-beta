@@ -62,6 +62,7 @@ export async function listRecoverableEvolutionJobsForUser(
     FROM "EvolutionProcessingJob" j
     WHERE j.user_id = ${userId}
       AND j.created_at >= ${listCutoff}
+      AND (j.request_data->>'jobKind') IS DISTINCT FROM 'e2e-audio-suite'
       AND (
         j.status IN ('QUEUED'::"EvolutionProcessingJobStatus", 'PROCESSING'::"EvolutionProcessingJobStatus")
         OR (

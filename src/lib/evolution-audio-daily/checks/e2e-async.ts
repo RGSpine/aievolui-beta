@@ -1,11 +1,15 @@
 import { buildSilentPcmWavBuffer } from "@/lib/evolution-audio-daily/silent-wav";
 import {
   assertTranscriptionIfPresent,
+  discardE2EUser,
+  E2E_BUCKET,
   pollJobUntilTerminal,
   proMaxAudioSeconds,
   record,
+  removeE2EJob,
   resolveE2EUser,
   uploadWavToDirectStorage,
+  type E2EUserContext,
   type StepResult,
 } from "@/lib/evolution-audio-daily/e2e-helpers";
 import { processEvolutionFormData } from "@/server/services/evolution-process";
@@ -28,7 +32,7 @@ function stepsToResult(steps: StepResult[]): DailySuiteResult {
   };
 }
 
-/** Categoria #2 — Storage → 202 → payload sem base64. */
+/** Categoria #2 — Storage → 202 → payload sem base64. Conta descartável, sem resíduo. */
 export async function runE2EAsyncPipelineCheck(): Promise<DailySuiteResult> {
   const steps: StepResult[] = [];
   const durationSec = Number(process.env.E2E_AUDIO_DURATION_SEC || 310);
@@ -44,11 +48,15 @@ export async function runE2EAsyncPipelineCheck(): Promise<DailySuiteResult> {
     };
   }
 
+  let ctx: E2EUserContext | null = null;
+  let jobId: string | null = null;
+  let storagePath: string | null = null;
+
   try {
-    const ctx = await resolveE2EUser();
+    ctx = await resolveE2EUser();
     if (!ctx) {
       if (process.env.E2E_STRICT === "1") {
-        record(steps, "e2e-user", false, "Utilizador PRO não encontrado");
+        record(steps, "e2e-user", false, "Utilizador E2E dedicado indisponível");
         return stepsToResult(steps);
       }
       return {
@@ -56,10 +64,10 @@ export async function runE2EAsyncPipelineCheck(): Promise<DailySuiteResult> {
         name: "E2E staging áudio sintético PRO ~5 min",
         ok: true,
         skipped: true,
-        detail: "Omitido — sem utilizador PRO (E2E_TEST_EMAIL)",
+        detail: "Omitido — sem utilizador E2E dedicado",
       };
     }
-    record(steps, "e2e-user", true, `${ctx.email} (${ctx.plan})`);
+    record(steps, "e2e-user", true, ctx.dedicated ? "conta descartável" : ctx.email);
 
     const maxSec = proMaxAudioSeconds();
     if (durationSec > maxSec) {
@@ -72,6 +80,7 @@ export async function runE2EAsyncPipelineCheck(): Promise<DailySuiteResult> {
     record(steps, "wav-synthetic", true, `${(wav.length / (1024 * 1024)).toFixed(2)} MB`);
 
     const uploaded = await uploadWavToDirectStorage(ctx.dbUserId, wav);
+    storagePath = uploaded.storagePath;
     record(steps, "storage-upload", true, uploaded.storagePath);
 
     const formData = new FormData();
@@ -84,19 +93,15 @@ export async function runE2EAsyncPipelineCheck(): Promise<DailySuiteResult> {
       { id: ctx.authUserId, email: ctx.email },
       ctx.dbUserId,
       formData,
+      { audioStorageBucket: E2E_BUCKET },
     );
     const postMs = Date.now() - tPost;
 
     if (result.kind !== "async") {
-      record(
-        steps,
-        "async-202",
-        false,
-        `Esperava async; recebeu ${result.kind}`,
-        postMs,
-      );
+      record(steps, "async-202", false, `Esperava async; recebeu ${result.kind}`, postMs);
       return stepsToResult(steps);
     }
+    jobId = result.jobId;
     record(steps, "async-202", true, `jobId=${result.jobId}`, postMs);
 
     const jobRow = await prisma.evolutionProcessingJob.findUnique({
@@ -146,6 +151,10 @@ export async function runE2EAsyncPipelineCheck(): Promise<DailySuiteResult> {
     }
     record(steps, "e2e-error", false, e instanceof Error ? e.message : String(e));
     return stepsToResult(steps);
+  } finally {
+    // Nunca deixar job/áudio de teste pendurado — nem na conta descartável.
+    if (jobId) await removeE2EJob(jobId, storagePath);
+    await discardE2EUser(ctx);
   }
 }
 

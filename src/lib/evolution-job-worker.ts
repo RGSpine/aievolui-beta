@@ -10,6 +10,8 @@ import {
 
 export const EvolutionJobPayloadSchema = z
   .object({
+    /** Marcador interno (ex.: suite E2E). Cliente nunca envia. */
+    jobKind: z.string().max(40).optional(),
     mergeMode: z.boolean(),
     existingContent: z.string().optional(),
     clinicalContinuation: z.boolean().optional().default(false),

@@ -1,16 +1,19 @@
 import { createClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getPlanLimits } from "@/lib/plan-limits";
-import { createDirectUploadSignedUrl } from "@/lib/uploads/direct-upload";
 import { getEvolutionJobForUser } from "@/server/services/evolution-jobs";
 import { EVOLUTION_ASYNC_POLL_INTERVAL_MS } from "@/lib/evolution-async-client";
 import { hasUsableEvolutionTranscription } from "@/lib/evolution-long-audio";
+import { createSupabaseAdminClient } from "@/lib/supabase-server";
 
 export type E2EUserContext = {
   dbUserId: string;
   authUserId: string;
   email: string;
   plan: string | null;
+  /** Conta descartável criada pela suite — nunca um cliente real. */
+  dedicated: boolean;
 };
 
 export type StepResult = {
@@ -20,59 +23,136 @@ export type StepResult = {
   ms?: number;
 };
 
+/** E-mail das contas descartáveis da suite diária (cron usa o mesmo prefixo). */
+export const E2E_DEDICATED_EMAIL_DOMAIN = "e2e.aievolui.invalid";
+export const E2E_DEDICATED_EMAIL_PREFIX = "audio-suite+";
+
+/** Bucket privado da suite — nunca o storage do app. */
+export const E2E_BUCKET = "e2e-evolution-audio";
+
 export function record(steps: StepResult[], id: string, ok: boolean, detail: string, ms?: number) {
   steps.push({ id, ok, detail, ms });
 }
 
+function e2eBucket() {
+  return process.env.E2E_SUPABASE_BUCKET?.trim() || E2E_BUCKET;
+}
+
+/**
+ * Utilizador E2E:
+ * - `E2E_TEST_EMAIL` explícito só é aceito em staging (`E2E_DEDICATED_USER=1`).
+ * - Padrão e produção: conta descartável criada aqui. Nenhum cliente real recebe
+ *   jobs, áudio no Storage nem banner "Áudio na fila de processamento".
+ */
 export async function resolveE2EUser(): Promise<E2EUserContext | null> {
   const emailHint = process.env.E2E_TEST_EMAIL?.trim().toLowerCase();
-  const user = await prisma.user.findFirst({
-    where: emailHint
-      ? { email: { equals: emailHint, mode: "insensitive" } }
-      : { OR: [{ plan: "PREMIUM" }, { isInfluencer: true }] },
-    orderBy: { updatedAt: "desc" },
-    select: {
-      id: true,
-      email: true,
-      plan: true,
-      authUserId: true,
-      isInfluencer: true,
+  if (emailHint && process.env.E2E_DEDICATED_USER === "1") {
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: emailHint, mode: "insensitive" } },
+      select: { id: true, email: true, plan: true, authUserId: true },
+    });
+    if (!user?.email || !user.authUserId?.trim()) return null;
+    return {
+      dbUserId: user.id,
+      authUserId: user.authUserId.trim(),
+      email: user.email,
+      plan: user.plan,
+      dedicated: true,
+    };
+  }
+
+  const url = process.env.SUPABASE_URL?.trim();
+  const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !serviceRole) return null;
+
+  const email = `${E2E_DEDICATED_EMAIL_PREFIX}${Date.now()}-${randomUUID().slice(0, 8)}@${E2E_DEDICATED_EMAIL_DOMAIN}`;
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    password: randomUUID(),
+    user_metadata: { full_name: "Suite diária de áudio (descartável)", e2e: true },
+  });
+  if (error || !data.user?.id) {
+    throw new Error(error?.message ?? "Falha ao criar utilizador E2E");
+  }
+
+  const authUserId = data.user.id;
+  await prisma.user.create({
+    data: {
+      id: authUserId,
+      authUserId,
+      email,
+      name: "Suite diária de áudio (descartável)",
+      plan: "PREMIUM",
+      accountStatus: "ACTIVE",
+      basicoCheckoutRequired: false,
+      isBlocked: true,
+      isInfluencer: false,
     },
   });
-  if (!user?.email || !user.authUserId?.trim()) return null;
+
   return {
-    dbUserId: user.id,
-    authUserId: user.authUserId.trim(),
-    email: user.email,
-    plan: user.plan,
+    dbUserId: authUserId,
+    authUserId,
+    email,
+    plan: "PREMIUM",
+    dedicated: true,
   };
+}
+
+/** Remove a conta descartável: cascata no Prisma + usuário no Supabase Auth. */
+export async function discardE2EUser(ctx: E2EUserContext | null): Promise<void> {
+  if (!ctx?.dedicated) return;
+  try {
+    await prisma.user.delete({ where: { id: ctx.dbUserId } });
+  } catch {
+    /* já removido */
+  }
+  try {
+    await createSupabaseAdminClient().auth.admin.deleteUser(ctx.authUserId);
+  } catch {
+    /* já removido */
+  }
 }
 
 export async function uploadWavToDirectStorage(
   dbUserId: string,
   wav: Buffer,
 ): Promise<{ storagePath: string; sizeBytes: number; contentType: string }> {
-  const signed = await createDirectUploadSignedUrl(dbUserId, {
-    kind: "audio",
-    contentType: "audio/wav",
-    sizeBytes: wav.length,
-  });
-  if (!signed.ok) {
-    throw new Error(signed.error);
+  const bucket = e2eBucket();
+  const storagePath = `${dbUserId}/${randomUUID()}.wav`;
+  const admin = createSupabaseAdminClient();
+  try {
+    await admin.storage.createBucket(bucket, { public: false });
+  } catch {
+    /* já existe */
   }
-  const put = await fetch(signed.data.signedUrl, {
-    method: "PUT",
-    headers: { "Content-Type": signed.data.contentType },
-    body: new Uint8Array(wav),
-  });
-  if (!put.ok) {
-    throw new Error(`PUT Storage falhou: HTTP ${put.status}`);
+  const { error } = await admin.storage
+    .from(bucket)
+    .upload(storagePath, new Uint8Array(wav), { contentType: "audio/wav", upsert: true });
+  if (error) {
+    throw new Error(`Upload Storage E2E falhou: ${error.message}`);
   }
-  return {
-    storagePath: signed.data.path,
-    sizeBytes: wav.length,
-    contentType: signed.data.contentType,
-  };
+  return { storagePath, sizeBytes: wav.length, contentType: "audio/wav" };
+}
+
+export async function removeWavFromStorage(storagePath: string): Promise<void> {
+  if (!storagePath.trim()) return;
+  try {
+    await createSupabaseAdminClient().storage.from(e2eBucket()).remove([storagePath]);
+  } catch {
+    /* best-effort */
+  }
+}
+
+export async function removeE2EJob(jobId: string, storagePath: string | null): Promise<void> {
+  try {
+    await prisma.evolutionProcessingJob.delete({ where: { id: jobId } });
+  } catch {
+    /* já removido */
+  }
+  if (storagePath) await removeWavFromStorage(storagePath);
 }
 
 export async function pollJobUntilTerminal(

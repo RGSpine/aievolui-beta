@@ -11,6 +11,9 @@ import {
 } from "@/lib/evolution-job-dismissed";
 import { savePendingEvolutionJob } from "@/lib/evolution-pending-job";
 
+/** Job QUEUED sem worker há mais tempo que isto nunca vai processar sozinho. */
+const STALE_QUEUED_MS = 6 * 60 * 60 * 1000;
+
 export type RecoverableEvolutionJob = {
   jobId: string;
   status: "QUEUED" | "PROCESSING" | "SUCCEEDED";
@@ -55,9 +58,14 @@ function jobMessage(job: RecoverableEvolutionJob): { title: string; body: string
   };
 }
 
-/**
- * Banner no dashboard — só aparece quando há jobs recuperáveis não dispensados.
- */
+function isUnrecoverableStaleJob(job: RecoverableEvolutionJob): boolean {
+  return (
+    job.status === "QUEUED" &&
+    Date.now() - new Date(job.createdAt).getTime() > STALE_QUEUED_MS
+  );
+}
+
+/** Banner no dashboard — só aparece quando há jobs recuperáveis não dispensados. */
 export function EvolutionJobRecoveryBanner() {
   const router = useRouter();
   const pathname = usePathname();
@@ -78,7 +86,9 @@ export function EvolutionJobRecoveryBanner() {
       }
       const data = (await res.json()) as { jobs?: RecoverableEvolutionJob[] };
       const dismissed = getDismissedEvolutionJobIds();
-      const visible = (data.jobs ?? []).filter((j) => !dismissed.has(j.jobId));
+      const visible = (data.jobs ?? []).filter(
+        (j) => !dismissed.has(j.jobId) && !isUnrecoverableStaleJob(j),
+      );
       setJobs(visible);
     } catch {
       setJobs([]);

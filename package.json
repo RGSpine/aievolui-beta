@@ -29,6 +29,7 @@
     "cleanup:google-sync-patients": "tsx scripts/cleanup-google-sync-patients.ts",
     "test:audio-starter-max": "tsx scripts/test-starter-audio-max-integrity.ts",
     "test:audio-15-starter": "tsx scripts/test-starter-audio-max-integrity.ts",
+    "test:audio-monitor": "tsx --test scripts/test-audio-monitor.ts",
     "test:finance-manual-sim": "tsx --test src/lib/finance/finance-manual-sim.test.ts",
     "test:finance-security": "tsx --test src/lib/finance/finance-security.test.ts",
     "test:finance-rbac": "tsx --test src/lib/finance/finance-rbac-p2.test.ts",

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runEvolutionAudioDailySuite } from "@/lib/evolution-audio-daily/run-suite";
+import { runAudioGenerationMonitor } from "@/lib/evolution-audio-monitor";
 import { logger } from "@/lib/logger";
 
 export const maxDuration = 300;
@@ -26,6 +27,8 @@ export async function GET(request: NextRequest) {
     process.env.EVOLUTION_AUDIO_DAILY_FORCE === "1";
 
   try {
+    // Monitor primeiro: detecta jobs presos/falhas da produção antes da suite mexer no estado.
+    const monitor = await runAudioGenerationMonitor();
     const outcome = await runEvolutionAudioDailySuite({ source: "cron", force });
 
     const status = outcome.skipped
@@ -46,6 +49,19 @@ export async function GET(request: NextRequest) {
         results: outcome.results,
         startedAt: outcome.startedAt,
         finishedAt: outcome.finishedAt,
+        audioMonitor: {
+          alert: monitor.alert,
+          reasons: monitor.reasons,
+          sent: monitor.sent,
+          succeeded: monitor.snapshot.succeeded,
+          failed: monitor.snapshot.failed,
+          failRatePct: monitor.snapshot.failRatePct,
+          stuck: monitor.snapshot.stuck.length,
+        },
+        // Falha de limpeza do E2E = resíduo na conta de teste: sinaliza sem derrubar o cron.
+        cleanupOk: outcome.results.find((r) => r.id === 2)?.detail
+          ? !/e2e-cleanup|e2e-error/.test(outcome.results.find((r) => r.id === 2)?.detail ?? "")
+          : true,
       },
       { status },
     );
