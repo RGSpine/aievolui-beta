@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Menu,
   LogOut,
@@ -23,8 +23,7 @@ import {
   Link2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { logoutAction } from "@/app/actions/auth";
-import { releaseAccessSessionClient } from "@/lib/access-session-client";
+import { performClientLogout } from "@/lib/auth/client-logout";
 import { toast } from "sonner";
 import {
   DASHBOARD_HOME_TITLE,
@@ -57,7 +56,6 @@ const NAV_ICONS: Record<
 
 export function DashboardPagesMenu() {
   const pathname = usePathname();
-  const router = useRouter();
   const navPages = useDashboardNavPages();
   const [open, setOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -69,18 +67,13 @@ export function DashboardPagesMenu() {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
     try {
-      await releaseAccessSessionClient();
-      const result = await logoutAction();
-      if (result.success) {
-        close();
-        toast.success("Logout realizado com sucesso!");
-        router.push("/login");
-      } else {
-        toast.error(result.error || "Erro ao fazer logout");
-      }
+      close();
+      await performClientLogout();
+      toast.success("Logout realizado com sucesso!");
+      // Navegação completa: garante que nenhum estado/cookie em memória sobreviva.
+      window.location.assign("/login");
     } catch {
       toast.error("Erro inesperado ao fazer logout");
-    } finally {
       setIsLoggingOut(false);
     }
   };

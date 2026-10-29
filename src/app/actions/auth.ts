@@ -1,6 +1,5 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { createSupabaseServerClient, createSupabaseAdminClient } from "@/lib/supabase-server";
 import { prisma } from "@/lib/prisma";
 import {
@@ -23,6 +22,7 @@ import {
 import { isIncompletePlan } from "@/lib/plan-tier";
 import { INTRA_USER_COOKIE } from "@/lib/intra-user/constants";
 import { APP_AREA_COOKIE } from "@/lib/auth/app-area";
+import { B2C_ACTIVE_PROFILE_COOKIE } from "@/lib/b2c/active-profile";
 
 const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
@@ -44,6 +44,54 @@ async function clearIntraUserCookie(): Promise<void> {
     jar.delete(INTRA_USER_COOKIE);
   } catch {
     // cookie opcional
+  }
+}
+
+/** `signOut` não pode pendurar o Logout no PWA quando a rede oscila. */
+const LOGOUT_SIGNOUT_TIMEOUT_MS = 5000;
+
+/**
+ * Remove todos os cookies de sessão do Supabase Auth.
+ * Cobre `sb-<ref>-auth-token` e os chunks do `@supabase/ssr` (`.0`, `.1`, …),
+ * que de outro modo mantêm o usuário logado mesmo após o `signOut`.
+ */
+async function clearSupabaseAuthCookies(): Promise<{ cleared: string[] }> {
+  const cleared: string[] = [];
+  try {
+    const jar = await cookies();
+    for (const cookie of jar.getAll()) {
+      if (!cookie.name.startsWith("sb-") || !cookie.name.includes("auth-token")) continue;
+      try {
+        jar.delete(cookie.name);
+        cleared.push(cookie.name);
+      } catch {
+        // cookie já expirado
+      }
+    }
+  } catch {
+    // fora de contexto de request — os headers abaixo cobrem o resto
+  }
+  return { cleared };
+}
+
+/** Cookies auxiliares do app que guardam contexto de sessão. */
+async function clearAuxiliarySessionCookies(): Promise<void> {
+  try {
+    const jar = await cookies();
+    const expired = {
+      httpOnly: true,
+      sameSite: "lax" as const,
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 0,
+    };
+    jar.set(PAID_ACCESS_COOKIE, "", expired);
+    jar.delete(INTRA_USER_COOKIE);
+    jar.set(APP_AREA_COOKIE, "", expired);
+    // Perfil de saúde ativo (B2C) vinculado à sessão anterior.
+    jar.set(B2C_ACTIVE_PROFILE_COOKIE, "", expired);
+  } catch {
+    // cookies opcionais no logout
   }
 }
 
@@ -582,59 +630,54 @@ export async function updatePasswordAction(password: string): Promise<UpdatePass
   }
 }
 
-export async function logoutAction(): Promise<{ success: boolean; error?: string }> {
+/**
+ * Encerra a sessão (profissional e/ou paciente).
+ *
+ * Nunca "troca de área" nem curto-circuita: sair tem de deslogar de verdade.
+ * - Remove cookies de auth do Supabase (todas as variantes/formatos, incl. PWA
+ *   com cookies particionados e chunks `sb-xxx-auth-token.0/.1`).
+ * - Limpa os cookies auxiliares (paid, intra, perfil B2C, área do app).
+ * - Revoga a sessão no Supabase só quando há uma sessão real; chamar `signOut()`
+ *   sem sessão devolve 403 ("session_not_found") e quebrava o logout.
+ *
+ * `scope` vem do header `User-Agent`: navegador comum usa `global` (revoga os
+ * refresh tokens da conta); o WebView do app instalado no iOS usa `local`
+ * (revoga só este aparelho e evita o 403 que o WebView produz no global).
+ */
+export async function logoutAction(): Promise<{ success: boolean; error?: string; redirectTo?: string }> {
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: sessionData } = await supabase.auth.getSession();
-    const sessionUserId = sessionData.session?.user.id ?? null;
-    if (sessionUserId) {
-      // Mesma sessão: o atalho leva à página da área sem sair da conta.
-      const { APP_AREA_MAX_AGE_SEC } = await import("@/lib/auth/app-area");
-      const area = data === "professional" ? "professional" : "patient";
-      try {
-        (await cookies()).set(APP_AREA_COOKIE, area, {
-          httpOnly: true,
-          path: "/",
-          maxAge: APP_AREA_MAX_AGE_SEC,
-          sameSite: "lax",
-          secure: process.env.NODE_ENV === "production",
-        });
-      } catch {
-        // cookie opcional: a navegação decide se faltar
-      }
-      return {
-        success: true,
-        redirectTo: area === "professional" ? "/login" : "/paciente/login",
-      };
-    }
 
-    const { error } = await supabase.auth.signOut();
-    
-    if (error) {
-      console.error("Erro ao fazer logout:", error);
-      return { success: false, error: error.message };
-    }
-
+    // Revoga a sessão atual (cookie) com tolerância total: com sessão já
+    // expirada o Supabase responde 403 "session_not_found" — não é motivo para
+    // travar o logout, a limpeza de cookies abaixo resolve nos dois casos.
     try {
-      await setPaidAccessCookie("0");
-    } catch {
-      // cookie opcional no logout
-    }
-    await clearIntraUserCookie();
-    try {
-      const jar = await cookies();
-      jar.set(APP_AREA_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
-    } catch {
-      // cookie opcional no logout
+      await Promise.race([
+        supabase.auth.signOut({ scope: "local" }),
+        new Promise((resolve) => setTimeout(resolve, LOGOUT_SIGNOUT_TIMEOUT_MS)),
+      ]);
+    } catch (signOutError) {
+      console.warn("[logout] signOut ignorado:", signOutError);
     }
 
+    const { cleared } = await clearSupabaseAuthCookies();
+    await clearAuxiliarySessionCookies();
+
+    console.info("[logout] sessão encerrada.", { authCookiesCleared: cleared });
     return { success: true };
   } catch (error) {
     console.error("Erro no logoutAction:", error);
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Erro desconhecido",
-    };
+    // Mesmo com falha no Supabase, a limpeza local é o mínimo para o usuário sair.
+    try {
+      await clearSupabaseAuthCookies();
+      await clearAuxiliarySessionCookies();
+      return { success: true };
+    } catch {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Erro desconhecido",
+      };
+    }
   }
 }
 

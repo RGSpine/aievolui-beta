@@ -7,6 +7,7 @@ const AUTH_SESSION_MUTATION_PATHS = new Set([
   "/api/auth/login",
   "/api/auth/refresh",
   "/api/auth/exchange",
+  "/api/auth/logout",
 ]);
 
 export function isAuthSessionMutationPath(pathname: string): boolean {

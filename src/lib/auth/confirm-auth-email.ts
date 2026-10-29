@@ -1,11 +1,6 @@
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
 import { isUnconfirmedEmailError } from "@/lib/auth/email-confirmation";
 
-type SignInResult<T> = {
-  data: T;
-  error: { message?: string } | null;
-};
-
 /**
  * Confirma o e-mail no Auth sem enviar mensagem.
  * Usado no cadastro e no login do paciente: a conta entra na hora.
@@ -31,10 +26,10 @@ export async function confirmAuthUserEmail(email: string): Promise<boolean> {
 /**
  * Se a senha está correta e só falta a confirmação, confirma e tenta de novo.
  */
-export async function signInConfirmingEmail<T>(
+export async function signInConfirmingEmail<T extends { data: unknown; error: { message?: string } | null }>(
   email: string,
-  signIn: () => Promise<SignInResult<T>>,
-): Promise<SignInResult<T>> {
+  signIn: () => Promise<T>,
+): Promise<T> {
   const first = await signIn();
   if (!first.error || !isUnconfirmedEmailError(first.error.message ?? "")) {
     return first;

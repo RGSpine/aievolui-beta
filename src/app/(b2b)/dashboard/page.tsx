@@ -7,8 +7,7 @@ import Image from "next/image";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FileText, Users, Mic, Activity, LogOut, Loader2, Shield, User, MessageSquareText, FileStack, CalendarDays, Lightbulb, Check, Zap, Crown, Wallet, Bot } from "lucide-react";
-import { logoutAction } from "@/app/actions/auth";
-import { releaseAccessSessionClient } from "@/lib/access-session-client";
+import { performClientLogout } from "@/lib/auth/client-logout";
 import { getDashboardData } from "@/app/actions/billing";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -112,22 +111,22 @@ function DashboardContent() {
   }, [plan, planUsage]);
 
   const handleLogout = async () => {
+    if (isLoggingOut) return;
     setIsLoggingOut(true);
     try {
-      await releaseAccessSessionClient();
-      const result = await logoutAction();
-      if (result.success) {
+      // Rota de logout (expira todos os cookies na resposta) + fallback na Action.
+      const result = await performClientLogout();
+      if (result.ok) {
         toast.success("Logout realizado com sucesso!");
-        router.push("/login");
       } else {
-        toast.error(result.error || "Erro ao fazer logout");
+        toast.error("Erro ao fazer logout");
       }
     } catch (error) {
       console.error("Erro ao fazer logout:", error);
       toast.error("Erro inesperado ao fazer logout");
-    } finally {
-      setIsLoggingOut(false);
     }
+    // Navegação completa: nenhum estado/cookie em memória sobrevive.
+    window.location.assign("/login");
   };
 
   return (
