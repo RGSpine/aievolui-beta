@@ -62,7 +62,8 @@ import {
   PatientFichaHistoryImportButton,
 } from "@/components/dashboard/PatientFichaHistoryImport";
 import { downloadPatientEvolutionPdf } from "@/app/actions/evolution-download";
-import { downloadPdfFromBase64 } from "@/lib/pdf-client";
+import { PatientEvolutionPdfAutoDownload } from "@/components/patients/PatientEvolutionPdfAutoDownload";
+import { triggerEvolutionPdfDownload } from "@/lib/evolution-pdf-download";
 
 export default function PatientDetailsPage() {
   const params = useParams();
@@ -125,8 +126,7 @@ export default function PatientDetailsPage() {
   }, [patientId]);
 
   // Carregar dados do paciente
-  useEffect(() => {
-    let cancelled = false;
+  useEffect(() => {    let cancelled = false;
 
     const loadPatient = async () => {
       setIsLoading(true);
@@ -291,39 +291,30 @@ export default function PatientDetailsPage() {
 
   const handleDownloadEvolution = async (
     evolutionId: string,
-    existingPdfUrl: string | null,
-    source: "NATIVE" | "IMPORTED",
+    source: "NATIVE" | "IMPORTED" = "NATIVE",
   ) => {
-    if (existingPdfUrl && source !== "IMPORTED") {
-      window.open(existingPdfUrl, "_blank", "noopener,noreferrer");
-      return;
-    }
-
+    // Download direto no dispositivo: dispara a navegação para a rota que
+    // responde com `Content-Disposition: attachment` (não abre o visualizador).
+    // O nome do arquivo é definido no servidor.
     setDownloadingEvolutionId(evolutionId);
     try {
-      const result = await downloadPatientEvolutionPdf(evolutionId);
-      if (!result.success) {
-        toast.error(result.error || "Não foi possível gerar o PDF.");
-        return;
-      }
-
-      if (result.pdfUrl) {
-        setPatient((prev) =>
-          prev
-            ? {
-                ...prev,
-                evolutions: prev.evolutions.map((item) =>
-                  item.id === evolutionId ? { ...item, pdfUrl: result.pdfUrl ?? item.pdfUrl } : item,
-                ),
-              }
-            : prev,
-        );
-      }
-
-      if (result.pdfBase64 && result.fileName) {
-        downloadPdfFromBase64(result.pdfBase64, result.fileName, result.pdfUrl);
-      } else if (result.pdfUrl) {
-        window.open(result.pdfUrl, "_blank", "noopener,noreferrer");
+      triggerEvolutionPdfDownload(`/evolutions/${encodeURIComponent(evolutionId)}/pdf`);
+      // Importadas ainda sem ficheiro: geradas sob demanda pela própria rota;
+      // aqui só atualizamos o registo local para refletir o estado.
+      if (source === "IMPORTED") {
+        const result = await downloadPatientEvolutionPdf(evolutionId);
+        if (result.success && result.pdfUrl) {
+          setPatient((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  evolutions: prev.evolutions.map((item) =>
+                    item.id === evolutionId ? { ...item, pdfUrl: result.pdfUrl ?? item.pdfUrl } : item,
+                  ),
+                }
+              : prev,
+          );
+        }
       }
     } catch (error) {
       console.error(error);
@@ -396,6 +387,7 @@ export default function PatientDetailsPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <PatientEvolutionPdfAutoDownload />
       <div className="container mx-auto px-4 py-8 max-w-5xl">
         {/* Header — mobile: coluna cheia; md+: linha com ações à direita */}
         <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-start md:justify-between md:gap-6">
@@ -949,7 +941,6 @@ export default function PatientDetailsPage() {
                                 onClick={() =>
                                   void handleDownloadEvolution(
                                     evolution.id,
-                                    evolution.pdfUrl,
                                     evolution.source,
                                   )
                                 }

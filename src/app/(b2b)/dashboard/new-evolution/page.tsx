@@ -63,6 +63,7 @@ import {
   type ProfessionalActionsStored,
 } from "@/lib/evolution-artifacts";
 import { arrayBufferToBase64, downloadPdfFromBase64, isIOSOrSafariPwa } from "@/lib/pdf-client";
+import { triggerEvolutionPdfDownload } from "@/lib/evolution-pdf-download";
 import {
   fileExtensionForAudioBlob,
   getSupportedRecorderMimeOptions,
@@ -2689,9 +2690,17 @@ function NewEvolutionPage() {
         }
       }
 
-      // Download só se a preferência do perfil estiver ativa
+      // Download só se a preferência do perfil estiver ativa.
+      // Usa a rota que responde `Content-Disposition: attachment` (evita o
+      // visualizador de PDF do browser, sobretudo no Safari/iOS/PWA).
       if (result.shouldDownloadPdf === true) {
-        downloadPdfFromBase64(result.pdfBase64, result.fileName, result.pdfUrl);
+        if (result.evolutionId) {
+          triggerEvolutionPdfDownload(
+            `/evolutions/${encodeURIComponent(result.evolutionId)}/pdf`,
+          );
+        } else {
+          downloadPdfFromBase64(result.pdfBase64, result.fileName, result.pdfUrl);
+        }
       }
 
       const emailTarget = professionalData.email?.trim();
