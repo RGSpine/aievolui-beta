@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { getSupportedRecorderMimeOptions, fileExtensionForAudioBlob } from "@/lib/audio-recording-mime";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
+import { StopRecordingHint } from "@/components/recording/StopRecordingHint";
 import { createFinancialTransaction, createPatientPurchase, upsertRecurringExpense } from "@/app/actions/clinic-finances";
 import { createPatient } from "@/app/actions/patient";
 import type { FinancialTransactionMethod, RecurringExpenseFrequency } from "@prisma/client";
@@ -862,6 +863,16 @@ export function FinanceAgentBox({
               </Button>
             </>
           )}
+
+          {recording ? (
+            <StopRecordingHint
+              actionLabel="no caixa do consultório"
+              variant="finance"
+              elapsedSeconds={elapsed}
+              maxSeconds={capSeconds}
+              arrow={false}
+            />
+          ) : null}
 
           <label
             className={cn(

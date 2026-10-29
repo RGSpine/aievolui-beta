@@ -234,6 +234,8 @@ export function AgendaIntakePanel({
             onProcessingCancel={cancelProcessing}
             exampleText='Ex.: "Marque terça e quinta às 19:30 o Eric", "Remarque a Ana para sexta às 16h" ou "A Karina não vem amanhã, imprevisto familiar"'
             onAudioReady={handleAudioReady}
+            stopHintAction="na sua agenda"
+            stopHintVariant="agenda"
           />
         </CardContent>
       </Card>

@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
+import { StopRecordingHint } from "@/components/recording/StopRecordingHint";
 
 export interface EvolutionEnrichmentToolsProps {
   subtitle?: string;
@@ -247,6 +248,15 @@ export function EvolutionEnrichmentTools({
 
           {isAddingAudio && (
             <div className="mt-4">
+              <div className="mb-3">
+                <StopRecordingHint
+                  variant="evolution"
+                  elapsedSeconds={recordingElapsedSeconds ?? 0}
+                  maxSeconds={recordingMaxSeconds ?? 0}
+                  paused={additionalRecordingPaused}
+                  arrow={false}
+                />
+              </div>
               <div className="flex items-center gap-2 justify-center mb-2">
                 <div
                   className={`h-2 w-2 rounded-full ${additionalRecordingPaused ? "bg-success" : "bg-destructive animate-pulse"}`}

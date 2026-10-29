@@ -5,6 +5,10 @@ import { Loader2, Mic, Pause, Play, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
+import {
+  StopRecordingHint,
+  type StopRecordingHintVariant,
+} from "@/components/recording/StopRecordingHint";
 import { PlanLimitUpgradeModal } from "@/components/PlanLimitUpgradeModal";
 import {
   getSupportedRecorderMimeOptions,
@@ -31,6 +35,9 @@ export type AgendaAudioRecorderProps = {
   onAudioReady: (blob: Blob, durationSec: number) => void | Promise<void>;
   /** Plano atual — usado no modal de upgrade ao atingir o teto de gravação. */
   currentPlan?: PlanType;
+  /** Dica estética acima do botão vermelho durante a gravação. */
+  stopHintAction?: string;
+  stopHintVariant?: StopRecordingHintVariant;
 };
 
 /**
@@ -47,8 +54,9 @@ export function AgendaAudioRecorder({
   limitDescription,
   onAudioReady,
   currentPlan = "PREMIUM",
-}: AgendaAudioRecorderProps) {
-  const [recording, setRecording] = useState(false);
+  stopHintAction,
+  stopHintVariant = "patient",
+}: AgendaAudioRecorderProps) {  const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [pauseSupported, setPauseSupported] = useState(false);
@@ -284,7 +292,15 @@ export function AgendaAudioRecorder({
         </Button>
       ) : (
         <div className="flex flex-col items-center gap-4 w-full">
-          <div className={cn("flex flex-col items-center", !paused && "animate-pulse")}>
+          {stopHintAction ? (
+            <StopRecordingHint
+              actionLabel={stopHintAction}
+              variant={stopHintVariant}
+              elapsedSeconds={elapsed}
+              maxSeconds={maxSeconds}
+              paused={paused}
+            />
+          ) : null}          <div className={cn("flex flex-col items-center", !paused && "animate-pulse")}>
             <Button
               type="button"
               size="lg"

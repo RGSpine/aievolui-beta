@@ -222,6 +222,8 @@ export function HealthIntakePanel({
           processingLabel="Interpretando e salvando na memória…"
           onAudioReady={(blob) => void handleAudio(blob)}
           exampleText="Ex.: grave a orientação do médico e anexe o laudo antes de parar a gravação."
+          stopHintAction="no seu mapa de saúde"
+          stopHintVariant="patient"
         />
       </div>
     </>

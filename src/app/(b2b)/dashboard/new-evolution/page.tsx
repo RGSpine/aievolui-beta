@@ -32,6 +32,7 @@ import {
 import { EvolveExistingPatientSearch } from "@/components/evolution/EvolveExistingPatientSearch";
 import { toast } from "sonner";
 import { RecordMicButton } from "@/components/evolution/RecordMicButton";
+import { StopRecordingHint } from "@/components/recording/StopRecordingHint";
 import { EvolutionStateTransition } from "@/components/evolution/EvolutionStateTransition";
 import { motion } from "motion/react";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
@@ -3056,6 +3057,12 @@ function NewEvolutionPage() {
 
             {state === "recording" && (
               <div className="flex flex-col items-center space-y-6 w-full">
+                <StopRecordingHint
+                  variant="evolution"
+                  elapsedSeconds={recordingSeconds}
+                  maxSeconds={maxAudioSeconds}
+                  paused={mainRecordingPaused}
+                />
                 <div
                   className={`flex flex-col items-center ${mainRecordingPaused ? "" : "animate-pulse"}`}
                 >

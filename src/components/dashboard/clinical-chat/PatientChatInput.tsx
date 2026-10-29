@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { RecordingDurationMarker } from "@/components/dashboard/RecordingDurationMarker";
+import { StopRecordingHint } from "@/components/recording/StopRecordingHint";
 import { getSupportedRecorderMimeOptions } from "@/lib/audio-recording-mime";
 import {
   releaseMediaStream,
@@ -241,19 +242,30 @@ export function PatientChatInput({
         ) : null}
 
         {recording ? (
-          <div className="mb-2.5 flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 dark:border-destructive/40 dark:bg-destructive/15">
-            <RecordingDurationMarker elapsedSeconds={elapsed} maxSeconds={maxAudioSeconds} />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={stopRecording}
-              className="ml-auto"
-            >
-              <Square className="mr-1 h-3 w-3 fill-current" />
-              Parar
-            </Button>
-          </div>
+          <>
+            <div className="mb-2">
+              <StopRecordingHint
+                actionLabel="na conversa clínica"
+                variant="evolution"
+                elapsedSeconds={elapsed}
+                maxSeconds={maxAudioSeconds}
+                arrow={false}
+              />
+            </div>
+            <div className="mb-2.5 flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 dark:border-destructive/40 dark:bg-destructive/15">
+              <RecordingDurationMarker elapsedSeconds={elapsed} maxSeconds={maxAudioSeconds} />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={stopRecording}
+                className="ml-auto"
+              >
+                <Square className="mr-1 h-3 w-3 fill-current" />
+                Parar
+              </Button>
+            </div>
+          </>
         ) : null}
 
         <div

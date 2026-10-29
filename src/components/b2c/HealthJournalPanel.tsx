@@ -153,6 +153,8 @@ export function HealthJournalPanel({
           limitDescription={`O relato em áudio pode ter até ${MAX_HEALTH_JOURNAL_AUDIO_SECONDS / 60} minutos.`}
           exampleText="Fale com calma: o que sentiu, quando começou e como está agora."
           onAudioReady={(blob) => void saveAudio(blob)}
+          stopHintAction="no seu diário de saúde"
+          stopHintVariant="patient"
         />
       </div>
 
