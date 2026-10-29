@@ -49,6 +49,18 @@ body {
   line-height: var(--line-height-comfortable);
 }
 
+/*
+ * Login profissional: fundo com a mesma imagem da home.
+ * O <body> pinta `--background` opaco e o (auth)/layout soma `bg-background`;
+ * sem isto a imagem fixa ficaria escondida. `.auth-transparent-bg` só é
+ * aplicada nesses dois níveis, nunca em blocos internos do formulário.
+ */
+body:has([data-login-background]),
+body:has([data-login-background]) > div,
+body:has([data-login-background]) .auth-transparent-bg {
+  background: transparent;
+}
+
 /* Superfície grouped list (HIG) */
 @layer components {
   .clinical-grouped {
