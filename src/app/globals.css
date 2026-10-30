@@ -105,10 +105,9 @@ body {
  * Login do profissional
  *
  * - `.login-bg`: foto da home do profissional cobrindo a página inteira, com
- *   versão própria para telas pequenas. Imagem via CSS evita o `next/image`
- *   com `fill` (que injeta estilo inline e causa hydration mismatch).
- * - O cartão em volta do layout de (auth) — usado por /register — fica
- *   invisível apenas quando a página marca `data-auth-layout="plain"`.
+ *   versão própria para telas pequenas. A imagem vem do CSS (e não de
+ *   `next/image` com `fill`), porque o `<img>` injetado com estilo inline
+ *   divergia entre servidor e cliente e disparava hydration mismatch.
  * - `data-auth-card="login"` fixa os tokens claros do cartão do login para
  *   ele permanecer legível sobre a foto mesmo com o app em tema escuro.
  */
@@ -128,14 +127,6 @@ body {
       linear-gradient(rgba(12, 18, 34, 0.22), rgba(12, 18, 34, 0.22)),
       url("/imagem%20de%20fundo%20p%C3%A1gina%20profissional.jpg");
   }
-}
-
-html[data-auth-layout="plain"] [data-auth-card="outer"] {
-  display: contents;
-}
-
-html[data-auth-layout="plain"] [data-auth-card="outer"] > * {
-  max-width: 100%;
 }
 
 [data-auth-card="login"] {

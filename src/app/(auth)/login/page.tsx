@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useLayoutEffect } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -37,15 +37,6 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
-  // O cartão do layout de (auth) some nesta rota: aqui o cartão é o da página,
-  // sobreposto à foto. Outras rotas de auth (ex.: /register) não são afetadas.
-  useLayoutEffect(() => {
-    document.documentElement.dataset.authLayout = "plain";
-    return () => {
-      delete document.documentElement.dataset.authLayout;
-    };
-  }, []);
-
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const {
@@ -255,7 +246,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative mx-auto max-w-md">
+    <div className="relative mx-auto w-full max-w-md">
       {/* Foto de fundo da home do profissional, cobrindo a página inteira. */}
       <div aria-hidden className="login-bg pointer-events-none fixed inset-0 z-0" />
 
