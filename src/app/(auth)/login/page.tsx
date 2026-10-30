@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -37,6 +37,15 @@ const loginSchema = z.object({
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
+  // O cartão do layout de (auth) some nesta rota: aqui o cartão é o da página,
+  // sobreposto à foto. Outras rotas de auth (ex.: /register) não são afetadas.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.authLayout = "plain";
+    return () => {
+      delete document.documentElement.dataset.authLayout;
+    };
+  }, []);
+
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const {
@@ -246,8 +255,15 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md space-y-6">
-      <BackNavLink href="/profissional" />
+    <div className="relative mx-auto max-w-md">
+      {/* Foto de fundo da home do profissional, cobrindo a página inteira. */}
+      <div aria-hidden className="login-bg pointer-events-none fixed inset-0 z-0" />
+
+      <div
+        data-auth-card="login"
+        className="relative z-10 space-y-6 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-[var(--shadow-elevation-3)] sm:p-8"
+      >
+        <BackNavLink href="/profissional" />
       <div className="space-y-2 text-center">
         <h1 className="text-3xl font-semibold text-foreground">
           Bem-vindo de volta
@@ -382,6 +398,7 @@ export default function LoginPage() {
           Entrar no Mapa de Saúde
         </Link>
       </p>
+      </div>
     </div>
   );
 }
