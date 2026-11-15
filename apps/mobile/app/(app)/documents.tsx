@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { router, type Href } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { Audio, InterruptionModeIOS } from "expo-av";
 import * as DocumentPicker from "expo-document-picker";
 import {
@@ -400,7 +401,14 @@ export default function DocumentsScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <Text style={styles.subtitle}>{quota}</Text>
+
+      <View style={styles.headerCard}>
+        <View style={styles.headerRow}>
+          <Ionicons name="document-text-outline" size={20} color={theme.primary} />
+          <Text style={styles.headerTitle}>Gerar documento</Text>
+        </View>
+        <Text style={styles.subtitle}>{quota}</Text>
+      </View>
 
       <Text style={styles.label}>Tipo de documento</Text>
       <View style={styles.chips}>
@@ -437,7 +445,10 @@ export default function DocumentsScreen() {
           Modelos de referência ({templatesForType.length})
         </Text>
         {templatesForType.length === 0 ? (
-          <Text style={styles.muted}>Nenhum modelo neste tipo. PDF ou imagem (máx. 6 MB).</Text>
+          <Text style={styles.muted}>
+            Nenhum modelo neste tipo. Envie um PDF ou imagem (máx. 6 MB) para a IA seguir o
+            seu padrão.
+          </Text>
         ) : (
           templatesForType.map((tpl) => (
             <Pressable
@@ -539,6 +550,16 @@ function createStyles(t: MobileTheme) {
     content: { padding: 16, gap: 12, paddingBottom: 32 },
     center: { flex: 1, justifyContent: "center" as const, alignItems: "center" as const },
     error: { color: t.destructive, fontWeight: "600" as const },
+    headerCard: {
+      backgroundColor: t.card,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 14,
+      gap: 6,
+    },
+    headerRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
+    headerTitle: { fontSize: 16, fontWeight: "700" as const, color: t.foreground },
     subtitle: { color: t.mutedForeground, fontWeight: "600" as const },
     label: { fontSize: 13, fontWeight: "700" as const, color: t.mutedForeground, marginTop: 8 },
     chips: { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: 8 },

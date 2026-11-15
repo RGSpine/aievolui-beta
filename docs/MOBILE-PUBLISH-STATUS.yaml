@@ -80,9 +80,11 @@ steps:
       - "Login: lembrar e-mail (só e-mail), esqueci senha (deep link), link cadastro"
       - "Cadastro paciente no app → POST /api/v1/patient/signup"
       - "9 secções: step + subtítulo web + estados vazios com ação"
+      - "Revisão visual agenda, extrato financeiro e documentos (header + copy)"
+      - "Doc de ligação backend: docs/MOBILE-BACKEND-CONNECTION.md"
     next:
-      - "Revisão visual: agenda / financeiro / documentos"
-      - "Secções: retrato/áudio-relato e edição de panorama (paridade fina)"
+      - "Secções: relato por áudio e edição de panorama (paridade fina)"
+      - "EAS Secrets para EXPO_PUBLIC_* antes do build de loja"
   P3:
     id: P3
     title: "Apple Developer Program + App Store Connect"
