@@ -1,7 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { getPatientAccessScope } from "@/lib/intra-user/patient-access";
-import { scopedPatientWhereOrEmpty } from "@/lib/intra-user/patient-scope";
+import {
+  scopedPatientWhereOrEmpty,
+  type ActiveIntraUser,
+} from "@/lib/intra-user/patient-scope";
 import { parseClinicalCaseHighlightsStored } from "@/lib/clinical-case-highlights";
 import { formatEvidenceBlockForPrompt } from "@/lib/clinical-chat/citations";
 import type { ClinicalChatCitation } from "@/lib/clinical-chat/citations";
@@ -74,9 +77,18 @@ function appendBudgetedBlock(
 export async function buildPatientContextForChat(
   patientId: string,
   userId: string,
+  options?: { activeIntraUser?: ActiveIntraUser | null },
 ): Promise<PatientChatContext | null> {
-  // Segregação por Intra User (owner/compartilhado ou ADMIN); sem perfil → fail-closed.
-  const scope = await getPatientAccessScope();
+  // Web (cookie): escopo da sessão. API v1 (Bearer): perfil já resolvido no header.
+  // Sem perfil → fail-closed. Nunca promove a tenant-wide.
+  const scope =
+    options && "activeIntraUser" in options
+      ? {
+          tenantId: userId,
+          activeIntraUser: options.activeIntraUser ?? null,
+          denied: !options.activeIntraUser,
+        }
+      : await getPatientAccessScope();
   const scopeWhere = scopedPatientWhereOrEmpty(userId, scope);
   const patient = await prisma.patient.findFirst({
     where: { ...scopeWhere, id: patientId },

@@ -1,6 +1,11 @@
 import { getOrCreateDeviceId } from "@/lib/device-id-client";
 
-const ACCESS_SESSION_FETCH_MS = 30_000;
+/**
+ * Reivindicação de sessão durante o login: a resposta típica leva ~200ms.
+ * Um teto de 30s (valor anterior) fazia o login inteiro parecer travado
+ * quando o endpoint demorava; 8s cobre a cauda sem prender o usuário.
+ */
+const ACCESS_SESSION_FETCH_MS = 8_000;
 
 function fetchWithTimeout(
   input: RequestInfo | URL,

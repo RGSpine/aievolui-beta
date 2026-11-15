@@ -9,7 +9,6 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole, canUseOfficeFinance } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
-import { matchSimilarPatients } from "@/lib/similar-patient-match";
 import { emptyToNull, updatePatientProfileSchema } from "@/lib/patient-profile";
 import { resolveBirthAndAgeForPersist, resolvePatientAgeLabel, dateOfBirthToIso } from "@/lib/patient-age";
 import {
@@ -2339,24 +2338,11 @@ export async function updatePatientProfile(input: unknown): Promise<UpdatePatien
   };
 }
 
-const toggleActionItemSchema = z.object({
-  patientId: z.string().min(1, "patientId obrigatório"),
-  itemIndex: z.number().int().min(0),
-});
-
 export async function toggleProfessionalActionItemCompleted(
   patientId: string,
   itemIndex: number
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const parsed = toggleActionItemSchema.safeParse({ patientId, itemIndex });
-    if (!parsed.success) {
-      return {
-        success: false,
-        error: parsed.error.issues.map((i) => i.message).join("; "),
-      };
-    }
-
     const dbUser = await getAuthenticatedUser();
     if (!dbUser) {
       return { success: false, error: "Usuário não autenticado" };
@@ -2366,49 +2352,18 @@ export async function toggleProfessionalActionItemCompleted(
     if (!toggleScope || toggleScope.denied) {
       return { success: false, error: PROFILE_REQUIRED_ERROR };
     }
-    const evo = await prisma.evolution.findFirst({
-      where: {
-        patientId: parsed.data.patientId,
-        patient: buildPatientScopeWhere(toggleScope),
-      },
-      orderBy: { date: "desc" },
-      select: { id: true, professionalActions: true },
-    });
 
-    if (!evo) {
-      return { success: false, error: "Evolução não encontrada ou acesso negado" };
-    }
-
-    const profParsed = professionalActionsStoredSchema.safeParse(evo.professionalActions);
-    if (!profParsed.success) {
-      return { success: false, error: "Dados de ações do profissional inválidos" };
-    }
-
-    const items = profParsed.data.items;
-    if (parsed.data.itemIndex >= items.length) {
-      return { success: false, error: "Índice de ação inválido" };
-    }
-
-    const nextItems = items.map((item, i) =>
-      i === parsed.data.itemIndex
-        ? { ...item, completed: !item.completed }
-        : item
+    const { toggleProfessionalActionItemInScope } = await import(
+      "@/lib/evolution/toggle-professional-action-item"
     );
-
-    const nextStored = professionalActionsStoredSchema.safeParse({
-      ...profParsed.data,
-      items: nextItems,
-    });
-    if (!nextStored.success) {
-      return { success: false, error: "Não foi possível validar os dados atualizados" };
+    const result = await toggleProfessionalActionItemInScope(
+      toggleScope,
+      patientId,
+      itemIndex,
+    );
+    if (!result.success) {
+      return { success: false, error: result.error };
     }
-
-    const asJson = JSON.parse(JSON.stringify(nextStored.data)) as object;
-
-    await prisma.evolution.update({
-      where: { id: evo.id },
-      data: { professionalActions: asJson },
-    });
 
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${patientId}`);
@@ -2445,52 +2400,35 @@ export interface FindSimilarPatientsResult {
  */
 export async function findSimilarPatients(patientName: string): Promise<FindSimilarPatientsResult> {
   try {
-    if (!patientName || patientName.trim().length < 2) {
-      return { success: true, similarPatients: [] };
-    }
-
     const dbUser = await getAuthenticatedUser();
     if (!dbUser) {
       return { success: false, error: "Usuário não autenticado" };
     }
 
-    // Detecção de homônimos requer STARTER ou superior
     const userPlan = await prisma.user.findUnique({
       where: { id: dbUser.id },
       select: { plan: true, email: true, isInfluencer: true },
     });
-    if (!userPlan || !isStarterOrAbove(userPlan.plan, userPlan.email, userPlan.isInfluencer)) {
-      return { success: true, similarPatients: [] };
+    if (!userPlan) {
+      return { success: false, error: "Usuário não encontrado" };
     }
 
-    // Buscar pacientes no escopo Intra User (não todo o tenant).
     const similarScope = await getPatientAccessScope();
-    const patients = await prisma.patient.findMany({
-      where: {
-        ...scopedPatientWhereOrEmpty(dbUser.id, similarScope),
-        ...clinicalPatientWhere,
-      },
-      select: {
-        id: true,
-        name: true,
-        age: true,
-        diagnosis: true,
-        _count: { select: { evolutions: true } },
-      },
-    });
-
-    const similarPatients = matchSimilarPatients(
-      patientName,
-      patients.map((p) => ({
-        id: p.id,
-        name: p.name,
-        age: p.age,
-        diagnosis: p.diagnosis,
-        evolutionCount: p._count.evolutions,
-      })),
+    const { findSimilarPatientsForUser } = await import(
+      "@/lib/patients/find-similar-patients"
     );
-
-    return { success: true, similarPatients };
+    const result = await findSimilarPatientsForUser({
+      userId: dbUser.id,
+      email: userPlan.email,
+      plan: userPlan.plan,
+      isInfluencer: userPlan.isInfluencer,
+      patientName,
+      scope: similarScope,
+    });
+    if (!result.success) {
+      return { success: false, error: result.error };
+    }
+    return { success: true, similarPatients: result.similarPatients };
   } catch (error) {
     console.error("Erro ao buscar pacientes similares:", error);
     return { success: false, error: "Erro ao verificar pacientes" };

@@ -9,11 +9,12 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { Audio, InterruptionModeIOS } from "expo-av";
 import * as DocumentPicker from "expo-document-picker";
 import {
   ApiClientError,
+  deleteDocumentTemplate,
   extractDocumentSummary,
   fetchDocumentQuota,
   fetchDocumentTemplates,
@@ -25,6 +26,7 @@ import {
   generateDocument,
   reviseDocumentDraft,
   signUpload,
+  uploadDocumentTemplate,
   type DocumentTemplateRow,
   type DocumentTypeRow,
   type EvolutionAsyncPayload,
@@ -68,6 +70,7 @@ export default function DocumentsScreen() {
   const [revising, setRevising] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [templateBusy, setTemplateBusy] = useState(false);
   const [docRecording, setDocRecording] = useState<Audio.Recording | null>(null);
   const [profileName, setProfileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -306,7 +309,22 @@ export default function DocumentsScreen() {
         professionalName: profileName ?? undefined,
       });
       await sharePdfFromBase64(result.fileName, result.pdfBase64);
-      Alert.alert("Documento", "PDF gerado. Use o menu de compartilhamento do sistema.");
+      const patientIdForFolder = selectedPatientId;
+      if (result.examId) {
+        Alert.alert(
+          "Documento",
+          "PDF gerado e guardado na pasta do paciente. Use o menu de compartilhamento do sistema.",
+          [
+            { text: "OK" },
+            {
+              text: "Abrir pasta",
+              onPress: () => router.push(`/patients/${patientIdForFolder}` as Href),
+            },
+          ],
+        );
+      } else {
+        Alert.alert("Documento", "PDF gerado. Use o menu de compartilhamento do sistema.");
+      }
       void load();
     } catch (e) {
       const msg =
@@ -315,6 +333,60 @@ export default function DocumentsScreen() {
     } finally {
       setGenerating(false);
     }
+  }
+
+
+  async function handleUploadTemplate() {
+    if (!selectedType) {
+      Alert.alert("Modelos", "Escolha o tipo de documento primeiro.");
+      return;
+    }
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
+      copyToCacheDirectory: true,
+      multiple: false,
+    });
+    if (picked.canceled || !picked.assets?.[0]) return;
+    const asset = picked.assets[0];
+    setTemplateBusy(true);
+    try {
+      const next = await uploadDocumentTemplate({
+        documentType: selectedType,
+        label: asset.name,
+        uri: asset.uri,
+        fileName: asset.name || "modelo.pdf",
+        mimeType: asset.mimeType || "application/pdf",
+      });
+      setTemplates(next);
+      Alert.alert("Modelos", "Modelo guardado.");
+    } catch (e) {
+      Alert.alert("Modelos", e instanceof Error ? e.message : "Falha no upload.");
+    } finally {
+      setTemplateBusy(false);
+    }
+  }
+
+  function confirmDeleteTemplate(tpl: DocumentTemplateRow) {
+    Alert.alert("Remover modelo", tpl.label ?? tpl.fileType, [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Remover",
+        style: "destructive",
+        onPress: () => {
+          void (async () => {
+            setTemplateBusy(true);
+            try {
+              await deleteDocumentTemplate(tpl.id);
+              setTemplates(await fetchDocumentTemplates());
+            } catch (e) {
+              Alert.alert("Modelos", e instanceof Error ? e.message : "Falha ao remover.");
+            } finally {
+              setTemplateBusy(false);
+            }
+          })();
+        },
+      },
+    ]);
   }
 
   if (loading) {
@@ -360,16 +432,35 @@ export default function DocumentsScreen() {
         ))}
       </View>
 
-      {templatesForType.length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Modelos de referência ({templatesForType.length})</Text>
-          {templatesForType.map((tpl) => (
-            <Text key={tpl.id} style={styles.templateRow} numberOfLines={1}>
-              • {tpl.label ?? tpl.fileType} — usado na revisão/geração
-            </Text>
-          ))}
-        </View>
-      ) : null}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>
+          Modelos de referência ({templatesForType.length})
+        </Text>
+        {templatesForType.length === 0 ? (
+          <Text style={styles.muted}>Nenhum modelo neste tipo. PDF ou imagem (máx. 6 MB).</Text>
+        ) : (
+          templatesForType.map((tpl) => (
+            <Pressable
+              key={tpl.id}
+              onLongPress={() => confirmDeleteTemplate(tpl)}
+              disabled={templateBusy}
+            >
+              <Text style={styles.templateRow} numberOfLines={1}>
+                • {tpl.label ?? tpl.fileType} — segurar p/ apagar
+              </Text>
+            </Pressable>
+          ))
+        )}
+        <Pressable
+          style={[styles.toolBtnSecondary, templateBusy && styles.btnDisabled]}
+          onPress={() => void handleUploadTemplate()}
+          disabled={templateBusy}
+        >
+          <Text style={styles.toolBtnSecondaryText}>
+            {templateBusy ? "A guardar…" : "+ Enviar modelo"}
+          </Text>
+        </Pressable>
+      </View>
 
       <Text style={styles.label}>Texto / transcrição clínica</Text>
       <TextInput
@@ -474,6 +565,7 @@ function createStyles(t: MobileTheme) {
       color: t.mutedForeground,
       textTransform: "uppercase" as const,
     },
+    muted: { color: t.mutedForeground, fontSize: 13, marginBottom: 6 },
     templateRow: { fontSize: 13, color: t.foreground },
     input: {
       minHeight: 140,

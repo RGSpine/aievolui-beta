@@ -2,8 +2,10 @@
 
 import { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { getExistingB2cPatientViewer } from "@/lib/b2c/patient-session";
+import {
+  getB2cAuthUser,
+  getExistingB2cPatientViewer,
+} from "@/lib/b2c/patient-session";
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { sanitizeText } from "@/lib/sanitize";
@@ -107,13 +109,8 @@ async function getMarketplaceRateLimitKey(
 }
 
 async function getAuthUser() {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user) return null;
-  return user;
+  // Cookie (web) ou Bearer (app) — mesmo padrão do Mapa de Saúde.
+  return getB2cAuthUser();
 }
 
 async function resolveMarketplacePatientId(authUser: {

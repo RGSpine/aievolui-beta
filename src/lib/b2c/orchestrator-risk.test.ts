@@ -8,6 +8,24 @@ test("R2: falta de ar / dor no peito", () => {
   const r = classifyB2cOrchestratorRisk("Estou com falta de ar e dor no peito");
   assert.equal(r.risk, "R2");
   assert.equal(r.intent, "emergency");
+  assert.equal(r.emergencyPackage, "general");
+});
+
+test("R2 obstétrico: diminuição de movimentos fetais", () => {
+  const r = classifyB2cOrchestratorRisk(
+    "O bebê não está mais mexendo na gestação",
+    { lifeStage: "pregnancy" },
+  );
+  assert.equal(r.risk, "R2");
+  assert.equal(r.emergencyPackage, "obstetric");
+});
+
+test("R2 pediátrico: bebê cianótico", () => {
+  const r = classifyB2cOrchestratorRisk("Meu bebê está roxo e sem reagir", {
+    lifeStage: "infant",
+  });
+  assert.equal(r.risk, "R2");
+  assert.equal(r.emergencyPackage, "pediatric");
 });
 
 test("R0: tarefas / próximo retorno", () => {

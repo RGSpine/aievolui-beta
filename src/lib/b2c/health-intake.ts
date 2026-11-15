@@ -23,6 +23,22 @@ import {
   sanitizeConsultationStructured,
 } from "@/lib/b2c/consultation-structured";
 import { runPatientHealthManager } from "@/lib/b2c/health-manager";
+import {
+  formatCareContextBlock,
+  parseCareContext,
+} from "@/lib/b2c/care-context";
+
+const intakeTaskTypeSchema = z.enum([
+  "MEDICATION",
+  "EXAM",
+  "RETURN_VISIT",
+  "WATER",
+  "VACCINE",
+  "SCREENING",
+  "CARE_MILESTONE",
+  "CUSTOM",
+  "OTHER",
+]);
 
 const intakeResultSchema = z.object({
   translatedExplanation: z.string().min(1).max(12_000),
@@ -36,13 +52,7 @@ const intakeResultSchema = z.object({
     .array(
       z.object({
         title: z.string().min(1).max(300),
-        type: z.enum([
-          "MEDICATION",
-          "EXAM",
-          "RETURN_VISIT",
-          "WATER",
-          "OTHER",
-        ]),
+        type: intakeTaskTypeSchema,
         scheduledTime: z.string().datetime().nullable().optional(),
       }),
     )
@@ -118,6 +128,10 @@ function toTaskType(value: string): HealthTaskType {
     case "EXAM":
     case "RETURN_VISIT":
     case "WATER":
+    case "VACCINE":
+    case "SCREENING":
+    case "CARE_MILESTONE":
+    case "CUSTOM":
     case "OTHER":
       return value;
     default:
@@ -170,8 +184,25 @@ export async function processHealthIntake(
         ? "gravação da consulta + anexos (exames/laudos)"
         : "gravação da consulta (fala do profissional)";
 
+  const profileMeta = await prisma.healthProfile.findUnique({
+    where: { id: input.healthProfileId },
+    select: {
+      dateOfBirth: true,
+      relationship: true,
+      careContext: true,
+    },
+  });
+  const careBlock = formatCareContextBlock({
+    careContext: parseCareContext(profileMeta?.careContext),
+    dateOfBirth: profileMeta?.dateOfBirth,
+    relationship: profileMeta?.relationship,
+  });
+
   const systemInstruction = `Você ajuda um paciente leigo a entender informações de saúde em português do Brasil.
 Este texto fará parte da MEMÓRIA permanente do Mapa de Saúde do paciente (assessor contínuo).
+
+Contexto do perfil (não invente além da fonte; use só para adequar a linguagem):
+${careBlock}
 
 ${PATIENT_INTAKE_EXTRACTION_POLICY}
 
@@ -180,7 +211,7 @@ Receberá o texto bruto de: ${sourceLabel}.
 2) Extraia nome do profissional e especialidade SOMENTE se estiverem claros no texto (senão null).
 3) Liste recomendações, pontos de atenção e orientações práticas daquela consulta/exame.
 4) panoramaSnippet: 1–3 frases sobre o estado geral com base NESTE material (sem inventar).
-5) Extraia tarefas (medicação, exame, retorno, água, outros) só se foram ditas ou escritas.
+5) Extraia tarefas só se foram ditas ou escritas. Tipos: MEDICATION, EXAM, RETURN_VISIT, WATER, VACCINE, SCREENING, CARE_MILESTONE, CUSTOM, OTHER.
 6) Não dê diagnóstico definitivo; oriente a confirmar com o profissional.
 
 Responda APENAS JSON válido:
@@ -192,7 +223,7 @@ Responda APENAS JSON válido:
   "attentionPoints": ["string"],
   "orientations": ["string"],
   "panoramaSnippet": "string|null",
-  "tasks": [{"title":"string","type":"MEDICATION|EXAM|RETURN_VISIT|WATER|OTHER","scheduledTime":null}],
+  "tasks": [{"title":"string","type":"MEDICATION|EXAM|RETURN_VISIT|WATER|VACCINE|SCREENING|CARE_MILESTONE|CUSTOM|OTHER","scheduledTime":null}],
   "references": [{"title":"string","url":"string opcional"}]
 }`;
 

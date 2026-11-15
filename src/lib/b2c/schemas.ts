@@ -244,6 +244,27 @@ const optionalCareLine = (max: number) =>
       return sanitizeText(value).slice(0, max);
     });
 
+const careContextFormSchema = z
+  .object({
+    lifeStage: z
+      .enum(["pregnancy", "postpartum", "infant", "child", "adult", "other"])
+      .optional()
+      .nullable(),
+    dum: optionalCareDate,
+    dpp: optionalCareDate,
+    gestationalWeeks: z.preprocess(
+      (value) => {
+        if (value === "" || value == null) return null;
+        const n = typeof value === "number" ? value : Number(value);
+        return Number.isFinite(n) ? n : value;
+      },
+      z.number().int().min(0).max(45).nullable().optional(),
+    ),
+    deliveryDate: optionalCareDate,
+  })
+  .optional()
+  .nullable();
+
 export const createHealthProfileSchema = z.object({
   name: z
     .string({ error: "Informe o nome." })
@@ -259,6 +280,7 @@ export const createHealthProfileSchema = z.object({
   insuranceName: optionalCareLine(160),
   treatments: optionalCareLine(2000),
   profileNotes: optionalCareLine(2000),
+  careContext: careContextFormSchema,
 });
 
 export const updateHealthCareProfileSchema = z.object({
@@ -275,6 +297,7 @@ export const updateHealthCareProfileSchema = z.object({
   insuranceName: optionalCareLine(160),
   treatments: optionalCareLine(2000),
   profileNotes: optionalCareLine(2000),
+  careContext: careContextFormSchema,
 });
 
 /** Limite de perfis por conta B2C (titular + dependentes). */

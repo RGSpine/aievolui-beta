@@ -2098,6 +2098,10 @@ enum HealthTaskType {
   EXAM
   RETURN_VISIT
   WATER
+  VACCINE
+  SCREENING
+  CARE_MILESTONE
+  CUSTOM
   OTHER
 }
 
@@ -2138,6 +2142,11 @@ model HealthProfile {
    * Panorama geral da saúde (atualizado a cada intake B2C).
    */
   healthPanorama String? @map("health_panorama") @db.Text
+  /**
+   * Ciclo de vida / gestação / puerpério (JSON CareContext).
+   * Genérico: pregnancy | postpartum | infant | child | adult | other.
+   */
+  careContext  Json?     @map("care_context")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
@@ -2410,4 +2419,85 @@ model PatientHealthChatMessage {
 
   @@index([sessionId, createdAt])
   @@map("PatientHealthChatMessage")
+}
+
+/**
+ * Rascunho de comando do Command Bus (Confirmar / Ajustar / Descartar).
+ * Canal-agnóstico: app hoje; WhatsApp/Telegram depois.
+ */
+enum PendingActionStatus {
+  PENDING
+  CONFIRMED
+  DISCARDED
+  EXPIRED
+  APPLIED
+}
+
+model PendingAction {
+  id          String              @id @default(cuid())
+  /**
+   * Token público curto (botão Confirmar / deep link).
+   */
+  nonce       String              @unique
+  /**
+   * Quem pode confirmar: User.id (pro) ou Patient.id (B2C).
+   */
+  subjectKey  String              @map("subject_key")
+  /**
+   * professional | patient
+   */
+  subjectKind String              @map("subject_kind") @db.VarChar(40)
+  intent      String              @db.VarChar(80)
+  /**
+   * app | whatsapp | telegram
+   */
+  channel     String              @db.VarChar(40)
+  payload     Json
+  /**
+   * HMAC-SHA256 hex do payload assinado (nonce + subject + intent + expires).
+   */
+  signature   String
+  status      PendingActionStatus @default(PENDING)
+  expiresAt   DateTime            @map("expires_at")
+  confirmedAt DateTime?           @map("confirmed_at")
+  discardedAt DateTime?           @map("discarded_at")
+  result      Json?
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  @@index([subjectKey, status])
+  @@index([expiresAt])
+  @@map("PendingAction")
+}
+
+/**
+ * Vínculo telefone WhatsApp ↔ conta autenticada (terreno para Onda 2).
+ * Sem webhook nesta onda — só o model.
+ */
+model WhatsAppIdentity {
+  id         String    @id @default(cuid())
+  /**
+   * E.164 sem '+': 5516999999999
+   */
+  phoneE164  String    @unique @map("phone_e164") @db.VarChar(20)
+  /**
+   * UUID Supabase Auth (paciente ou profissional).
+   */
+  authUserId String    @map("auth_user_id")
+  /**
+   * family | pro
+   */
+  role       String    @db.VarChar(20)
+  /**
+   * INVITED | ACTIVE | REVOKED
+   */
+  status     String    @default("INVITED") @db.VarChar(20)
+  linkedAt   DateTime? @map("linked_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([authUserId])
+  @@index([authUserId, role])
+  @@map("WhatsAppIdentity")
 }

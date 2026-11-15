@@ -20,6 +20,7 @@ npm run start:tunnel   # ou start:lan
 | Agenda | `/agenda` | `GET/POST /agenda/appointments`, cancel |
 | Evolução | `/evolution` | upload sign + `POST /evolution` + `POST /evolution/save` |
 | Documentos | `/documents` | types, quota, `POST /documents/generate` + share PDF |
+| Ester | `/chat`, `/chat/[patientId]` | `GET/POST /clinical-chat`, sessão, cota |
 | Conta | `/profile` | `GET /me` |
 
 ## EAS — primeiro build (Milestone 2.5)

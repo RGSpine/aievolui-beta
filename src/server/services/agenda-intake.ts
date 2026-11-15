@@ -17,6 +17,9 @@ import {
   type ActiveIntraUser,
   buildPatientScopeWhere,
 } from "@/lib/intra-user/patient-scope";
+import { createPendingAction } from "@/lib/commands/pending-action";
+import type { CommandChannel } from "@/lib/commands/types";
+import type { SchedulingModelOutput } from "@/lib/scheduling-intent-schema";
 
 const IntakeFormSchema = z.object({
   mode: z.literal("audio"),
@@ -61,13 +64,28 @@ export type AgendaIntakeResult =
       }>;
       summary: string | null;
       confidenceOverall: number | null;
+      /** Presente quando applyMode=draft — aguarda Confirmar. */
+      pending?: {
+        id: string;
+        nonce: string;
+        expiresAt: string;
+      };
+      /** Modelo bruto (draft) para inspeção / Confirmar. */
+      draftModel?: SchedulingModelOutput;
     }
   | { ok: false; error: string; status: number; summary?: string | null; confidenceOverall?: number | null };
+
+export type AgendaIntakeApplyMode = "auto" | "draft";
 
 export async function processAgendaIntakeForUser(
   user: AgendaIntakeUser,
   formData: FormData,
-  options?: { activeIntraUser?: ActiveIntraUser | null },
+  options?: {
+    activeIntraUser?: ActiveIntraUser | null;
+    /** auto (padrão web) aplica na hora; draft grava PendingAction. */
+    applyMode?: AgendaIntakeApplyMode;
+    channel?: CommandChannel;
+  },
 ): Promise<AgendaIntakeResult> {
   if (!canUseAgendaIntake(user.plan, user.email, user.isInfluencer)) {
     return {
@@ -166,6 +184,50 @@ export async function processAgendaIntakeForUser(
       issues: [],
       summary: model.transcriptOrSummary ?? "Nenhum agendamento identificado.",
       confidenceOverall: model.confidenceOverall,
+    };
+  }
+
+  const applyMode = options?.applyMode ?? "auto";
+  if (applyMode === "draft") {
+    const pending = await createPendingAction({
+      subjectKey: user.id,
+      subjectKind: "professional",
+      intent: "b2b.agenda_intake",
+      channel: options?.channel ?? "app",
+      payload: {
+        kind: "agenda_apply",
+        model,
+        source: AppointmentSource.VOICE,
+      },
+    });
+    const draftAction =
+      model.action === "create" ||
+      model.action === "reschedule" ||
+      model.action === "cancel" ||
+      model.action === "no_show" ||
+      model.action === "rename" ||
+      model.action === "yield"
+        ? model.action
+        : null;
+    return {
+      ok: true,
+      action: draftAction,
+      created: [],
+      rescheduled: [],
+      cancelled: [],
+      renamed: [],
+      noShows: [],
+      errors: [],
+      newPatientNames: [],
+      issues: [],
+      summary: model.transcriptOrSummary ?? "Revise o comando de agenda e confirme.",
+      confidenceOverall: model.confidenceOverall,
+      pending: {
+        id: pending.id,
+        nonce: pending.nonce,
+        expiresAt: pending.expiresAt,
+      },
+      draftModel: model,
     };
   }
 

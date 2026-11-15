@@ -21,7 +21,16 @@ Campo sem base: null. Lista sem base: [].
 
 type IntakeTask = {
   title: string;
-  type: "MEDICATION" | "EXAM" | "RETURN_VISIT" | "WATER" | "OTHER";
+  type:
+    | "MEDICATION"
+    | "EXAM"
+    | "RETURN_VISIT"
+    | "WATER"
+    | "VACCINE"
+    | "SCREENING"
+    | "CARE_MILESTONE"
+    | "CUSTOM"
+    | "OTHER";
   scheduledTime?: string | null;
 };
 

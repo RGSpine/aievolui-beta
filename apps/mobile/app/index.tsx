@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
-import { Redirect } from "expo-router";
+import { Redirect, type Href } from "expo-router";
 import { getAccessToken } from "@/lib/auth";
+import { resolveAudience } from "@/lib/audience";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/config";
 import { useThemedStyles } from "@/lib/use-themed-styles";
 import type { MobileTheme } from "@/lib/use-mobile-theme";
@@ -16,13 +17,22 @@ export default function Index() {
   const [token, setToken] = useState<string | null | undefined>(
     configError ? null : undefined,
   );
+  const [audience, setAudience] = useState<"patient" | "professional" | null>(null);
   const [bootError, setBootError] = useState<string | null>(configError);
 
   useEffect(() => {
     if (missingSupabaseEnv) return;
 
     void getAccessToken()
-      .then(setToken)
+      .then(async (next) => {
+        if (!next) {
+          setToken(null);
+          return;
+        }
+        const who = await resolveAudience();
+        setAudience(who);
+        setToken(next);
+      })
       .catch((err: unknown) => {
         setBootError(err instanceof Error ? err.message : "Falha ao iniciar sessão");
         setToken(null);
@@ -47,10 +57,19 @@ export default function Index() {
   }
 
   if (token) {
-    return <Redirect href="/(app)/patients" />;
+    if (!audience) {
+      return (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={styles.loaderColor.color} />
+        </View>
+      );
+    }
+    return (
+      <Redirect href={(audience === "patient" ? "/(patient)" : "/(app)/home") as Href} />
+    );
   }
 
-  return <Redirect href="/login" />;
+  return <Redirect href={"/welcome" as Href} />;
 }
 
 function createStyles(t: MobileTheme) {

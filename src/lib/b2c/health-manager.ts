@@ -29,6 +29,10 @@ import {
   listHealthJournal,
 } from "@/lib/b2c/health-journal";
 import { managerDraftNeedsDeepSeekRefine } from "@/lib/b2c/manager-refine-policy";
+import {
+  formatCareContextBlock,
+  parseCareContext,
+} from "@/lib/b2c/care-context";
 
 export { managerDraftNeedsDeepSeekRefine } from "@/lib/b2c/manager-refine-policy";
 
@@ -99,6 +103,7 @@ async function buildMemoryPack(
       relationship: true,
       dateOfBirth: true,
       healthPanorama: true,
+      careContext: true,
     },
   });
   const summaries = await prisma.clinicalSummary.findMany({
@@ -160,6 +165,11 @@ async function buildMemoryPack(
   const dailyBlock = await formatDailyHealthContextBlock(healthProfileId);
   const journalEntries = await listHealthJournal(healthProfileId, 8);
   const journalBlock = formatHealthJournalBlock(journalEntries);
+  const careBlock = formatCareContextBlock({
+    careContext: parseCareContext(profile?.careContext),
+    dateOfBirth: profile?.dateOfBirth,
+    relationship: profile?.relationship,
+  });
 
   return `Perfil: ${profile?.name ?? "Paciente"} (${profile?.relationship ?? "self"})
 Nascimento: ${
@@ -167,6 +177,8 @@ Nascimento: ${
       ? profile.dateOfBirth.toISOString().slice(0, 10)
       : "não informado"
   }
+Ciclo de vida / contexto:
+${careBlock}
 Panorama atual:
 ${panorama}
 

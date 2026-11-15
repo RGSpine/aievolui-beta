@@ -16,7 +16,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.aievolui.app",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "Gravação de evoluções clínicas por áudio.",
+        "NSMicrophoneUsageDescription": "Gravação de evoluções clínicas e perguntas à assistente Ester.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -27,7 +27,9 @@
       },
       "package": "com.aievolui.app",
       "permissions": [
-        "RECORD_AUDIO"
+        "RECORD_AUDIO",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
       ]
     },
     "plugins": [
@@ -38,7 +40,7 @@
       [
         "expo-av",
         {
-          "microphonePermission": "Gravação de evoluções clínicas por áudio."
+          "microphonePermission": "Gravação de evoluções clínicas e perguntas à assistente Ester."
         }
       ]
     ],
@@ -48,8 +50,10 @@
     },
     "extra": {
       "eas": {
-        "projectId": "SUBSTITUIR_APOS_eas_init"
-      }
-    }
+        "projectId": "897f3382-aac6-45c5-9f0b-d0f2f25d0ead"
+      },
+      "router": {}
+    },
+    "owner": "rgspine"
   }
 }

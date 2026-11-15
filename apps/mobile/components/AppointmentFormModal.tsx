@@ -55,6 +55,8 @@ export function AppointmentFormModal({
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("10:00");
   const [title, setTitle] = useState("");
+  const [priceReais, setPriceReais] = useState("");
+  const [notes, setNotes] = useState("");
   const [confirmationStatus, setConfirmationStatus] = useState("PENDING_CONFIRMATION");
   const [status, setStatus] = useState("SCHEDULED");
   const [saving, setSaving] = useState(false);
@@ -69,6 +71,12 @@ export function AppointmentFormModal({
       setStartTime(isoToTime(appointment.startAt));
       setEndTime(isoToTime(appointment.endAt));
       setTitle(appointment.title ?? "");
+      setPriceReais(
+        appointment.priceCents != null
+          ? (appointment.priceCents / 100).toFixed(2).replace(".", ",")
+          : "",
+      );
+      setNotes(appointment.notes ?? "");
       setConfirmationStatus(appointment.confirmationStatus ?? "PENDING_CONFIRMATION");
       setStatus(appointment.status);
     } else {
@@ -79,6 +87,8 @@ export function AppointmentFormModal({
       setStartTime("09:00");
       setEndTime("10:00");
       setTitle("Consulta");
+      setPriceReais("");
+      setNotes("");
       setConfirmationStatus("PENDING_CONFIRMATION");
       setStatus("SCHEDULED");
     }
@@ -125,6 +135,19 @@ export function AppointmentFormModal({
       return;
     }
 
+    const priceDigits = priceReais.replace(/\./g, "").replace(",", ".").trim();
+    let priceCents: number | null | undefined;
+    if (priceDigits === "") {
+      priceCents = mode === "edit" ? null : undefined;
+    } else {
+      const reais = Number.parseFloat(priceDigits);
+      if (!Number.isFinite(reais) || reais < 0) {
+        Alert.alert("Agenda", "Informe um valor válido em reais.");
+        return;
+      }
+      priceCents = Math.round(reais * 100);
+    }
+
     setSaving(true);
     try {
       if (mode === "edit" && appointment) {
@@ -137,6 +160,8 @@ export function AppointmentFormModal({
           title: title.trim() || null,
           status,
           confirmationStatus,
+          priceCents: priceCents ?? null,
+          notes: notes.trim() || null,
         });
       } else {
         await createAppointment({
@@ -147,6 +172,8 @@ export function AppointmentFormModal({
           endAt: end.toISOString(),
           title: title.trim() || undefined,
           confirmationStatus,
+          ...(priceCents != null ? { priceCents } : {}),
+          notes: notes.trim() || null,
         });
       }
       onSaved();
@@ -228,6 +255,19 @@ export function AppointmentFormModal({
               placeholder="Título (opcional)"
               value={title}
               onChangeText={setTitle}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Valor (R$, opcional)"
+              value={priceReais}
+              onChangeText={setPriceReais}
+              keyboardType="decimal-pad"
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Notas (opcional)"
+              value={notes}
+              onChangeText={setNotes}
             />
 
             <Text style={styles.label}>Confirmação</Text>

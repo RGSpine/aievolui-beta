@@ -6,12 +6,13 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Audio, InterruptionModeIOS } from "expo-av";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, type Href } from "expo-router";
 import { ExamAttachmentPicker, type ExamAttachment } from "@/components/ExamAttachmentPicker";
 import { AppointmentEvolutionBanner } from "@/components/AppointmentEvolutionBanner";
 import { CopyLastEvolutionPanel } from "@/components/CopyLastEvolutionPanel";
@@ -23,6 +24,7 @@ import {
   fetchEvolutionJob,
   fetchMe,
   fetchAppointmentEvolutionBootstrap,
+  fetchSimilarPatients,
   generateEvolution,
   generateEvolutionPdf,
   saveEvolutionReview,
@@ -92,6 +94,8 @@ export default function EvolutionScreen() {
       : null,
   );
   const [examAttachments, setExamAttachments] = useState<ExamAttachment[]>([]);
+  const [revisionMode, setRevisionMode] = useState(false);
+  const [revisionText, setRevisionText] = useState("");
   const [uiState, setUiState] = useState<UiState>("idle");
   const [durationSec, setDurationSec] = useState(0);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
@@ -161,10 +165,38 @@ export default function EvolutionScreen() {
 
   function applyGenerationResult(result: unknown) {
     const merged = mergeCopiedArtifactsIntoRawResult(result, copiedArtifactsRef.current);
+    const nextReview = parseEvolutionResult(merged);
     setRawResult(merged);
-    setReview(parseEvolutionResult(merged));
+    setReview(nextReview);
     setSaved(null);
     setUiState("done");
+    if (nextReview?.nome) {
+      void maybeWarnSimilarPatients(nextReview.nome);
+    }
+  }
+
+  async function maybeWarnSimilarPatients(detectedName: string) {
+    if (selectedPatient?.id) return;
+    const name = detectedName.trim();
+    if (name.length < 2) return;
+    try {
+      const hits = await fetchSimilarPatients(name);
+      if (hits.length === 0) return;
+      const top = hits.slice(0, 3);
+      Alert.alert(
+        "Pacientes parecidos",
+        `Encontramos nomes similares a “${name}”. Deseja vincular a um existente?`,
+        [
+          { text: "Manter novo", style: "cancel" },
+          ...top.map((hit) => ({
+            text: hit.name,
+            onPress: () => setSelectedPatient({ id: hit.id, name: hit.name }),
+          })),
+        ],
+      );
+    } catch {
+      // detecção opcional — não bloqueia o fluxo
+    }
   }
 
   function handleApiError(e: unknown) {
@@ -237,6 +269,10 @@ export default function EvolutionScreen() {
         fd.append("audioSizeBytes", String(extra.audioSizeBytes));
       }
     }
+    if (revisionMode && revisionText.trim().length > 0) {
+      fd.append("revisionMode", "true");
+      fd.append("revisionContent", revisionText.trim());
+    }
     if (mergeBaseContent) {
       fd.append("mergeMode", "true");
       fd.append("existingContent", mergeBaseContent);
@@ -246,6 +282,14 @@ export default function EvolutionScreen() {
       fd.append("examStoragePaths", JSON.stringify(paths));
     }
     return fd;
+  }
+
+  async function processRevisionText() {
+    if (revisionText.trim().length < 20) {
+      Alert.alert("Revisão por texto", "Cole ou escreva o texto clínico a revisar (mín. 20 caracteres).");
+      return;
+    }
+    await submitEvolutionFormData(() => buildFormWithExams());
   }
 
   async function startRecording() {
@@ -401,6 +445,8 @@ export default function EvolutionScreen() {
     setSaved(null);
     setExamAttachments([]);
     setMergeBaseContent(null);
+    setRevisionMode(false);
+    setRevisionText("");
     copiedArtifactsRef.current = null;
     setError(null);
   }
@@ -414,6 +460,9 @@ export default function EvolutionScreen() {
         <View style={styles.header}>
           <Text style={styles.title}>Nova Evolução</Text>
           <Text style={styles.subtitle}>Grave áudio, anexe exames e gere a evolução clínica.</Text>
+          <Pressable onPress={() => router.push("/(app)/recording-tips" as Href)}>
+            <Text style={styles.tipsLink}>Dicas de gravação</Text>
+          </Pressable>
         </View>
 
         {profile ? <PlanLimitsBanner profile={profile} /> : null}
@@ -501,6 +550,40 @@ export default function EvolutionScreen() {
             disabled={busy || saving || Boolean(saved)}
           />
 
+          <Pressable
+            style={styles.revisionToggle}
+            disabled={busy || saving || Boolean(saved)}
+            onPress={() => setRevisionMode((v) => !v)}
+          >
+            <Text style={styles.revisionToggleText}>
+              {revisionMode ? "Ocultar revisão por texto" : "Revisão por texto (sem áudio)"}
+            </Text>
+          </Pressable>
+          {revisionMode ? (
+            <View style={styles.revisionBox}>
+              <Text style={styles.help}>
+                Cole a evolução/rascunho para a IA estruturar (queixa, conduta, action items…).
+              </Text>
+              <TextInput
+                style={styles.revisionInput}
+                value={revisionText}
+                onChangeText={setRevisionText}
+                multiline
+                placeholder="Texto clínico a revisar…"
+                placeholderTextColor={theme.mutedForeground}
+                editable={!busy && !saving && !saved}
+              />
+              {canRecord && !evolutionBlocked ? (
+                <Pressable
+                  style={[styles.secondaryBtn, styles.fullWidth]}
+                  onPress={() => void processRevisionText()}
+                >
+                  <Text style={styles.secondaryBtnText}>Revisar texto</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
           <Text style={styles.label}>Status</Text>
           <View style={styles.rowBetween}>
             <Text style={styles.value}>
@@ -562,6 +645,48 @@ export default function EvolutionScreen() {
         {review ? (
           <>
             <EvolutionReviewCard review={review} saved={saved} />
+            {!saved && uiState === "done" && !busy ? (
+              <View style={styles.enrichBox}>
+                <Text style={styles.enrichTitle}>Enriquecer rascunho</Text>
+                <Text style={styles.help}>
+                  Acrescente áudio ou exames; a IA mescla com o texto atual antes de salvar.
+                </Text>
+                <Pressable
+                  style={styles.secondaryBtn}
+                  onPress={() => {
+                    const base =
+                      review.transcription.trim() ||
+                      [review.queixa, review.diagnostico, review.conduta]
+                        .filter(Boolean)
+                        .join("\n\n");
+                    setMergeBaseContent(base || mergeBaseContent);
+                    void startRecording();
+                  }}
+                >
+                  <Text style={styles.secondaryBtnText}>Acrescentar com áudio</Text>
+                </Pressable>
+                {examAttachments.length > 0 ? (
+                  <Pressable
+                    style={styles.outlineBtn}
+                    onPress={() => {
+                      const base =
+                        review.transcription.trim() ||
+                        [review.queixa, review.diagnostico, review.conduta]
+                          .filter(Boolean)
+                          .join("\n\n");
+                      setMergeBaseContent(base || mergeBaseContent);
+                      void processExamsOnly();
+                    }}
+                  >
+                    <Text style={styles.outlineBtnText}>
+                      Acrescentar só com exames ({examAttachments.length})
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text style={styles.help}>Anexe exames acima para acrescentar sem áudio.</Text>
+                )}
+              </View>
+            ) : null}
             <View style={styles.footerActions}>
               {!saved ? (
                 <Pressable
@@ -607,6 +732,7 @@ function createStyles(t: MobileTheme) {
     header: { gap: 6 },
     title: { fontSize: 24, fontWeight: "800" as const, color: t.foreground },
     subtitle: { color: t.mutedForeground },
+    tipsLink: { color: t.primary, fontWeight: "700" as const, marginTop: 6 },
     card: {
       backgroundColor: t.card,
       borderRadius: 12,
@@ -619,6 +745,36 @@ function createStyles(t: MobileTheme) {
     value: { color: t.foreground, fontWeight: "600" as const },
     help: { color: t.mutedForeground },
     mergeHint: { color: t.clinical, fontSize: 12, lineHeight: 18 },
+    revisionToggle: {
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: `${t.primary}16`,
+      alignItems: "center" as const,
+      minHeight: clinicalCalmTouch.minSizePx,
+      justifyContent: "center" as const,
+    },
+    revisionToggleText: { color: t.primary, fontWeight: "700" as const },
+    revisionBox: { gap: 8 },
+    revisionInput: {
+      minHeight: 120,
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: 10,
+      padding: 12,
+      color: t.foreground,
+      backgroundColor: t.background,
+      textAlignVertical: "top" as const,
+    },
+    fullWidth: { alignSelf: "stretch" as const },
+    enrichBox: {
+      gap: 8,
+      padding: 14,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      backgroundColor: t.card,
+    },
+    enrichTitle: { fontWeight: "800" as const, color: t.foreground, fontSize: 15 },
     rowBetween: {
       flexDirection: "row" as const,
       alignItems: "center" as const,

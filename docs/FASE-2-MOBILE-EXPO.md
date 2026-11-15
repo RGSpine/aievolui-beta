@@ -4,7 +4,8 @@
 
 Apps **iOS** e **Android** nas lojas com **paridade funcional total** ao dashboard web/PWA: **mesmas features, mesmos dados, mesmo backend** (`/api/v1` + serviços compartilhados), **layout adaptado ao mobile** (referência UX: PWA em produção).
 
-> Matriz detalhada web ↔ mobile: [`docs/MOBILE-WEB-PARITY-MATRIX.md`](./MOBILE-WEB-PARITY-MATRIX.md)
+> Matriz detalhada web ↔ mobile: [`docs/MOBILE-WEB-PARITY-MATRIX.md`](./MOBILE-WEB-PARITY-MATRIX.md)  
+> Lojas / Xcode / Android Studio: [`docs/MOBILE-STORE-PREP.md`](./MOBILE-STORE-PREP.md)
 
 **Não** duplicar lógica clínica no cliente — expandir **API v1** onde hoje só existem Server Actions web.
 
@@ -50,13 +51,14 @@ src/                  ← backend Next.js (inalterado na web)
 - [x] Variáveis `EXPO_PUBLIC_*`
 - [ ] Conta Expo + EAS project (`eas init`)
 
-### 2.1 — Auth 🟡
+### 2.1 — Auth ✅
 
 - [x] Login email/senha via Supabase
 - [x] SecureStore + logout
 - [x] `GET /api/v1/me` (perfil + plano)
-- [ ] Refresh token estável
-- [ ] OAuth Google (`aievolui://auth/callback`)
+- [x] Refresh token estável (skew + retry 401)
+- [x] OAuth Google (`signInWithGoogle` + `aievolui://auth/callback` / Expo URL)
+  - Supabase → Authentication → URL Configuration: adicionar `aievolui://auth/callback` e a URL do Expo Go em dev
 
 ### 2.2 — Pacientes + evolução (MVP atual) 🟡
 
@@ -64,42 +66,71 @@ src/                  ← backend Next.js (inalterado na web)
 - [x] **M2.6 (parcial):** exames via signed URL, modo só exames, banner limites, PDF share (`POST /api/v1/evolution/pdf`)
 - [x] **M2.6b:** merge pós-gravação, copiar última evolução, `appointmentId` no save, evoluir do slot agenda
 - [x] **M2.7 (parcial):** busca pacientes, ficha com todas evoluções, pasta exames PRO
-- [ ] Paridade restante: enrichment, revisionMode, action items editáveis
+- [x] Action items editáveis na ficha (`POST /api/v1/patients/:id/action-items/toggle`)
+- [x] Handout + métricas clínicas (texto) na ficha
+- [x] Evolução visual: `GET/POST/DELETE /api/v1/patients/:id/metrics` + UI séries/barras/CRUD
+- [x] Documento gerado → `examId` + atalho para pasta do paciente
+- [x] Dados fiscais do paciente (CPF mascarado + consentimento)
+- [x] Revisão por texto (`revisionMode`) + alerta de homônimos (`GET /patients/similar`)
+- [x] Enrichment pós-IA (acrescentar áudio/exames com merge)
+- [ ] Geração IA / radar / partilha de gráficos (permanece na web)
 
-### 2.3 — Agenda 🟡
+### 2.3 — Agenda ✅
 
 - [x] Listar semana, criar/cancelar, evoluir do slot
 - [x] **M2.8:** vista semanal + feriados, criar/editar modal, picker paciente, conflito 409, intake voz/foto
-- [ ] Paridade restante: cores meta consulta, lote plano, projeção financeira, relatórios voz PRO
+- [x] Cores de confirmação + fluxo rápido Confirmar; meta preço/notas no formulário
+- [x] Projeção financeira da semana + lote tratamento/plano (`/agenda/treatment-batch`)
+- [x] Relatórios voz/texto Premium (`POST /api/v1/agenda/report`)
+- [x] Google Agenda: status/import/sync/disconnect API v1; ligar OAuth 🌐 na web
 
 ### 2.4 — Documentos 🟡
 
 - [x] Tipos, quota, gerar + share PDF
 - [x] **M2.9:** templates listagem, revisão IA, extrair evoluções, enrichment áudio/anexo, e-mail
-- [ ] Upload/gestão de templates no mobile (web-only por ora)
+- [x] Upload/gestão de templates (`POST/DELETE /documents/templates`)
+
+### 2.4b — Paciente (Mapa de Saúde) 🟡
+
+- [x] `GET /api/v1/whoami` separa paciente e profissional
+- [x] Bearer + `x-health-profile-id` no contexto B2C
+- [x] App: capa, consulta (áudio/laudo), estado, check-in, relato, agenda, consultas, linha e assistente
+- [x] Marcar horário na vitrine dentro do app (agenda liberada + ofertas publicadas)
 
 ### 2.5 — Lojas (só após paridade ≥95%)
 
 - [x] `eas.json` profiles
-- [ ] `eas init` + TestFlight + Play Internal
+- [x] Guia lojas vs Xcode/Android Studio: `docs/MOBILE-STORE-PREP.md`
+- [ ] `eas init` + TestFlight + Play Internal (conta Expo + Apple/Google Developer)
 - [ ] Compliance lojas (sem IAP; checkout via web)
 
-### 2.6 — Chat clínico PRO ❌
+### 2.6 — Chat clínico PRO 🟡
 
-- [ ] API v1 (`/clinical-chat/*` ou equivalente)
-- [ ] UI mobile espelhando `/dashboard/clinical-chat`
+- [x] API v1: lista, thread, cota, limpar sessão, pergunta texto/áudio (`/api/v1/clinical-chat`)
+- [x] UI mobile: aba Ester, thread, citações, áudio, gate Premium
+- [x] Indicações proativas (Descobrir) no app
 
-### 2.7 — Consultório financeiro ❌
+### 2.7 — Consultório financeiro ✅
 
-- [ ] API v1 finanças + agente
-- [ ] UI mobile espelhando `/dashboard/finances`
+- [x] API v1: relatório do período, extrato e lançamento manual (`/api/v1/finances`)
+- [x] Aba Caixa no app (gate Premium, entrada com paciente, despesa só admin)
+- [x] Agente por texto, áudio ou foto, com confirmação antes de gravar
+- [x] Catálogo de serviços no app (listar; ADMIN cria/edita/ativa/exclui)
+- [x] Pacotes/sessões (`GET/POST /finances/purchases` + UI)
+- [x] Despesas fixas ADMIN (`GET/POST/PATCH /finances/recurring` + UI)
+- [x] Export fiscal CSV Receita Saúde (`/finances/fiscal-export`)
+- [x] Dados fiscais do paciente (`/patients/:id/fiscal`)
+- [ ] NFS-e emissão / certificado A1 (web-only)
 
-### 2.8 — Dashboard, stats, suporte, perfil completo ❌
+### 2.8 — Dashboard, stats, suporte, perfil completo ✅
 
-- [ ] Home dashboard (atalhos + uso plano)
-- [ ] Estatísticas, suporte/feedback, dicas gravação
-- [ ] Editar perfil, logo, fiscal
-- [ ] Planos in-app (info) + checkout 🌐
+- [x] Home dashboard (atalhos + uso plano)
+- [x] Estatísticas (totais, gráfico, metas Profissional+, perfil clínico, conquistas)
+- [x] Suporte/feedback (e-mail SAC + WhatsApp Premium)
+- [x] Dicas gravação
+- [x] Editar perfil profissional (nome, telefone, profissão, conselho, endereço)
+- [x] Logo e fiscal no app (certificado A1 / BYOK Notaas permanece na web)
+- [x] Planos in-app (info) + checkout 🌐
 
 ## Critério “pronto para lojas”
 
@@ -161,6 +192,7 @@ eas submit --platform android
 - [x] Signed URL upload áudio/exames
 - [x] Testes automatizados `/api/v1`
 - [x] Revisão RLS — [`docs/RLS-REVIEW-2026-06.md`](./RLS-REVIEW-2026-06.md)
-- [ ] **API v1 chat clínico** (paridade mobile)
+- [x] **API v1 chat clínico** + Indicações
 - [ ] **API v1 financeiro** (paridade mobile)
-- [ ] **API v1 perfil PATCH**, stats, suporte, pasta exames paciente
+- [x] **API v1 perfil PATCH** + stats
+- [ ] Suporte, pasta exames paciente

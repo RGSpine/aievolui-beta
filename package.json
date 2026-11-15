@@ -3,8 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=22"
   },
+
   "scripts": {
     "dev": "bash scripts/with-nvm-node.sh -- env NODE_OPTIONS='--no-deprecation' next dev --webpack",
     "build": "bash scripts/with-nvm-node.sh -- sh -c 'prisma generate && NODE_OPTIONS=\"--max-old-space-size=4096\" next build --webpack'",

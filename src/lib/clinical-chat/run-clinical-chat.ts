@@ -28,6 +28,7 @@ import {
 } from "@/lib/clinical-chat/analyze-requested-exam";
 import { buildAgendaFinanceContextForChat } from "@/lib/clinical-chat/build-agenda-finance-context-for-chat";
 import { canAnalyzeImages } from "@/lib/plan-limits";
+import type { ActiveIntraUser } from "@/lib/intra-user/patient-scope";
 import {
   checkAiTokenBudget,
   classifyProOrchestratorRisk,
@@ -47,6 +48,8 @@ export type ClinicalChatRunInput = {
   isInfluencer?: boolean;
   typedText: string;
   audio?: { mimeType: string; base64: string } | null;
+  /** API v1 / mobile. Omitir na web para usar o cookie de perfil. */
+  activeIntraUser?: ActiveIntraUser | null;
 };
 
 export type ClinicalChatRunResult =
@@ -76,7 +79,13 @@ export async function runClinicalChatRequest(
   const { userId, patientId, userPlan, profession, userEmail, isInfluencer, typedText, audio } =
     input;
 
-  const context = await buildPatientContextForChat(patientId, userId);
+  const context = await buildPatientContextForChat(
+    patientId,
+    userId,
+    input.activeIntraUser !== undefined
+      ? { activeIntraUser: input.activeIntraUser }
+      : undefined,
+  );
   if (!context) {
     return { ok: false, error: "Paciente não encontrado ou sem permissão de acesso." };
   }

@@ -1,4 +1,6 @@
 import type { User as AuthUser } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { sanitizeText } from "@/lib/sanitize";
@@ -165,10 +167,11 @@ export async function ensureB2cPatientAndPrimaryProfile(
     },
   });
 
-  const cookieId =
-    preferredProfileId?.trim() || (await readActiveHealthProfileCookie());
+  const cookieId = await readActiveHealthProfileCookie();
+  const headerId = await readHealthProfileHeader();
+  const chosenId = preferredProfileId?.trim() || cookieId || headerId;
   const active =
-    profiles.find((profile) => profile.id === cookieId) ??
+    profiles.find((profile) => profile.id === chosenId) ??
     profiles.find((profile) => profile.isPrimary) ??
     primary;
 
@@ -207,7 +210,7 @@ export async function getExistingB2cPatientViewer(): Promise<{
   return { patientId: patient.id };
 }
 
-export async function getB2cAuthUser(): Promise<AuthUser | null> {
+async function getCookieB2cAuthUser(): Promise<AuthUser | null> {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -215,6 +218,53 @@ export async function getB2cAuthUser(): Promise<AuthUser | null> {
   } = await supabase.auth.getUser();
   if (error || !user) return null;
   return user;
+}
+
+function bearerToken(authorization: string | null): string | null {
+  if (!authorization) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
+  const token = match?.[1]?.trim() ?? "";
+  return token.length > 0 ? token : null;
+}
+
+async function getBearerB2cAuthUser(): Promise<AuthUser | null> {
+  let authorization: string | null = null;
+  try {
+    authorization = (await headers()).get("authorization");
+  } catch {
+    return null;
+  }
+  const token = bearerToken(authorization);
+  if (!token) return null;
+
+  const url = process.env.SUPABASE_URL;
+  const anonKey = process.env.SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+
+  const supabase = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) return null;
+  return data.user;
+}
+
+async function readHealthProfileHeader(): Promise<string | null> {
+  try {
+    return (await headers()).get("x-health-profile-id")?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Cookie da web tem prioridade. Sem cookie, o app usa Bearer
+ * e o perfil ativo em `x-health-profile-id`.
+ */
+export async function getB2cAuthUser(): Promise<AuthUser | null> {
+  const cookieUser = await getCookieB2cAuthUser();
+  if (cookieUser) return cookieUser;
+  return getBearerB2cAuthUser();
 }
 
 export async function requireB2cPatientContext(options?: {

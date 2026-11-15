@@ -1,0 +1,157 @@
+# Estado vivo da publicação mobile AI.Evolui.
+# Agentes: ler este ficheiro PRIMEIRO; atualizar ao concluir/bloquear um passo.
+# Valores de status: pending | in_progress | blocked | done | skipped | deferred
+
+schema_version: 1
+updated_at: "2026-11-15T02:40:00-03:00"
+updated_by: "agent"
+current_step: "P2"
+current_step_label: "Smoke Expo Go SDK 54 — login profissional + gateway audiência"
+
+# Decisões bloqueantes (não reabrir sem pedido explícito do humano)
+decisions:
+  sdk_strategy: "ficar em Expo SDK 54 para Expo Go iPhone+Android; NÃO subir a 58 antes do 1º TestFlight"
+  node: "22 (repo .nvmrc)"
+  path_to_stores: "Expo Go 54 → EAS preview → TestFlight Internal + Play Internal → beta clínicos → lojas"
+  expo_simulators: "opcional/complementar; NÃO substitui TestFlight nem telemóvel físico"
+  no_iap: true
+  stripe_checkout: "browser (não in-app purchase)"
+  xcode_android_studio_local: "não obrigatório; EAS Build na nuvem"
+
+project:
+  path: "apps/mobile"
+  expo_owner: "rgspine"
+  expo_slug: "aievolui"
+  eas_project_id: "897f3382-aac6-45c5-9f0b-d0f2f25d0ead"
+  bundle_ios: "com.aievolui.app"
+  package_android: "com.aievolui.app"
+  scheme: "aievolui"
+  api_base: "https://www.aievolui.com.br/api/v1"
+  expo_sdk: "54"
+
+steps:
+  P0:
+    id: P0
+    title: "Runtime Node 22 + deps Expo SDK 54 estáveis"
+    status: done
+    evidence:
+      - ".nvmrc = 22"
+      - "apps/mobile/.nvmrc = 22"
+      - "package.json engines.node >=22"
+      - "react-native-web / react-dom / worklets instalados"
+  P1:
+    id: P1
+    title: "Conta Expo + EAS project ligado"
+    status: done
+    evidence:
+      - "app.json extra.eas.projectId preenchido"
+      - "owner rgspine"
+    notes: "Se ApiV2Error bearer invalid → unset EXPO_TOKEN; limpar ~/.expo/state.json auth; npx expo login"
+  P2:
+    id: P2
+    title: "Smoke no Expo Go SDK 54 (iPhone + Android)"
+    status: in_progress
+    blockers:
+      - "Play Store Expo Go = SDK 58 → Android precisa APK Go 54 (já contornado)"
+      - "Aguardar deploy Vercel do commit API v1 + mobile (whoami/patient/plans/…)"
+    progress:
+      - "Expo Go 54 conecta via tunnel"
+      - "Gateway welcome (pro vs paciente) + resolveAudience fallback para /me"
+      - "Commit: API v1 whoami/patient/finances/clinical-chat/plans + mobile login"
+    how:
+      android_go_54: "https://expo.dev/go?sdkVersion=54&platform=android&device=true"
+      ios_go: "App Store Expo Go (SDK 54)"
+      start: "cd apps/mobile && nvm use && npm run start:tunnel"
+      after_code_change: "No telemóvel: sacudir → Reload (ou r no Metro)"
+    exit_criteria:
+      - "Gateway mostra 2 audiências"
+      - "Login profissional chega em /(app)/home sem HTTP 404"
+      - "1 fluxo básico (home/pacientes) OK"
+  P2b:
+    id: P2b
+    title: "Paridade UX/funções web↔mobile (trabalho contínuo)"
+    status: pending
+    requires: [P2]
+    notes: "Não é um único PR. Matriz: docs/MOBILE-WEB-PARITY-MATRIX.md. Prioridade: deploy API v1 em falta → UX Clinical Calm alinhada ao PWA → fluxos clínicos."
+  P3:
+    id: P3
+    title: "Apple Developer Program + App Store Connect"
+    status: pending
+    requires: [P2]
+    checklist:
+      - "Enroll developer.apple.com (D-U-N-S ok)"
+      - "Criar app em App Store Connect (bundle com.aievolui.app)"
+      - "Anotar Team ID + Apple ID + ascAppId"
+      - "Preencher eas.json submit.production.ios (substituir placeholders)"
+  P4:
+    id: P4
+    title: "Google Play Console + service account"
+    status: pending
+    requires: [P2]
+    checklist:
+      - "Conta Play Console + criar app"
+      - "Internal testing track"
+      - "Service account JSON → apps/mobile/google-play-service-account.json (gitignored)"
+  P5:
+    id: P5
+    title: "EAS Build preview (binário nosso, SDK 54)"
+    status: pending
+    requires: [P1, P3] # P3 para iOS signing; Android pode avançar com P4 parcial
+    commands:
+      - "cd apps/mobile && npx eas-cli@latest build --profile preview --platform ios"
+      - "cd apps/mobile && npx eas-cli@latest build --profile preview --platform android"
+    exit_criteria:
+      - "Build iOS e/ou Android succeeded no expo.dev"
+  P6:
+    id: P6
+    title: "TestFlight Internal + Play Internal"
+    status: pending
+    requires: [P5]
+    notes: "Isto É o teste pré-utilizadores reais. Development Build/preview ≠ Expo Go."
+    commands:
+      - "npx eas-cli@latest submit --platform ios --profile production"
+      - "ou upload manual .ipa no App Store Connect → TestFlight"
+      - "Android: submit track internal ou upload APK/AAB"
+    exit_criteria:
+      - "App instalável via TestFlight (iOS) e Internal testing (Android)"
+      - "Checklist QA interno (áudio, auth, deep link, API) verde"
+  P7:
+    id: P7
+    title: "Beta fechada com clínicos (não loja pública)"
+    status: pending
+    requires: [P6]
+    exit_criteria:
+      - "2–5 testers externos sem blockers P0"
+  P8:
+    id: P8
+    title: "Upgrade Expo SDK 54 → 58 (diferido)"
+    status: deferred
+    requires: [P6]
+    notes: "Só depois do 1º TestFlight estável. Incremental 54→55 (migrar expo-av)→57 (saltar 56)→58. Node 22 já ok."
+  P9:
+    id: P9
+    title: "Submissão pública App Store + Play Store"
+    status: pending
+    requires: [P7]
+    notes: "Preferível após P8 se calendário permitir; não bloquear beta interna em P6."
+  OPT_SIM:
+    id: OPT_SIM
+    title: "Expo Simulators (nuvem, plano pago)"
+    status: skipped
+    notes: "available:false no Free. Complemento WSL/agente — NÃO substitui P2/P6."
+
+qa_checklist_p6:
+  - "Login email + Google (se aplicável)"
+  - "Deep link aievolui://auth/callback"
+  - "Gravação áudio evolução / chat / documentos"
+  - "Lista pacientes + detalhe"
+  - "Agenda / financeiro smoke"
+  - "Stripe abre browser (não IAP)"
+  - "Cold start + background + permissões mic"
+  - "API base https://www.aievolui.com.br/api/v1"
+
+next_actions_for_human:
+  - "Amanhã: Reload Expo Go → Welcome → Sou profissional → login (whoami/patient já em deploy)"
+  - "Validar curl: whoami e patient/home retornam 401 (não 404)"
+  - "Em paralelo: Apple Developer + Play Console (P3/P4)"
+  - "Paridade visual completa = P2b (matriz)"

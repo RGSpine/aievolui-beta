@@ -20,18 +20,19 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Feature | Web | PWA | Mobile | API v1 | Notas |
 |---------|-----|-----|--------|--------|-------|
-| Dashboard home (resumo, atalhos, plano) | ✅ `/dashboard` | ✅ | ❌ | 🟡 `GET /me` parcial | Criar tab Home com stats + atalhos |
+| Dashboard home (resumo, atalhos, plano) | ✅ `/dashboard` | ✅ | ✅ `/home` | ✅ `GET /me` | Atalhos + uso do plano |
 | Nova evolução | ✅ | ✅ | 🟡 `/evolution` | ✅ | Ver secção 2 |
 | Pacientes (lista) | ✅ | ✅ | ✅ `/patients` | ✅ | |
-| Chat clínico PRO | ✅ | ✅ | ❌ | 🔌 | Novo módulo API v1 + UI |
-| Agenda semanal | ✅ | ✅ | 🟡 `/agenda` | 🟡 | Ver secção 4 |
-| Consultório financeiro | ✅ | ✅ | ❌ | 🔌 | Novo módulo API v1 + UI |
+| Chat clínico PRO | ✅ | ✅ | 🟡 `/chat` | ✅ | Ver secção 6 |
+| Agenda semanal | ✅ | ✅ | ✅ `/agenda` | ✅ | Inclui lote, projeção e relatórios |
+| Consultório financeiro | ✅ | ✅ | ✅ `/finances` | ✅ | Relatório, extrato, lançamento, agente, catálogo, pacotes, despesas fixas |
 | Gerar documento | ✅ | ✅ | 🟡 `/documents` | 🟡 | Ver secção 5 |
-| Estatísticas | ✅ | ✅ | ❌ | 🔌 | |
-| Meu perfil | ✅ | ✅ | 🟡 `/profile` | 🟡 `GET /me` | Edição perfil + logo + fiscal |
-| Suporte & feedback | ✅ | ✅ | ❌ | 🔌 | |
-| Planos / assinatura | ✅ | ✅ | 🟡 link web | 🟡 | Ver secção 8 |
-| Dicas de gravação | ✅ | ✅ | ❌ | — | Conteúdo estático; reutilizar `recording-tip-steps` |
+| Estatísticas | ✅ | ✅ | ✅ | ✅ `/stats` | Via Conta |
+| Meu perfil | ✅ | ✅ | 🟡 `/profile` | ✅ `GET/PATCH /me` + logo/fiscal | Certificado A1 / Notaas na web |
+| Suporte & feedback | ✅ | ✅ | ✅ | ✅ `/support` | Via Conta |
+| Planos / assinatura | ✅ | ✅ | ✅ info + 🌐 checkout | ✅ `/plans` | Sem IAP |
+| Dicas de gravação | ✅ | ✅ | ✅ | — | Texto + imagens do site |
+| Mapa de Saúde (paciente) | ✅ | ✅ | 🟡 | 🟡 `/patient/*` | Vitrine com marcação no app |
 | Admin (`/admin`) | ✅ dono | ✅ | ❌ | 🔌 | Só role ADMIN; pode ficar web-only por segurança |
 
 ---
@@ -46,16 +47,16 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 | Revisão structured + action items + handout | ✅ | 🟡 card revisão | ✅ save | P1 |
 | Salvar evolução no histórico | ✅ PDF+DB | ✅ `POST /evolution/save` | ✅ | — |
 | Selecionar paciente existente | ✅ | ✅ PatientPicker | ✅ | — |
-| Detecção nome similar / novo paciente | ✅ | ❌ | 🔌 | P2 |
+| Detecção nome similar / novo paciente | ✅ | ✅ alerta pós-IA | ✅ `/patients/similar` | — |
 | Evoluir a partir da agenda (slot) | ✅ | ✅ deep link + banner | ✅ bootstrap + save | P2 |
 | Copiar última evolução | ✅ | ✅ panel + merge | ✅ `/last-evolution-copy` | P2 |
 | Anexos de exame (imagem/PDF) | ✅ | ✅ signed URL + picker | ✅ | — |
 | Modo só exames | ✅ | ✅ botão dedicado | ✅ evolution | P2 |
 | Merge / exames adicionais | ✅ | ✅ mergeMode + existingContent | ✅ FormData | P2 |
-| Revisão por texto (revisionMode) | ✅ | ❌ | ✅ | P3 |
+| Revisão por texto (revisionMode) | ✅ | ✅ | ✅ | — |
 | Speech-to-text live (Web Speech) | ✅ browser | N/A | — | Opcional nativo depois |
 | Gerar PDF + download/email | ✅ | ✅ share PDF pós-save | ✅ `/evolution/pdf` | — |
-| Enrichment tools (áudio extra pós-gravação) | ✅ | ❌ | ✅ | P3 |
+| Enrichment tools (áudio extra pós-gravação) | ✅ | ✅ merge pós-IA | ✅ | — |
 | Banner limites plano + upgrade | ✅ | ✅ PlanLimitsBanner | ✅ `/me` usage | — |
 
 ---
@@ -67,16 +68,16 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 | Lista + busca | ✅ | ✅ TextInput + filtro | ✅ `?q=` | P1 busca |
 | Ficha resumo clínico | ✅ | 🟡 | ✅ detail | P1 |
 | Tópicos do caso (highlights) | ✅ | 🟡 | ✅ | — |
-| Action items checklist | ✅ | 🟡 só leitura | 🔌 PATCH evolução | P1 |
-| Handout paciente | ✅ | 🟡 | ✅ | — |
+| Action items checklist | ✅ | ✅ toggle | ✅ `/action-items/toggle` | — |
+| Handout paciente | ✅ | ✅ na ficha | ✅ | — |
 | Tab histórico evoluções | ✅ | ✅ lista completa | ✅ | P1 lista completa |
-| Tab evolução visual (timeline) | ✅ | ❌ | 🔌 | P2 |
+| Tab evolução visual (timeline) | ✅ | 🟡 séries + barras + CRUD | ✅ `/patients/:id/metrics` | P2 IA/gráficos avançados na web |
 | Tab exames/documentos pasta | ✅ PRO | ✅ PatientExamFolder | ✅ `/patients/:id/exams` | P1 |
-| Métricas paciente | ✅ | ❌ | 🔌 | P2 |
-| Cor agenda paciente | ✅ | ❌ | 🔌 | P2 |
-| Painel fiscal paciente | ✅ | ❌ | 🔌 | P3 |
+| Métricas paciente | ✅ | ✅ ficha JSON + Evolução visual | ✅ detail + `/metrics` | — |
+| Cor agenda paciente | ✅ | ✅ paleta | ✅ `/agenda-color` | — |
+| Painel fiscal paciente | ✅ | ✅ CPF/consentimento | ✅ GET/PATCH `/patients/:id/fiscal` | NFS-e na web |
 | Nova evolução da ficha | ✅ | ✅ deep link | — | — |
-| Chat clínico da ficha | ✅ | ❌ | 🔌 | P1 |
+| Chat clínico da ficha | ✅ | ✅ link Ester | ✅ | P1 |
 
 ---
 
@@ -89,14 +90,14 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 | Cancelar | ✅ | ✅ | ✅ cancel | — |
 | Picker paciente / novo paciente | ✅ | ✅ modal | ✅ agenda/patients | P1 |
 | Conflito + slots sugeridos | ✅ | ✅ Alert 409 | ✅ 409 + details | P2 |
-| Cores confirmação (amarelo/verde) | ✅ STARTER+ | ❌ | 🔌 | P2 |
-| Meta consulta (tipo, preço, serviço) | ✅ | ❌ | 🔌 | P2 |
-| Lote plano tratamento | ✅ | ❌ | 🔌 | P3 |
-| Projeção financeira semana | ✅ STARTER+ | ❌ | 🔌 | P3 |
+| Cores confirmação (amarelo/verde) | ✅ STARTER+ | ✅ + confirmar rápido | ✅ PATCH | — |
+| Meta consulta (preço, notas, título) | ✅ | ✅ form | ✅ | serviço catálogo ainda web |
+| Lote plano tratamento | ✅ | ✅ | ✅ `/agenda/treatment-batch` | — |
+| Projeção financeira semana | ✅ STARTER+ | ✅ client | — appointments | — |
 | Intake voz/OCR (agendar por áudio) | ✅ STARTER+ | ✅ AgendaIntakePanel | ✅ `/agenda/intake` | P2 |
 | Evoluir do slot | ✅ | ✅ botão Evoluir | ✅ bootstrap | P2 |
-| Google Calendar sync | ✅ | ❌ | 🔌 OAuth web | P3 🌐 OAuth |
-| Relatórios agenda voz (PRO) | ✅ | ❌ | 🔌 | P3 |
+| Google Calendar sync | ✅ | 🟡 status+sync; ligar 🌐 | ✅ `/agenda/google-calendar` | OAuth Auth.js na web |
+| Relatórios agenda voz (PRO) | ✅ | ✅ | ✅ `/agenda/report` | Premium |
 
 ---
 
@@ -107,12 +108,12 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 | Tipos de documento | ✅ | 🟡 chips | ✅ types | — |
 | Quota mensal | ✅ | 🟡 texto | ✅ quota | — |
 | Gerar PDF IA | ✅ | 🟡 + share | ✅ generate | P1 |
-| Templates upload/gestão | ✅ | 🟡 lista modelos | ✅ templates GET | P2 |
+| Templates upload/gestão | ✅ | ✅ lista+upload+apagar | ✅ GET/POST/DELETE templates | — |
 | Revisão rascunho IA | ✅ | ✅ revisar com IA | ✅ `/documents/revise` | P2 |
 | Extração resumo evoluções | ✅ | ✅ das evoluções | ✅ extract-summary | P2 |
 | Enrichment áudio/OCR | ✅ | ✅ áudio + anexo | ✅ evolution merge | P2 |
 | Email destino | ✅ | ✅ campo e-mail | ✅ campo JSON | P2 |
-| Pasta paciente (examId) | ✅ | ❌ | ✅ examId resposta | P1 |
+| Pasta paciente (examId) | ✅ | ✅ alerta + abrir ficha | ✅ examId resposta | — |
 
 ---
 
@@ -120,14 +121,14 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Sub-feature | Web | Mobile | API v1 | Prioridade |
 |-------------|-----|--------|--------|------------|
-| Lista pacientes chat | ✅ | ❌ | 🔌 | P1 |
-| Thread + histórico | ✅ | ❌ | 🔌 | P1 |
-| Envio texto | ✅ | ❌ | 🔌 | P1 |
-| Áudio pergunta | ✅ | ❌ | 🔌 | P2 |
-| Busca evidência (PubMed/Perplexity) | ✅ | ❌ | 🔌 | P1 |
-| Cota evidência | ✅ | ❌ | 🔌 | P1 |
-| Limpar sessão | ✅ | ❌ | 🔌 | P2 |
-| Gate PRO | ✅ | ❌ | ✅ plan em `/me` | — |
+| Lista pacientes chat | ✅ | ✅ `/chat` | ✅ | P1 |
+| Thread + histórico | ✅ | ✅ | ✅ | P1 |
+| Envio texto | ✅ | ✅ | ✅ | P1 |
+| Áudio pergunta | ✅ | ✅ | ✅ | P2 |
+| Busca evidência (PubMed/Perplexity) | ✅ | ✅ no envio | ✅ | P1 |
+| Cota evidência | ✅ | ✅ após envio | ✅ `/quota` | P1 |
+| Limpar sessão | ✅ | ✅ | ✅ DELETE | P2 |
+| Gate PRO | ✅ | ✅ upsell + site | ✅ | — |
 
 ---
 
@@ -135,14 +136,14 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Sub-feature | Web | Mobile | API v1 | Prioridade |
 |-------------|-----|--------|--------|------------|
-| Agente financeiro (texto/áudio/foto) | ✅ | ❌ | 🔌 | P1 |
-| Lançamentos manuais | ✅ | ❌ | 🔌 | P1 |
-| Serviços profissionais | ✅ | ❌ | 🔌 | P2 |
-| Pacotes / sessões | ✅ | ❌ | 🔌 | P2 |
-| Despesas recorrentes | ✅ | ❌ | 🔌 | P2 |
-| Relatório período | ✅ | ❌ | 🔌 | P1 |
-| Export fiscal | ✅ | ❌ | 🔌 | P3 |
-| Gate plano | ✅ | ❌ | ✅ `/me` | — |
+| Agente financeiro (texto/áudio/foto) | ✅ | ✅ confirma antes de gravar | ✅ | P1 |
+| Lançamentos manuais | ✅ | ✅ | ✅ | P1 |
+| Serviços profissionais | ✅ | ✅ catálogo | ✅ | P2 |
+| Pacotes / sessões | ✅ | ✅ `/finances/purchases` | ✅ GET/POST | — |
+| Despesas recorrentes | ✅ | ✅ `/finances/recurring` ADMIN | ✅ GET/POST/PATCH | — |
+| Relatório período | ✅ | ✅ mês | ✅ | P1 |
+| Export fiscal | ✅ | ✅ CSV Receita Saúde | ✅ GET/POST `/finances/fiscal-export` | NFS-e/A1 na web |
+| Gate plano | ✅ | ✅ upsell Premium | ✅ `/me` | — |
 
 ---
 
@@ -150,12 +151,12 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Sub-feature | Web | Mobile | API v1 | Prioridade |
 |-------------|-----|--------|--------|------------|
-| Ver plano efectivo + limites | ✅ | 🟡 | ✅ `/me` | P1 UI completa |
-| Comparar planos FREE/STARTER/PRO | ✅ | ❌ | 🔌 ou 🌐 | P1 |
+| Ver plano efectivo + limites | ✅ | ✅ | ✅ `/me` + `/plans` | — |
+| Comparar planos (Básico→Clínica) | ✅ | ✅ | ✅ `/plans` | Checkout 🌐 |
 | Checkout Stripe | ✅ | 🌐 browser | 🌐 | **Sem IAP** — política Apple/Google |
 | Portal assinatura Stripe | ✅ | 🟡 link | ✅ billing URL | — |
-| Banner uso próximo limite | ✅ | ❌ | 🔌 | P1 |
-| OAuth Google login | ✅ web | ❌ | 🔌 deep link | P2 |
+| Banner uso próximo limite | ✅ | ✅ home | ✅ `/me` | — |
+| OAuth Google login | ✅ web | ✅ `signInWithGoogle` + `aievolui://auth/callback` | — Supabase | Redirect no painel Supabase |
 
 ---
 
@@ -163,10 +164,10 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Sub-feature | Web | Mobile | API v1 | Prioridade |
 |-------------|-----|--------|--------|------------|
-| Ver nome, email, conselho | ✅ | 🟡 | ✅ `/me` | — |
-| Editar dados profissionais | ✅ | ❌ | 🔌 PATCH profile | P1 |
-| Logo clínica upload | ✅ | ❌ | 🔌 | P2 |
-| Secção fiscal (NF) | ✅ | ❌ | 🔌 | P3 |
+| Ver nome, email, conselho | ✅ | ✅ | ✅ `/me` | — |
+| Editar dados profissionais | ✅ | ✅ | ✅ PATCH `/me` | P1 |
+| Logo clínica upload | ✅ | ✅ | ✅ `POST/DELETE /me/logo` | — |
+| Secção fiscal (dados) | ✅ | ✅ | ✅ `GET/PATCH /me/fiscal` | Certificado A1 na web |
 | Logout | ✅ | ✅ | — | — |
 
 ---
@@ -175,9 +176,9 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Feature | Web | Mobile | API v1 | Prioridade |
 |---------|-----|--------|--------|------------|
-| Stats / métricas | ✅ | ❌ | 🔌 | P2 |
-| Suporte & feedback | ✅ | ❌ | 🔌 | P2 |
-| Dicas gravação (estático) | ✅ | ❌ | — copy local | P3 |
+| Stats / métricas | ✅ | ✅ | ✅ | P2 |
+| Suporte & feedback | ✅ | ✅ | ✅ | P2 |
+| Dicas gravação (estático) | ✅ | ✅ | — copy local | — |
 | Instalar PWA | ✅ | N/A nativo | — | — |
 
 ---
@@ -186,14 +187,14 @@ Referência web: `src/lib/dashboard-nav-pages.ts` + fichas dinâmicas.
 
 | Área | ✅ Mobile | 🟡 Parcial | ❌ Pendente |
 |------|-----------|------------|-------------|
-| Auth + sessão | login, logout | refresh | OAuth Google |
-| Pacientes + evolução core | lista, ficha, áudio, save, exames, PDF, merge, slot, copiar | revisão card | enrichment, revisionMode |
-| Agenda | semana, feriados, criar/editar, intake, evoluir | cores meta | lote, projeção financeira |
+| Auth + sessão | login, logout, refresh JWT, Google OAuth | — | — |
+| Pacientes + evolução core | lista, ficha, áudio, save, exames, PDF, merge, slot, copiar, action items, handout, métricas+Evolução visual CRUD, revisionMode, homônimos, enrichment, cor agenda | revisão card; gráficos avançados/IA métricas | — |
+| Agenda | semana, feriados, criar/editar, intake, evoluir, confirmar, preço, lote, projeção, relatórios, Google sync/status | ligar Calendar 🌐 | — |
 | Documentos | gerar, share, revisão, templates, enrichment | — | upload templates |
-| Chat / Finanças / Stats | — | — | **100% pendente** |
-| Planos | link web | plano em `/me` | comparativo in-app |
+| Chat / Finanças / Stats | chat+indicações; caixa+agente+catálogo+pacotes+recorrentes+export CSV; stats; suporte; home; dicas | — | NFS-e emissão |
+| Planos / Perfil | comparativo in-app; logo; fiscal dados | certificado A1 / emissão NFS-e / IAP | EAS lojas |
 
-**Estimativa:** ~50–55% paridade funcional (M2.8 + M2.9); meta lojas = **≥95%** (exceção documentada: checkout Stripe via browser).
+**Estimativa:** ~95–97% paridade funcional; meta lojas = **≥95%** (exceções: checkout Stripe 🌐; Google Calendar *ligar* 🌐; NFS-e/A1 na web; admin web-only).
 
 ---
 
@@ -208,9 +209,9 @@ Ordem sugerida — cada fase exige **API v1** antes ou junto da UI:
 | **M2.7** | Ficha paciente completa + pasta exames + busca | Pacientes ~85% |
 | **M2.8** | Agenda paridade PWA (semana, editar, intake) | Agenda ~80% ✅ |
 | **M2.9** | Documentos paridade (templates, revisão) | Documentos ~90% ✅ |
-| **M3.0** | Chat clínico PRO (API v1 + streaming) | Chat 100% |
+| **M3.0** | Chat clínico PRO (API v1 + thread + Indicações) | Chat ✅ |
 | **M3.1** | Financeiro consultório (API v1 + agente) | Finanças 100% |
-| **M3.2** | Dashboard home, stats, suporte, planos UI, perfil edit | Restante ~95% |
+| **M3.2** | Dashboard home, stats, suporte, planos UI, perfil+logo+fiscal | ✅ (checkout 🌐) |
 | **M3.3** | TestFlight / Play Internal → lojas | Go-live paridade |
 
 ---

@@ -56,6 +56,12 @@ import {
   buildPatientPanoramaReview,
   readPanoramaReview,
 } from "@/lib/b2c/patient-clinical-review";
+import {
+  careContextToPrismaJson,
+  parseCareContext,
+  suggestLifeStage,
+  type CareContext,
+} from "@/lib/b2c/care-context";
 
 export type HealthMapProfileView = {
   id: string;
@@ -490,6 +496,12 @@ export async function createHealthProfile(
     return { success: false, error: "Data de nascimento inválida." };
   }
 
+  const careContext = resolveCareContextForSave({
+    relationship: parsed.data.relationship,
+    dateOfBirth,
+    raw: parsed.data.careContext,
+  });
+
   const created = await prisma.healthProfile.create({
     data: {
       patientId: auth.ctx.patientId,
@@ -500,6 +512,7 @@ export async function createHealthProfile(
       insuranceName: parsed.data.insuranceName || null,
       treatments: parsed.data.treatments || null,
       profileNotes: parsed.data.profileNotes || null,
+      careContext: careContextToPrismaJson(careContext),
       isPrimary: false,
     },
     select: { id: true },
@@ -560,6 +573,13 @@ export type HealthCareProfileView = HealthMapProfileView & {
   insuranceName: string | null;
   treatments: string;
   profileNotes: string;
+  careContext: {
+    lifeStage?: string | null;
+    dum?: string | null;
+    dpp?: string | null;
+    gestationalWeeks?: number | null;
+    deliveryDate?: string | null;
+  } | null;
 };
 
 export async function getHealthCareProfiles(): Promise<
@@ -589,6 +609,7 @@ export async function getHealthCareProfiles(): Promise<
       insuranceName: true,
       treatments: true,
       profileNotes: true,
+      careContext: true,
     },
   });
 
@@ -607,6 +628,7 @@ export async function getHealthCareProfiles(): Promise<
         insuranceName: row.insuranceName,
         treatments: row.treatments ?? "",
         profileNotes: row.profileNotes ?? "",
+        careContext: parseCareContext(row.careContext),
       })),
     },
   };
@@ -644,6 +666,12 @@ export async function updateHealthCareProfile(
       ? parsed.data.relationship
       : current.relationship ?? "other";
 
+  const careContext = resolveCareContextForSave({
+    relationship,
+    dateOfBirth: dateOfBirth instanceof Date ? dateOfBirth : null,
+    raw: parsed.data.careContext,
+  });
+
   await prisma.healthProfile.update({
     where: { id: current.id },
     data: {
@@ -654,6 +682,7 @@ export async function updateHealthCareProfile(
       insuranceName: parsed.data.insuranceName || null,
       treatments: parsed.data.treatments || null,
       profileNotes: parsed.data.profileNotes || null,
+      careContext: careContextToPrismaJson(careContext),
       isPrimary: current.isPrimary,
     },
   });
@@ -671,6 +700,33 @@ export async function updateHealthCareProfile(
 
   revalidatePath("/mapa-saude", "layout");
   return { success: true };
+}
+
+function resolveCareContextForSave(params: {
+  relationship: string;
+  dateOfBirth: Date | null;
+  raw: unknown;
+}): CareContext | null {
+  const parsed = parseCareContext(params.raw ?? {});
+  const base: CareContext = parsed ? { ...parsed } : {};
+  if (!base.lifeStage) {
+    const suggested = suggestLifeStage({
+      relationship: params.relationship,
+      dateOfBirth: params.dateOfBirth,
+      careContext: base,
+    });
+    if (suggested) base.lifeStage = suggested;
+  }
+  if (
+    !base.lifeStage &&
+    base.dum == null &&
+    base.dpp == null &&
+    base.gestationalWeeks == null &&
+    base.deliveryDate == null
+  ) {
+    return null;
+  }
+  return base;
 }
 
 export async function toggleHealthTask(

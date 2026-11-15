@@ -36,10 +36,15 @@ export type {
   HealthChatProfessionalSuggestion,
 } from "@/lib/b2c/health-chat-display";
 import {
-  B2C_EMERGENCY_CANONICAL_REPLY,
   classifyB2cOrchestratorRisk,
+  emergencyReplyForPackage,
   type B2cOrchestratorDecision,
 } from "@/lib/b2c/orchestrator-risk";
+import {
+  formatCareContextBlock,
+  parseCareContext,
+  suggestLifeStage,
+} from "@/lib/b2c/care-context";
 import { tryBuildR0OperationalReply } from "@/lib/b2c/r0-operational-reply";
 import { matchCanonicalProductFaqEntry } from "@/lib/b2c/canonical-faq";
 import {
@@ -160,6 +165,7 @@ async function buildHealthContextBlock(
       dateOfBirth: true,
       relationship: true,
       healthPanorama: true,
+      careContext: true,
       patientId: true,
     },
   });
@@ -304,10 +310,12 @@ async function buildHealthContextBlock(
           .join("\n");
 
   const pendingTasks = tasks.filter((task) => !task.isCompleted);
-
-  const ageHint = profile?.dateOfBirth
-    ? `${new Date().getUTCFullYear() - profile.dateOfBirth.getUTCFullYear()} anos (aprox.)`
-    : "idade não informada";
+  const careContext = parseCareContext(profile?.careContext);
+  const careBlock = formatCareContextBlock({
+    careContext,
+    dateOfBirth: profile?.dateOfBirth,
+    relationship: profile?.relationship,
+  });
 
   const topicsFromSummaries = summaries
     .slice(0, 3)
@@ -315,8 +323,7 @@ async function buildHealthContextBlock(
     .join(" | ");
 
   const anonymizedHint = [
-    `Idade aproximada: ${ageHint}`,
-    `Relação do perfil: ${profile?.relationship ?? "self"}`,
+    careBlock,
     `Resumos no mapa: ${summaries.length}`,
     `Tarefas pendentes: ${pendingTasks.length}`,
     topicsFromSummaries
@@ -337,6 +344,9 @@ Nascimento: ${
       ? profile.dateOfBirth.toISOString().slice(0, 10)
       : "não informado"
   }
+
+CICLO DE VIDA / CONTEXTO DE CUIDADO:
+${careBlock}
 
 ESTADO GERAL (panorama extraído pela IA):
 ${panorama || "(Ainda sem panorama.)"}
@@ -539,7 +549,17 @@ export async function runPatientHealthChat(input: {
     return { success: false, error: "Escreva sua pergunta." };
   }
 
-  const decision = classifyB2cOrchestratorRisk(text);
+  const profileMeta = await prisma.healthProfile.findUnique({
+    where: { id: input.healthProfileId },
+    select: { careContext: true, dateOfBirth: true, relationship: true },
+  });
+  const careContext = parseCareContext(profileMeta?.careContext);
+  const lifeStage = suggestLifeStage({
+    relationship: profileMeta?.relationship,
+    dateOfBirth: profileMeta?.dateOfBirth,
+    careContext,
+  });
+  const decision = classifyB2cOrchestratorRisk(text, { lifeStage });
   const showCitations = patientAskedForReferences(text);
 
   try {
@@ -557,7 +577,7 @@ export async function runPatientHealthChat(input: {
       return persistAssistantAndReturn({
         healthProfileId: input.healthProfileId,
         sessionId: session.id,
-        reply: B2C_EMERGENCY_CANONICAL_REPLY,
+        reply: emergencyReplyForPackage(decision.emergencyPackage),
         showCitations: false,
         citationViews: [],
         evidenceSearchAttempted: false,

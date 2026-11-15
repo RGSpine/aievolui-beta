@@ -10,8 +10,11 @@ import {
   View,
 } from "react-native";
 import { router, type Href } from "expo-router";
+import { AgendaGoogleCalendarPanel } from "@/components/AgendaGoogleCalendarPanel";
 import { AgendaIntakePanel } from "@/components/AgendaIntakePanel";
+import { AgendaReportsPanel } from "@/components/AgendaReportsPanel";
 import { AppointmentFormModal } from "@/components/AppointmentFormModal";
+import { TreatmentPlanBatchPanel } from "@/components/TreatmentPlanBatchPanel";
 import {
   ApiClientError,
   cancelAppointment,
@@ -19,10 +22,15 @@ import {
   fetchAgendaPatients,
   fetchAppointments,
   fetchMe,
+  updateAppointment,
   type AgendaPatientOption,
   type AppointmentRow,
   type BrazilHolidayRow,
 } from "@/lib/api-client";
+import {
+  buildAgendaFinanceProjection,
+  formatBrlFromCents,
+} from "@/lib/agenda-finance-projection";
 import {
   addDays,
   formatTimeRange,
@@ -54,6 +62,8 @@ export default function AgendaScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [planBlocked, setPlanBlocked] = useState(false);
+  const [reportsBlocked, setReportsBlocked] = useState(true);
+  const [upgradeUrl, setUpgradeUrl] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<"create" | "edit">("create");
   const [editing, setEditing] = useState<AppointmentRow | null>(null);
@@ -92,6 +102,11 @@ export default function AgendaScreen() {
     return map;
   }, [appointments, days]);
 
+  const financeProjection = useMemo(
+    () => buildAgendaFinanceProjection(appointments),
+    [appointments],
+  );
+
   const load = useCallback(async () => {
     setError(null);
     try {
@@ -101,6 +116,9 @@ export default function AgendaScreen() {
         return;
       }
       const me = await fetchMe();
+      setUpgradeUrl(me.billing.subscriptionUrl);
+      const effective = me.plan.effective.toUpperCase();
+      setReportsBlocked(effective !== "PREMIUM");
       if (me.plan.effective === "BASICO") {
         setPlanBlocked(true);
         setLoading(false);
@@ -144,7 +162,15 @@ export default function AgendaScreen() {
     setFormOpen(true);
   }
 
-  async function handleCancel(id: string) {
+  function performCancel(id: string) {
+    void cancelAppointment(id)
+      .then(() => load())
+      .catch((e) =>
+        Alert.alert("Erro", e instanceof Error ? e.message : "Falha ao excluir."),
+      );
+  }
+
+  function handleCancel(id: string) {
     Alert.alert(
       "Excluir marcação",
       "Se ainda não foi realizada, a marcação some da agenda e do sistema. Se já foi realizada, só sai da agenda — sessão e financeiro permanecem.",
@@ -153,16 +179,50 @@ export default function AgendaScreen() {
         {
           text: "Sim",
           style: "destructive",
+          onPress: () => performCancel(id),
+        },
+      ],
+    );
+  }
+
+  function handleQuickConfirm(appt: AppointmentRow) {
+    if (appt.confirmationStatus === "CONFIRMED" || appt.status !== "SCHEDULED") {
+      openEdit(appt);
+      return;
+    }
+    Alert.alert(
+      "Confirmar consulta",
+      `Podemos confirmar ${appt.patientName}?`,
+      [
+        { text: "Não", style: "cancel", onPress: () => askDeleteAfterDecline(appt) },
+        {
+          text: "Sim",
           onPress: () => {
-            void cancelAppointment(id)
+            void updateAppointment(appt.id, { confirmationStatus: "CONFIRMED" })
               .then(() => load())
               .catch((e) =>
-                Alert.alert("Erro", e instanceof Error ? e.message : "Falha ao excluir."),
+                Alert.alert("Erro", e instanceof Error ? e.message : "Falha ao confirmar."),
               );
           },
         },
       ],
     );
+  }
+
+  function askDeleteAfterDecline(appt: AppointmentRow) {
+    Alert.alert("Excluir marcação?", "Deseja excluir esta marcação da agenda?", [
+      { text: "Manter pendente", style: "cancel" },
+      {
+        text: "Excluir",
+        style: "destructive",
+        onPress: () => performCancel(appt.id),
+      },
+    ]);
+  }
+
+  function formatPrice(cents: number | null | undefined): string | null {
+    if (cents == null || !Number.isFinite(cents)) return null;
+    return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   }
 
   if (loading) {
@@ -211,7 +271,33 @@ export default function AgendaScreen() {
         </Pressable>
       </View>
 
+      <AgendaGoogleCalendarPanel onSynced={() => void load()} />
       <AgendaIntakePanel onBooked={() => void load()} />
+      <TreatmentPlanBatchPanel onGenerated={() => void load()} />
+      <AgendaReportsPanel planBlocked={reportsBlocked} upgradeUrl={upgradeUrl} />
+
+      <View style={styles.projBox}>
+        <Text style={styles.projTitle}>Projeção da semana</Text>
+        <Text style={styles.projLine}>
+          A receber: {formatBrlFromCents(financeProjection.scheduledCashCents)} (
+          {financeProjection.scheduledCashCount})
+        </Text>
+        <Text style={styles.projLine}>
+          Realizado: {formatBrlFromCents(financeProjection.completedCashCents)} (
+          {financeProjection.completedCashCount})
+        </Text>
+        {financeProjection.planScheduledCount > 0 ? (
+          <Text style={styles.projLine}>
+            Tratamento/plano: {financeProjection.planScheduledCount} sessões ·{" "}
+            {formatBrlFromCents(financeProjection.planScheduledValueCents)}
+          </Text>
+        ) : null}
+        {financeProjection.pendingConfirmationCount > 0 ? (
+          <Text style={styles.projWarn}>
+            {financeProjection.pendingConfirmationCount} marcação(ões) pendente(s) de confirmação
+          </Text>
+        ) : null}
+      </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
@@ -248,15 +334,28 @@ export default function AgendaScreen() {
                       },
                     ]}
                   >
-                    <Pressable style={{ flex: 1 }} onPress={() => openEdit(item)}>
+                    <Pressable
+                      style={{ flex: 1 }}
+                      onPress={() => openEdit(item)}
+                      onLongPress={() => handleQuickConfirm(item)}
+                    >
                       <Text style={styles.apptName}>{item.patientName}</Text>
                       <Text style={styles.apptTime}>
                         {formatTimeRange(item.startAt, item.endAt)}
                         {item.confirmationStatus === "CONFIRMED" ? " · ✓" : " · ?"}
+                        {formatPrice(item.priceCents) ? ` · ${formatPrice(item.priceCents)}` : ""}
                       </Text>
                       {item.title ? <Text style={styles.apptTitle}>{item.title}</Text> : null}
+                      {item.serviceName ? (
+                        <Text style={styles.apptTitle}>{item.serviceName}</Text>
+                      ) : null}
                     </Pressable>
                     <View style={styles.apptActions}>
+                      {item.confirmationStatus !== "CONFIRMED" && item.status === "SCHEDULED" ? (
+                        <Pressable onPress={() => handleQuickConfirm(item)}>
+                          <Text style={styles.confirm}>Confirmar</Text>
+                        </Pressable>
+                      ) : null}
                       <Pressable
                         onPress={() =>
                           router.push({
@@ -330,6 +429,19 @@ function createStyles(t: MobileTheme) {
       justifyContent: "center" as const,
     },
     todayBtnText: { color: t.primary, fontWeight: "700" as const, fontSize: 12 },
+    projBox: {
+      marginHorizontal: 16,
+      marginBottom: 8,
+      padding: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      backgroundColor: t.card,
+      gap: 2,
+    },
+    projTitle: { fontWeight: "700" as const, color: t.foreground, marginBottom: 4 },
+    projLine: { fontSize: 13, color: t.mutedForeground },
+    projWarn: { fontSize: 12, color: t.warning, marginTop: 4 },
     error: { color: t.destructive, paddingHorizontal: 16, marginBottom: 4 },
     weekContent: { padding: 16, gap: 10, paddingBottom: 100 },
     dayCard: {
@@ -365,6 +477,7 @@ function createStyles(t: MobileTheme) {
     apptTime: { fontSize: 12, color: t.mutedForeground, marginTop: 2 },
     apptTitle: { fontSize: 12, color: t.mutedForeground, marginTop: 2 },
     apptActions: { alignItems: "flex-end" as const, gap: 6 },
+    confirm: { color: t.success, fontWeight: "700" as const, fontSize: 12 },
     evolve: { color: t.primary, fontWeight: "700" as const, fontSize: 12 },
     cancel: { color: t.destructive, fontWeight: "600" as const, fontSize: 12 },
     fab: {

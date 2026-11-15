@@ -18,7 +18,7 @@ export NVM_DIR="$HOME/.nvm" && [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
 cd /caminho/para/aievolui-beta
 nvm install    # lê .nvmrc (20)
 nvm use
-node -v   # deve mostrar v20.x
+node -v   # deve mostrar v22.x (ver .nvmrc)
 ```
 
 Opcional: `nvm alias default 20` para novos terminais usarem Node 20 por defeito.

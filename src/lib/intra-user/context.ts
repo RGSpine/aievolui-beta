@@ -1,10 +1,13 @@
 import "server-only";
 
-import { cookies } from "next/headers";
+import { createClient } from "@supabase/supabase-js";
+import { cookies, headers } from "next/headers";
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { verifyAdminPin } from "@/lib/intra-user/pin";
+import { enforceRateLimit, INTRA_USER_PIN_RATE_LIMIT } from "@/lib/rate-limit";
 import { normalizePlanTier, type PlanTier } from "@/lib/plan-tier";
 import {
   DEFAULT_INTRA_USER_COLOR,
@@ -58,15 +61,10 @@ function toActive(row: {
   };
 }
 
-/** Resolve o Tenant (User pagante) da sessão Supabase atual. */
-export async function resolveTenant(): Promise<Tenant | null> {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user: authUser },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !authUser) return null;
-
+async function tenantFromAuthUser(authUser: {
+  id: string;
+  email?: string | null;
+}): Promise<Tenant | null> {
   const dbUser = await prisma.user.findFirst({
     where: { OR: [{ authUserId: authUser.id }, { email: authUser.email ?? "" }] },
     select: { id: true, name: true, email: true, plan: true },
@@ -79,6 +77,36 @@ export async function resolveTenant(): Promise<Tenant | null> {
     email: dbUser.email,
     tier: normalizePlanTier(dbUser.plan),
   };
+}
+
+/** Cookie da web primeiro. Sem cookie, o app nativo autentica com Bearer. */
+export async function resolveTenant(): Promise<Tenant | null> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user: authUser },
+    error,
+  } = await supabase.auth.getUser();
+  if (!error && authUser) return tenantFromAuthUser(authUser);
+
+  let authorization: string | null = null;
+  try {
+    authorization = (await headers()).get("authorization");
+  } catch {
+    return null;
+  }
+  const match = authorization ? /^Bearer\s+(.+)$/i.exec(authorization.trim()) : null;
+  const token = match?.[1]?.trim() ?? "";
+  if (!token) return null;
+
+  const url = process.env.SUPABASE_URL;
+  const anonKey = process.env.SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+  const bearerClient = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error: bearerError } = await bearerClient.auth.getUser(token);
+  if (bearerError || !data.user) return null;
+  return tenantFromAuthUser(data.user);
 }
 
 /**
@@ -122,6 +150,45 @@ export async function ensureOwnerIntraUser(
   }
 }
 
+async function activeFromIntraHeader(
+  tenantId: string,
+  profiles: Array<{
+    id: string;
+    name: string;
+    color: string;
+    role: "ADMIN" | "MEMBER";
+    isOwner: boolean;
+    pinHash: string | null;
+    canManagePatientServices: boolean;
+  }>,
+): Promise<ActiveIntraUser | null> {
+  let headerId: string | null = null;
+  let pin = "";
+  try {
+    const h = await headers();
+    headerId = h.get("x-intra-user-id")?.trim() || null;
+    pin = h.get("x-intra-user-pin")?.trim() ?? "";
+  } catch {
+    return null;
+  }
+  if (!headerId) return null;
+  const match = profiles.find((profile) => profile.id === headerId);
+  if (!match) return null;
+  if (match.role === "ADMIN") {
+    if (!match.pinHash) return null;
+    const ok = await verifyAdminPin(pin, match.pinHash);
+    if (!ok) {
+      const rl = await enforceRateLimit(
+        `intra-pin:${tenantId}:${match.id}`,
+        INTRA_USER_PIN_RATE_LIMIT,
+      );
+      if (!rl.allowed) return null;
+      return null;
+    }
+  }
+  return toActive(match);
+}
+
 /**
  * Contexto completo de Intra User para a sessão atual (Tenant + perfil ativo).
  * Retorna null se não autenticado.
@@ -154,6 +221,10 @@ export async function getIntraUserContext(): Promise<IntraUserContext | null> {
   if (cookieId) {
     const match = profiles.find((p) => p.id === cookieId);
     if (match) active = toActive(match);
+  }
+
+  if (!active) {
+    active = await activeFromIntraHeader(tenant.id, profiles);
   }
 
   // Conta nova de equipe (só o titular): auto-seleciona para permitir
