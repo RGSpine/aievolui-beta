@@ -82,9 +82,10 @@ steps:
       - "9 secções: step + subtítulo web + estados vazios com ação"
       - "Revisão visual agenda, extrato financeiro e documentos (header + copy)"
       - "Doc de ligação backend: docs/MOBILE-BACKEND-CONNECTION.md"
+      - "EAS env vars EXPO_PUBLIC_* criadas (production/preview/development)"
     next:
       - "Secções: relato por áudio e edição de panorama (paridade fina)"
-      - "EAS Secrets para EXPO_PUBLIC_* antes do build de loja"
+      - "P3/P4 (Apple + Google Play) para destravar P5 EAS Build"
   P3:
     id: P3
     title: "Apple Developer Program + App Store Connect"

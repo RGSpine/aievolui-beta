@@ -55,8 +55,20 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon key>
 EXPO_PUBLIC_API_BASE_URL=https://www.aievolui.com.br/api/v1
 ```
 Nunca prefixar `NEXT_PUBLIC_`/`EXPO_PUBLIC_` em chaves de servidor.
-`apps/mobile/.env` **não** vai para a App Store/Play: é build-time; para produção use
-`eas.json` → `build.*.env`/EAS Secrets.
+
+Esses valores entram no **bundle** do app (build-time) — `.env` local só serve para o
+Metro/dev. Para EAS Build, os mesmos nomes estão como **EAS env vars do projeto**
+(`plaintext`, escopos `production`, `preview`, `development`):
+
+```bash
+cd apps/mobile
+npx eas-cli@latest env:list --environment production   # nomes
+npx eas-cli@latest env:exec production 'node -e "console.log(!!process.env.EXPO_PUBLIC_API_BASE_URL)"'
+```
+
+Estado (2026-11-15): `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` e
+`EXPO_PUBLIC_API_BASE_URL` criados em `@rgspine/aievolui` e resolvem corretamente no
+ambiente `production`.
 
 ### Servidor (Vercel + `.env` local)
 ```
@@ -132,7 +144,7 @@ Verificação de drift feita em 2026-11-15: `careContext`, `PendingAction` e enu
 - [x] Zod em todo body
 - [x] Escopo de paciente (`x-health-profile-id` validado no servidor)
 - [x] `apps/mobile/.env` no `.gitignore`
-- [ ] EAS Secrets para os `EXPO_PUBLIC_*` de produção (antes do build de loja)
+- [x] EAS env vars para os `EXPO_PUBLIC_*` (production/preview/development)
 - [ ] Revogar `EXPO_TOKEN` que apareceu em terminal
 
 ## 9. Referências
