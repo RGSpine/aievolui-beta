@@ -5,6 +5,12 @@ import { getAccessToken } from "@/lib/auth";
 
 export type AppAudience = "patient" | "professional";
 
+export type WhoamiResult = {
+  audience: AppAudience;
+  canBePatient: boolean;
+  payingProfessional: boolean;
+};
+
 const AUDIENCE_KEY = "aievolui-preferred-audience";
 
 export async function getPreferredAudience(): Promise<AppAudience | null> {
@@ -18,62 +24,56 @@ export async function setPreferredAudience(audience: AppAudience): Promise<void>
 }
 
 /**
- * Resolve audiência após login.
- * Preferência: GET /whoami (quando deployado). Fallback: GET /me = profissional;
- * se falhar e houver preferência paciente, usa paciente.
+ * Pergunta ao backend qual lado usar. `intent` = escolha do gateway.
+ * Requests são read-only: `/whoami` não cria ficha de paciente.
  */
-export async function resolveAudience(
-  preferred?: AppAudience | null,
-): Promise<AppAudience> {
+export async function fetchWhoami(
+  intent?: AppAudience | null,
+): Promise<WhoamiResult> {
   const token = await getAccessToken();
   if (!token) {
     throw new ApiClientError("Sessão expirada. Faça login novamente.", "UNAUTHORIZED", 401);
   }
-
-  const whoami = await fetch(`${API_BASE_URL}/whoami`, {
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${token}`,
-    },
+  const qs = intent ? `?intent=${intent}` : "";
+  const res = await fetch(`${API_BASE_URL}/whoami${qs}`, {
+    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
   });
-
-  if (whoami.ok) {
-    const body = (await whoami.json().catch(() => null)) as
-      | { ok: true; data: { audience: AppAudience } }
-      | { ok: false }
-      | null;
-    if (body && "ok" in body && body.ok && body.data?.audience) {
-      await setPreferredAudience(body.data.audience);
-      return body.data.audience;
-    }
-  }
-
-  // Produção ainda sem /whoami (HTML 404) — inferir via /me
-  if (whoami.status === 404 || !whoami.headers.get("content-type")?.includes("json")) {
-    try {
-      await fetchMe();
-      await setPreferredAudience("professional");
-      return "professional";
-    } catch {
-      const fallback = preferred ?? (await getPreferredAudience()) ?? "professional";
-      await setPreferredAudience(fallback);
-      return fallback;
-    }
-  }
-
-  if (whoami.status === 401) {
+  const isJson = Boolean(res.headers.get("content-type")?.includes("json"));
+  if (res.status === 401) {
     throw new ApiClientError("Sessão expirada. Faça login novamente.", "UNAUTHORIZED", 401);
   }
-
-  const preferredOrStored = preferred ?? (await getPreferredAudience());
-  if (preferredOrStored) {
-    await setPreferredAudience(preferredOrStored);
-    return preferredOrStored;
+  if (res.ok && isJson) {
+    const body = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      data?: Partial<WhoamiResult>;
+    } | null;
+    if (body?.ok && body.data?.audience) {
+      return {
+        audience: body.data.audience,
+        canBePatient: Boolean(body.data.canBePatient),
+        payingProfessional: Boolean(body.data.payingProfessional),
+      };
+    }
   }
+  // /whoami ausente (deploy antigo): /me só prova conta profissional (read-only).
+  try {
+    await fetchMe();
+    return { audience: "professional", canBePatient: true, payingProfessional: true };
+  } catch {
+    return {
+      audience: intent ?? (await getPreferredAudience()) ?? "professional",
+      canBePatient: true,
+      payingProfessional: false,
+    };
+  }
+}
 
-  throw new ApiClientError(
-    `Erro HTTP ${whoami.status} ao identificar o tipo de conta.`,
-    "INVALID_RESPONSE",
-    whoami.status,
-  );
+/** Resolve audiência após login; guarda a decisão para o arranque seguinte. */
+export async function resolveAudience(
+  intent?: AppAudience | null,
+): Promise<AppAudience> {
+  const who = await fetchWhoami(intent);
+  const audience = who.audience;
+  await setPreferredAudience(audience);
+  return audience;
 }

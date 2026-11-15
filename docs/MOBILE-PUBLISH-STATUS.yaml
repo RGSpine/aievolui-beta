@@ -53,11 +53,13 @@ steps:
     status: in_progress
     blockers:
       - "Play Store Expo Go = SDK 58 → Android precisa APK Go 54 (já contornado)"
-      - "Aguardar deploy Vercel do commit API v1 + mobile (whoami/patient/plans/…)"
     progress:
-      - "Expo Go 54 conecta via tunnel"
-      - "Gateway welcome (pro vs paciente) + resolveAudience fallback para /me"
-      - "Commit: API v1 whoami/patient/finances/clinical-chat/plans + mobile login"
+      - "Expo Go 54 conecta via tunnel; login profissional OK no telemóvel"
+      - "Deploy produção OK: whoami/patient/home/plans → 401 (não 404)"
+      - "Fix: rota patients duplicada; fundo welcome; olho senha; keep-awake"
+      - "Fix: audiência escolhida no welcome manda (mesmo e-mail pro+paciente)"
+      - "UI paciente: hero avatar + grelha 2 colunas (Clinical Calm)"
+    notes: "Commit 5d898fa em main; Vercel live ~2026-11-15T02:35Z"
     how:
       android_go_54: "https://expo.dev/go?sdkVersion=54&platform=android&device=true"
       ios_go: "App Store Expo Go (SDK 54)"
@@ -70,9 +72,17 @@ steps:
   P2b:
     id: P2b
     title: "Paridade UX/funções web↔mobile (trabalho contínuo)"
-    status: pending
+    status: in_progress
     requires: [P2]
-    notes: "Não é um único PR. Matriz: docs/MOBILE-WEB-PARITY-MATRIX.md. Prioridade: deploy API v1 em falta → UX Clinical Calm alinhada ao PWA → fluxos clínicos."
+    notes: "Não é um único PR. Matriz: docs/MOBILE-WEB-PARITY-MATRIX.md."
+    progress:
+      - "Início pro: header + Mapa (troca audiência); Mapa paciente hero + grelha"
+      - "Login: lembrar e-mail (só e-mail), esqueci senha (deep link), link cadastro"
+      - "Cadastro paciente no app → POST /api/v1/patient/signup"
+      - "9 secções: step + subtítulo web + estados vazios com ação"
+    next:
+      - "Revisão visual: agenda / financeiro / documentos"
+      - "Secções: retrato/áudio-relato e edição de panorama (paridade fina)"
   P3:
     id: P3
     title: "Apple Developer Program + App Store Connect"

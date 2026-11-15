@@ -88,13 +88,30 @@ export default function HomeScreen() {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
     >
-      <Text style={styles.hello}>Olá, {firstName}</Text>
-      <Text style={styles.sub}>
-        Plano {planLabel}
-        {me
-          ? ` · ${me.usage.evolutionsUsedThisMonth}/${Number.isFinite(me.usage.evolutionsLimit) ? me.usage.evolutionsLimit : "∞"} evoluções este mês`
-          : ""}
-      </Text>
+      <View style={styles.headerRow}>
+        <View style={styles.headerText}>
+          <Text style={styles.hello}>Olá, {firstName}</Text>
+          <Text style={styles.sub}>
+            Plano {planLabel}
+            {me
+              ? ` · ${me.usage.evolutionsUsedThisMonth}/${Number.isFinite(me.usage.evolutionsLimit) ? me.usage.evolutionsLimit : "∞"} evoluções este mês`
+              : ""}
+          </Text>
+        </View>
+        <Pressable
+          style={styles.switchBtn}
+          onPress={() => {
+            void import("@/lib/audience").then(({ setPreferredAudience }) =>
+              setPreferredAudience("patient").then(() =>
+                router.replace("/(patient)" as Href),
+              ),
+            );
+          }}
+          accessibilityLabel="Abrir Mapa de Saúde"
+        >
+          <Text style={styles.switchBtnText}>Mapa</Text>
+        </Pressable>
+      </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       {warnings.map((warning) => (
@@ -150,6 +167,18 @@ function createStyles(t: MobileTheme) {
       justifyContent: "center" as const,
       backgroundColor: t.background,
     },
+    headerRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: 12 },
+    headerText: { flex: 1, gap: 4 },
+    switchBtn: {
+      minHeight: clinicalCalmTouch.minSizePx,
+      paddingHorizontal: 14,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: t.clinical,
+      backgroundColor: `${t.clinical}18`,
+      justifyContent: "center" as const,
+    },
+    switchBtnText: { color: t.clinical, fontWeight: "700" as const, fontSize: 14 },
     hello: { fontSize: 24, fontWeight: "800" as const, color: t.foreground },
     sub: { color: t.mutedForeground, fontSize: 14, lineHeight: 20 },
     error: { color: t.destructive },

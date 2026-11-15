@@ -41,12 +41,7 @@ async function patientFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export type { AppAudience } from "@/lib/audience";
 
-/** @deprecated Prefer `resolveAudience` — /whoami pode não estar em produção. */
-export async function fetchWhoami() {
-  const { resolveAudience } = await import("@/lib/audience");
-  const audience = await resolveAudience();
-  return { audience };
-}
+export { fetchWhoami } from "@/lib/audience";
 
 export type PatientHome = {
   firstName: string;
@@ -63,9 +58,23 @@ export type PatientHome = {
 };
 
 export async function fetchPatientHome(): Promise<PatientHome> {
-  const home = await patientFetch<PatientHome>("/patient/home");
-  await setHealthProfileId(home.healthProfileId);
-  return home;
+  const raw = await patientFetch<Record<string, unknown>>("/patient/home");
+  const healthProfileId =
+    (typeof raw.healthProfileId === "string" && raw.healthProfileId) ||
+    (typeof raw.profileId === "string" && raw.profileId) ||
+    "";
+  if (healthProfileId) await setHealthProfileId(healthProfileId);
+  return {
+    firstName: typeof raw.firstName === "string" ? raw.firstName : "paciente",
+    activeProfileName:
+      typeof raw.activeProfileName === "string" ? raw.activeProfileName : "",
+    relationship: typeof raw.relationship === "string" ? raw.relationship : null,
+    profileComplete: Boolean(raw.profileComplete),
+    healthProfileId,
+    profiles: Array.isArray(raw.profiles)
+      ? (raw.profiles as PatientHome["profiles"])
+      : [],
+  };
 }
 
 export type PatientMapSnapshot = {

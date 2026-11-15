@@ -147,6 +147,14 @@ export async function signInWithGoogle(): Promise<Session> {
   return completeOAuthFromUrl(result.url);
 }
 
+/** Envia o e-mail de recuperação de senha (o link volta ao app). */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabase().auth.resetPasswordForEmail(email.trim(), {
+    redirectTo: getAuthRedirectUrl(),
+  });
+  if (error) throw error;
+}
+
 export async function signOut() {
   const { clearIntraUserSession } = await import("@/lib/intra-user-session");
   const { clearHealthProfileId } = await import("@/lib/health-profile");

@@ -32,13 +32,68 @@ import type { MobileTheme } from "@/lib/use-mobile-theme";
 
 const TITLES: Record<string, string> = {
   captar: "Registrar consulta",
-  estado: "Seu estado",
-  hoje: "Hoje",
-  relato: "Relato",
-  agenda: "Agenda",
-  consultas: "Consultas",
+  estado: "Seu estado de saúde",
+  hoje: "Como você está hoje",
+  relato: "O que você sentiu",
+  agenda: "Sua agenda de cuidado",
+  consultas: "O que foi dito nas consultas",
   linha: "Linha do cuidado",
-  perguntas: "Assistente",
+  perguntas: "Assistente clínico",
+};
+
+/** Cópia das secções espelhada da web (`patient-map-sections.ts`). */
+const SECTION_META: Record<
+  string,
+  { step: string; label: string; subtitle: string }
+> = {
+  captar: {
+    step: "1 · Captar",
+    label: "Registrar consulta",
+    subtitle:
+      "Grave o áudio (até 6 min) e, se quiser, anexe até 3 laudos. A IA organiza tudo no seu mapa.",
+  },
+  estado: {
+    step: "2 · Agora",
+    label: "Seu estado de saúde",
+    subtitle:
+      "Resumo geral extraído pela IA a partir das consultas e exames que você enviou.",
+  },
+  hoje: {
+    step: "3 · Hoje",
+    label: "Como você está hoje",
+    subtitle:
+      "Água, sono, urina, fezes e movimento. Opcional — complementa o panorama, não substitui uma consulta.",
+  },
+  relato: {
+    step: "4 · Relato",
+    label: "O que você sentiu",
+    subtitle:
+      "Escreva ou grave um relato longo, separado da consulta. A IA cruza com o mapa e, se fizer sentido, indica um profissional.",
+  },
+  agenda: {
+    step: "5 · Agenda",
+    label: "Sua agenda de cuidado",
+    subtitle:
+      "Próximas consultas, o que já foi feito e as últimas atividades geradas pela IA.",
+  },
+  consultas: {
+    step: "6 · Consultas",
+    label: "O que foi dito nas consultas",
+    subtitle:
+      "Toque em cada consulta para ler a explicação, recomendações e orientações.",
+  },
+  linha: {
+    step: "7 · Linha",
+    label: "Linha do cuidado",
+    subtitle:
+      "Relatos e consultas na ordem em que aconteceram. Você escolhe qual profissional vê esta linha.",
+  },
+  perguntas: {
+    step: "8 · Perguntas",
+    label: "Assistente clínico",
+    subtitle:
+      "Pergunte sobre o que foi dito, o panorama ou o que fazer a seguir. Fontes científicas só se você pedir.",
+  },
 };
 
 function formatWhen(iso: string): string {
@@ -223,6 +278,13 @@ export default function PatientSectionScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: TITLES[section] ?? "Mapa" }} />
+      {SECTION_META[section] ? (
+        <View style={styles.sectionHeader}>
+          <Text style={styles.step}>{SECTION_META[section].step}</Text>
+          <Text style={styles.sectionTitle}>{SECTION_META[section].label}</Text>
+          <Text style={styles.sectionSubtitle}>{SECTION_META[section].subtitle}</Text>
+        </View>
+      ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       {section === "captar" ? (
@@ -242,7 +304,24 @@ export default function PatientSectionScreen() {
 
       {section === "estado" && map ? (
         <View style={styles.gap}>
-          <Text style={styles.body}>{map.healthPanorama?.trim() || "Ainda não há um panorama. Registre uma consulta."}</Text>
+          {map.healthPanorama?.trim() ? (
+            <Text style={styles.body}>{map.healthPanorama}</Text>
+          ) : (
+            <View style={styles.empty}>
+              <Text style={styles.body}>
+                Ainda sem panorama. A IA monta uma visão clara depois da primeira consulta.
+              </Text>
+              <Pressable
+                style={styles.primary}
+                onPress={() => router.push("/(patient)/section/captar" as Href)}
+              >
+                <Text style={styles.primaryText}>Registrar consulta</Text>
+              </Pressable>
+            </View>
+          )}
+          {map.tasks.length > 0 ? (
+            <Text style={styles.cardTitle}>Atividades do cuidado</Text>
+          ) : null}
           {map.tasks.map((task) => (
             <Pressable
               key={task.id}
@@ -402,6 +481,22 @@ function createStyles(t: MobileTheme) {
     content: { padding: 16, paddingBottom: 40 },
     center: { flex: 1, alignItems: "center" as const, justifyContent: "center" as const, backgroundColor: t.background },
     gap: { gap: 10 },
+    sectionHeader: {
+      gap: 4,
+      marginBottom: 12,
+      paddingBottom: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+    },
+    step: {
+      color: t.clinical,
+      fontSize: 12,
+      fontWeight: "700" as const,
+      textTransform: "uppercase" as const,
+      letterSpacing: 0.8,
+    },
+    sectionTitle: { color: t.foreground, fontSize: 20, fontWeight: "700" as const },
+    sectionSubtitle: { color: t.mutedForeground, fontSize: 14, lineHeight: 20 },
     body: { color: t.foreground, fontSize: 15, lineHeight: 22 },
     meta: { color: t.mutedForeground, fontSize: 13 },
     error: { color: t.destructive, marginBottom: 8 },
@@ -415,6 +510,15 @@ function createStyles(t: MobileTheme) {
       borderColor: t.border,
     },
     cardTitle: { color: t.foreground, fontWeight: "700" as const, fontSize: 15 },
+    empty: {
+      gap: 10,
+      padding: 14,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderStyle: "dashed" as const,
+      borderColor: t.border,
+      backgroundColor: t.card,
+    },
     mine: { backgroundColor: t.primary, borderRadius: 12, padding: 12, gap: 6 },
     mineText: { color: t.primaryForeground, fontSize: 15, lineHeight: 22 },
     link: { color: t.clinical, textDecorationLine: "underline" as const, fontSize: 13 },
