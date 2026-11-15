@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { router, type Href } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import {
   ApiClientError,
   createFinanceTransaction,
@@ -251,12 +252,26 @@ export default function FinancesScreen() {
       {data?.transactions.length === 0 ? <Text style={styles.muted}>Nenhum lançamento neste período.</Text> : null}
       {data?.transactions.map((tx) => (
         <View key={tx.id} style={styles.card}>
-          <Text style={styles.cardTitle}>
-            {tx.kind === "INCOME" ? "+" : "−"} {brl(tx.amountCents)}
-          </Text>
-          <Text style={styles.muted}>
-            {tx.patientName || tx.description || tx.method} · {new Date(tx.occurredAt).toLocaleDateString("pt-BR")}
-          </Text>
+          <View style={styles.txRow}>
+            <View style={styles.txIcon}>
+              <Ionicons
+                name={tx.kind === "INCOME" ? "arrow-down-circle-outline" : "arrow-up-circle-outline"}
+                size={20}
+                color={tx.kind === "INCOME" ? theme.success : theme.destructive}
+              />
+            </View>
+            <View style={styles.txText}>
+              <Text style={styles.txTitle} numberOfLines={1}>
+                {tx.patientName || tx.description || tx.method}
+              </Text>
+              <Text style={styles.muted}>
+                {new Date(tx.occurredAt).toLocaleDateString("pt-BR")} · {tx.method}
+              </Text>
+            </View>
+            <Text style={[styles.txAmount, { color: tx.kind === "INCOME" ? theme.success : theme.destructive }]}>
+              {tx.kind === "INCOME" ? "+" : "−"} {brl(tx.amountCents)}
+            </Text>
+          </View>
         </View>
       ))}
     </ScrollView>
@@ -270,6 +285,18 @@ function createStyles(t: MobileTheme) {
     center: { flex: 1, alignItems: "center" as const, justifyContent: "center" as const, padding: 24, gap: 12, backgroundColor: t.background },
     title: { fontSize: 22, fontWeight: "800" as const, color: t.foreground },
     section: { marginTop: 8, fontSize: 16, fontWeight: "700" as const, color: t.foreground },
+    txRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: 10 },
+    txIcon: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center" as const,
+      justifyContent: "center" as const,
+      backgroundColor: t.background,
+    },
+    txText: { flex: 1, gap: 2 },
+    txTitle: { color: t.foreground, fontWeight: "600" as const, fontSize: 14 },
+    txAmount: { fontSize: 15, fontWeight: "800" as const },
     muted: { color: t.mutedForeground, fontSize: 13 },
     error: { color: t.destructive },
     money: { color: t.foreground, fontSize: 18, fontWeight: "800" as const },

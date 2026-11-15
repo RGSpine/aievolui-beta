@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { router, type Href } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { AgendaGoogleCalendarPanel } from "@/components/AgendaGoogleCalendarPanel";
 import { AgendaIntakePanel } from "@/components/AgendaIntakePanel";
 import { AgendaReportsPanel } from "@/components/AgendaReportsPanel";
@@ -277,7 +278,15 @@ export default function AgendaScreen() {
       <AgendaReportsPanel planBlocked={reportsBlocked} upgradeUrl={upgradeUrl} />
 
       <View style={styles.projBox}>
-        <Text style={styles.projTitle}>Projeção da semana</Text>
+        <View style={styles.projHeader}>
+          <View style={styles.projTitleRow}>
+            <Ionicons name="trending-up-outline" size={16} color={theme.primary} />
+            <Text style={styles.projTitle}>Projeção da semana</Text>
+          </View>
+          <Text style={styles.projCount}>
+            {appointments.length} {appointments.length === 1 ? "marcação" : "marcações"}
+          </Text>
+        </View>
         <Text style={styles.projLine}>
           A receber: {formatBrlFromCents(financeProjection.scheduledCashCents)} (
           {financeProjection.scheduledCashCount})
@@ -439,7 +448,15 @@ function createStyles(t: MobileTheme) {
       backgroundColor: t.card,
       gap: 2,
     },
-    projTitle: { fontWeight: "700" as const, color: t.foreground, marginBottom: 4 },
+    projHeader: {
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      justifyContent: "space-between" as const,
+      marginBottom: 6,
+    },
+    projTitleRow: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6 },
+    projCount: { fontSize: 12, color: t.mutedForeground },
+    projTitle: { fontWeight: "700" as const, color: t.foreground },
     projLine: { fontSize: 13, color: t.mutedForeground },
     projWarn: { fontSize: 12, color: t.warning, marginTop: 4 },
     error: { color: t.destructive, paddingHorizontal: 16, marginBottom: 4 },
