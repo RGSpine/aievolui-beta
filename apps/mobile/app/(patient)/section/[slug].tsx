@@ -15,6 +15,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { ApiClientError } from "@/lib/api-client";
 import {
   addPatientJournal,
+  addPatientJournalAudio,
   fetchPatientChat,
   fetchPatientMap,
   savePatientCheck,
@@ -22,6 +23,7 @@ import {
   setPatientShare,
   submitPatientIntake,
   togglePatientTask,
+  updatePatientPanorama,
   updatePatientCareItem,
   type PatientChatMessage,
   type PatientMapSnapshot,
@@ -132,6 +134,10 @@ export default function PatientSectionScreen() {
   const [activity, setActivity] = useState("");
   const recordingRef = useRef<Audio.Recording | null>(null);
   const [recording, setRecording] = useState(false);
+  const [journalRecording, setJournalRecording] = useState(false);
+  const journalRecRef = useRef<Audio.Recording | null>(null);
+  const [editingPanorama, setEditingPanorama] = useState(false);
+  const [panoramaDraft, setPanoramaDraft] = useState("");
 
   const load = useCallback(async () => {
     if (!TITLES[section]) {
@@ -249,6 +255,65 @@ export default function PatientSectionScreen() {
     }
   }
 
+  async function savePanorama() {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await updatePatientPanorama(panoramaDraft);
+      setMap((current) => (current ? { ...current, healthPanorama: result.panorama } : current));
+      setEditingPanorama(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível guardar o panorama.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleJournalRecord() {
+    if (journalRecording) {
+      const rec = journalRecRef.current;
+      journalRecRef.current = null;
+      setJournalRecording(false);
+      if (!rec) return;
+      await rec.stopAndUnloadAsync().catch(() => undefined);
+      const uri = rec.getURI();
+      if (!uri) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await addPatientJournalAudio({
+          uri,
+          note: draft.trim().length >= 4 ? draft.trim() : undefined,
+        });
+        setDraft("");
+        setMap((current) =>
+          current ? { ...current, journalEntries: result.entries } : current,
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Não foi possível enviar o áudio.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    const perm = await Audio.requestPermissionsAsync();
+    if (perm.status !== "granted") {
+      Alert.alert("Microfone", "Permissão negada.");
+      return;
+    }
+    await Audio.setAudioModeAsync({
+      allowsRecordingIOS: true,
+      playsInSilentModeIOS: true,
+      interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
+      shouldDuckAndroid: true,
+    });
+    const rec = new Audio.Recording();
+    await rec.prepareToRecordAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
+    await rec.startAsync();
+    journalRecRef.current = rec;
+    setJournalRecording(true);
+  }
+
   async function saveJournal() {
     const text = draft.trim();
     if (text.length < 4) return;
@@ -319,7 +384,42 @@ export default function PatientSectionScreen() {
       {section === "estado" && map ? (
         <View style={styles.gap}>
           {map.healthPanorama?.trim() ? (
-            <Text style={styles.body}>{map.healthPanorama}</Text>
+            <>
+              <Text style={styles.body}>{map.healthPanorama}</Text>
+              <Pressable
+                style={styles.secondary}
+                onPress={() => setEditingPanorama(true)}
+              >
+                <Text style={styles.secondaryText}>Corrigir panorama</Text>
+              </Pressable>
+              {editingPanorama ? (
+                <View style={styles.gap}>
+                  <TextInput
+                    style={[styles.input, styles.multiline]}
+                    multiline
+                    value={panoramaDraft}
+                    onChangeText={setPanoramaDraft}
+                    placeholder="Ajuste o texto do seu estado de saúde"
+                    placeholderTextColor={theme.mutedForeground}
+                  />
+                  <View style={styles.row}>
+                    <Pressable
+                      style={[styles.primary, styles.flex1]}
+                      disabled={busy}
+                      onPress={() => void savePanorama()}
+                    >
+                      <Text style={styles.primaryText}>{busy ? "Guardando…" : "Guardar"}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.secondary, styles.flex1]}
+                      onPress={() => setEditingPanorama(false)}
+                    >
+                      <Text style={styles.secondaryText}>Cancelar</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </>
           ) : (
             <View style={styles.empty}>
               <Text style={styles.body}>
@@ -424,8 +524,24 @@ export default function PatientSectionScreen() {
             placeholderTextColor={theme.mutedForeground}
           />
           <Pressable style={styles.primary} disabled={busy} onPress={() => void saveJournal()}>
-            <Text style={styles.primaryText}>Guardar relato</Text>
+            <Text style={styles.primaryText}>Guardar texto</Text>
           </Pressable>
+          <Pressable
+            style={styles.secondary}
+            disabled={busy}
+            onPress={() => void toggleJournalRecord()}
+          >
+            <Text style={styles.secondaryText}>
+              {journalRecording
+                ? "Parar e transcrever"
+                : busy
+                  ? "Transcrevendo…"
+                  : "Gravar relato em áudio (até 10 min)"}
+            </Text>
+          </Pressable>
+          <Text style={styles.meta}>
+            O áudio vira o texto do diário. Se você já escreveu acima, os dois entram juntos.
+          </Text>
           {map.journalEntries.map((entry) => (
             <View key={entry.id} style={styles.card}>
               <Text style={styles.meta}>{formatWhen(entry.createdAt)}</Text>
@@ -613,5 +729,7 @@ function createStyles(t: MobileTheme) {
       borderColor: t.border,
     },
     secondaryText: { color: t.foreground, fontWeight: "700" as const },
+    row: { flexDirection: "row" as const, gap: 8 },
+    flex1: { flex: 1 },
   };
 }

@@ -46,6 +46,7 @@ const READ_ROUTES = [
   "/patient/map?section=estado",
   "/patient/chat",
   "/patient/vitrine",
+  "/patient/profile",
   "/me/fiscal",
 ];
 
@@ -57,6 +58,8 @@ const WRITE_ROUTES = [
   { path: "/patient/tasks", body: {} },
   { path: "/patient/share", body: {} },
   { path: "/patient/chat", body: {} },
+  { path: "/patient/panorama", body: {} },
+  { path: "/patient/profile", body: {} },
   { path: "/evolution/save", body: {} },
   { path: "/agenda/appointments", body: {} },
   { path: "/agenda/intake", body: {} },

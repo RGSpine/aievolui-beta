@@ -268,6 +268,72 @@ export function togglePatientTask(taskId: string, isCompleted: boolean) {
   });
 }
 
+/** Relato falado: áudio vira texto do diário (transcrição no servidor). */
+export async function addPatientJournalAudio(params: {
+  uri: string;
+  mimeType?: string;
+  fileName?: string;
+  note?: string;
+}): Promise<{ entries: PatientMapSnapshot["journalEntries"] }> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new ApiClientError("Sessão expirada. Faça login novamente.", "UNAUTHORIZED", 401);
+  }
+  const profileId = await getHealthProfileId();
+  const fd = new FormData();
+  fd.append("audio", {
+    uri: params.uri,
+    name: params.fileName ?? "relato.m4a",
+    type: params.mimeType ?? "audio/mp4",
+  } as unknown as Blob);
+  if (params.note?.trim()) fd.append("note", params.note.trim());
+
+  // fetch nativo do RN define o boundary do multipart — não forçar Content-Type.
+  const res = await fetch(`${API_BASE_URL}/patient/journal-audio`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(profileId ? { "x-health-profile-id": profileId } : {}),
+    },
+    body: fd,
+  });
+  return parseV1<{ entries: PatientMapSnapshot["journalEntries"] }>(res);
+}
+
+/** "Corrigir panorama" — ajusta o texto do estado de saúde. */
+export async function updatePatientPanorama(panorama: string) {
+  return patientFetch<{ panorama: string }>("/patient/panorama", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ panorama }),
+  });
+}
+
+export type PatientProfile = {
+  email: string | null;
+  name: string;
+  phone: string | null;
+  dateOfBirth: string | null;
+  profileComplete: boolean;
+};
+
+export function fetchPatientProfile() {
+  return patientFetch<PatientProfile>("/patient/profile");
+}
+
+export function updatePatientProfile(body: {
+  name: string;
+  phone: string;
+  dateOfBirth: string;
+}) {
+  return patientFetch<{ saved: boolean }>("/patient/profile", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export function setPatientShare(professionalProfileId: string, shared: boolean) {
   return patientFetch<{ candidates: PatientMapSnapshot["shareCandidates"] }>("/patient/share", {
     method: "POST",

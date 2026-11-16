@@ -111,12 +111,15 @@ export default function PatientHomeScreen() {
       </Text>
 
       {home && !home.profileComplete ? (
-        <View style={styles.note}>
+        <Pressable
+          style={styles.note}
+          onPress={() => router.push("/(patient)/account" as Href)}
+        >
           <Ionicons name="information-circle-outline" size={18} color={theme.warning} />
           <Text style={styles.noteText}>
-            Complete telefone e data de nascimento para marcar consultas.
+            Complete telefone e data de nascimento para marcar consultas. Toque aqui.
           </Text>
-        </View>
+        </Pressable>
       ) : null}
 
       {error ? <Text style={styles.error}>{error}</Text> : null}

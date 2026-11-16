@@ -109,15 +109,15 @@ cd .. && cd .. && npm run test:mobile-api                                       
 | 7.1 | Home: avatar, nome, perfil ativo, disclaimer |
 | 7.2 | Chips de dependentes alternam perfil | 
 | 7.3 | 1 · Captar: gravar áudio ou anexar laudo |
-| 7.4 | 2 · Estado: panorama + tarefas toggle (+ Corrigir panorama) |
+| 7.4 | 2 · Estado: panorama + tarefas toggle + **Corrigir panorama** |
 | 7.5 | 3 · Hoje: salvar água/sono/movimento |
-| 7.6 | 4 · Relato: escrever e guardar |
+| 7.6 | 4 · Relato: guardar texto **e** gravar em áudio (transcreve) |
 | 7.7 | 5 · Agenda: próximas/realizadas + marcar na vitrine |
 | 7.8 | 6 · Consultas: explicação, orientações |
 | 7.9 | 7 · Linha: timeline + compartilhar com profissional |
 | 7.10 | 8 · Perguntas: assistente responde com fontes |
 | 7.11 | Vitrine: filtrar, reservar horário |
-| 7.12 | Conta paciente: sair |
+| 7.12 | Conta paciente: completar telefone/nascimento (libera vitrine) e sair |
 
 ## 8. Transversais
 
@@ -134,11 +134,11 @@ cd .. && cd .. && npm run test:mobile-api                                       
 
 ## 9. Gaps conhecidos (fechar antes de “100%”)
 
-| Gap | Onde | Ação |
-|-----|------|------|
-| Relato por **áudio** (paciente) | `(patient)/section/relato` | endpoint v1 de áudio do diário |
-| **Editar panorama** | `(patient)/section/estado` | `POST /patient/panorama` |
-| Perfil do paciente (telefone/nascimento) | `(patient)/account` | `GET/PATCH /patient/profile` |
+| Gap | Onde | Estado |
+|-----|------|--------|
+| Relato por **áudio** (paciente) | `(patient)/section/relato` | ✅ `/patient/journal-audio` |
+| **Editar panorama** | `(patient)/section/estado` | ✅ `/patient/panorama` |
+| Perfil do paciente (telefone/nascimento) | `(patient)/account` | ✅ `/patient/profile` GET/PATCH |
 | Certificado A1 / NFS-e | web-only (aceito) | — |
 | Admin `/admin` | web-only (aceito) | — |
 

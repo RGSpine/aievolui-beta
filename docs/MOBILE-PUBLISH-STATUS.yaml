@@ -77,9 +77,11 @@ steps:
     checklist: "docs/MOBILE-E2E-CHECKLIST.md (§0–§10)"
     api_smoke: "npm run test:mobile-api → 2026-11-16: 46/46 OK"
     known_gaps:
-      - "Relato por áudio (paciente)"
-      - "Editar panorama (estado)"
-      - "Perfil do paciente telefone/nascimento no app"
+      - "Nenhum bloqueante conhecido do lado paciente (fechados em 2026-11-16)"
+    added:
+      - "/api/v1/patient/profile (GET/PATCH)"
+      - "/api/v1/patient/panorama (POST)"
+      - "/api/v1/patient/journal-audio (POST, transcrição)"
   P2b:
     id: P2b
     title: "Paridade UX/funções web↔mobile (trabalho contínuo)"
