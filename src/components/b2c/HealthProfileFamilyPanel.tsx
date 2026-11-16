@@ -25,13 +25,31 @@ import {
   PROFILE_SCOPE_LABELS,
   scopesForRole,
   type ProfileMemberRole,
+  type ProfileMemberStatus,
   type ProfileScope,
 } from "@/lib/b2c/profile-access/schemas";
-import type { ProfileMemberView } from "@/lib/b2c/profile-access/access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+
+/**
+ * Espelho de `ProfileMemberView` (server). Declarado aqui porque importar
+ * de `profile-access/access` puxaria `node:crypto` para o bundle de cliente
+ * via `access → token`.
+ */
+type ProfileMemberView = {
+  id: string;
+  memberPatientId: string | null;
+  invitedEmail: string | null;
+  invitedName: string | null;
+  role: ProfileMemberRole;
+  status: ProfileMemberStatus;
+  scopes: ProfileScope[];
+  acceptedAt: string | null;
+  createdAt: string;
+  inviteExpiresAt: string | null;
+};
 
 type Props = {
   healthProfileId: string;

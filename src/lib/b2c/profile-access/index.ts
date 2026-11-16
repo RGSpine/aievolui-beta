@@ -1,3 +1,17 @@
+/**
+ * Barrel de `profile-access`.
+ *
+ * CUIDADO: este arquivo reexporta módulos que usam `node:crypto` (`./token`)
+ * e Prisma (`./access`, `./invites`). Ele é **server-only**: um client
+ * component que importar daqui puxa `node:crypto` para o bundle e o build
+ * quebra ("Module not found: Can't resolve 'node:crypto'").
+ *
+ * Em client components, importe sempre dos módulos específicos:
+ *   - `@/lib/b2c/profile-access/schemas` (puro, sem Node)
+ *   - `import type { … } from "@/lib/b2c/profile-access/access"` (type-only)
+ */
+
+import "server-only";
 export {
   PROFILE_SCOPES,
   PROFILE_ROLE_LABELS,
@@ -13,6 +27,7 @@ export {
   setActiveProfileMemberSchema,
   scopesForRole,
   normalizeScopes,
+  normalizeEmail,
   hasScope,
   type ProfileScope,
   type ProfileMemberRole,
@@ -24,7 +39,6 @@ export {
   requireProfileScope,
   canManageMembers,
   listProfileMembers,
-  normalizeEmail,
   type ProfileAccess,
   type ProfileAccessProfile,
   type ProfileMemberView,
