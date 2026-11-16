@@ -17,6 +17,7 @@
     "typecheck": "NODE_OPTIONS='--max-old-space-size=8192' tsc --noEmit",
     "typecheck:mobile": "cd apps/mobile && tsc --noEmit -p tsconfig.json",
     "typecheck:all": "npm run typecheck && npm run typecheck:mobile",
+    "test:mobile-api": "node scripts/mobile-api-smoke.mjs",
     "set-free-plan": "npx tsx scripts/set-users-free-plan.ts",
     "apply-influencers": "npx tsx scripts/apply-influencers.ts",
     "db:sync": "tsx scripts/prisma-with-env.ts db push && prisma generate",

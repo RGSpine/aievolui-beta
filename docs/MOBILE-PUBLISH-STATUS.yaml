@@ -69,6 +69,17 @@ steps:
       - "Gateway mostra 2 audiências"
       - "Login profissional chega em /(app)/home sem HTTP 404"
       - "1 fluxo básico (home/pacientes) OK"
+  P2c:
+    id: P2c
+    title: "Ronda E2E completa em Expo Go (todas as funções)"
+    status: in_progress
+    requires: [P2]
+    checklist: "docs/MOBILE-E2E-CHECKLIST.md (§0–§10)"
+    api_smoke: "npm run test:mobile-api → 2026-11-16: 46/46 OK"
+    known_gaps:
+      - "Relato por áudio (paciente)"
+      - "Editar panorama (estado)"
+      - "Perfil do paciente telefone/nascimento no app"
   P2b:
     id: P2b
     title: "Paridade UX/funções web↔mobile (trabalho contínuo)"
