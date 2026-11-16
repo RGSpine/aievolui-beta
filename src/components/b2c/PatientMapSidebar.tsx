@@ -18,6 +18,7 @@ import {
   UserRound,
   Link2,
   Users,
+  MessageCircle as MessageCircleIcon,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -43,6 +44,7 @@ const PATIENT_MAP_NAV: ReadonlyArray<{
   { href: "/mapa-saude/perguntas", label: "Perguntas", icon: MessageCircle },
   { href: "/mapa-saude/vinculos", label: "Vinculações", icon: Link2 },
   { href: "/mapa-saude/familia", label: "Família", icon: Users },
+  { href: "/mapa-saude/whatsapp", label: "WhatsApp", icon: MessageCircleIcon },
   { href: "/mapa-saude/perfil", label: "Meu perfil", icon: UserRound },
 ];
 

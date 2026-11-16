@@ -263,3 +263,15 @@ export const FAMILY_INVITE_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 10,
   windowSeconds: 3600,
 };
+
+/** Código de vínculo WhatsApp ↔ conta (geração no app). */
+export const WHATSAPP_LINK_CODE_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 10,
+  windowSeconds: 3600,
+};
+
+/** Tentativa de vínculo pelo WhatsApp (por telefone). */
+export const WHATSAPP_LINK_ATTEMPT_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 5,
+  windowSeconds: 900,
+};

@@ -25,9 +25,9 @@ import {
   PROFILE_SCOPE_LABELS,
   scopesForRole,
   type ProfileMemberRole,
-  type ProfileMemberView,
   type ProfileScope,
-} from "@/lib/b2c/profile-access";
+} from "@/lib/b2c/profile-access/schemas";
+import type { ProfileMemberView } from "@/lib/b2c/profile-access/access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
