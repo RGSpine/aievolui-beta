@@ -1,6 +1,7 @@
+import "server-only";
 import { prisma } from "@/lib/prisma";
-import { normalizeEmail } from "./token";
 import {
+  normalizeEmail,
   normalizeScopes,
   scopesForRole,
   type ProfileMemberRole,
@@ -241,4 +242,3 @@ export async function listProfileMembers(
 }
 
 /** Normaliza e-mail para uso em queries de convite. */
-export { normalizeEmail };

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
 
 /**
  * Contexto de ciclo de vida do perfil — genérico o bastante para gestação/0–6
@@ -53,10 +52,16 @@ export function parseCareContext(raw: unknown): CareContext | null {
   return parsed.success ? parsed.data : null;
 }
 
-export function careContextToPrismaJson(
-  value: CareContext | null | undefined,
-): Prisma.InputJsonValue | typeof Prisma.DbNull {
-  if (!value || Object.keys(value).length === 0) return Prisma.DbNull;
+/**
+ * Contexto limpo para persistir em coluna JSON.
+ *
+ * Devolve `null` (não `Prisma.DbNull`) de propósito: este módulo também é
+ * importado por client components, e importar `@prisma/client` aqui puxaria o
+ * runtime inteiro do Prisma para o bundle do navegador. O caller
+ * (`b2c-health.ts`, server-only) converte `null` em `Prisma.DbNull`.
+ */
+export function careContextToJson(value: CareContext | null | undefined): CareContext | null {
+  if (!value || Object.keys(value).length === 0) return null;
   const cleaned: CareContext = {};
   if (value.lifeStage) cleaned.lifeStage = value.lifeStage;
   if (value.dum) cleaned.dum = value.dum;
@@ -65,8 +70,7 @@ export function careContextToPrismaJson(
     cleaned.gestationalWeeks = value.gestationalWeeks;
   }
   if (value.deliveryDate) cleaned.deliveryDate = value.deliveryDate;
-  if (Object.keys(cleaned).length === 0) return Prisma.DbNull;
-  return cleaned as Prisma.InputJsonValue;
+  return Object.keys(cleaned).length === 0 ? null : cleaned;
 }
 
 /** Idade em meses completos a partir da DOB (UTC date). */

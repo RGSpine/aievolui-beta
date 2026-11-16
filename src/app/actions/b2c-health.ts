@@ -57,7 +57,7 @@ import {
   readPanoramaReview,
 } from "@/lib/b2c/patient-clinical-review";
 import {
-  careContextToPrismaJson,
+  careContextToJson,
   parseCareContext,
   suggestLifeStage,
   type CareContext,
@@ -586,7 +586,7 @@ export async function createHealthProfile(
       insuranceName: parsed.data.insuranceName || null,
       treatments: parsed.data.treatments || null,
       profileNotes: parsed.data.profileNotes || null,
-      careContext: careContextToPrismaJson(careContext),
+      careContext: careContextToJson(careContext) ?? Prisma.DbNull,
       isPrimary: false,
     },
     select: { id: true },
@@ -756,7 +756,7 @@ export async function updateHealthCareProfile(
       insuranceName: parsed.data.insuranceName || null,
       treatments: parsed.data.treatments || null,
       profileNotes: parsed.data.profileNotes || null,
-      careContext: careContextToPrismaJson(careContext),
+      careContext: careContextToJson(careContext) ?? Prisma.DbNull,
       isPrimary: current.isPrimary,
     },
   });

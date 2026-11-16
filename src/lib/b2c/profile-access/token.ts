@@ -1,7 +1,13 @@
+import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
- * Token de convite familiar: 32 bytes aleatórios em base64url.
+ * ATENÇÃO: este módulo usa `node:crypto` e só pode ser importado no servidor.
+ * Nunca importe daqui num arquivo `"use client"` — o webpack falha com
+ * "Module not found: Can't resolve 'node:crypto'".
+ */
+
+/** Token de convite familiar: 32 bytes aleatórios em base64url.
  * Só o hash SHA-256 vai ao banco (nunca o token em claro).
  */
 export function generateProfileInviteToken(): string {
@@ -25,9 +31,4 @@ export function profileInviteTokenMatches(
   const stored = Buffer.from(storedHash, "hex");
   if (computed.length !== stored.length) return false;
   return timingSafeEqual(computed, stored);
-}
-
-export function normalizeEmail(email: string | null | undefined): string | null {
-  const value = email?.trim().toLowerCase() ?? "";
-  return value.length > 0 ? value : null;
 }

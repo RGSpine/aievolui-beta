@@ -116,3 +116,13 @@ export const revokeProfileMemberSchema = z.object({
 export const setActiveProfileMemberSchema = z.object({
   healthProfileId: z.string().min(1),
 });
+
+/**
+ * Normaliza e-mail para comparação (trim + lowercase).
+ * Vive em `schemas.ts` (sem `node:crypto`) para poder ser importado por
+ * client components.
+ */
+export function normalizeEmail(email: string | null | undefined): string | null {
+  const value = email?.trim().toLowerCase() ?? "";
+  return value.length > 0 ? value : null;
+}

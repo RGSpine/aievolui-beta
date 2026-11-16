@@ -1,6 +1,8 @@
+import "server-only";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import {
+  normalizeEmail,
   normalizeScopes,
   scopesForRole,
   type ProfileMemberRole,
@@ -9,7 +11,6 @@ import {
 import {
   generateProfileInviteToken,
   hashProfileInviteToken,
-  normalizeEmail,
 } from "./token";
 
 export type CreateProfileInviteResult =
