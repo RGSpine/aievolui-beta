@@ -54,8 +54,72 @@ export type PatientHome = {
     name: string;
     relationship: string | null;
     isPrimary: boolean;
+    /** OWNER quando o perfil é da própria conta. */
+    role?: string;
+    isOwner?: boolean;
+    ownerName?: string | null;
+  }>;
+  /** Convites de cuidado pendentes para o e-mail da conta. */
+  pendingFamilyInvites?: Array<{
+    id: string;
+    profileName: string;
+    ownerName: string;
+    relationship: string | null;
   }>;
 };
+
+/** Convite familiar aceito pelo app. */
+export function acceptPatientFamilyInvite(token: string) {
+  return patientFetch<{ healthProfileId: string; profileName: string }>(
+    "/patient/family/invite",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    },
+  );
+}
+
+/** Convida um cuidador para o perfil ativo (requer MANAGE_MEMBERS). */
+export function invitePatientFamilyMember(body: {
+  email: string;
+  name?: string;
+  role?: "GUARDIAN" | "CAREGIVER" | "VIEWER";
+}) {
+  return patientFetch<{ inviteUrl: string; token: string; expiresAt: string }>(
+    "/patient/family/invite",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export type PatientFamilyMember = {
+  id: string;
+  invitedEmail: string | null;
+  invitedName: string | null;
+  role: string;
+  status: string;
+  scopes: string[];
+  acceptedAt: string | null;
+  inviteExpiresAt: string | null;
+};
+
+export function fetchPatientFamily() {
+  return patientFetch<{ members: PatientFamilyMember[]; canManage: boolean }>(
+    "/patient/family",
+  );
+}
+
+export function revokePatientFamilyMember(memberId: string) {
+  return patientFetch<{ ok: true }>("/patient/family", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ memberId }),
+  });
+}
 
 export async function fetchPatientHome(): Promise<PatientHome> {
   const raw = await patientFetch<Record<string, unknown>>("/patient/home");
@@ -124,7 +188,27 @@ export type PatientMapSnapshot = {
     specialty: string | null;
     shared: boolean;
   }>;
+  /** Cronograma de cuidado (vacinas, marcos, pré-natal). */
+  careSchedule?: Array<{
+    id: string;
+    kind: "VACCINE" | "MILESTONE" | "APPOINTMENT" | "CUSTOM";
+    title: string;
+    description: string | null;
+    dueAt: string | null;
+    status: "PENDING" | "DONE" | "SKIPPED";
+  }>;
+  careLifeStage?: string | null;
+  isMinorProfile?: boolean;
 };
+
+/** Marca item do cronograma como feito / pendente. */
+export function updatePatientCareItem(itemId: string, status: "PENDING" | "DONE") {
+  return patientFetch<{ ok: true }>("/patient/care-schedule", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ itemId, status }),
+  });
+}
 
 export async function fetchPatientMap(section: string): Promise<PatientMapSnapshot> {
   const data = await patientFetch<PatientMapSnapshot>(
@@ -167,6 +251,7 @@ export function savePatientCheck(body: {
   sleepMinutes?: number | null;
   sleepQuality?: number | null;
   activityMinutes?: number | null;
+  lifeStageCheck?: { stage: string; data: Record<string, unknown> } | null;
 }) {
   return patientFetch("/patient/check", {
     method: "POST",

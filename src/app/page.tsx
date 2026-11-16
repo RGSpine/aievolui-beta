@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AudienceGateway } from "@/components/landing/AudienceGateway";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { SeoQuestionBlock } from "@/components/seo/SeoQuestionBlock";
 import { gatewayPageJsonLdGraph } from "@/lib/seo/structured-data";
 import { SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/seo/site-config";
 
@@ -27,6 +28,7 @@ export default function Home() {
     <>
       <JsonLd data={gatewayPageJsonLdGraph()} />
       <AudienceGateway />
+      <SeoQuestionBlock audience="home" />
     </>
   );
 }

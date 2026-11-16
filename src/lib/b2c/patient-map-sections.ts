@@ -2,6 +2,7 @@ export const PATIENT_MAP_SECTION_SLUGS = [
   "captar",
   "estado",
   "hoje",
+  "cronograma",
   "relato",
   "agenda",
   "consultas",
@@ -49,13 +50,22 @@ export const PATIENT_MAP_SECTIONS: readonly PatientMapSection[] = [
     step: "3",
   },
   {
+    slug: "cronograma",
+    href: "/mapa-saude/cronograma",
+    label: "Cronograma",
+    title: "Cronograma de cuidado",
+    subtitle:
+      "Vacinas, marcos do desenvolvimento e consultas previstas por idade e fase de vida. Referência educativa.",
+    step: "4",
+  },
+  {
     slug: "relato",
     href: "/mapa-saude/relato",
     label: "Relato",
     title: "O que você sentiu",
     subtitle:
       "Escreva ou grave um relato longo, separado da consulta. A IA cruza com o mapa e, se fizer sentido, indica um profissional.",
-    step: "4",
+    step: "5",
   },
   {
     slug: "agenda",
@@ -64,7 +74,7 @@ export const PATIENT_MAP_SECTIONS: readonly PatientMapSection[] = [
     title: "Sua agenda de cuidado",
     subtitle:
       "Próximas consultas, o que já foi feito e as últimas atividades geradas pela IA.",
-    step: "5",
+    step: "6",
   },
   {
     slug: "consultas",
@@ -73,7 +83,7 @@ export const PATIENT_MAP_SECTIONS: readonly PatientMapSection[] = [
     title: "O que foi dito nas consultas",
     subtitle:
       "Toque em cada consulta para ler a explicação, recomendações e orientações.",
-    step: "6",
+    step: "7",
   },
   {
     slug: "linha",
@@ -82,7 +92,7 @@ export const PATIENT_MAP_SECTIONS: readonly PatientMapSection[] = [
     title: "Linha do cuidado",
     subtitle:
       "Relatos e consultas na ordem em que aconteceram. Você escolhe qual profissional vê esta linha.",
-    step: "7",
+    step: "8",
   },
   {
     slug: "perguntas",
@@ -91,7 +101,7 @@ export const PATIENT_MAP_SECTIONS: readonly PatientMapSection[] = [
     title: "Assistente clínico",
     subtitle:
       "Pergunte sobre o que foi dito, o panorama ou o que fazer a seguir. Fontes científicas só se você pedir.",
-    step: "8",
+    step: "9",
   },
 ];
 

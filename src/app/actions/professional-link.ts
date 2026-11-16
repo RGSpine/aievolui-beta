@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { requireB2cPatientContext } from "@/lib/b2c/patient-session";
 import { firstZodError } from "@/lib/marketplace/schemas";
+import { checkSharingConsent } from "@/lib/b2c/minor-consent";
 import {
   createMapWhatsAppInvite,
   invitePatientByEmail,
@@ -27,6 +28,8 @@ const shareSchema = z.object({
   professionalProfileIds: z.array(z.string().trim().min(1).max(64)).min(1).max(8),
   kind: z.enum(["JOURNAL", "CONSULTATION", "EXAM"]),
   sourceId: z.string().trim().min(1).max(64),
+  /** Consentimento do responsável para dados de menor (LGPD art. 14). */
+  guardianConsent: z.boolean().optional(),
 });
 
 export async function getMyProfessionalLinks() {
@@ -140,6 +143,20 @@ export async function shareHealthItem(raw: unknown) {
   const activeProfile = auth.ctx.profiles.find(
     (profile) => profile.id === auth.ctx.healthProfileId,
   );
+  const consent = checkSharingConsent({
+    dateOfBirth: activeProfile?.dateOfBirth ?? auth.ctx.dateOfBirth,
+    relationship: activeProfile?.relationship ?? null,
+    isOwnerOrGuardian:
+      activeProfile?.isOwner !== false &&
+      (activeProfile?.role === undefined ||
+        activeProfile?.role === "OWNER" ||
+        activeProfile?.role === "GUARDIAN"),
+    consentGiven: parsed.data.guardianConsent === true,
+  });
+  if (!consent.ok) {
+    return { success: false as const, error: consent.error };
+  }
+
   const sent = await shareHealthUpdateWithLinks({
     healthProfileId: auth.ctx.healthProfileId,
     patientName: activeProfile?.name || auth.ctx.patientName,

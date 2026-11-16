@@ -13,6 +13,9 @@ import {
   type YieldDashboardData,
 } from "@/lib/marketplace/yield-schema";
 import type { DocumentsUserContext } from "@/server/services/clinical-documents";
+import { createPendingAction } from "@/lib/commands/pending-action";
+import type { CommandChannel } from "@/lib/commands/types";
+import type { YieldVoiceModelOutput } from "@/lib/marketplace/yield-voice-schema";
 
 const IntakeFormSchema = z.object({
   mode: z.literal("audio"),
@@ -36,6 +39,12 @@ export type YieldIntakeResult =
       summary: string | null;
       confidenceOverall: number | null;
       dashboard: YieldDashboardData | null;
+      pending?: {
+        id: string;
+        nonce: string;
+        expiresAt: string;
+      };
+      draftModel?: YieldVoiceModelOutput;
     }
   | {
       ok: false;
@@ -45,9 +54,15 @@ export type YieldIntakeResult =
       confidenceOverall?: number | null;
     };
 
+export type YieldIntakeApplyMode = "auto" | "draft";
+
 export async function processYieldIntakeForUser(
   user: YieldIntakeUser,
   formData: FormData,
+  options?: {
+    applyMode?: YieldIntakeApplyMode;
+    channel?: CommandChannel;
+  },
 ): Promise<YieldIntakeResult> {
   if (!canUseYieldManagement(user.plan, user.email, user.isInfluencer)) {
     return {
@@ -125,6 +140,41 @@ export async function processYieldIntakeForUser(
         "Não entendi o comando. Ex.: «oferece amanhã às 15h com 30%» ou «ativa a gestão com 30% faltando 24 horas».",
       summary: model.transcriptOrSummary,
       confidenceOverall: model.confidenceOverall,
+    };
+  }
+
+  const applyMode = options?.applyMode ?? "auto";
+  if (applyMode === "draft") {
+    const pending = await createPendingAction({
+      subjectKey: user.id,
+      subjectKind: "professional",
+      intent: "b2b.yield_intake",
+      channel: options?.channel ?? "app",
+      payload: {
+        kind: "yield_apply",
+        model,
+        config: dash.data.config ?? DEFAULT_YIELD_CONFIG,
+      },
+    });
+    return {
+      ok: true,
+      action: model.action === "ambiguous" ? null : model.action,
+      offered: [],
+      withdrawn: [],
+      windowsSaved: 0,
+      windowsDeleted: 0,
+      errors: [],
+      summary:
+        model.transcriptOrSummary ??
+        "Revise o comando de gestão inteligente e confirme.",
+      confidenceOverall: model.confidenceOverall,
+      dashboard: dash.data,
+      pending: {
+        id: pending.id,
+        nonce: pending.nonce,
+        expiresAt: pending.expiresAt,
+      },
+      draftModel: model,
     };
   }
 

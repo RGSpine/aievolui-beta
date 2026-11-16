@@ -15,6 +15,11 @@ import {
   WATER_CUP_ML,
   formatDailyHealthLine,
 } from "@/lib/b2c/daily-health-display";
+import {
+  lifeStageCheckTemplate,
+  type LifeStageCheckTemplate,
+} from "@/lib/b2c/life-stage-check";
+import type { CareLifeStage } from "@/lib/b2c/care-context";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +31,19 @@ type Draft = {
   bristolType: number | null;
   stoolColor: string | null;
   activityMinutes: number | null;
+  lifeStageData: Record<string, number | boolean | null>;
 };
+
+function parseLifeStageData(
+  raw: Record<string, unknown> | undefined,
+): Record<string, number | boolean | null> {
+  const out: Record<string, number | boolean | null> = {};
+  if (!raw) return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === "number" || typeof value === "boolean") out[key] = value;
+  }
+  return out;
+}
 
 function draftFromCheck(check: DailyHealthCheckView | null): Draft {
   return {
@@ -39,7 +56,100 @@ function draftFromCheck(check: DailyHealthCheckView | null): Draft {
     bristolType: check?.bristolType ?? null,
     stoolColor: check?.stoolColor ?? null,
     activityMinutes: check?.activityMinutes ?? null,
+    lifeStageData: parseLifeStageData(check?.lifeStageCheck?.data),
   };
+}
+
+function LifeStageFields({
+  template,
+  values,
+  onChange,
+}: {
+  template: LifeStageCheckTemplate;
+  values: Record<string, number | boolean | null>;
+  onChange: (key: string, value: number | boolean | null) => void;
+}) {
+  return (
+    <div className="rounded-xl border border-primary/25 bg-primary/5 p-4">
+      <p className="text-sm font-semibold text-foreground">{template.label}</p>
+      <p className="mt-0.5 text-xs text-muted-foreground">{template.hint}</p>
+      <div className="mt-3 space-y-4">
+        {template.fields.map((field) => {
+          if (field.kind === "counter") {
+            const raw = values[field.key];
+            const value = typeof raw === "number" ? raw : null;
+            return (
+              <div key={field.key} className="space-y-2">
+                <p className="text-sm font-medium text-foreground">
+                  {field.label}
+                  {field.unit ? (
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {" "}
+                      ({field.unit})
+                    </span>
+                  ) : null}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="min-h-[2.5rem] min-w-[2.5rem]"
+                    aria-label={`Diminuir ${field.label}`}
+                    onClick={() =>
+                      onChange(
+                        field.key,
+                        value == null ? null : Math.max(0, value - 1),
+                      )
+                    }
+                  >
+                    <Minus className="h-4 w-4" aria-hidden />
+                  </Button>
+                  <span className="min-w-[6rem] text-center text-sm font-medium text-foreground">
+                    {value == null ? "—" : value}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="min-h-[2.5rem] min-w-[2.5rem]"
+                    aria-label={`Aumentar ${field.label}`}
+                    onClick={() =>
+                      onChange(field.key, Math.min(field.max, (value ?? 0) + 1))
+                    }
+                  >
+                    <Plus className="h-4 w-4" aria-hidden />
+                  </Button>
+                </div>
+              </div>
+            );
+          }
+          const raw = values[field.key];
+          const value = typeof raw === "number" ? raw : null;
+          const options: number[] = [];
+          for (let i = field.min; i <= field.max; i += 1) options.push(i);
+          return (
+            <div key={field.key} className="space-y-2">
+              <p className="text-sm font-medium text-foreground">{field.label}</p>
+              <div className="flex flex-wrap gap-2">
+                {options.map((option) => (
+                  <Choice
+                    key={option}
+                    selected={value === option}
+                    onClick={() =>
+                      onChange(field.key, value === option ? null : option)
+                    }
+                  >
+                    {field.labels?.[option] ?? option}
+                  </Choice>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function Choice({
@@ -95,16 +205,20 @@ export function DailyHealthCheckPanel({
   healthProfileId,
   todayCheck,
   recentDailyChecks,
+  lifeStage = null,
 }: {
   healthProfileId: string;
   todayCheck: DailyHealthCheckView | null;
   recentDailyChecks: DailyHealthCheckView[];
+  lifeStage?: CareLifeStage | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [draft, setDraft] = useState<Draft>(() => draftFromCheck(todayCheck));
 
   const earlier = recentDailyChecks.filter((item) => item.day !== todayCheck?.day);
+  const template = lifeStageCheckTemplate(lifeStage);
+  const hasLifeStageData = Object.keys(draft.lifeStageData).length > 0;
 
   function toggle<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({
@@ -138,6 +252,10 @@ export function DailyHealthCheckPanel({
           | "red"
           | null,
         activityMinutes: draft.activityMinutes,
+        lifeStageCheck:
+          template && hasLifeStageData
+            ? { stage: template.stage, data: draft.lifeStageData }
+            : null,
       });
       if (!result.success) {
         toast.error(result.error);
@@ -150,6 +268,21 @@ export function DailyHealthCheckPanel({
 
   return (
     <div className="space-y-5">
+      {template ? (
+        <LifeStageFields
+          template={template}
+          values={draft.lifeStageData}
+          onChange={(key, value) =>
+            setDraft((current) => {
+              const next = { ...current.lifeStageData };
+              if (value == null) delete next[key];
+              else next[key] = value;
+              return { ...current, lifeStageData: next };
+            })
+          }
+        />
+      ) : null}
+
       <Field label="Água" hint="Cada copo conta cerca de 250 ml.">
         <div className="flex items-center gap-2">
           <Button

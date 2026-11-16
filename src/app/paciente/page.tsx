@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PatientAudienceLanding } from "@/components/landing/PatientAudienceLanding";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { SeoQuestionBlock } from "@/components/seo/SeoQuestionBlock";
 import { pacientePageJsonLdGraph } from "@/lib/seo/structured-data";
 import { SITE_URL } from "@/lib/seo/site-config";
 
@@ -24,6 +25,7 @@ export default function PacienteLandingPage() {
     <>
       <JsonLd data={pacientePageJsonLdGraph()} />
       <PatientAudienceLanding />
+      <SeoQuestionBlock audience="paciente" />
     </>
   );
 }

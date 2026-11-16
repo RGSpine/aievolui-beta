@@ -117,6 +117,10 @@ const TASK_PATTERNS: RegExp[] = [
   /\bo que (tenho|preciso) (fazer|tomar)\b/,
   /\bvacina/,
   /\bmarco (de )?desenvolvimento\b/,
+  /\b(proxim[ao]|quando).{0,20}(vacina|marco|marco de desenvolvimento)\b/,
+  /\bcronograma\b/,
+  /\bpr[eé][-\s]?natal\b/,
+  /\bquando (e|é|sera|será|tenho).{0,20}(vacina|marco)\b/,
 ];
 
 const SCHEDULE_VITRINE_PATTERNS: RegExp[] = [

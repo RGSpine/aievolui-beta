@@ -61,7 +61,17 @@ import {
   parseCareContext,
   suggestLifeStage,
   type CareContext,
+  type CareLifeStage,
 } from "@/lib/b2c/care-context";
+import { validateLifeStageCheckData } from "@/lib/b2c/life-stage-check";
+import { checkSharingConsent, isMinor } from "@/lib/b2c/minor-consent";
+import { Prisma } from "@prisma/client";
+import {
+  listCareSchedule,
+  syncCareScheduleFromProviders,
+  type CareScheduleItemView,
+} from "@/lib/b2c/care-schedule";
+import { listPendingInvitesForEmail } from "@/lib/b2c/profile-access";
 
 export type HealthMapProfileView = {
   id: string;
@@ -131,6 +141,14 @@ export type HealthMapSnapshot = {
     sourceType: string | null;
     createdAt: string;
   }>;
+  /** Itens pendentes/concluídos do cronograma de cuidado. */
+  careSchedule: CareScheduleItemView[];
+  /** Marca se o perfil tem data/contexto suficiente para cronograma automático. */
+  careScheduleEnabled: boolean;
+  /** Ciclo de vida do perfil ativo (check-in, tom e cronograma). */
+  careLifeStage: CareLifeStage | null;
+  /** Perfil de menor de idade (LGPD art. 14 — consentimento ao compartilhar). */
+  isMinorProfile: boolean;
 };
 
 function toProfileView(profile: {
@@ -270,6 +288,7 @@ export async function getHealthMapSnapshot(
       wearableSleepMinutes: true,
       wearableActiveMinutes: true,
       wearableSyncedAt: true,
+      lifeStageCheck: true,
     },
   })
     : [];
@@ -376,6 +395,42 @@ export async function getHealthMapSnapshot(
   const todayCheck =
     recentDailyChecks.find((item) => item.day === todayKey) ?? null;
 
+  const needsCareSchedule = !focus || focus === "cronograma" || focus === "agenda";
+  const needsLifeStageCheckIn =
+    !focus || focus === "cronograma" || focus === "agenda" || focus === "hoje";
+  const careSchedule = needsCareSchedule
+    ? await (async () => {
+        try {
+          // Idempotente: só cria o que ainda não existe.
+          await syncCareScheduleFromProviders(auth.ctx.healthProfileId, now);
+        } catch (err) {
+          console.error("[care-schedule] sync falhou", err);
+        }
+        return listCareSchedule(auth.ctx.healthProfileId, { take: 120 });
+      })()
+    : [];
+  const careScheduleEnabled = Boolean(
+    auth.ctx.activeProfile.dateOfBirth ||
+      auth.ctx.activeProfile.relationship === "child",
+  );
+
+  const careContextRow = needsLifeStageCheckIn
+    ? await prisma.healthProfile.findUnique({
+        where: { id: auth.ctx.healthProfileId },
+        select: { careContext: true },
+      })
+    : null;
+
+  const careLifeStage = needsLifeStageCheckIn
+    ? suggestLifeStage({
+        relationship: auth.ctx.activeProfile.relationship,
+        dateOfBirth: auth.ctx.activeProfile.dateOfBirth,
+        careContext: careContextRow
+          ? parseCareContext(careContextRow.careContext)
+          : null,
+      })
+    : null;
+
   return {
     success: true,
     data: {
@@ -413,9 +468,20 @@ export async function getHealthMapSnapshot(
         sourceType: item.sourceType,
         createdAt: item.createdAt,
       })),
+      careSchedule,
+      careScheduleEnabled,
+      careLifeStage,
+      isMinorProfile: isMinor(auth.ctx.activeProfile.dateOfBirth),
     },
   };
 }
+
+export type PendingFamilyInviteHomeView = {
+  id: string;
+  profileName: string;
+  ownerName: string;
+  relationship: string | null;
+};
 
 export async function getPatientMapHome(): Promise<
   | {
@@ -425,6 +491,7 @@ export async function getPatientMapHome(): Promise<
         activeProfileName: string;
         relationship: string | null;
         profileComplete: boolean;
+        pendingFamilyInvites: PendingFamilyInviteHomeView[];
       };
     }
   | { success: false; error: string }
@@ -434,6 +501,7 @@ export async function getPatientMapHome(): Promise<
   const active = toProfileView(auth.ctx.activeProfile);
   const firstName =
     active.name.split(" ")[0] || auth.ctx.patientName.split(" ")[0] || "paciente";
+  const pendingRows = await listPendingInvitesForEmail(auth.ctx.email);
   return {
     success: true,
     data: {
@@ -441,6 +509,12 @@ export async function getPatientMapHome(): Promise<
       activeProfileName: active.name,
       relationship: active.relationship,
       profileComplete: auth.ctx.profileComplete,
+      pendingFamilyInvites: pendingRows.map((row) => ({
+        id: row.id,
+        profileName: row.healthProfile.name,
+        ownerName: row.healthProfile.patient.name,
+        relationship: row.healthProfile.relationship,
+      })),
     },
   };
 }
@@ -739,6 +813,7 @@ export async function toggleHealthTask(
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "CHECKIN",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
@@ -777,6 +852,32 @@ export async function getPatientHealthChatMessages(raw?: unknown): Promise<
   return { success: true, messages };
 }
 
+/**
+ * Valida o check-in do ciclo de vida contra o estágio do perfil.
+ * Estágios adultos não usam campos extras (null).
+ */
+async function resolveLifeStageCheckForSave(
+  input: { stage: string; data: Record<string, unknown> } | null | undefined,
+  healthProfileId: string,
+): Promise<{ stage: string; data: Record<string, unknown> } | null> {
+  if (!input) return null;
+  const profile = await prisma.healthProfile.findUnique({
+    where: { id: healthProfileId },
+    select: { careContext: true, dateOfBirth: true, relationship: true },
+  });
+  const careContext = parseCareContext(profile?.careContext);
+  const suggested = suggestLifeStage({
+    relationship: profile?.relationship,
+    dateOfBirth: profile?.dateOfBirth,
+    careContext,
+  });
+  const stage = (careContext?.lifeStage ?? suggested ?? input.stage) as CareLifeStage;
+  if (stage !== input.stage) return null; // ignora payload de estágio diferente
+  const clean = validateLifeStageCheckData(stage, input.data);
+  if (!clean) return null;
+  return { stage, data: clean };
+}
+
 export async function saveDailyHealthCheck(
   raw: unknown,
 ): Promise<
@@ -790,6 +891,7 @@ export async function saveDailyHealthCheck(
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "CHECKIN",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
@@ -808,6 +910,11 @@ export async function saveDailyHealthCheck(
     activityMinutes: parsed.data.activityMinutes ?? null,
   };
 
+  const lifeStageCheck = await resolveLifeStageCheckForSave(
+    parsed.data.lifeStageCheck,
+    auth.ctx.healthProfileId,
+  );
+
   const saved = await prisma.dailyHealthCheck.upsert({
     where: {
       healthProfileId_day: {
@@ -819,8 +926,14 @@ export async function saveDailyHealthCheck(
       healthProfileId: auth.ctx.healthProfileId,
       day: healthDayDate(dayKey),
       ...manual,
+      ...(lifeStageCheck
+        ? { lifeStageCheck: lifeStageCheck as Prisma.InputJsonValue }
+        : {}),
     },
-    update: manual,
+    update: {
+      ...manual,
+      ...(lifeStageCheck ? { lifeStageCheck: lifeStageCheck as Prisma.InputJsonValue } : {}),
+    },
     select: {
       day: true,
       waterMl: true,
@@ -835,6 +948,7 @@ export async function saveDailyHealthCheck(
       wearableSleepMinutes: true,
       wearableActiveMinutes: true,
       wearableSyncedAt: true,
+      lifeStageCheck: true,
     },
   });
 
@@ -855,6 +969,7 @@ export async function setHealthShare(
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "SHARE_PROFESSIONAL",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
@@ -873,6 +988,18 @@ export async function setHealthShare(
   }
 
   if (parsed.data.shared) {
+    // LGPD art. 14: dados de menor só com consentimento do responsável.
+    const activeProfile = auth.ctx.activeProfile;
+    const consent = checkSharingConsent({
+      dateOfBirth: activeProfile.dateOfBirth,
+      relationship: activeProfile.relationship,
+      isOwnerOrGuardian: true,
+      consentGiven: parsed.data.guardianConsent === true,
+    });
+    if (!consent.ok) {
+      return { success: false, error: consent.error };
+    }
+
     await prisma.healthShareGrant.upsert({
       where: {
         healthProfileId_professionalProfileId: {
@@ -918,6 +1045,7 @@ export async function addHealthJournalEntry(
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "LOG_JOURNAL",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
@@ -950,6 +1078,7 @@ export async function updateHealthJournalEntry(
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "LOG_JOURNAL",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
@@ -981,6 +1110,7 @@ export async function updateHealthConsultationReview(
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "INTAKE",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
@@ -1029,6 +1159,7 @@ export async function updateHealthPanoramaReview(
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "INTAKE",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 

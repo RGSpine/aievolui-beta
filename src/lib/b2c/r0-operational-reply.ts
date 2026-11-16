@@ -11,12 +11,82 @@ import {
   type ShowcaseProfessional,
 } from "@/lib/marketplace/showcase-data";
 import type { HealthManagerProfessionalSuggestion } from "@/lib/b2c/health-manager";
+import { listUpcomingCareItems } from "@/lib/b2c/care-schedule";
 
 export type R0OperationalReply = {
   reply: string;
   professionals: HealthManagerProfessionalSuggestion[];
   conclusions: string[];
 };
+
+const VACCINE_QUERY_RE =
+  /vacina|cronograma|marco|desenvolvimento|pr[eé][-\s]?natal|pr[oó]xim[oa]s?\s+(exame|consulta|item)/i;
+
+function formatCareItemWhen(iso: string | null): string {
+  if (!iso) return "sem data";
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
+
+async function buildCareScheduleReply(input: {
+  healthProfileId: string;
+  userText: string;
+}): Promise<R0OperationalReply | null> {
+  if (!VACCINE_QUERY_RE.test(input.userText)) return null;
+  const wantsVaccine = /vacina/i.test(input.userText);
+  const wantsMilestone = /marco|desenvolvimento/i.test(input.userText);
+  const items = await listUpcomingCareItems(input.healthProfileId, wantsVaccine || wantsMilestone ? 5 : 6);
+  const filtered =
+    wantsVaccine && !wantsMilestone
+      ? items.filter((item) => item.kind === "VACCINE")
+      : items;
+
+  if (filtered.length === 0) {
+    return {
+      reply:
+        "Não encontrei itens pendentes no cronograma de referência deste perfil. Se o perfil tiver data de nascimento ou ciclo de vida (gestação/pós-parto), o cronograma é gerado automaticamente em /mapa-saude/cronograma.",
+      professionals: [],
+      conclusions: ["Cronograma sem itens pendentes."],
+    };
+  }
+
+  const first = filtered[0]!;
+  const lines = filtered
+    .map(
+      (item, index) =>
+        `${index + 1}. ${item.title} — ${
+          item.kind === "VACCINE"
+            ? "vacina"
+            : item.kind === "MILESTONE"
+              ? "marco"
+              : item.kind === "APPOINTMENT"
+                ? "consulta"
+                : "item"
+        } previsto(a) para ${formatCareItemWhen(item.dueAt)}${
+          item.windowEnd ? ` (janela até ${formatCareItemWhen(item.windowEnd)})` : ""
+        }`,
+    )
+    .join("\n");
+
+  return {
+    reply: [
+      wantsVaccine && !wantsMilestone
+        ? `A próxima vacina do cronograma é: ${first.title}, prevista para ${formatCareItemWhen(first.dueAt)}.`
+        : `O próximo item do cronograma é: ${first.title} (${formatCareItemWhen(first.dueAt)}).`,
+      "",
+      "Cronograma de referência:",
+      lines,
+      "",
+      "Isto é referência educativa (PNI, marcos, pré-natal). A caderneta de vacinação e a orientação do profissional de saúde prevalecem. Veja todos em /mapa-saude/cronograma.",
+    ].join("\n"),
+    professionals: [],
+    conclusions: [
+      `${filtered.length} item(ns) pendente(s) no cronograma`,
+      `Próximo: ${first.title} · ${formatCareItemWhen(first.dueAt)}`,
+    ],
+  };
+}
 
 function formatTaskLine(task: {
   title: string;
@@ -72,6 +142,12 @@ export async function tryBuildR0OperationalReply(input: {
   }
 
   if (decision.wantsTasksOrSchedule || decision.intent === "tasks") {
+    const careReply = await buildCareScheduleReply({
+      healthProfileId,
+      userText,
+    });
+    if (careReply) return careReply;
+
     const tasks = await prisma.healthTask.findMany({
       where: { healthProfileId, isCompleted: false },
       orderBy: [{ scheduledTime: "asc" }, { createdAt: "desc" }],

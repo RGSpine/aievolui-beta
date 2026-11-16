@@ -6,6 +6,7 @@ import {
   Activity,
   CalendarClock,
   CalendarPlus,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   Circle,
@@ -33,6 +34,7 @@ import { DailyHealthCheckPanel } from "@/components/b2c/DailyHealthCheckPanel";
 import { HealthJournalPanel } from "@/components/b2c/HealthJournalPanel";
 import { ShareHealthUpdateButton } from "@/components/b2c/ShareHealthUpdateButton";
 import { CareTimelinePanel } from "@/components/b2c/CareTimelinePanel";
+import { CareSchedulePanel } from "@/components/b2c/CareSchedulePanel";
 import {
   HealthConsultationEditor,
   HealthPanoramaEditor,
@@ -258,10 +260,12 @@ function ConsultationCard({
   consult,
   healthProfileId,
   onSaved,
+  minorProfile = false,
 }: {
   consult: HealthMapConsultationView;
   healthProfileId: string;
   onSaved: () => void;
+  minorProfile?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -335,6 +339,7 @@ function ConsultationCard({
             healthProfileId={healthProfileId}
             sourceId={consult.id}
             kind={consult.sourceType === "exam_ocr" ? "EXAM" : "CONSULTATION"}
+            requiresGuardianConsent={minorProfile}
           />
         </div>
       ) : null}
@@ -505,6 +510,24 @@ export function HealthMapClient({
       </SectionShell>
       ) : null}
 
+      {section === "cronograma" ? (
+      <SectionShell
+        id="zona-cronograma"
+        step="4 · Cronograma"
+        title="Cronograma de cuidado"
+        subtitle="Vacinas, marcos do desenvolvimento e consultas previstas por idade e fase de vida. Referência educativa — a caderneta prevalece."
+        icon={CalendarDays}
+      >
+        <CareSchedulePanel
+          key={`care-schedule-${snapshot.healthProfileId}`}
+          healthProfileId={snapshot.healthProfileId}
+          items={snapshot.careSchedule ?? []}
+          enabled={snapshot.careScheduleEnabled}
+          profileName={snapshot.activeProfile.name}
+        />
+      </SectionShell>
+      ) : null}
+
       {section === "hoje" ? (
       <SectionShell
         id="zona-hoje"
@@ -518,6 +541,7 @@ export function HealthMapClient({
           healthProfileId={snapshot.healthProfileId}
           todayCheck={snapshot.todayCheck}
           recentDailyChecks={snapshot.recentDailyChecks}
+          lifeStage={snapshot.careLifeStage ?? null}
         />
       </SectionShell>
       ) : null}
@@ -534,6 +558,7 @@ export function HealthMapClient({
           key={`journal-${snapshot.healthProfileId}`}
           healthProfileId={snapshot.healthProfileId}
           entries={snapshot.journalEntries}
+          minorProfile={snapshot.isMinorProfile}
         />
       </SectionShell>
       ) : null}
@@ -688,6 +713,7 @@ export function HealthMapClient({
                 consult={consult}
                 healthProfileId={snapshot.healthProfileId}
                 onSaved={() => router.refresh()}
+                minorProfile={snapshot.isMinorProfile}
               />
             ))}
           </ul>

@@ -27,6 +27,7 @@ const SECTIONS: Array<{
   { slug: "captar", title: "Registrar consulta", hint: "Áudio de até 6 min e laudos", icon: "mic-outline" },
   { slug: "estado", title: "Seu estado de saúde", hint: "Panorama e atividades", icon: "pulse-outline" },
   { slug: "hoje", title: "Como você está hoje", hint: "Água, sono e movimento", icon: "sunny-outline" },
+  { slug: "cronograma", title: "Cronograma de cuidado", hint: "Vacinas, marcos e pré-natal", icon: "calendar-number-outline" },
   { slug: "relato", title: "O que você sentiu", hint: "Diário em suas palavras", icon: "create-outline" },
   { slug: "agenda", title: "Sua agenda de cuidado", hint: "Próximas consultas e as já feitas", icon: "calendar-outline" },
   { slug: "vitrine", title: "Vitrine", hint: "Marcar horário com profissionais", icon: "storefront-outline" },
@@ -120,10 +121,23 @@ export default function PatientHomeScreen() {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
+      {home && (home.pendingFamilyInvites?.length ?? 0) > 0 ? (
+        <View style={styles.note}>
+          <Ionicons name="people-outline" size={18} color={theme.clinical} />
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={styles.noteText}>
+              Você tem convite de cuidado compartilhado. Aceite em "Família" no
+              mapa da web ou pelo link recebido.
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
       {home && home.profiles.length > 1 ? (
         <View style={styles.profiles}>
           {home.profiles.map((profile) => {
             const active = profile.id === home.healthProfileId;
+            const shared = profile.isOwner === false;
             return (
               <Pressable
                 key={profile.id}
@@ -131,10 +145,16 @@ export default function PatientHomeScreen() {
                 onPress={() => {
                   void setHealthProfileId(profile.id).then(() => load(true));
                 }}
+                accessibilityHint={
+                  shared
+                    ? `Perfil de ${profile.ownerName ?? "outra conta"}`
+                    : undefined
+                }
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
                   {active ? "● " : ""}
                   {profile.name}
+                  {shared ? " · família" : ""}
                 </Text>
               </Pressable>
             );

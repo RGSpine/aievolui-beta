@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
+  CalendarCheck,
   CalendarClock,
   GitBranch,
   LayoutGrid,
@@ -16,6 +17,7 @@ import {
   Stethoscope,
   UserRound,
   Link2,
+  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -33,12 +35,14 @@ const PATIENT_MAP_NAV: ReadonlyArray<{
   { href: "/mapa-saude/captar", label: "Captar", icon: Mic },
   { href: "/mapa-saude/estado", label: "Estado", icon: Sparkles },
   { href: "/mapa-saude/hoje", label: "Hoje", icon: Activity },
+  { href: "/mapa-saude/cronograma", label: "Cronograma", icon: CalendarCheck },
   { href: "/mapa-saude/relato", label: "Relato", icon: NotebookPen },
   { href: "/mapa-saude/agenda", label: "Agenda", icon: CalendarClock },
   { href: "/mapa-saude/consultas", label: "Consultas", icon: Stethoscope },
   { href: "/mapa-saude/linha", label: "Linha", icon: GitBranch },
   { href: "/mapa-saude/perguntas", label: "Perguntas", icon: MessageCircle },
   { href: "/mapa-saude/vinculos", label: "Vinculações", icon: Link2 },
+  { href: "/mapa-saude/familia", label: "Família", icon: Users },
   { href: "/mapa-saude/perfil", label: "Meu perfil", icon: UserRound },
 ];
 

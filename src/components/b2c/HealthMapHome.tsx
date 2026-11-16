@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   Activity,
+  CalendarCheck,
   CalendarClock,
   GitBranch,
   MessageCircle,
@@ -10,6 +11,7 @@ import {
   Stethoscope,
   UserRound,
   Link2,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { PATIENT_MAP_SECTIONS, type PatientMapSectionSlug } from "@/lib/b2c/patient-map-sections";
@@ -19,6 +21,7 @@ const SECTION_ICONS: Record<PatientMapSectionSlug, LucideIcon> = {
   captar: Mic,
   estado: Sparkles,
   hoje: Activity,
+  cronograma: CalendarCheck,
   relato: NotebookPen,
   agenda: CalendarClock,
   consultas: Stethoscope,
@@ -31,6 +34,12 @@ type Props = {
   activeProfileName: string;
   relationship: string | null;
   profileComplete: boolean;
+  pendingFamilyInvites?: Array<{
+    id: string;
+    profileName: string;
+    ownerName: string;
+    relationship: string | null;
+  }>;
 };
 
 export function HealthMapHome({
@@ -38,6 +47,7 @@ export function HealthMapHome({
   activeProfileName,
   relationship,
   profileComplete,
+  pendingFamilyInvites = [],
 }: Props) {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 pb-8">
@@ -65,6 +75,32 @@ export function HealthMapHome({
           </Link>
           .
         </p>
+      ) : null}
+
+      {pendingFamilyInvites.length > 0 ? (
+        <div className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
+          <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <Users className="h-4 w-4 text-primary" aria-hidden />
+            Convites de cuidado pendentes
+          </p>
+          <ul className="mt-1.5 space-y-1 text-sm text-muted-foreground">
+            {pendingFamilyInvites.map((invite) => (
+              <li key={invite.id}>
+                {invite.ownerName} convidou você para cuidar de{" "}
+                <span className="font-medium text-foreground">
+                  {invite.profileName}
+                </span>
+                .{" "}
+                <Link
+                  href="/mapa-saude/familia"
+                  className="font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  Ver detalhes
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       <ul className="grid gap-3 sm:grid-cols-2">
@@ -127,6 +163,25 @@ export function HealthMapHome({
             </span>
             <span className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Profissionais com quem você pode compartilhar um relato, exame ou consulta.
+            </span>
+          </Link>
+        </li>
+        <li>
+          <Link
+            href="/mapa-saude/familia"
+            className="flex h-full min-h-[7.5rem] flex-col rounded-2xl border border-white/80 bg-card p-4 shadow-[var(--shadow-elevation-2)] ring-1 ring-white/70 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-border dark:ring-0"
+          >
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
+              <Users className="h-5 w-5" aria-hidden />
+            </span>
+            <span className="mt-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
+              Família
+            </span>
+            <span className="mt-1 text-base font-semibold text-foreground">
+              Cuidado compartilhado
+            </span>
+            <span className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              Convide pai, mãe ou avós para acompanhar o mesmo perfil com login próprio.
             </span>
           </Link>
         </li>

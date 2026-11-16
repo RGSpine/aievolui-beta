@@ -22,6 +22,7 @@ import {
   setPatientShare,
   submitPatientIntake,
   togglePatientTask,
+  updatePatientCareItem,
   type PatientChatMessage,
   type PatientMapSnapshot,
 } from "@/lib/patient-api";
@@ -34,6 +35,7 @@ const TITLES: Record<string, string> = {
   captar: "Registrar consulta",
   estado: "Seu estado de saúde",
   hoje: "Como você está hoje",
+  cronograma: "Cronograma de cuidado",
   relato: "O que você sentiu",
   agenda: "Sua agenda de cuidado",
   consultas: "O que foi dito nas consultas",
@@ -64,37 +66,49 @@ const SECTION_META: Record<
     subtitle:
       "Água, sono, urina, fezes e movimento. Opcional — complementa o panorama, não substitui uma consulta.",
   },
+  cronograma: {
+    step: "4 · Cronograma",
+    label: "Cronograma de cuidado",
+    subtitle:
+      "Vacinas, marcos do desenvolvimento e consultas previstas por idade e fase de vida. Referência educativa.",
+  },
   relato: {
-    step: "4 · Relato",
+    step: "5 · Relato",
     label: "O que você sentiu",
     subtitle:
       "Escreva ou grave um relato longo, separado da consulta. A IA cruza com o mapa e, se fizer sentido, indica um profissional.",
   },
   agenda: {
-    step: "5 · Agenda",
+    step: "6 · Agenda",
     label: "Sua agenda de cuidado",
     subtitle:
       "Próximas consultas, o que já foi feito e as últimas atividades geradas pela IA.",
   },
   consultas: {
-    step: "6 · Consultas",
+    step: "7 · Consultas",
     label: "O que foi dito nas consultas",
     subtitle:
       "Toque em cada consulta para ler a explicação, recomendações e orientações.",
   },
   linha: {
-    step: "7 · Linha",
+    step: "8 · Linha",
     label: "Linha do cuidado",
     subtitle:
       "Relatos e consultas na ordem em que aconteceram. Você escolhe qual profissional vê esta linha.",
   },
   perguntas: {
-    step: "8 · Perguntas",
+    step: "9 · Perguntas",
     label: "Assistente clínico",
     subtitle:
       "Pergunte sobre o que foi dito, o panorama ou o que fazer a seguir. Fontes científicas só se você pedir.",
   },
 };
+
+function formatDateOnly(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
 
 function formatWhen(iso: string): string {
   const d = new Date(iso);
@@ -347,6 +361,55 @@ export default function PatientSectionScreen() {
           <Pressable style={styles.primary} disabled={busy} onPress={() => void saveCheck()}>
             <Text style={styles.primaryText}>{busy ? "Salvando…" : "Salvar o dia"}</Text>
           </Pressable>
+        </View>
+      ) : null}
+
+      {section === "cronograma" && map ? (
+        <View style={styles.gap}>
+          {!map.careSchedule || map.careSchedule.length === 0 ? (
+            <Text style={styles.body}>
+              Nenhum item no cronograma. Informe a data de nascimento ou o ciclo
+              de vida no perfil para gerar vacinas, marcos e consultas previstas.
+            </Text>
+          ) : null}
+          {(map.careSchedule ?? []).map((item) => {
+            const done = item.status === "DONE";
+            return (
+              <Pressable
+                key={item.id}
+                style={styles.card}
+                onPress={() =>
+                  void updatePatientCareItem(item.id, done ? "PENDING" : "DONE").then(
+                    () => load(),
+                  )
+                }
+              >
+                <Text style={styles.cardTitle}>
+                  {done ? "✓ " : "○ "}
+                  {item.title}
+                </Text>
+                <Text style={styles.meta}>
+                  {item.kind === "VACCINE"
+                    ? "Vacina"
+                    : item.kind === "MILESTONE"
+                      ? "Marco"
+                      : item.kind === "APPOINTMENT"
+                        ? "Consulta"
+                        : "Item"}
+                  {item.dueAt ? ` · previsto para ${formatDateOnly(item.dueAt)}` : ""}
+                </Text>
+                {item.description ? (
+                  <Text style={styles.body} numberOfLines={3}>
+                    {item.description}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
+          <Text style={styles.meta}>
+            Referência educativa (PNI, marcos, pré-natal). A caderneta e a
+            orientação do profissional prevalecem.
+          </Text>
         </View>
       ) : null}
 

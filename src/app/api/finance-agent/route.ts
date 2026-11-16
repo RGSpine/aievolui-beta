@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { createClient } from "@supabase/supabase-js";
+import type { User as AuthUser } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { extractBearerToken } from "@/lib/auth/request-auth";
 import { prisma } from "@/lib/prisma";
 import {
   aiBillingRateLimitMessage,
@@ -42,15 +45,32 @@ const FormSchema = z.object({
   audioDurationSec: z.coerce.number().int().min(0).max(36_000).optional().nullable(),
 });
 
+async function resolveAgentAuthUser(request: NextRequest): Promise<AuthUser | null> {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user: cookieUser },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (!authError && cookieUser?.email) return cookieUser;
+
+  const token = extractBearerToken(request);
+  if (!token) return null;
+  const url = process.env.SUPABASE_URL;
+  const anonKey = process.env.SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+  const bearer = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await bearer.auth.getUser(token);
+  if (error || !data.user?.email) return null;
+  return data.user;
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { user: authUser },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const authUser = await resolveAgentAuthUser(request);
 
-    if (authError || !authUser?.email) {
+    if (!authUser?.email) {
       return NextResponse.json(
         { success: false, error: "Não autenticado. Faça login para continuar." },
         { status: 401 },

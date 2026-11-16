@@ -20,6 +20,23 @@ Escopo PWA/web. Sem WhatsApp neste lançamento.
 - `POST /api/b2c/health-chat` — assistente 1:1 (`PatientHealthChatSession`)
 - UI em `/mapa-saude` (intake, tarefas, resumos, chat, vitrine)
 
+## Adequação cuidado familiar (em curso)
+
+Plano: `docs/PLANO-ADEQUACAO-CUIDADO-FAMILIAR.md` (estrutura genérica; foco atual gestação/0–6 sem fechar o produto).
+
+### Fase 1 — entregue / em código
+- `HealthProfile.careContext` (ciclo de vida: pregnancy | postpartum | infant | child | adult | other)
+- R2 modular (geral + obstétrico + pediátrico) em `orchestrator-risk.ts`
+- `HealthTaskType`: + `VACCINE`, `SCREENING`, `CARE_MILESTONE`, `CUSTOM`
+- Contexto de ciclo de vida no chat assessor, manager e intake
+- UI em Meu perfil: ciclo de vida + DUM/DPP/semanas/parto
+
+### Próximas fases (plano)
+2. Cronograma (`CareScheduleItem` + vacinas/marcos/pré-natal como providers)
+3. Família multi-conta (`HealthProfileMember`)
+4. Check-in por lifeStage, mobile, consentimento menor
+5. WhatsApp / afiliados depois
+
 ## Próximo (iteração)
 
 ### Polimento

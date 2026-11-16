@@ -102,6 +102,7 @@ http://localhost:3000/auth/callback
 https://www.aievolui.com.br/auth/callback
 http://localhost:3000/auth/confirm
 https://www.aievolui.com.br/auth/confirm
+aievolui://auth/callback
 ```
 
 ### 2.3 Variáveis no `.env` (já existentes)

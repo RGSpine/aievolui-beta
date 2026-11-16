@@ -19,9 +19,12 @@ import { ShareHealthUpdateButton } from "@/components/b2c/ShareHealthUpdateButto
 export function HealthJournalPanel({
   healthProfileId,
   entries,
+  minorProfile = false,
 }: {
   healthProfileId: string;
   entries: HealthJournalEntryView[];
+  /** Perfil de menor de idade: exige consentimento ao compartilhar. */
+  minorProfile?: boolean;
 }) {
   const router = useRouter();
   const [text, setText] = useState("");
@@ -229,6 +232,7 @@ export function HealthJournalPanel({
                     sourceId={entry.id}
                     kind="JOURNAL"
                     label="Compartilhar com um profissional"
+                    requiresGuardianConsent={minorProfile}
                   />
                 </>
               )}

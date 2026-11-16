@@ -5,6 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { sanitizeText } from "@/lib/sanitize";
 import { readActiveHealthProfileCookie } from "@/lib/b2c/active-profile-server";
+import {
+  listAccessibleProfiles,
+  resolveProfileAccess,
+  type ProfileMemberRole,
+  type ProfileScope,
+} from "@/lib/b2c/profile-access";
 
 export type B2cHealthProfileSummary = {
   id: string;
@@ -12,6 +18,10 @@ export type B2cHealthProfileSummary = {
   relationship: string | null;
   dateOfBirth: Date | null;
   isPrimary: boolean;
+  /** OWNER quando o perfil é do próprio paciente; demais papéis vêm de convite. */
+  role?: ProfileMemberRole;
+  isOwner?: boolean;
+  ownerName?: string | null;
 };
 
 export type B2cPatientContext = {
@@ -155,25 +165,36 @@ export async function ensureB2cPatientAndPrimaryProfile(
   }
 
   const primary = await ensurePrimaryProfile(patient);
-  const profiles = await prisma.healthProfile.findMany({
-    where: { patientId: patient.id },
-    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-    select: {
-      id: true,
-      name: true,
-      relationship: true,
-      dateOfBirth: true,
-      isPrimary: true,
-    },
-  });
+  const accessible = await listAccessibleProfiles(patient.id);
+  const profiles: B2cHealthProfileSummary[] = accessible.map((profile) => ({
+    id: profile.id,
+    name: profile.name,
+    relationship: profile.relationship,
+    dateOfBirth: profile.dateOfBirth,
+    isPrimary: profile.isPrimary,
+    role: profile.role,
+    isOwner: profile.isOwner,
+    ownerName: profile.ownerName ?? null,
+  }));
 
   const cookieId = await readActiveHealthProfileCookie();
   const headerId = await readHealthProfileHeader();
   const chosenId = preferredProfileId?.trim() || cookieId || headerId;
   const active =
     profiles.find((profile) => profile.id === chosenId) ??
-    profiles.find((profile) => profile.isPrimary) ??
-    primary;
+    profiles.find((profile) => profile.isPrimary && profile.isOwner) ??
+    profiles.find((profile) => profile.isOwner) ??
+    profiles[0] ??
+    {
+      id: primary.id,
+      name: primary.name,
+      relationship: primary.relationship,
+      dateOfBirth: primary.dateOfBirth,
+      isPrimary: primary.isPrimary,
+      role: "OWNER" as ProfileMemberRole,
+      isOwner: true,
+      ownerName: null,
+    };
 
   const profileComplete = Boolean(
     patient.phone?.trim() && patient.dateOfBirth,
@@ -269,6 +290,8 @@ export async function getB2cAuthUser(): Promise<AuthUser | null> {
 
 export async function requireB2cPatientContext(options?: {
   healthProfileId?: string | null;
+  /** Escopo exigido no perfil (além de VIEW implícito). */
+  scope?: ProfileScope;
 }): Promise<
   | { ok: true; ctx: B2cPatientContext }
   | { ok: false; error: string; status: 401 | 403 }
@@ -290,6 +313,26 @@ export async function requireB2cPatientContext(options?: {
       error: "Perfil de saúde não encontrado nesta conta.",
       status: 403,
     };
+  }
+  if (options?.healthProfileId && options.scope && options.scope !== "VIEW") {
+    const access = await resolveProfileAccess(
+      ctx.patientId,
+      options.healthProfileId,
+    );
+    if (!access) {
+      return {
+        ok: false,
+        error: "Você não tem acesso a este perfil.",
+        status: 403,
+      };
+    }
+    if (!access.scopes.includes(options.scope)) {
+      return {
+        ok: false,
+        error: "Seu papel neste perfil não permite esta ação.",
+        status: 403,
+      };
+    }
   }
   return { ok: true, ctx };
 }

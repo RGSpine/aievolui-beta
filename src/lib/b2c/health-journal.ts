@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import {
+  journalSourceLabel,
   type HealthJournalEntryView,
   type HealthJournalSource,
 } from "@/lib/b2c/health-journal-display";

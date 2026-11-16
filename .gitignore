@@ -50,3 +50,6 @@ next-env.d.ts
 
 # Notas locais do agente (não fazem parte do produto)
 /memory/
+
+# Supabase CLI local temp
+**/supabase/.temp/

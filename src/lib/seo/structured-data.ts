@@ -185,7 +185,22 @@ export function homePageJsonLdGraph(): JsonLd {
 export function profissionalPageJsonLdGraph(): JsonLd {
   return {
     "@context": "https://schema.org",
-    "@graph": [softwareApplicationSchema(), faqPageSchema()],
+    "@graph": [
+      softwareApplicationSchema(),
+      faqPageSchema(),
+      {
+        "@type": "MedicalWebPage",
+        "@id": `${SITE_URL}/profissional#webpage`,
+        url: `${SITE_URL}/profissional`,
+        name: "Automações clínicas para profissionais",
+        description:
+          "Copiloto de saúde no consultório: evoluções, agenda, documentos e financeiro, conectado ao Mapa de Saúde do paciente.",
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        about: { "@id": `${SITE_URL}/#software` },
+        audience: { "@type": "MedicalAudience", audienceType: "Clinician" },
+        inLanguage: "pt-BR",
+      },
+    ],
   };
 }
 
@@ -204,6 +219,124 @@ export function pacientePageJsonLdGraph(): JsonLd {
           "Mapa de Saúde, exames em linguagem clara e marcação de consultas com profissionais na AI.Evolui.",
         isPartOf: { "@id": `${SITE_URL}/#website` },
         about: { "@id": `${SITE_URL}/#organization` },
+        audience: { "@type": "PeopleAudience", audienceType: "Patient" },
+        inLanguage: "pt-BR",
+      },
+    ],
+  };
+}
+
+/** Hub de perguntas `/guias` — perguntas em grupos, resposta direta. */
+export function guiasPageJsonLdGraph(
+  groups: readonly {
+    id: string;
+    title: string;
+    faqs: readonly { q: string; a: string }[];
+  }[],
+): JsonLd {
+  const allFaqs = groups.flatMap((group) => group.faqs);
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": `${SITE_URL}/guias#webpage`,
+        url: `${SITE_URL}/guias`,
+        name: "Perguntas frequentes sobre assistente de saúde com IA",
+        description: SITE_DESCRIPTION,
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        about: { "@id": `${SITE_URL}/#software` },
+        inLanguage: "pt-BR",
+        mainEntity: {
+          "@type": "FAQPage",
+          mainEntity: allFaqs.map((item) => ({
+            "@type": "Question",
+            name: item.q,
+            acceptedAnswer: { "@type": "Answer", text: item.a },
+          })),
+        },
+      },
+    ],
+  };
+}
+
+/** Páginas de intenção (`/guias/*`) — Q&A + termo definido. */
+export function geoArticleJsonLdGraph(input: {
+  path: string;
+  title: string;
+  description: string;
+  faqs: readonly { q: string; a: string }[];
+  term?: { name: string; description: string };
+  about?: string;
+}): JsonLd {
+  const url = `${SITE_URL}${input.path.startsWith("/") ? input.path : `/${input.path}`}`;
+  const graph: JsonLd[] = [
+    {
+      "@type": "WebPage",
+      "@id": `${url}#webpage`,
+      url,
+      name: input.title,
+      description: input.description,
+      isPartOf: { "@id": `${SITE_URL}/#website` },
+      about: { "@id": `${SITE_URL}/#software` },
+      inLanguage: "pt-BR",
+      mainEntity: {
+        "@type": "FAQPage",
+        mainEntity: input.faqs.map((item) => ({
+          "@type": "Question",
+          name: item.q,
+          acceptedAnswer: { "@type": "Answer", text: item.a },
+        })),
+      },
+    },
+  ];
+  if (input.term) {
+    graph.push({
+      "@type": "DefinedTerm",
+      "@id": `${url}#term`,
+      name: input.term.name,
+      description: input.term.description,
+      inDefinedTermSet: {
+        "@type": "DefinedTermSet",
+        name: "Glossário de assistente de saúde — AI.Evolui",
+        url: `${SITE_URL}/guias`,
+      },
+    });
+  }
+  return { "@context": "https://schema.org", "@graph": graph };
+}
+
+/** Vitrine pública — ItemList dos profissionais publicados (sem dado clínico). */
+export function vitrinePageJsonLdGraph(
+  professionals: readonly { id: string; name: string; professionLabel: string | null; city: string | null }[],
+): JsonLd {
+  const url = `${SITE_URL}/vitrine`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": `${url}#webpage`,
+        url,
+        name: "Vitrine de profissionais de saúde",
+        description:
+          "Profissionais de saúde publicados na vitrine da AI.Evolui, com profissão, especialidade e cidade.",
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        about: { "@id": `${SITE_URL}/#software` },
+        inLanguage: "pt-BR",
+        mainEntity: {
+          "@type": "ItemList",
+          numberOfItems: professionals.length,
+          itemListElement: professionals.slice(0, 30).map((professional, index) => ({
+            "@type": "ListItem",
+            position: index + 1,
+            name: professional.name,
+            ...(professional.professionLabel
+              ? { description: professional.professionLabel }
+              : {}),
+            ...(professional.city ? { address: professional.city } : {}),
+          })),
+        },
       },
     ],
   };

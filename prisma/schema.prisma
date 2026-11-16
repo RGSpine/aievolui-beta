@@ -682,6 +682,8 @@ model Patient {
   showcaseDualBookings    ShowcaseDualBooking[]
   sharedHealthUpdates     SharedHealthUpdate[]
   mapInvites              ProfessionalMapInvite[]
+  healthProfileMemberships HealthProfileMember[] @relation("HealthProfileMemberAccount")
+  healthProfileInvitesSent HealthProfileMember[] @relation("HealthProfileMemberInviter")
 
   @@index([userId])
   @@index([userId, agendaOnly])
@@ -2159,6 +2161,8 @@ model HealthProfile {
   professionalLinks ProfessionalPatientLink[]
   sharedHealthUpdates SharedHealthUpdate[]
   mapInvitesAccepted ProfessionalMapInvite[]
+  careScheduleItems CareScheduleItem[]
+  members           HealthProfileMember[]
   /**
    * Thread única do assistente de saúde B2C (1:1 por perfil).
    */
@@ -2168,6 +2172,63 @@ model HealthProfile {
   @@index([patientId])
   @@index([patientId, isPrimary])
   @@map("HealthProfile")
+}
+
+/**
+ * Papel de um cuidador (conta própria) num perfil de saúde de outra pessoa.
+ * OWNER = dono (Patient do perfil); GUARDIAN = responsável legal;
+ * CAREGIVER = cuidador autorizado; VIEWER = só leitura.
+ */
+enum HealthProfileMemberRole {
+  OWNER
+  GUARDIAN
+  CAREGIVER
+  VIEWER
+}
+
+enum HealthProfileMemberStatus {
+  INVITED
+  ACTIVE
+  REVOKED
+}
+
+/**
+ * Vínculo de co-gestão familiar: pai/avó com login próprio passa a ver e
+ * registrar no perfil da criança (ou de outro dependente).
+ * Guarda um token de convite (hash) válido até `expiresAt`.
+ */
+model HealthProfileMember {
+  id                 String                    @id @default(cuid())
+  healthProfileId    String                    @map("health_profile_id")
+  /** Patient (conta) do membro convidado. */
+  memberPatientId    String?                   @map("member_patient_id")
+  /** E-mail normalizado do convidado (para aceitar antes de ter conta). */
+  invitedEmail       String?                   @map("invited_email") @db.VarChar(320)
+  invitedName        String?                   @map("invited_name") @db.VarChar(200)
+  role               HealthProfileMemberRole   @default(CAREGIVER)
+  status             HealthProfileMemberStatus @default(INVITED)
+  /**
+   * Escopos concedidos (JSON string[]): VIEW, LOG_JOURNAL, CHECKIN,
+   * INTAKE, SHARE_PROFESSIONAL, MANAGE_MEMBERS.
+   */
+  scopes             Json                      @default("[\"VIEW\"]")
+  /** Hash do token do convite (nunca o token em claro). */
+  inviteTokenHash    String?                   @unique @map("invite_token_hash") @db.VarChar(128)
+  inviteExpiresAt    DateTime?                 @map("invite_expires_at") @db.Timestamptz(6)
+  invitedByPatientId String                    @map("invited_by_patient_id")
+  acceptedAt         DateTime?                 @map("accepted_at") @db.Timestamptz(6)
+  revokedAt          DateTime?                 @map("revoked_at") @db.Timestamptz(6)
+  createdAt          DateTime                  @default(now()) @map("created_at")
+  updatedAt          DateTime                  @updatedAt @map("updated_at")
+
+  healthProfile HealthProfile @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+  memberPatient Patient?      @relation("HealthProfileMemberAccount", fields: [memberPatientId], references: [id], onDelete: Cascade)
+  invitedBy     Patient       @relation("HealthProfileMemberInviter", fields: [invitedByPatientId], references: [id], onDelete: Cascade)
+
+  @@index([healthProfileId, status])
+  @@index([memberPatientId, status])
+  @@index([invitedEmail, status])
+  @@map("HealthProfileMember")
 }
 
 /**
@@ -2237,6 +2298,53 @@ model HealthTask {
 }
 
 /**
+ * Tipo de item do cronograma de cuidado (genérico por ciclo de vida).
+ */
+enum CareScheduleKind {
+  VACCINE
+  MILESTONE
+  APPOINTMENT
+  CUSTOM
+}
+
+enum CareScheduleStatus {
+  PENDING
+  DONE
+  SKIPPED
+}
+
+/**
+ * Cronograma de cuidado do perfil (vacinas, marcos, pré-natal, lembretes).
+ * `source` = reference_calendar (seed/plugin), intake (extraído) ou manual.
+ */
+model CareScheduleItem {
+  id              String             @id @default(cuid())
+  healthProfileId String             @map("health_profile_id")
+  kind            CareScheduleKind
+  title           String
+  description     String?            @db.Text
+  dueAt           DateTime?          @map("due_at") @db.Date
+  windowStart     DateTime?          @map("window_start") @db.Date
+  windowEnd       DateTime?          @map("window_end") @db.Date
+  status          CareScheduleStatus @default(PENDING)
+  completedAt     DateTime?          @map("completed_at")
+  source          String             @default("manual") @db.VarChar(40)
+  /**
+   * Código canônico do provider (ex.: pni-bcg, dnpm-sustenta-cabeca, prenatal-1tri).
+   */
+  referenceCode   String?            @map("reference_code") @db.VarChar(80)
+  metadata        Json?
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  healthProfile HealthProfile @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([healthProfileId, referenceCode])
+  @@index([healthProfileId, status, dueAt])
+  @@map("CareScheduleItem")
+}
+
+/**
  * Check-in diário do paciente (água, sono, urina, Bristol, atividade).
  * Campos de relógio são complementares e nunca obrigatórios.
  * Um registro por perfil e dia (calendário America/Sao_Paulo).
@@ -2262,6 +2370,12 @@ model DailyHealthCheck {
   wearableSleepMinutes Int?      @map("wearable_sleep_minutes")
   wearableActiveMinutes Int?     @map("wearable_active_minutes")
   wearableSyncedAt     DateTime? @map("wearable_synced_at") @db.Timestamptz(6)
+  /**
+   * Campos adicionais por ciclo de vida (JSON CareLifeStageCheck).
+   * Gestação/puerpério: movimentos, pressão, edema, humor, amamentação.
+   * Infância: mamadas/evacuações, sono do bebê, alimentação, choro/irritação.
+   */
+  lifeStageCheck       Json?     @map("life_stage_check")
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")
 

@@ -28,10 +28,11 @@ Documentar o fluxo **pergunta do profissional → contexto interno + evidência 
   -> POST /api/clinical-chat (texto ou áudio)
   -> GET /api/clinical-chat/recommendations (Indicações proativas — ver skill clinical-chat-recommendations)
 
-[API] route.ts
-  -> auth + CLINICAL_CHAT_RATE_LIMIT (8/min)
+[API] route.ts (cookie) e `/api/v1/clinical-chat` (Bearer)
+  -> auth + rate limit de IA
   -> gating PRO: canUsePatientClinicalChat
   -> runClinicalChatRequest
+  -> API v1 passa `activeIntraUser` resolvido do header; a web omite e usa o cookie
 
 [Orquestração] run-clinical-chat.ts
   1. buildPatientContextForChat (contexto interno)

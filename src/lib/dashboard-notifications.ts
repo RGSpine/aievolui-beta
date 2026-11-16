@@ -1,6 +1,7 @@
 import { AppointmentStatus, PatientServicePurchaseType, PatientServiceSessionStatus, ServiceBillingMode, Prisma } from "@prisma/client";
 import { DateTime } from "luxon";
 import { prisma } from "@/lib/prisma";
+import { parseCareContext, formatAgeLabel } from "@/lib/b2c/care-context";
 import {
   professionalActionsStoredSchema,
   type ProfessionalActionItem,
@@ -181,7 +182,14 @@ export async function buildDashboardNotificationsFeed(
       status: true,
       createdAt: true,
       chartPatientId: true,
-      healthProfile: { select: { name: true } },
+      healthProfile: {
+        select: {
+          name: true,
+          relationship: true,
+          dateOfBirth: true,
+          careContext: true,
+        },
+      },
     },
   });
 
@@ -337,13 +345,14 @@ export async function buildDashboardNotificationsFeed(
   for (const update of sharedUpdates) {
     if (!update.chartPatientId) continue;
     const patientName = update.healthProfile.name?.trim() || "Paciente";
+    const contextHint = profileContextHint(update.healthProfile);
     items.push({
       id: `health-share:${update.id}`,
       kind: "health_share",
       title:
         update.status === "INBOX"
-          ? `Informação nova — ${patientName}`
-          : `Informação do mapa — ${patientName}`,
+          ? `Informação nova — ${patientName}${contextHint}`
+          : `Informação do mapa — ${patientName}${contextHint}`,
       body: update.title,
       href: `/dashboard/patients/${update.chartPatientId}?tab=mapa`,
       sortAt: update.createdAt.toISOString(),
@@ -393,4 +402,41 @@ export async function markDashboardNotificationsRead(
   });
 
   return { saved: Math.max(0, saved) };
+}
+
+/**
+ * Rótulo curto de contexto do perfil para a caixa do profissional:
+ * relação (filho(a), mãe…) + idade. Vazio quando não há dados.
+ */
+function profileContextHint(profile: {
+  relationship?: string | null;
+  dateOfBirth?: Date | null;
+  careContext?: unknown;
+} | null): string {
+  if (!profile) return "";
+  const bits: string[] = [];
+  const relationship = profile.relationship?.trim();
+  if (relationship && relationship !== "self") {
+    const labels: Record<string, string> = {
+      child: "filho(a)",
+      spouse: "cônjuge",
+      parent: "pai/mãe",
+      other: "outro",
+    };
+    bits.push(labels[relationship] ?? relationship);
+  }
+  const careContext = parseCareContext(profile.careContext);
+  const stage = careContext?.lifeStage;
+  if (stage === "pregnancy") {
+    if (careContext?.gestationalWeeks != null) {
+      bits.push(`${careContext.gestationalWeeks} semanas`);
+    } else {
+      bits.push("gestante");
+    }
+  } else if (stage === "postpartum") {
+    bits.push("pós-parto");
+  }
+  const age = formatAgeLabel(profile.dateOfBirth ?? null);
+  if (age && age !== "idade não informada") bits.push(age);
+  return bits.length > 0 ? ` (${bits.join(", ")})` : "";
 }

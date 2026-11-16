@@ -9,9 +9,22 @@ Para o fluxo de confirmação de e-mail funcionar corretamente, é necessário c
 3. Em **Redirect URLs**, adicione:
    - `http://localhost:3000/auth/confirm` (desenvolvimento)
    - `https://www.aievolui.com.br/auth/confirm` (produção)
-   - `http://localhost:3000/auth/callback` (OAuth Google — dev)
-   - `https://www.aievolui.com.br/auth/callback` (OAuth Google — prod)
+   - `http://localhost:3000/auth/callback` (OAuth Google — web/dev)
+   - `https://www.aievolui.com.br/auth/callback` (OAuth Google — web/prod)
+   - `aievolui://auth/callback` (OAuth Google — app Expo nativo)
 4. Confira se o **Site URL** está correto (ex.: `https://www.aievolui.com.br`)
+
+### Via Management API (agente / script)
+
+Com um **Access Token** válido (Account → Access Tokens) e o project ref:
+
+```bash
+# GET atual → PATCH uri_allow_list incluindo aievolui://auth/callback
+curl -s "https://api.supabase.com/v1/projects/<PROJECT_REF>/config/auth" \
+  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
+```
+
+O `SUPABASE_ACCESS_TOKEN` no `.env` precisa ser um token de conta (não a service role). Se a API responder `Invalid access token`, regenere o token no dashboard e atualize o `.env`.
 
 Guia completo (Google Cloud + Supabase + Agenda): `docs/GOOGLE-OAUTH-SETUP.md`
 

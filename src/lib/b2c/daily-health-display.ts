@@ -60,6 +60,8 @@ export type DailyHealthCheckView = {
   wearableSleepMinutes: number | null;
   wearableActiveMinutes: number | null;
   wearableSyncedAt: string | null;
+  /** Dados por ciclo de vida (opcional). */
+  lifeStageCheck?: { stage: string; data: Record<string, unknown> } | null;
 };
 
 type DailyHealthRow = {
@@ -76,6 +78,7 @@ type DailyHealthRow = {
   wearableSleepMinutes: number | null;
   wearableActiveMinutes: number | null;
   wearableSyncedAt: Date | null;
+  lifeStageCheck?: unknown;
 };
 
 /** Dia civil em America/Sao_Paulo, formato YYYY-MM-DD. */
@@ -107,7 +110,21 @@ export function toDailyHealthCheckView(row: DailyHealthRow): DailyHealthCheckVie
     wearableSleepMinutes: row.wearableSleepMinutes,
     wearableActiveMinutes: row.wearableActiveMinutes,
     wearableSyncedAt: row.wearableSyncedAt?.toISOString() ?? null,
+    lifeStageCheck: parseLifeStageCheck(row.lifeStageCheck),
   };
+}
+
+function parseLifeStageCheck(
+  raw: unknown,
+): { stage: string; data: Record<string, unknown> } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as { stage?: unknown; data?: unknown };
+  if (typeof obj.stage !== "string") return null;
+  const data =
+    obj.data && typeof obj.data === "object"
+      ? (obj.data as Record<string, unknown>)
+      : {};
+  return { stage: obj.stage, data };
 }
 
 function labelOf(

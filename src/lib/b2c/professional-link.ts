@@ -642,7 +642,14 @@ export async function listIncomingShareNotifications(professionalUserId: string)
       status: true,
       createdAt: true,
       chartPatientId: true,
-      healthProfile: { select: { name: true } },
+      healthProfile: {
+        select: {
+          name: true,
+          relationship: true,
+          dateOfBirth: true,
+          careContext: true,
+        },
+      },
     },
   });
 }

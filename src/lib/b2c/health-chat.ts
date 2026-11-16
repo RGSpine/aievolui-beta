@@ -46,6 +46,10 @@ import {
   suggestLifeStage,
 } from "@/lib/b2c/care-context";
 import { tryBuildR0OperationalReply } from "@/lib/b2c/r0-operational-reply";
+import {
+  formatCareScheduleBlock,
+  listUpcomingCareItems,
+} from "@/lib/b2c/care-schedule";
 import { matchCanonicalProductFaqEntry } from "@/lib/b2c/canonical-faq";
 import {
   putSemanticCache,
@@ -207,6 +211,8 @@ async function buildHealthContextBlock(
       scheduledTime: true,
     },
   });
+  // Cronograma de referência (vacinas, marcos, pré-natal) — leitura leve.
+  const careScheduleItems = await listUpcomingCareItems(healthProfileId, 8, now);
   const upcomingSlots = profile
     ? await prisma.scheduleSlot.findMany({
         where: {
@@ -336,6 +342,7 @@ async function buildHealthContextBlock(
   const careTimeline = await buildCareTimeline(healthProfileId, 16);
   const journalBlock = formatHealthJournalBlock(journalEntries);
   const careTimelineBlock = formatCareTimelineBlock(careTimeline);
+  const careScheduleBlock = formatCareScheduleBlock(careScheduleItems);
   const panorama = (profile?.healthPanorama?.trim() || "").slice(0, 1600);
 
   const contextBlock = `Perfil: ${profile?.name ?? "Paciente"} (${profile?.relationship ?? "self"})
@@ -370,7 +377,10 @@ O QUE FOI DITO E ARQUIVOS (consultas, áudios e laudos):
 ${summaryBlock}
 
 ÚLTIMAS ATIVIDADES:
-${taskBlock}`;
+${taskBlock}
+
+CRONOGRAMA DE CUIDADO (referência: PNI, marcos de desenvolvimento, pré-natal — caderneta/profissional prevalecem):
+${careScheduleBlock}`;
 
   return { contextBlock, anonymizedHint };
 }

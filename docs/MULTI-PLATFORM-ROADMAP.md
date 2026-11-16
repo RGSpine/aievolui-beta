@@ -117,8 +117,8 @@ npm run pwa:test   # build local + :3001 com banner/SW
 |-----------|------|--------|
 | 2.0–2.2 | Auth, pacientes, evolução áudio | 🟡 MVP |
 | 2.3–2.4 | Agenda, documentos | 🟡 MVP |
-| 2.6–2.8 | Chat PRO, finanças, dashboard/stats/perfil | ❌ |
-| 2.5 | EAS + lojas | Após ≥95% matriz |
+| 2.6–2.8 | Chat PRO, finanças, dashboard/stats/perfil | ✅ (matriz ~95%+) |
+| 2.5 | EAS + lojas | Ver `docs/MOBILE-STORE-PREP.md` |
 
 - [x] Bootstrap Expo + fluxo evolução áudio
 - [ ] Expandir API v1 (chat, finanças, perfil, exames, stats)

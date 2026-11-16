@@ -101,7 +101,7 @@ async function handleHealthIntake(
     text: result.translatedExplanation.slice(0, 1500),
     data: {
       summaryId: result.summaryId,
-      sourceType: result.sourceType,
+      sourceType,
     },
   };
 }

@@ -153,10 +153,14 @@ export async function POST(request: NextRequest) {
 
   const audienceMeta = data.user.user_metadata?.audience;
   const isPatientAudience = audienceMeta === "patient";
-  const b2cPatient = await prisma.patient.findUnique({
-    where: { authUserId: data.user.id },
-    select: { id: true },
-  });
+  // Só consulta o paciente B2C quando faz diferença (audience de paciente).
+  // Profissionais não pagavam essa query antiga a cada login.
+  const b2cPatient = isPatientAudience
+    ? await prisma.patient.findUnique({
+        where: { authUserId: data.user.id },
+        select: { id: true },
+      })
+    : null;
 
   const payingProfessional =
     Boolean(dbUser?.stripeSubscriptionId) || Boolean(dbUser?.isInfluencer);

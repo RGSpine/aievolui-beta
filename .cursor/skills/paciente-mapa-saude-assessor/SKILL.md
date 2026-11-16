@@ -101,7 +101,7 @@ Limite: a transcrição é do mesmo modelo. Palavra inventada já na transcriç�
 
 ## Segurança
 
-- Auth: `requireB2cPatientContext` (Patient.authUserId, cookie perfil ativo).
+- Auth: `requireB2cPatientContext` (Patient.authUserId). Web usa cookie de perfil; o app envia Bearer e `x-health-profile-id`. Rotas `/api/v1/patient/*` e `/api/v1/whoami`.
 - Rate limit: `B2C_HEALTH_INTAKE_RATE_LIMIT`, `B2C_HEALTH_CHAT_RATE_LIMIT`.
 - Sem `NEXT_PUBLIC_` em chaves Gemini/Perplexity.
 - RLS deny PostgREST nas tabelas B2C (acesso só via Prisma server).

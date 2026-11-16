@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>AI Evolui — Material de divulgação</title>
+  <!--
+    Material de venda da AI Evolui.
+    Abra este arquivo no navegador e use Imprimir → Salvar como PDF (A4, gráficos de fundo ligados).
+    As telas são simulações fiéis ao produto, com nomes fictícios.
+  -->
+  <style>
+    @page { size: A4; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: Lato, Ubuntu, "DejaVu Sans", sans-serif;
+      color: #0f172a;
+      background: #dbe3ee;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .page {
+      width: 210mm;
+      height: 297mm;
+      overflow: hidden;
+      position: relative;
+      background-color: #f7f9fc;
+      background-size: cover;
+      background-position: center;
+      page-break-after: always;
+      break-after: page;
+    }
+    .page::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgba(247, 249, 252, 0.86);
+      z-index: 0;
+    }
+    .pad { position: relative; z-index: 1; }
+    .bg-home { background-image: url("assets/fundo-principal.jpg"); }
+    .bg-pro { background-image: url("assets/fundo-profissional.jpg"); }
+    .bg-pac { background-image: url("assets/fundo-paciente.jpg"); }
+    .brand-logo { height: 16mm; width: auto; display: block; }
+    .brand-logo.sm { height: 11mm; }
+    @media screen {
+      .page { margin: 10px auto; box-shadow: 0 12px 40px rgba(15, 23, 42, 0.16); }
+    }
+    @media print {
+      body { background: white; }
+      .page { margin: 0; box-shadow: none; }
+    }
+
+    .pad { padding: 13mm 14mm 11mm; height: 100%; display: flex; flex-direction: column; }
+    .kicker {
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-size: 10px;
+      font-weight: 700;
+      color: #0d9488;
+      margin: 0 0 6px;
+    }
+    h1 { font-size: 28px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.03em; }
+    h2 { font-size: 15px; margin: 0 0 6px; }
+    p { margin: 0 0 8px; }
+    .lead { font-size: 14.5px; line-height: 1.45; color: #334155; }
+    .muted { color: #64748b; }
+    .foot {
+      margin-top: auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 6px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 9.5px;
+      color: #64748b;
+    }
+    .logo-row { display: flex; align-items: center; gap: 10px; }
+    .word { font-weight: 800; letter-spacing: -0.03em; font-size: 16px; color: #0f172a; }
+    .word span { color: #1d6fb8; }
+
+    /* COVER */
+    .cover {
+      background-image: url("assets/fundo-principal.jpg");
+      background-size: cover;
+      background-position: center;
+      color: white;
+      padding: 16mm 16mm 14mm;
+      display: flex;
+      flex-direction: column;
+    }
+    .cover::before { background: rgba(12, 18, 34, 0.72); }
+    .cover > * { position: relative; z-index: 1; }
+    .cover .word, .cover .word span { color: white; }
+    .cover-brand { display: flex; align-items: center; gap: 12px; }
+    .cover h1 { font-size: 32px; line-height: 1.15; margin: 14mm 0 8px; max-width: 170mm; color: white; }
+    .cover h1 em { font-style: normal; color: #7ee0d6; }
+    .cover .sub {
+      font-size: 16px;
+      line-height: 1.45;
+      max-width: 155mm;
+      color: rgba(255,255,255,0.88);
+    }
+    .pills { display: flex; gap: 8px; margin-top: 12mm; flex-wrap: wrap; }
+    .pill {
+      border: 1px solid rgba(255,255,255,0.28);
+      background: rgba(255,255,255,0.08);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .cover-bottom { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; }
+    .cover-bottom strong { display: block; font-size: 13px; }
+    .cover-bottom span { display: block; margin-top: 3px; font-size: 12px; color: rgba(255,255,255,0.75); }
+    .note { font-size: 10px; color: rgba(255,255,255,0.55); max-width: 90mm; text-align: right; }
+
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .card {
+      background: white;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 12px 12px 10px;
+      box-shadow: 0 1px 0 rgba(15,23,42,0.03);
+    }
+    .num {
+      width: 26px; height: 26px; border-radius: 8px;
+      background: #e7f3fb; color: #1d6fb8;
+      font-weight: 800; font-size: 13px;
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 8px;
+    }
+    .card h2 { font-size: 14px; }
+    .card p { font-size: 12px; line-height: 1.4; color: #475569; margin: 0; }
+    .callout {
+      margin-top: 10px;
+      background: #0f2744;
+      color: white;
+      border-radius: 14px;
+      padding: 12px 14px;
+    }
+    .callout strong { font-size: 14px; }
+    .callout p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.4; color: rgba(255,255,255,0.86); }
+
+    .split { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 10px; align-items: start; margin-top: 6px; }
+    .steps { margin: 8px 0 0; padding: 0; list-style: none; }
+    .steps li { display: flex; gap: 8px; margin-bottom: 7px; font-size: 12.5px; line-height: 1.35; color: #334155; }
+    .steps b { color: #0f172a; }
+    .dot {
+      flex: 0 0 18px; height: 18px; border-radius: 50%;
+      background: #1d6fb8; color: white; font-size: 10px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center; margin-top: 1px;
+    }
+    .fine { font-size: 10.5px; line-height: 1.35; color: #64748b; margin-top: 6px; }
+
+    /* PHONE */
+    .phone {
+      width: 78mm;
+      margin: 0 auto;
+      background: #0f172a;
+      border-radius: 22px;
+      padding: 8px;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+    }
+    .screen { background: #f8fafc; border-radius: 16px; overflow: hidden; }
+    .appbar {
+      background: #1d6fb8; color: white; padding: 10px 12px 9px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .appbar small { display: block; opacity: 0.85; font-size: 9px; }
+    .appbar strong { font-size: 13px; }
+    .bodypad { padding: 10px; }
+    .chip {
+      display: inline-flex; gap: 6px; align-items: center;
+      background: white; border: 1px solid #e2e8f0; border-radius: 999px;
+      padding: 4px 8px; font-size: 10px; color: #334155;
+    }
+    .rec-stage { text-align: center; padding: 14px 8px 8px; }
+    .mic {
+      width: 74px; height: 74px; border-radius: 50%; margin: 10px auto 6px;
+      background: radial-gradient(circle at 40% 35%, #2dd4bf, #0d9488 55%, #0f766e);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 8px 20px rgba(13, 148, 136, 0.35);
+    }
+    .timer { font-size: 28px; font-weight: 800; letter-spacing: 0.04em; margin: 4px 0 0; }
+    .timer span { color: #dc2626; font-size: 12px; letter-spacing: 0; margin-right: 6px; }
+    .wave { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 28px; margin: 8px 0; }
+    .wave i { display: block; width: 4px; background: #1d6fb8; border-radius: 3px; }
+    .rowbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn {
+      border-radius: 10px; padding: 8px 6px; text-align: center; font-size: 11px; font-weight: 700;
+    }
+    .btn-ghost { background: white; border: 1px solid #cbd5e1; color: #0f172a; }
+    .btn-go { background: #0d9488; color: white; }
+    .hint { text-align: center; font-size: 10px; color: #64748b; margin-top: 8px; }
+
+    /* DOC */
+    .doc {
+      background: white; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;
+      box-shadow: 0 10px 28px rgba(15,23,42,0.06);
+    }
+    .doc-h {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;
+    }
+    .badge {
+      background: #ecfdf5; color: #047857; border-radius: 999px;
+      font-size: 10px; font-weight: 800; padding: 4px 8px;
+    }
+    .sec { padding: 8px 12px 2px; }
+    .sec .lbl { font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: #0d9488; font-weight: 800; }
+    .sec p { font-size: 12px; line-height: 1.35; color: #1e293b; margin: 2px 0 6px; }
+    .doc-foot {
+      display: flex; justify-content: space-between; gap: 8px;
+      padding: 8px 12px 10px; font-size: 10px; color: #64748b;
+    }
+    .pipeline { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0 8px; }
+    .pipe {
+      background: white; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 8px 7px; text-align: center;
+    }
+    .pipe b { display: block; font-size: 11px; margin-top: 2px; }
+    .pipe span { font-size: 10px; color: #64748b; }
+    .outs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .out { background: white; border-left: 3px solid #1d6fb8; border-radius: 8px; padding: 7px 8px; border-top: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+    .out b { display: block; font-size: 12px; }
+    .out span { font-size: 11px; color: #475569; line-height: 1.3; }
+
+    .mini {
+      background: white; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px; margin-bottom: 6px;
+    }
+    .mini b { font-size: 12px; }
+    .mini p { font-size: 11px; color: #475569; margin: 2px 0 0; line-height: 1.3; }
+    .task { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; margin: 5px 0; color: #1e293b; }
+    .box { width: 12px; height: 12px; border: 1.5px solid #1d6fb8; border-radius: 3px; margin-top: 1px; flex: 0 0 12px; }
+    .box.on { background: #0d9488; border-color: #0d9488; }
+
+    .bridge { display: grid; grid-template-columns: 1fr 34px 1fr; gap: 6px; align-items: stretch; margin-top: 6px; }
+    .side { background: white; border-radius: 14px; border: 1px solid #e2e8f0; padding: 10px 10px 8px; }
+    .side.pro { border-top: 4px solid #1d6fb8; }
+    .side.pac { border-top: 4px solid #0d9488; }
+    .side h2 { font-size: 14px; }
+    .side li { font-size: 11.5px; line-height: 1.35; color: #334155; margin: 0 0 5px; }
+    .arrow {
+      display: flex; align-items: center; justify-content: center;
+      color: #1d6fb8; font-size: 22px; font-weight: 800;
+    }
+    .linkband {
+      margin-top: 8px; background: #e7f6f4; border-radius: 12px; padding: 8px 10px;
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;
+    }
+    .linkband b { display: block; font-size: 11.5px; color: #0f766e; }
+    .linkband span { font-size: 11px; color: #134e4a; line-height: 1.3; }
+
+    .tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; margin-top: 6px; }
+    .tile { background: white; border: 1px solid #e2e8f0; border-radius: 12px; padding: 9px 9px 8px; }
+    .tile b { display: block; font-size: 12.5px; margin-bottom: 3px; }
+    .tile span { font-size: 11.5px; color: #475569; line-height: 1.3; }
+
+    table { width: 100%; border-collapse: collapse; background: white; border-radius: 12px; overflow: hidden; }
+    th, td { text-align: left; padding: 7px 8px; font-size: 11.5px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    th { background: #0f2744; color: white; font-size: 10.5px; letter-spacing: 0.04em; }
+    td.price { font-weight: 800; color: #1d6fb8; white-space: nowrap; }
+    .cta {
+      margin-top: 8px;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 8px;
+    }
+    .cta-main { background: #1d6fb8; color: white; border-radius: 14px; padding: 12px 14px; }
+    .cta-main strong { font-size: 16px; display: block; }
+    .cta-main p { color: rgba(255,255,255,0.92); font-size: 12px; margin: 4px 0 0; line-height: 1.35; }
+    .cta-side { background: white; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px; }
+    .cta-side p { font-size: 12px; margin: 0 0 4px; color: #334155; }
+    .sim { font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; color: #94a3b8; margin-top: 6px; text-align: center; }
+  </style>
+</head>
+<body>
+
+<section class="page cover" data-shot="capa">
+  <div class="cover-brand">
+    <img class="brand-logo" src="assets/logo.png" alt="" />
+    <div class="word">AI Evolui</div>
+  </div>
+
+    <div style="margin-top:22mm;">
+      <p class="kicker" style="color:#7ee0d6;">Material de divulgação</p>
+      <h1>Seu assistente pessoal de saúde para profissionais e pacientes.</h1>
+      <p class="sub">Grava a consulta, gera a evolução para você revisar e conecta o consultório ao mapa de saúde de quem é atendido.</p>
+      <div class="pills">
+        <div class="pill">Gravação da consulta</div>
+        <div class="pill">Evolução automática</div>
+        <div class="pill">Profissional e paciente ligados</div>
+      </div>
+    </div>
+    <div class="pills" style="margin-top:auto; margin-bottom:10mm;">
+      <div class="pill"><b>01</b>&nbsp; Grave a consulta</div>
+      <div class="pill"><b>02</b>&nbsp; Revise a evolução</div>
+      <div class="pill"><b>03</b>&nbsp; O paciente segue no mapa</div>
+    </div>
+
+  <div class="cover-bottom">
+    <div>
+      <strong>www.aievolui.com.br</strong>
+      <span>contato@aievolui.com.br</span>
+    </div>
+    <p class="note">Telas deste material são simulações do produto, com dados fictícios. O profissional revisa tudo antes de salvar.</p>
+  </div>
+</section>
+
+<section class="page bg-home">
+  <div class="pad">
+    <div class="logo-row">
+      <img class="brand-logo sm" src="assets/logo-clara.png" alt="" />
+      <div class="word">AI Evolui</div>
+    </div>
+    <p class="kicker" style="margin-top:12px;">Nossa função</p>
+    <h1>Um copiloto dos dois lados do cuidado.</h1>
+    <p class="lead">A AI Evolui é o assistente pessoal de saúde para quem atende e para quem é atendido. No consultório, ela tira a digitação do meio da consulta. No celular do paciente, ela guarda o que não pode se perder depois da porta. Os dois lados se encontram na mesma casa: prontuário, agenda e mapa de saúde.</p>
+
+    <div class="grid-3">
+      <article class="card">
+        <div class="num">1</div>
+        <h2>Grava</h2>
+        <p>O profissional registra a consulta por voz, no celular ou no computador, com fluxo guiado. Texto e anexos também entram.</p>
+      </article>
+      <article class="card">
+        <div class="num">2</div>
+        <h2>Organiza</h2>
+        <p>A IA transcreve e monta a evolução em seções clínicas. O histórico, a agenda e os documentos passam a falar a mesma língua.</p>
+      </article>
+      <article class="card">
+        <div class="num">3</div>
+        <h2>Conecta</h2>
+        <p>O paciente cria a conta pelo convite, monta o Mapa de Saúde e marca horário. O consultório recebe a marcação na agenda.</p>
+      </article>
+    </div>
+
+    <div class="callout">
+      <strong>Feito para o atendimento real, no intervalo entre uma consulta e outra.</strong>
+      <p>Medicina, nutrição, psicologia, odontologia, fisioterapia e as demais áreas que documentam o cuidado. A decisão clínica continua com quem atende. A plataforma entrega a evolução pronta para revisão e o paciente com um mapa claro do que fazer depois.</p>
+    </div>
+
+    <div class="grid-3" style="margin-top:10px;">
+      <article class="card">
+        <h2>Para o profissional</h2>
+        <p>Evolução, pacientes, agenda, documentos, financeiro e uma assistente de pesquisa clínica. Menos retrabalho depois do expediente.</p>
+      </article>
+      <article class="card">
+        <h2>Para o paciente</h2>
+        <p>Mapa de Saúde, exames em linguagem clara, tarefas, dependentes e vitrine de horários com desconto. Conta de paciente sem mensalidade de consultório.</p>
+      </article>
+      <article class="card">
+        <h2>Com cuidado de dados</h2>
+        <p>Áreas clínicas com acesso autenticado, tratamento pensado sob a LGPD e operação sensível no servidor. Privacidade faz parte do desenho.</p>
+      </article>
+    </div>
+
+    <div class="foot"><span>AI Evolui</span><span>02</span></div>
+  </div>
+</section>
+
+<section class="page bg-pro">
+  <div class="pad">
+    <p class="kicker">Para profissionais</p>
+    <h1>Grave a consulta. A evolução nasce sozinha.</h1>
+    <div class="split">
+      <div>
+        <p class="lead">O centro do AI Evolui é a Nova Evolução. Você fala o atendimento. A plataforma devolve um texto estruturado, alinhado ao que foi dito, para você ajustar e salvar no prontuário.</p>
+        <ol class="steps">
+          <li><span class="dot">1</span><span><b>Grave.</b> Áudio guiado no app, com pausa, retomada e descarte. Dá para completar com texto.</span></li>
+          <li><span class="dot">2</span><span><b>A IA processa.</b> Transcrição e organização em seções clínicas. Gravações mais longas, dentro do teto do plano, seguem sozinhas e voltam prontas.</span></li>
+          <li><span class="dot">3</span><span><b>Você revisa.</b> Ajusta o que quiser e salva. O resumo do paciente acompanha o que ficou registrado.</span></li>
+        </ol>
+        <p class="fine">Tempo de cada gravação: 2 minutos no Básico, 3 no Profissional e 6 no Premium, Consultório e Clínica. Nos planos Premium e acima, a IA também lê fotos e PDFs de exames anexados. Abaixo disso, o fluxo é áudio e texto.</p>
+        <p class="fine">O que entra no prontuário é o que você validou. A IA organiza o que foi falado. Ela não atende no seu lugar.</p>
+      </div>
+      <div data-shot="gravacao">
+        <div class="phone">
+          <div class="screen">
+            <div class="appbar">
+              <div>
+                <small>AI Evolui</small>
+                <strong>Nova Evolução</strong>
+              </div>
+              <small>01:42</small>
+            </div>
+            <div class="bodypad">
+              <div class="chip">Ana Lima · retorno · dados fictícios</div>
+              <div class="rec-stage">
+                <div class="mic">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+                    <rect x="9" y="3" width="6" height="11" rx="3"/>
+                    <path d="M6 11a6 6 0 0 0 12 0M12 17v4M8 21h8"/>
+                  </svg>
+                </div>
+                <div class="timer"><span>●</span>01:42</div>
+                <div class="wave">
+                  <i style="height:8px"></i><i style="height:16px"></i><i style="height:24px"></i><i style="height:12px"></i>
+                  <i style="height:20px"></i><i style="height:28px"></i><i style="height:14px"></i><i style="height:22px"></i>
+                  <i style="height:10px"></i><i style="height:18px"></i><i style="height:26px"></i><i style="height:12px"></i>
+                </div>
+                <div style="font-size:11px;color:#0f766e;font-weight:700;">Ouvindo a consulta</div>
+              </div>
+              <div class="rowbtns">
+                <div class="btn btn-ghost">Pausar</div>
+                <div class="btn btn-go">Parar e gerar</div>
+              </div>
+              <p class="hint">Ao parar, a evolução é montada para revisão.</p>
+              <div class="mini" style="margin-top:10px;">
+                <b>Também nesta tela</b>
+                <p>Texto digitado, anexos e o paciente já escolhido na ficha ou vindo da agenda.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="sim">Simulação da Nova Evolução</p>
+      </div>
+    </div>
+    <div class="foot"><span>Gravação guiada · você no controle da versão final</span><span>03</span></div>
+  </div>
+</section>
+
+<section class="page bg-pro">
+  <div class="pad">
+    <p class="kicker">O que a gravação entrega</p>
+    <h1>Uma evolução pronta para a sua revisão.</h1>
+    <p class="lead">Em poucos instantes o áudio vira material de prontuário. Você lê, corrige uma frase se precisar e segue para o próximo atendimento.</p>
+    <div class="pipeline" data-shot="ciclo">
+      <div class="pipe"><span>01</span><b>Gravar</b></div>
+      <div class="pipe"><span>02</span><b>Transcrever</b></div>
+      <div class="pipe"><span>03</span><b>Estruturar</b></div>
+      <div class="pipe"><span>04</span><b>Revisar</b></div>
+      <div class="pipe"><span>05</span><b>Salvar</b></div>
+    </div>
+    <div class="doc" data-shot="evolucao">
+      <div class="doc-h">
+        <div>
+          <strong style="font-size:13px;">Evolução · Ana Lima</strong>
+          <div class="muted" style="font-size:10px;">Gerada a partir do áudio · exemplo fictício</div>
+        </div>
+        <div class="badge">Pronta para revisão</div>
+      </div>
+      <div class="sec">
+        <div class="lbl">Queixa</div>
+        <p>Sono mais estável nas últimas duas semanas, com menos despertares. Mantém a rotina combinada na consulta anterior.</p>
+      </div>
+      <div class="sec">
+        <div class="lbl">Evolução</div>
+        <p>Relata adesão às orientações. Sem nova queixa além do cansaço leve no fim da tarde. Exame de sangue já solicitado ainda não trazido.</p>
+      </div>
+      <div class="sec">
+        <div class="lbl">Conduta</div>
+        <p>Manter a conduta atual. Retorno em 30 dias. Trazer o hemograma na próxima visita.</p>
+      </div>
+      <div class="doc-foot">
+        <span>Nada é publicado antes da sua confirmação.</span>
+        <span>Salvar no prontuário</span>
+      </div>
+    </div>
+    <div class="outs" style="margin-top:8px;">
+      <div class="out"><b>Histórico do paciente</b><span>Ficha, evoluções e resumo clínico no mesmo lugar, atualizados a partir do que você salvou.</span></div>
+      <div class="out"><b>Documentos em seguida</b><span>Rascunhos para revisar: pedido de exame, laudo, relatório, encaminhamento, atestado, declaração, plano alimentar e recibo.</span></div>
+      <div class="out"><b>Agenda no mesmo fio</b><span>A marcação realizada abre caminho para a evolução daquele atendimento, sem cadastrar a pessoa de novo.</span></div>
+      <div class="out"><b>Memória para a Ester</b><span>No Premium, a assistente pesquisa e responde com base nas evoluções, no resumo e na pasta de exames.</span></div>
+    </div>
+    <div class="foot"><span>Do áudio ao prontuário, com a sua assinatura de conteúdo</span><span>04</span></div>
+  </div>
+</section>
+
+<section class="page bg-pac">
+  <div class="pad">
+    <p class="kicker">Para pacientes</p>
+    <h1>O cuidado continua no Mapa de Saúde.</h1>
+    <div class="split">
+      <div data-shot="mapa">
+        <div class="phone">
+          <div class="screen">
+            <div class="appbar" style="background:#0d9488;">
+              <div>
+                <small>AI Evolui</small>
+                <strong>Mapa de Saúde</strong>
+              </div>
+              <small>Ana</small>
+            </div>
+            <div class="bodypad">
+              <div class="mini">
+                <b>Resumo em linguagem clara</b>
+                <p>Sono mais estável. Próximo passo: levar o hemograma e manter o registro dos próximos 7 dias.</p>
+              </div>
+              <div class="mini">
+                <b>Tarefas</b>
+                <div class="task"><span class="box on"></span> Registrar o sono esta semana</div>
+                <div class="task"><span class="box"></span> Levar o hemograma na consulta</div>
+                <div class="task"><span class="box"></span> Confirmar o retorno em 30 dias</div>
+              </div>
+              <div class="mini">
+                <b>Próximo horário</b>
+                <p>Dra. Helena Costa · Qui, 14h30<br>Reservado pela vitrine, com desconto.</p>
+              </div>
+              <div class="btn btn-go">Gravar recomendação da consulta</div>
+              <p class="hint">Áudio curto, laudo ou foto do exame. O mapa organiza. A conduta continua com o profissional.</p>
+            </div>
+          </div>
+        </div>
+        <p class="sim">Simulação do Mapa de Saúde</p>
+      </div>
+      <div>
+        <p class="lead">O paciente não precisa decifrar laudo nem depender da memória da sala. A conta é dele, gratuita, sem plano de consultório.</p>
+        <ol class="steps">
+          <li><span class="dot">1</span><span><b>Cria a conta</b> e, se quiser, perfis de dependentes: filhos, pais, quem ele acompanha.</span></li>
+          <li><span class="dot">2</span><span><b>Monta o mapa</b> com áudio curto da consulta ou da recomendação, laudos e o que quer acompanhar.</span></li>
+          <li><span class="dot">3</span><span><b>Recebe clareza:</b> resumo acessível, tarefas e um assistente para tirar dúvidas sobre o próprio mapa.</span></li>
+          <li><span class="dot">4</span><span><b>Marca consulta</b> na vitrine de horários com desconto, perto dele, quando fizer sentido.</span></li>
+        </ol>
+        <div class="callout">
+          <strong>O mapa lembra. Quem conduz o cuidado é o profissional.</strong>
+          <p>O paciente compartilha com o profissional vinculado o que escolher: diário, registro da consulta ou exame. Nada substitui a avaliação de quem atende.</p>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><span>Mapa de Saúde · conta de paciente sem mensalidade de consultório</span><span>05</span></div>
+  </div>
+</section>
+
+<section class="page bg-home">
+  <div class="pad">
+    <p class="kicker">Como os dois se encontram</p>
+    <h1>O mesmo cuidado, dois acessos.</h1>
+    <p class="lead">O profissional documenta o prontuário. O paciente guarda a própria memória do cuidado. O vínculo, o compartilhamento e a agenda fazem a ponte.</p>
+    <div class="bridge" data-shot="conexao">
+      <div class="side pro">
+        <p class="kicker">Profissional</p>
+        <h2>Consultório</h2>
+        <ul style="margin:6px 0 0;padding-left:16px;">
+          <li>Grava a consulta e revisa a evolução.</li>
+          <li>Histórico, resumo e documentos na ficha.</li>
+          <li>Agenda da semana, com feriados e marcações.</li>
+          <li>Envia convite por WhatsApp para o paciente criar a conta.</li>
+          <li>Define desconto nos horários ociosos.</li>
+        </ul>
+      </div>
+      <div class="arrow">↔</div>
+      <div class="side pac">
+        <p class="kicker">Paciente</p>
+        <h2>Mapa de Saúde</h2>
+        <ul style="margin:6px 0 0;padding-left:16px;">
+          <li>Aceita o convite e fica vinculado.</li>
+          <li>Grava recomendações e guarda exames.</li>
+          <li>Vê tarefas e resumo em linguagem clara.</li>
+          <li>Compartilha diário, consulta ou exame com o profissional.</li>
+          <li>Reserva horário na vitrine.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="linkband">
+      <div><b>1. Convite</b><span>O profissional chama. O paciente cria a conta e o vínculo fica ativo.</span></div>
+      <div><b>2. Troca escolhida</b><span>O paciente envia ao profissional o item do mapa que quiser compartilhar.</span></div>
+      <div><b>3. Horário</b><span>A vaga com desconto aparece para o paciente. A reserva entra na agenda.</span></div>
+    </div>
+    <div class="card" style="margin-top:8px;">
+      <h2>Dentro do consultório, a pessoa é uma só</h2>
+      <p>Agenda, evolução, financeiro e a Ester leem o mesmo paciente. Concluir um atendimento na agenda abre a evolução daquela visita. O caixa pode registrar o que foi combinado. A assistente clínica, no Premium, responde com a memória desse prontuário. Sem recomeçar a ficha em cada tela.</p>
+    </div>
+    <div class="foot"><span>Vínculo, compartilhamento e marcação · cada um no seu espaço</span><span>06</span></div>
+  </div>
+</section>
+
+<section class="page bg-pro">
+  <div class="pad">
+    <p class="kicker">O consultório em volta da evolução</p>
+    <h1>O automático não para no texto clínico.</h1>
+    <p class="lead">A gravação é o coração. Em volta dela, a plataforma cobre o dia do consultório para o profissional voltar ao atendimento.</p>
+    <div class="tiles">
+      <div class="tile"><b>Pacientes</b><span>Lista, ficha, histórico e resumo. Importação de prontuário vindo de outro sistema, em PDF.</span></div>
+      <div class="tile"><b>Agenda</b><span>Semana, feriados do Brasil e marcações. No Profissional e acima, dá para lançar compromisso por áudio.</span></div>
+      <div class="tile"><b>Gestão Inteligente</b><span>No Premium, o consultório oferece desconto em horários parados. O paciente vê isso na vitrine.</span></div>
+      <div class="tile"><b>Consultório financeiro</b><span>No Premium, serviços, caixa e lançamentos por texto, áudio ou foto. A IA lê. Você confirma.</span></div>
+      <div class="tile"><b>Gerar documento</b><span>PDFs clínicos a partir do que já está na ficha, sempre com revisão antes de usar.</span></div>
+      <div class="tile"><b>Ester</b><span>Assistente de pesquisa e memória clínica por paciente. Plano Premium e acima.</span></div>
+      <div class="tile"><b>Estatísticas</b><span>Totais, períodos e médias. No Profissional, metas e perfil de atuação.</span></div>
+      <div class="tile"><b>Equipe</b><span>Consultório: até 5 acessos ao mesmo tempo. Clínica: até 10. Gestão da equipe pelo perfil administrador.</span></div>
+      <div class="tile"><b>No bolso</b><span>Web e app para usar entre consultas. Dicas de gravação dentro do próprio produto.</span></div>
+    </div>
+    <div class="callout" style="margin-top:10px;">
+      <strong>Um ciclo curto, repetido o dia inteiro.</strong>
+      <p>Horário marcado. Consulta gravada. Evolução revisada e salva. Documento, se precisar. Financeiro, se for o caso. Paciente com mapa, tarefa e próximo horário. O profissional segue para a sala ao lado.</p>
+    </div>
+    <div class="foot"><span>Agenda, documentos, financeiro, Ester e vitrine</span><span>07</span></div>
+  </div>
+</section>
+
+<section class="page bg-home">
+  <div class="pad">
+    <p class="kicker">Próximo passo</p>
+    <h1>Entre e veja o plano do seu consultório.</h1>
+    <p class="lead">Os planos ficam no site, para você comparar com calma e escolher o que combina com o tamanho do atendimento.</p>
+    <div class="grid-3" style="margin-top:8px;">
+      <article class="card">
+        <h2>Profissional</h2>
+        <p>Crie a conta e comece a gravar a consulta. O acesso aos planos abre logo depois do cadastro.</p>
+      </article>
+      <article class="card">
+        <h2>Paciente</h2>
+        <p>A conta do Mapa de Saúde é à parte, sem mensalidade de consultório.</p>
+      </article>
+      <article class="card">
+        <h2>Planos</h2>
+        <p>Abra a página de planos e veja o que cada um inclui antes de assinar.</p>
+      </article>
+    </div>
+    <div class="cta">
+      <div class="cta-main">
+        <strong>Coloque a próxima consulta para gravar.</strong>
+        <p>Profissional: www.aievolui.com.br/register<br>Paciente: www.aievolui.com.br/cadastro-paciente<br>Planos: www.aievolui.com.br/planos</p>
+      </div>
+      <div class="cta-side">
+        <p><b>Fale com a AI Evolui</b></p>
+        <p>contato@aievolui.com.br</p>
+        <p>suporte@aievolui.com.br</p>
+        <p>privacidade@aievolui.com.br</p>
+        <p class="muted">www.aievolui.com.br</p>
+      </div>
+    </div>
+    <p class="fine">Material comercial da AI Evolui. As telas são ilustrações do funcionamento real, com nomes fictícios (Ana Lima, Dra. Helena Costa). Não são prontuários. Parte dos recursos depende do plano escolhido no site. A LGPD é a referência de tratamento de dados pessoais e sensíveis.</p>
+    <div class="foot"><span>AI Evolui</span><span>08</span></div>
+  </div>
+</section>
+
+</body>
+</html>

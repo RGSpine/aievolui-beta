@@ -146,6 +146,21 @@ export const saveDailyHealthCheckSchema = z.object({
     .nullable()
     .optional(),
   activityMinutes: optionalBoundedInt(16 * 60),
+  /** Dados adicionais por ciclo de vida (validados contra o estágio do perfil). */
+  lifeStageCheck: z
+    .object({
+      stage: z.enum([
+        "pregnancy",
+        "postpartum",
+        "infant",
+        "child",
+        "adult",
+        "other",
+      ]),
+      data: z.record(z.string(), z.unknown()),
+    })
+    .nullable()
+    .optional(),
 });
 
 export const wearableSyncSchema = z.object({
@@ -165,6 +180,8 @@ export const setHealthShareSchema = z.object({
   healthProfileId: z.string().trim().min(1).max(64).optional(),
   professionalProfileId: z.string().trim().min(1).max(64),
   shared: z.boolean(),
+  /** Consentimento do responsável para dados de menor (LGPD art. 14). */
+  guardianConsent: z.boolean().optional(),
 });
 
 export const addHealthJournalEntrySchema = z.object({

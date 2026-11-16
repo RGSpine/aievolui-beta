@@ -1,0 +1,23 @@
+Saiu da consulta e a memória já começou a falhar?
+
+O AI Evolui é o assistente pessoal de saúde para quem é atendido. A conversa começa no WhatsApp, no convite do profissional. Dali você registra o exame, o áudio do que ficou combinado e recebe um panorama com os próximos passos.
+
+Você escolhe o que compartilhar. Quem conduz o cuidado continua sendo o profissional.
+
+Arrasta o carrossel:
+1. O gancho
+2. A conversa no WhatsApp
+3. O exame fora da galeria
+4. A consulta em áudio
+5. O panorama e os lembretes
+6. A sua vez
+
+Comenta a letra do que você mais esquece depois da consulta:
+A) o que foi dito
+B) onde foi parar o exame
+C) a data de voltar
+
+Salva para usar na próxima consulta.
+Comece em aievolui.com.br/paciente
+
+#AIEvolui #MapaDeSaude #Saude #Consulta #WhatsApp

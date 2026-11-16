@@ -4,6 +4,10 @@ import {
   toDailyHealthCheckView,
   type DailyHealthCheckView,
 } from "@/lib/b2c/daily-health-display";
+import {
+  formatLifeStageCheckLine,
+} from "@/lib/b2c/life-stage-check";
+import type { CareLifeStage } from "@/lib/b2c/care-context";
 
 export {
   ACTIVITY_PRESETS,
@@ -60,5 +64,17 @@ export async function formatDailyHealthContextBlock(
   if (rows.length === 0) {
     return "(Sem check-in diário. Água, sono, urina, fezes e atividade são opcionais.)";
   }
-  return rows.map((row) => formatDailyHealthLine(row)).join("\n");
+  return rows
+    .map((row) => {
+      const base = formatDailyHealthLine(row);
+      const extra =
+        row.lifeStageCheck && row.lifeStageCheck.stage !== "adult"
+          ? formatLifeStageCheckLine(
+              row.lifeStageCheck.stage as CareLifeStage,
+              row.lifeStageCheck.data,
+            )
+          : "";
+      return extra ? `${base}\n${extra}` : base;
+    })
+    .join("\n");
 }

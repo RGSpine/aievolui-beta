@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { HomeLandingHorizontalExperience } from "@/components/landing/HomeLandingHorizontalExperience";
 import { HomeLandingHero } from "@/components/landing/HomeLandingHero";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { SeoQuestionBlock } from "@/components/seo/SeoQuestionBlock";
 import { profissionalPageJsonLdGraph } from "@/lib/seo/structured-data";
 import { SITE_URL } from "@/lib/seo/site-config";
 
@@ -30,6 +31,7 @@ export default function ProfissionalLandingPage() {
       <HomeLandingHorizontalExperience
         hero={<HomeLandingHero variant="panel" />}
       />
+      <SeoQuestionBlock audience="profissional" />
     </>
   );
 }

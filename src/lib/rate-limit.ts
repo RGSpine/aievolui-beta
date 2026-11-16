@@ -257,3 +257,9 @@ export const MARKETPLACE_BOOK_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 12,
   windowSeconds: 60,
 };
+
+/** Convites de cuidador familiar (Mapa de Saúde) — por conta. */
+export const FAMILY_INVITE_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 10,
+  windowSeconds: 3600,
+};

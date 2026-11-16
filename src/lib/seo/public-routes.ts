@@ -15,6 +15,11 @@ export const PUBLIC_SITEMAP_ROUTES: SitemapEntry[] = [
   { url: `${SITE_URL}/register`, changeFrequency: "monthly", priority: 0.8 },
   { url: `${SITE_URL}/como-baixar-app`, changeFrequency: "monthly", priority: 0.7 },
   { url: `${SITE_URL}/plataforma-personalizada`, changeFrequency: "monthly", priority: 0.6 },
+  { url: `${SITE_URL}/guias`, changeFrequency: "weekly", priority: 0.9 },
+  { url: `${SITE_URL}/guias/assistente-de-saude-com-ia`, changeFrequency: "monthly", priority: 0.8 },
+  { url: `${SITE_URL}/guias/aderencia-ao-tratamento`, changeFrequency: "monthly", priority: 0.8 },
+  { url: `${SITE_URL}/guias/automatizar-documentacao-clinica`, changeFrequency: "monthly", priority: 0.8 },
+  { url: `${SITE_URL}/guias/encontrar-profissional-de-saude`, changeFrequency: "monthly", priority: 0.8 },
   { url: `${SITE_URL}/terms`, changeFrequency: "yearly", priority: 0.3 },
   { url: `${SITE_URL}/privacidade`, changeFrequency: "yearly", priority: 0.3 },
 ];
