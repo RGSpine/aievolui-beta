@@ -10,6 +10,11 @@ import {
   MAX_HEALTH_JOURNAL_CHARS,
 } from "@/lib/b2c/schemas";
 import { registerCommandHandler } from "@/lib/commands/registry";
+import { markPendingActionApplied } from "@/lib/commands/pending-action";
+import {
+  createB2cDraft,
+  draftPreview,
+} from "@/lib/commands/handlers/b2c-draft";
 import type { CommandHandlerContext, CommandResult } from "@/lib/commands/types";
 
 const chatInputSchema = z.object({
@@ -181,6 +186,20 @@ async function handleHealthJournal(
         : note;
   const source = hasNote && hasSpoken ? "mixed" : hasSpoken ? "audio" : "text";
 
+  if (ctx.envelope.applyMode === "draft") {
+    return createB2cDraft({
+      envelope: ctx.envelope,
+      subjectKey: ctx.envelope.subjectKey,
+      intent: "b2c.health_journal",
+      kind: "journal_apply",
+      payload: { body, source },
+      summary: draftPreview(
+        "Guardar este relato no mapa?",
+        body,
+      ),
+    });
+  }
+
   const entry = await prisma.healthJournalEntry.create({
     data: {
       healthProfileId: ctx.envelope.healthProfileId,
@@ -194,6 +213,91 @@ async function handleHealthJournal(
     kind: "reply",
     text: "Relato salvo no Mapa de Saúde.",
     data: { entryId: entry.id, createdAt: entry.createdAt.toISOString() },
+  };
+}
+
+export type B2cPendingPayload = {
+  kind: "journal_apply" | "checkin_apply" | "care_item_apply" | "share_apply";
+  healthProfileId: string | null;
+  body?: string;
+  source?: string;
+  [key: string]: unknown;
+};
+
+/**
+ * Aplica um PendingAction B2C já confirmado.
+ * Não reextrai nada: usa o payload congelado no rascunho.
+ */
+export async function applyConfirmedB2cPending(params: {
+  subjectKey: string;
+  pendingId: string;
+  payload: Record<string, unknown>;
+}): Promise<CommandResult> {
+  const payload = params.payload as B2cPendingPayload;
+  const healthProfileId =
+    typeof payload.healthProfileId === "string" ? payload.healthProfileId : null;
+  if (!healthProfileId) {
+    return {
+      kind: "error",
+      text: "Perfil de saúde ausente no rascunho.",
+      status: 400,
+    };
+  }
+
+  // Defesa em profundidade: o perfil precisa pertencer a quem confirma.
+  const profile = await prisma.healthProfile.findFirst({
+    where: {
+      id: healthProfileId,
+      OR: [
+        { patient: { userId: params.subjectKey } },
+        {
+          members: {
+            some: {
+              memberPatientId: params.subjectKey,
+              status: "ACTIVE",
+            },
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  if (!profile) {
+    return {
+      kind: "error",
+      text: "Você não tem acesso a esse perfil.",
+      status: 403,
+    };
+  }
+
+  if (payload.kind === "journal_apply") {
+    const body = typeof payload.body === "string" ? payload.body : "";
+    if (body.trim().length < 4) {
+      return { kind: "error", text: "Relato vazio.", status: 422 };
+    }
+    const entry = await prisma.healthJournalEntry.create({
+      data: {
+        healthProfileId,
+        body,
+        source: typeof payload.source === "string" ? payload.source : "text",
+      },
+      select: { id: true },
+    });
+    await markPendingActionApplied({
+      id: params.pendingId,
+      result: { entryId: entry.id },
+    });
+    return {
+      kind: "reply",
+      text: "Relato salvo no Mapa de Saúde.",
+      data: { entryId: entry.id },
+    };
+  }
+
+  return {
+    kind: "error",
+    text: `Rascunho do tipo ${String(payload.kind)} ainda não é suportado por aqui.`,
+    status: 400,
   };
 }
 

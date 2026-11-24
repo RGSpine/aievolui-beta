@@ -14,6 +14,10 @@ import {
 import { hashPhone } from "@/lib/channels/whatsapp/signature";
 import type { WhatsappInboundMessage } from "@/lib/channels/whatsapp/payload";
 import { consumeWhatsappLinkCode } from "@/lib/channels/whatsapp/link";
+import {
+  handlePendingActionReply,
+  parsePendingActionReplyId,
+} from "@/lib/commands/pending-action-buttons";
 
 /**
  * Traduz mensagens do WhatsApp em comandos do Command Bus.
@@ -187,6 +191,29 @@ export async function processWhatsappInboundMessage(
 
   let intent: string | null = null;
   try {
+    // Clique em botão Confirmar/Ajustar/Descartar (Onda 2, PR 2):
+    // resolve o PendingAction em vez de virar um comando novo.
+    const button = parsePendingActionReplyId(message.replyId);
+    if (button) {
+      const result = await handlePendingActionReply({
+        replyId: message.replyId!,
+        subjectKey: identity.patientId,
+      });
+      const buttonIntent = `system.pending_${button.action}`;
+      const replyText = renderReply(result);
+      await completeInboundMessage({
+        id: claim.id,
+        intent: buttonIntent,
+        replyText,
+      });
+      return {
+        messageId: message.id,
+        status: result.kind === "error" ? "failed" : "processed",
+        intent: buttonIntent,
+        replyText,
+      };
+    }
+
     intent = resolveCommandIntent({ envelope });
     const result = await dispatchCommand({ envelope });
     const replyText = renderReply(result);

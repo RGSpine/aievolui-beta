@@ -94,6 +94,14 @@ Premissa de produto (decidida):
 4. Onda 2, PRs 3–5.
 5. Onda 3, PRs 2–4.
 
+### Status de implementação — Onda 2
+- **PR 1 (entregue, `fa177a0` + fix `f3e949f`)**: webhook `GET`/`POST`, HMAC, ledger de idempotência, `WhatsAppIdentity`, código de vínculo `ABCD-1234` e tela `/mapa-saude/whatsapp`.
+- **PR 2 (entregue)**: clique em Confirmar/Ajustar/Descartar resolve o `PendingAction` pelo Command Bus.
+  - `src/lib/commands/pending-action-buttons.ts`: `parsePendingActionReplyId`, `buildPendingActionButtons`, `handlePendingActionReply` (confirma → `confirmAndApplyB2bPending` / `applyConfirmedB2cPending`; descarta → `discardPendingAction`; ajustar → pede novo texto sem gravar).
+  - `src/lib/commands/handlers/b2c-draft.ts` + `handlers/b2c.ts`: handlers B2C agora honram `applyMode: "draft"` (antes gravavam direto, o que no WhatsApp aplicaria sem confirmação). O relato vira `PendingAction` e só é gravado no Confirmar.
+  - `src/lib/channels/whatsapp/inbound.ts`: `replyId` interceptado antes de `resolveCommandIntent`; intenção registrada como `system.pending_confirm|adjust|discard`.
+  - Testes: `src/lib/channels/whatsapp/pr2.test.ts` (9 casos) — rodar com `node --require ./scripts/shims/register-server-only.cjs --import tsx --test`.
+
 ### Critérios de sucesso das duas ondas
 - Toda ação no WhatsApp produz efeito idêntico no app (mesma tabela, mesmo status).
 - Nenhum dado clínico sai para marketplace; nenhum controlado é comparado.
