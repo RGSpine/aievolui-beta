@@ -24,6 +24,13 @@ import {
   type RenderedReply,
 } from "@/lib/channels/whatsapp/delivery";
 import { downloadWhatsappMedia } from "@/lib/channels/whatsapp/cloud-api";
+import {
+  WHATSAPP_MEDIA_MAX_BYTES,
+  baseMimeType,
+  guessMimeFromFileName,
+  normalizeAudioMime,
+  normalizeDocumentMime,
+} from "@/lib/channels/whatsapp/media";
 
 /**
  * Traduz mensagens do WhatsApp em comandos do Command Bus.
@@ -48,8 +55,6 @@ export type WhatsappProcessOutcome = {
   /** Linha do ledger desta mensagem (auditoria de entrega). */
   ledgerId?: string;
 };
-
-const MAX_INBOUND_MEDIA_BYTES = 20 * 1024 * 1024;
 
 function envelopeFromMessage(params: {
   message: WhatsappInboundMessage;
@@ -137,14 +142,47 @@ async function fetchInboundMedia(
   if (message.content.kind === "text") return null;
   const media = await downloadWhatsappMedia({
     mediaId: message.content.id,
-    maxBytes: MAX_INBOUND_MEDIA_BYTES,
+    maxBytes: WHATSAPP_MEDIA_MAX_BYTES,
   });
   if (!media) return null;
   return {
     base64: media.data.toString("base64"),
-    mimeType:
-      media.mimeType || message.content.mimeType || "application/octet-stream",
+    mimeType: normalizeMediaForHandler({
+      kind: message.content.kind,
+      mimeType: media.mimeType ?? message.content.mimeType,
+      fileName: message.content.fileName,
+    }),
   };
+}
+
+/**
+ * Ajusta o MIME da Meta para o que os handlers do app esperam.
+ *
+ * Áudio de voz chega como `audio/ogg; codecs=opus`; sem tirar os parâmetros
+ * o handler do relato recusa com "Formato de áudio não suportado". Documento
+ * sem `mime_type` cai para `application/pdf` (é o único tipo que aceitamos
+ * como `pdf` no envelope).
+ */
+export function normalizeMediaForHandler(params: {
+  kind: "audio" | "image" | "document" | "other";
+  mimeType: string | null | undefined;
+  fileName?: string | null;
+}): string {
+  const fromName = guessMimeFromFileName(params.fileName);
+  const raw = params.mimeType || fromName;
+
+  if (params.kind === "audio") {
+    return normalizeAudioMime(raw) ?? "audio/ogg";
+  }
+  if (params.kind === "image") {
+    const base = baseMimeType(raw) || "image/jpeg";
+    return base.startsWith("image/") ? base : "image/jpeg";
+  }
+  if (params.kind === "document") {
+    if (normalizeDocumentMime(raw) === "pdf") return "application/pdf";
+    return baseMimeType(raw) || "application/octet-stream";
+  }
+  return baseMimeType(raw) || "application/octet-stream";
 }
 
 /**
@@ -276,6 +314,26 @@ export async function processWhatsappInboundMessage(
   }
 
   const media = await fetchInboundMedia(message);
+  if (!media && message.content.kind !== "text") {
+    // Mídia não baixou (arquivo grande, falha de rede na Meta ou mídia
+    // expirada): dizer isso é melhor do que cair em "envie áudio ou imagem".
+    const replyText =
+      "Não consegui baixar esse arquivo (grande demais ou expirado). " +
+      "Tente enviar de novo ou envie pelo app.";
+    await failInboundMessage({
+      id: claim.id,
+      intent: "system.media_download_failed",
+      error: `media download failed (${message.content.kind})`,
+    });
+    return {
+      messageId: message.id,
+      status: "failed",
+      intent: "system.media_download_failed",
+      replyText,
+      ledgerId: claim.id,
+    };
+  }
+
   const envelope = envelopeFromMessage({
     message,
     patientId: identity.patientId,

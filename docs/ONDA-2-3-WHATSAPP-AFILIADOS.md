@@ -110,6 +110,12 @@ Premissa de produto (decidida):
   - `src/app/api/commands/confirm/route.ts`: confirma/descarta rascunho pela UI (`nonce` + `action` + `subjectKind`); payload congelado no banco, nunca vindo do cliente.
   - Migração `20261124230000_channel_reply_buttons`: `reply_buttons` (reentrega reenvia os botões) e `outbound_message_id` (auditoria).
   - Testes: `src/lib/channels/whatsapp/pr3.test.ts` (7 casos). Total do canal: 28 casos.
+- **PR 4 (entregue)**: áudio e mídia.
+  - `src/lib/channels/whatsapp/media.ts`: normalização de MIME. Áudio de voz chega como `audio/ogg; codecs=opus` (parâmetros quebravam a allowlist); aliases `audio/oga`, `audio/opus`, `audio/m4a`, `audio/aac`, `audio/x-wav`, `audio/mp3` mapeados para valores que `ALLOWED_B2C_AUDIO_MIME` aceita. Inferência por extensão quando a Meta omite `mime_type`.
+  - `inbound.ts`: `normalizeMediaForHandler` aplicado antes de montar o envelope; mídia que não baixa recebe aviso explícito em vez de cair em "envie áudio ou imagem".
+  - `handlers/b2c.ts`: relato com áudio acima de ~2 min passa a usar `transcribeLongConsultation` (janelas, com recalibração por tamanho); abaixo disso segue na passada única.
+  - **Correção de segurança**: a validação de áudio usava `&&` em vez de `||` — um MIME `audio/qualquer-coisa` inventado passava direto. Agora exige `audio/*` **e** presença na allowlist.
+  - Testes: `src/lib/channels/whatsapp/pr4.test.ts` (12 casos). Total do canal: 39 casos.
 
 ### Critérios de sucesso das duas ondas
 - Toda ação no WhatsApp produz efeito idêntico no app (mesma tabela, mesmo status).

@@ -4,6 +4,7 @@ import { sanitizeText } from "@/lib/sanitize";
 import { runPatientHealthChat } from "@/lib/b2c/health-chat";
 import { processHealthIntake } from "@/lib/b2c/health-intake";
 import { transcribePatientMedia } from "@/lib/b2c/patient-transcribe";
+import { transcribeLongConsultation } from "@/lib/b2c/patient-transcribe-chunks";
 import {
   ALLOWED_B2C_AUDIO_MIME,
   MAX_HEALTH_JOURNAL_AUDIO_BYTES,
@@ -16,6 +17,16 @@ import {
   draftPreview,
 } from "@/lib/commands/handlers/b2c-draft";
 import type { CommandHandlerContext, CommandResult } from "@/lib/commands/types";
+
+/**
+ * Áudio de voz do WhatsApp: Opus em OGG, ~16 kbps ≈ 2 KB/s.
+ * Usado só para estimar duração; `planAudioWindowsWithProbe` recalibra com o
+ * tamanho real dos bytes.
+ */
+const BYTES_PER_SECOND_ESTIMATE = 2 * 1024;
+
+/** ~2 min. Acima disso, transcrevemos em janelas para não truncar. */
+const LONG_TRANSCRIBE_THRESHOLD_BYTES = 2 * 60 * BYTES_PER_SECOND_ESTIMATE;
 
 const chatInputSchema = z.object({
   text: z.string().min(1).max(4000),
@@ -144,7 +155,9 @@ async function handleHealthJournal(
       .split(";")[0]!
       .trim()
       .toLowerCase();
-    if (!mime.startsWith("audio/") && !ALLOWED_B2C_AUDIO_MIME.has(mime)) {
+    // `||`, não `&&`: qualquer MIME fora da allowlist precisa ser recusado.
+    // Com `&&` um "audio/qualquer-coisa" inventado passava adiante.
+    if (!mime.startsWith("audio/") || !ALLOWED_B2C_AUDIO_MIME.has(mime)) {
       return {
         kind: "error",
         text: "Formato de áudio não suportado.",
@@ -152,11 +165,26 @@ async function handleHealthJournal(
       };
     }
     try {
+      // Acima de ~2 min a passada única do Gemini trunca a transcrição e o
+      // relato perde o final. Nesses casos usamos o pipeline em janelas,
+      // o mesmo do intake de consulta.
+      const longAudio = approxBytes > LONG_TRANSCRIBE_THRESHOLD_BYTES;
       transcript = sanitizeText(
-        await transcribePatientMedia({
-          audio: { mimeType: mime || "audio/webm", base64: audioPart.data },
-          images: [],
-        }),
+        longAudio
+          ? (
+              await transcribeLongConsultation({
+                buffer: Buffer.from(audioPart.data!, "base64"),
+                mimeType: mime,
+                durationSec:
+                  approxBytes / BYTES_PER_SECOND_ESTIMATE > 0
+                    ? Math.round(approxBytes / BYTES_PER_SECOND_ESTIMATE)
+                    : null,
+              })
+            ).text
+          : await transcribePatientMedia({
+              audio: { mimeType: mime || "audio/webm", base64: audioPart.data },
+              images: [],
+            }),
       );
     } catch {
       return {
