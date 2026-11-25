@@ -275,3 +275,9 @@ export const WHATSAPP_LINK_ATTEMPT_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 5,
   windowSeconds: 900,
 };
+
+/** Envio de respostas pelo WhatsApp (por telefone vinculado). */
+export const WHATSAPP_OUTBOUND_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 30,
+  windowSeconds: 60,
+};

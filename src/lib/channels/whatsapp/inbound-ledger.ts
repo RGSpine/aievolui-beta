@@ -9,11 +9,31 @@ import { Prisma } from "@prisma/client";
  * permite responder igual ao reenvio sem chamar LLM de novo.
  */
 
+export type LedgerButton = { id: string; title: string };
+
 export type InboundLedgerState =
   | { state: "new"; id: string }
   | { state: "processing"; id: string }
-  | { state: "done"; id: string; replyText: string | null; intent: string | null }
+  | {
+      state: "done";
+      id: string;
+      replyText: string | null;
+      replyButtons: LedgerButton[] | null;
+      intent: string | null;
+    }
   | { state: "failed"; id: string; error: string | null };
+
+function parseButtons(value: unknown): LedgerButton[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: LedgerButton[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const { id, title } = item as { id?: unknown; title?: unknown };
+    if (typeof id !== "string" || typeof title !== "string") continue;
+    out.push({ id, title });
+  }
+  return out.length > 0 ? out : null;
+}
 
 export async function claimInboundMessage(params: {
   channel: string;
@@ -42,7 +62,14 @@ export async function claimInboundMessage(params: {
           messageId: params.messageId,
         },
       },
-      select: { id: true, status: true, replyText: true, intent: true, error: true },
+      select: {
+        id: true,
+        status: true,
+        replyText: true,
+        replyButtons: true,
+        intent: true,
+        error: true,
+      },
     });
     if (!existing) return { state: "processing", id: "" };
     if (existing.status === "processed") {
@@ -50,6 +77,7 @@ export async function claimInboundMessage(params: {
         state: "done",
         id: existing.id,
         replyText: existing.replyText,
+        replyButtons: parseButtons(existing.replyButtons),
         intent: existing.intent,
       };
     }
@@ -64,6 +92,7 @@ export async function completeInboundMessage(params: {
   id: string;
   intent: string | null;
   replyText: string;
+  replyButtons?: LedgerButton[] | null;
 }): Promise<void> {
   if (!params.id) return;
   await prisma.channelInboundMessage.update({
@@ -72,6 +101,9 @@ export async function completeInboundMessage(params: {
       status: "processed",
       intent: params.intent,
       replyText: params.replyText.slice(0, 8000),
+      replyButtons: params.replyButtons?.length
+        ? (params.replyButtons as Prisma.InputJsonValue)
+        : Prisma.DbNull,
       error: null,
     },
   });
@@ -90,5 +122,17 @@ export async function failInboundMessage(params: {
       intent: params.intent ?? null,
       error: params.error.slice(0, 500),
     },
+  });
+}
+
+/** Auditoria de entrega: qual mensagem da Cloud API corresponde a esta entrada. */
+export async function markInboundMessageDelivered(params: {
+  id: string;
+  outboundMessageId: string;
+}): Promise<void> {
+  if (!params.id) return;
+  await prisma.channelInboundMessage.update({
+    where: { id: params.id },
+    data: { outboundMessageId: params.outboundMessageId.slice(0, 200) },
   });
 }

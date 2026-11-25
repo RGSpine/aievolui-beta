@@ -94,5 +94,6 @@ export async function POST(request: NextRequest) {
     duplicates: outcomes.filter((o) => o.status === "duplicate").length,
     unlinked: outcomes.filter((o) => o.status === "unlinked").length,
     failed: outcomes.filter((o) => o.status === "failed").length,
+    undelivered: outcomes.filter((o) => o.deliveryError).length,
   });
 }

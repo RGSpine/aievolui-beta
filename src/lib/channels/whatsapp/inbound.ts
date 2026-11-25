@@ -1,7 +1,6 @@
 import { dispatchCommand } from "@/lib/commands/router";
 import { resolveCommandIntent } from "@/lib/commands/router";
 import type { ChannelEnvelope, CommandResult } from "@/lib/commands/types";
-import { whatsappChannelRenderer } from "@/lib/channels/whatsapp/renderer";
 import {
   claimInboundMessage,
   completeInboundMessage,
@@ -18,6 +17,13 @@ import {
   handlePendingActionReply,
   parsePendingActionReplyId,
 } from "@/lib/commands/pending-action-buttons";
+import { touchCustomerWindow } from "@/lib/channels/whatsapp/window";
+import {
+  deliverAndRecord,
+  renderForWhatsapp,
+  type RenderedReply,
+} from "@/lib/channels/whatsapp/delivery";
+import { downloadWhatsappMedia } from "@/lib/channels/whatsapp/cloud-api";
 
 /**
  * Traduz mensagens do WhatsApp em comandos do Command Bus.
@@ -25,6 +31,10 @@ import {
  * Nenhum handler sabe que o canal é WhatsApp: o adaptador monta o
  * `ChannelEnvelope` e chama `dispatchCommand`. Isso garante que "marcar
  * vacina como feita" no WhatsApp produza exatamente o mesmo efeito no app.
+ *
+ * PR 3: além de gerar a resposta, entrega pela Cloud API. A geração fica
+ * separada (`processWhatsappInboundMessage`) da entrega (`deliverAndRecord`),
+ * para que o ledger sobreviva a uma falha de rede na hora do envio.
  */
 
 export type WhatsappProcessOutcome = {
@@ -32,34 +42,46 @@ export type WhatsappProcessOutcome = {
   status: "processed" | "duplicate" | "unlinked" | "failed";
   intent: string | null;
   replyText: string;
+  replyButtons?: Array<{ id: string; title: string }> | null;
+  /** Preenchido quando a resposta não pôde ser entregue. */
+  deliveryError?: string;
+  /** Linha do ledger desta mensagem (auditoria de entrega). */
+  ledgerId?: string;
 };
+
+const MAX_INBOUND_MEDIA_BYTES = 20 * 1024 * 1024;
 
 function envelopeFromMessage(params: {
   message: WhatsappInboundMessage;
   patientId: string;
   healthProfileId?: string;
+  media?: { base64: string; mimeType: string } | null;
 }): ChannelEnvelope {
   const { message } = params;
+  const isText = message.content.kind === "text" && !message.replyId;
   return {
     channel: "whatsapp",
     messageId: message.id,
     subjectKey: params.patientId,
     subjectKind: "patient",
     ...(params.healthProfileId ? { healthProfileId: params.healthProfileId } : {}),
-    ...(message.content.kind === "text" ? { text: message.content.body } : {}),
-    ...(message.content.kind !== "text"
+    ...(isText && message.content.kind === "text"
+      ? { text: message.content.body }
+      : {}),
+    ...(params.media
       ? {
           media: [
             {
               kind:
                 message.content.kind === "audio"
-                  ? "audio"
+                  ? ("audio" as const)
                   : message.content.kind === "image"
-                    ? "image"
+                    ? ("image" as const)
                     : message.content.kind === "document"
-                      ? "pdf"
-                      : "file",
-              mimeType: message.content.mimeType ?? "application/octet-stream",
+                      ? ("pdf" as const)
+                      : ("file" as const),
+              mimeType: params.media.mimeType,
+              data: params.media.base64,
             },
           ],
         }
@@ -68,16 +90,6 @@ function envelopeFromMessage(params: {
     applyMode: "draft",
     capabilities: { buttons: true, lists: true, location: false },
   };
-}
-
-function renderReply(result: CommandResult): string {
-  const rendered = whatsappChannelRenderer.render(result);
-  if (rendered instanceof Promise) {
-    return "Não consegui responder agora. Tente novamente em instantes.";
-  }
-  if (rendered.format === "whatsapp_text") return rendered.text;
-  if (rendered.format === "noop") return "";
-  return "Mensagem recebida.";
 }
 
 const LINK_COMMAND = /^vincular\s+(.+)$/i;
@@ -118,6 +130,28 @@ async function tryLinkByCode(
   };
 }
 
+/** Baixa a mídia recebida (se houver) para que o handler receba base64. */
+async function fetchInboundMedia(
+  message: WhatsappInboundMessage,
+): Promise<{ base64: string; mimeType: string } | null> {
+  if (message.content.kind === "text") return null;
+  const media = await downloadWhatsappMedia({
+    mediaId: message.content.id,
+    maxBytes: MAX_INBOUND_MEDIA_BYTES,
+  });
+  if (!media) return null;
+  return {
+    base64: media.data.toString("base64"),
+    mimeType:
+      media.mimeType || message.content.mimeType || "application/octet-stream",
+  };
+}
+
+/**
+ * Processa uma mensagem e devolve a resposta **sem enviar**. O envio fica em
+ * `processAndDeliverWhatsappMessage`; manter separado permite testar o
+ * roteamento inteiro sem rede.
+ */
 export async function processWhatsappInboundMessage(
   message: WhatsappInboundMessage,
 ): Promise<WhatsappProcessOutcome> {
@@ -132,7 +166,12 @@ export async function processWhatsappInboundMessage(
     };
   }
 
-  const fromHash = hashPhone(identity.kind === "linked" ? identity.identity.phoneE164 : identity.phoneE164);
+  const phoneE164 =
+    identity.kind === "linked" ? identity.identity.phoneE164 : identity.phoneE164;
+  // Mensagem do usuário reabre/estende a janela de 24h.
+  await touchCustomerWindow(phoneE164);
+
+  const fromHash = hashPhone(phoneE164);
   const claim = await claimInboundMessage({
     channel: "whatsapp",
     messageId: message.id,
@@ -145,6 +184,8 @@ export async function processWhatsappInboundMessage(
       status: "duplicate",
       intent: claim.intent,
       replyText: claim.replyText ?? "",
+      replyButtons: claim.replyButtons ?? null,
+      ledgerId: claim.id,
     };
   }
   if (claim.state === "processing") {
@@ -157,7 +198,6 @@ export async function processWhatsappInboundMessage(
     };
   }
 
-  const phoneE164 = identity.kind === "linked" ? identity.identity.phoneE164 : identity.phoneE164;
   const linked = await tryLinkByCode(message, phoneE164);
   if (linked) {
     await completeInboundMessage({
@@ -180,45 +220,88 @@ export async function processWhatsappInboundMessage(
       status: "unlinked",
       intent: null,
       replyText,
+      ledgerId: claim.id,
     };
   }
 
+  // Clique em botão Confirmar/Ajustar/Descartar (Onda 2, PR 2):
+  // resolve o PendingAction em vez de virar um comando novo.
+  const button = parsePendingActionReplyId(message.replyId);
+  if (button) {
+    let result: CommandResult;
+    try {
+      result = await handlePendingActionReply({
+        replyId: message.replyId!,
+        subjectKey: identity.patientId,
+      });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : "Erro inesperado.";
+      await failInboundMessage({
+        id: claim.id,
+        intent: `system.pending_${button.action}`,
+        error,
+      });
+      console.error(
+        JSON.stringify({
+          event: "whatsapp.button_failed",
+          messageId: message.id,
+          error,
+        }),
+      );
+      return {
+        messageId: message.id,
+        status: "failed",
+        intent: `system.pending_${button.action}`,
+        replyText:
+          "Tive um problema para concluir. Abra o app para conferir o estado.",
+      };
+    }
+
+    const reply = await renderForWhatsapp(result);
+    const intent = `system.pending_${button.action}`;
+    await completeInboundMessage({
+      id: claim.id,
+      intent,
+      replyText: reply.text,
+      replyButtons: reply.buttons,
+    });
+    return {
+      messageId: message.id,
+      status: result.kind === "error" ? "failed" : "processed",
+      intent,
+      replyText: reply.text,
+      replyButtons: reply.buttons,
+      ledgerId: claim.id,
+    };
+  }
+
+  const media = await fetchInboundMedia(message);
   const envelope = envelopeFromMessage({
     message,
     patientId: identity.patientId,
     healthProfileId: identity.primaryHealthProfileId ?? undefined,
+    media,
   });
 
   let intent: string | null = null;
   try {
-    // Clique em botão Confirmar/Ajustar/Descartar (Onda 2, PR 2):
-    // resolve o PendingAction em vez de virar um comando novo.
-    const button = parsePendingActionReplyId(message.replyId);
-    if (button) {
-      const result = await handlePendingActionReply({
-        replyId: message.replyId!,
-        subjectKey: identity.patientId,
-      });
-      const buttonIntent = `system.pending_${button.action}`;
-      const replyText = renderReply(result);
-      await completeInboundMessage({
-        id: claim.id,
-        intent: buttonIntent,
-        replyText,
-      });
-      return {
-        messageId: message.id,
-        status: result.kind === "error" ? "failed" : "processed",
-        intent: buttonIntent,
-        replyText,
-      };
-    }
-
     intent = resolveCommandIntent({ envelope });
     const result = await dispatchCommand({ envelope });
-    const replyText = renderReply(result);
-    await completeInboundMessage({ id: claim.id, intent, replyText });
-    return { messageId: message.id, status: "processed", intent, replyText };
+    const reply = await renderForWhatsapp(result);
+    await completeInboundMessage({
+      id: claim.id,
+      intent,
+      replyText: reply.text,
+      replyButtons: reply.buttons,
+    });
+    return {
+      messageId: message.id,
+      status: "processed",
+      intent,
+      replyText: reply.text,
+      replyButtons: reply.buttons,
+      ledgerId: claim.id,
+    };
   } catch (err) {
     const error = err instanceof Error ? err.message : "Erro inesperado.";
     await failInboundMessage({ id: claim.id, intent, error });
@@ -230,8 +313,37 @@ export async function processWhatsappInboundMessage(
       status: "failed",
       intent,
       replyText: "Tive um problema para processar. Tente novamente em instantes.",
+      ledgerId: claim.id,
     };
   }
+}
+
+/**
+ * Processa **e** entrega pela Cloud API (PR 3).
+ *
+ * A Meta exige 200 em poucos segundos. Se a entrega demorar, ela reentrega:
+ * o ledger devolve a resposta já gerada e a gente só reenvia, sem recalcular.
+ */
+export async function processAndDeliverWhatsappMessage(
+  message: WhatsappInboundMessage,
+): Promise<WhatsappProcessOutcome> {
+  const outcome = await processWhatsappInboundMessage(message);
+  if (!outcome.replyText.trim()) return outcome;
+
+  const reply: RenderedReply = {
+    text: outcome.replyText,
+    buttons: outcome.replyButtons ?? null,
+  };
+  const delivery = await deliverAndRecord({
+    ledgerId: outcome.ledgerId ?? "",
+    to: message.from,
+    reply,
+    inReplyToMessageId: message.id,
+  });
+  if (!delivery.delivered) {
+    return { ...outcome, deliveryError: delivery.reason };
+  }
+  return outcome;
 }
 
 export async function processWhatsappWebhookMessages(
@@ -241,7 +353,7 @@ export async function processWhatsappWebhookMessages(
   // Sequencial de propósito: WhatsApp exige ordem por conversa e o volume
   // por mensagem é baixo. A Meta já limita o paralelismo no lado dela.
   for (const message of messages) {
-    out.push(await processWhatsappInboundMessage(message));
+    out.push(await processAndDeliverWhatsappMessage(message));
   }
   return out;
 }

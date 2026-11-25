@@ -2,18 +2,17 @@ import {
   confirmPendingAction,
   discardPendingAction,
   markPendingActionApplied,
-  type ResolvePendingActionResult,
 } from "@/lib/commands/pending-action";
-import {
-  confirmAndApplyB2bPending,
-} from "@/lib/commands/handlers/b2b";
+import type { ResolvePendingActionResult } from "@/lib/commands/pending-action";
+import { confirmAndApplyB2bPending } from "@/lib/commands/handlers/b2b";
 import { applyConfirmedB2cPending } from "@/lib/commands/handlers/b2c";
 import { PendingActionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { CommandResult } from "@/lib/commands/types";
 
 /**
- * Roteamento dos botões Confirmar / Ajustar / Descartar (Onda 2, PR 2).
+ * Roteamento dos botões Confirmar / Ajustar / Descartar (Onda 2, PR 2)
+ * — e o confirm genérico usado pela UI do app (PR 3).
  *
  * O WhatsApp devolve o clique como `replyId` (`confirm:<nonce>`). Este módulo
  * traduz o clique na ação correspondente do Command Bus — o mesmo caminho que
@@ -63,27 +62,29 @@ export type ApplyPendingOutcome =
   | { ok: true; result: CommandResult }
   | { ok: false; error: string; status: number };
 
-function subjectKindOf(row: { subjectKind: string }): "professional" | "patient" {
-  return row.subjectKind === "professional" ? "professional" : "patient";
+function isProfessional(subjectKind: string): boolean {
+  return subjectKind === "professional";
 }
 
 /**
- * Aplica a ação já confirmada, escolhendo B2B ou B2C pelo `subjectKind`.
- * `confirmPendingAction` marca CONFIRMED; aqui marcamos APPLIED.
+ * Aplica a ação que já está CONFIRMED, escolhendo B2B ou B2C pelo `subjectKind`
+ * e marcando APPLIED no fim.
+ *
+ * Exportado para o fluxo do app (`/api/commands/confirm`), que confirma pela
+ * UI em vez de por botão do WhatsApp.
  */
 export async function applyConfirmedPending(params: {
   confirmed: Extract<ResolvePendingActionResult, { ok: true }>["action"];
 }): Promise<ApplyPendingOutcome> {
   const { confirmed } = params;
   try {
-    const result =
-      subjectKindOf(confirmed) === "professional"
-        ? await confirmAndApplyB2bPending(confirmed)
-        : await applyConfirmedB2cPending({
-            subjectKey: confirmed.subjectKey,
-            pendingId: confirmed.id,
-            payload: confirmed.payload,
-          });
+    const result = isProfessional(confirmed.subjectKind)
+      ? await confirmAndApplyB2bPending(confirmed)
+      : await applyConfirmedB2cPending({
+          subjectKey: confirmed.subjectKey,
+          pendingId: confirmed.id,
+          payload: confirmed.payload,
+        });
 
     // Handlers de erro não gravaram APPLIED; marcamos só o sucesso.
     if (result.kind !== "error") {

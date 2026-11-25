@@ -101,6 +101,15 @@ Premissa de produto (decidida):
   - `src/lib/commands/handlers/b2c-draft.ts` + `handlers/b2c.ts`: handlers B2C agora honram `applyMode: "draft"` (antes gravavam direto, o que no WhatsApp aplicaria sem confirmação). O relato vira `PendingAction` e só é gravado no Confirmar.
   - `src/lib/channels/whatsapp/inbound.ts`: `replyId` interceptado antes de `resolveCommandIntent`; intenção registrada como `system.pending_confirm|adjust|discard`.
   - Testes: `src/lib/channels/whatsapp/pr2.test.ts` (9 casos) — rodar com `node --require ./scripts/shims/register-server-only.cjs --import tsx --test`.
+- **PR 3 (entregue)**: envio real pela Cloud API, janela de 24h e confirmação pela UI.
+  - `src/lib/channels/whatsapp/cloud-api.ts`: `sendWhatsappText` (com `context.message_id`), `sendWhatsappButtons` (interactive, ≤3 botões, corte de 256/20 chars), `downloadWhatsappMedia` (GET /{mediaId} → URL temporária, limite de bytes). Sem env: `{ sent: false }`, nunca lança.
+  - `src/lib/channels/whatsapp/window.ts`: janela de 24h por telefone em Redis (TTL 25h). Sem Redis degrada para "aberta" — o envio falha visível em log em vez de nunca enviar.
+  - `src/lib/channels/whatsapp/delivery.ts`: `renderForWhatsapp` (resolve draft → texto + botões) e `deliverRenderedReply` (rate limit `WHATSAPP_OUTBOUND_RATE_LIMIT` 30/min por telefone → janela → envio).
+  - `src/lib/channels/whatsapp/inbound.ts`: `processWhatsappInboundMessage` (gera, não envia) + `processAndDeliverWhatsappMessage` (gera e envia). Separação garante que o ledger sobreviva a falha de rede no envio.
+  - Mídia de entrada agora é **baixada** (`downloadWhatsappMedia`) e enviada ao handler como base64 — antes o envelope ia sem `data`.
+  - `src/app/api/commands/confirm/route.ts`: confirma/descarta rascunho pela UI (`nonce` + `action` + `subjectKind`); payload congelado no banco, nunca vindo do cliente.
+  - Migração `20261124230000_channel_reply_buttons`: `reply_buttons` (reentrega reenvia os botões) e `outbound_message_id` (auditoria).
+  - Testes: `src/lib/channels/whatsapp/pr3.test.ts` (7 casos). Total do canal: 28 casos.
 
 ### Critérios de sucesso das duas ondas
 - Toda ação no WhatsApp produz efeito idêntico no app (mesma tabela, mesmo status).

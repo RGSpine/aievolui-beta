@@ -676,6 +676,7 @@ model Patient {
    * Perfis do Mapa de Saúde B2C (titular + dependentes na mesma conta).
    */
   healthProfiles          HealthProfile[]
+  consents                PatientConsent[]
   googleCalendarAccount   PatientGoogleCalendarAccount?
   showcaseInquiries       ShowcaseInquiry[]
   showcaseMessages        ShowcaseMessage[]
@@ -765,7 +766,16 @@ model PatientExam {
   id           String            @id @default(uuid())
   patientId    String
   title        String?
+  /**
+   * Legado: URL pública de quando o bucket era público. Deixa de ser escrita;
+   * mantida apenas para o backfill de `storagePath` e links antigos.
+   */
   fileUrl      String
+  /**
+   * Caminho do objeto no bucket privado `patient-exams`. Fonte da verdade para
+   * leitura — todo acesso passa por signed URL de curta duração (LGPD art. 46).
+   */
+  storagePath  String?           @map("storage_path")
   fileType     String
   aiSummary    String?           @db.Text
   source       PatientExamSource @default(MANUAL_UPLOAD)
@@ -1254,6 +1264,44 @@ model PatientServicePurchase {
   @@index([professionalUserId, billingMode])
   @@unique([professionalUserId, idempotencyKey])
   @@map("PatientServicePurchase")
+}
+
+/**
+ * Registro de consentimento do paciente B2C (LGPD art. 8º §1º e art. 11, I).
+ *
+ * APPEND-ONLY: nunca se atualiza uma linha para "mudar" o consentimento. Revogar
+ * grava `revokedAt` na linha vigente; conceder de novo cria outra linha. Isso
+ * preserva a prova de "quem consentiu, quando, sob qual versão do texto".
+ *
+ * O titular é o `Patient` (conta B2C). O perfil de saúde não entra na chave: o
+ * consentimento é da pessoa, não de um dependente cadastrado nela — mas
+ * `healthProfileId` é registrado quando a concessão ocorre num perfil acessório,
+ * para rastrear quem é o titular quando se trata de menor (ver `guardianNote`).
+ */
+model PatientConsent {
+  id              String    @id @default(cuid())
+  patientId       String    @map("patient_id")
+  healthProfileId String?   @map("health_profile_id")
+  /**
+   * Finalidade consentida. Valores em `@/lib/b2c/consent-purposes`.
+   * HEALTH_RECORD | AI_PROCESSING | SHARE_PROFESSIONAL
+   */
+  purpose         String    @db.VarChar(48)
+  /** Versão do texto apresentado. Mudou o texto, muda a versão e volta a pedir. */
+  documentVersion String    @map("document_version") @db.VarChar(32)
+  grantedAt       DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /** Origem técnica (não é dado de saúde): prova de contexto da manifestação. */
+  ipAddress       String?   @map("ip_address") @db.VarChar(64)
+  userAgent       String?   @map("user_agent") @db.VarChar(400)
+  /** Quando o titular tem menos de 18: identificação do responsável (art. 14). */
+  guardianNote    String?   @map("guardian_note") @db.VarChar(200)
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, purpose, grantedAt])
+  @@index([patientId, revokedAt])
+  @@map("PatientConsent")
 }
 
 /**
@@ -2394,6 +2442,27 @@ model HealthJournalEntry {
   id              String   @id @default(cuid())
   healthProfileId String   @map("health_profile_id")
   body            String   @db.Text
+  /**
+   * Medidas declaradas por domínio (água, urina, fezes, sono, dor, humor).
+   * Formato: `JournalDomainPayload` de `src/lib/b2c/schemas.ts`.
+   * Nullable: relatos antigos e relatos livres não têm medida estruturada.
+   * Fonte da verdade para leitura; o marcador textual no `body` é legado.
+   */
+  domains         Json?    @map("domains")
+  /**
+   * Embedding `gemini-embedding-001` (512 dims, L2-normalizado) do texto do
+   * relato — sinal semântico do RAG (tier `T3.5_retrieval`).
+   * NULL = ainda não vetorizado (backfill em `scripts/backfill-journal-embeddings.ts`).
+   * Busca por similaridade via SQL (operador `<=>`) — o Prisma não tipa pgvector.
+   */
+  embedding       Unsupported("vector(512)")? @map("embedding")
+  /**
+   * Triagem clínica determinística do relato (`assessJournalEntry`):
+   * severidade do red flag, comparativo com o top tier e travas.
+   * NULL = relato anterior à triagem, ou avaliação não aplicável.
+   * Formato: `journalTriageSchema` (versão 1) em `assess-journal-entry.ts`.
+   */
+  triage          Json?    @map("triage")
   /** text | audio | mixed */
   source          String   @default("text") @db.VarChar(20)
   createdAt       DateTime @default(now()) @map("created_at")
@@ -2463,6 +2532,17 @@ model SharedHealthUpdate {
   body                  String   @db.Text
   /** INBOX | ATTACHED | DISMISSED */
   status                String   @default("INBOX") @db.VarChar(20)
+  /**
+   * Severidade clínica quando a atualização é um ALERTA disparado pelo
+   * Red Flag Detector (`journal-alert.ts`): `CRITICAL`, `HIGH` ou NULL.
+   *
+   * NULL = compartilhamento comum (comportamento anterior, sem mudança).
+   * Guardado em coluna — e não como texto no `body` — para que a caixa do
+   * profissional ordene por risco de forma determinística e para que o alerta
+   * não dependa do título (que o paciente não vê, mas o profissional pode
+   * renomear no futuro).
+   */
+  triageSeverity        String?  @map("triage_severity") @db.VarChar(10)
   createdAt             DateTime @default(now()) @map("created_at")
 
   healthProfile HealthProfile       @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
@@ -2472,6 +2552,8 @@ model SharedHealthUpdate {
   @@unique([professionalProfileId, kind, sourceId])
   @@index([professionalUserId, status, createdAt])
   @@index([chartPatientId, status])
+  /** Fila de risco: alertas HIGH/CRITICAL primeiro, sem varrer a tabela. */
+  @@index([professionalUserId, triageSeverity, createdAt])
   @@map("SharedHealthUpdate")
 }
 
@@ -2632,6 +2714,10 @@ model ChannelInboundMessage {
   error      String?  @db.VarChar(500)
   /** Resposta já formatada (reenvio idempotente devolve o mesmo texto). */
   replyText  String?  @map("reply_text") @db.Text
+  /** Botões da resposta (Confirmar/Ajustar/Descartar), para reenvio idempotente. */
+  replyButtons Json?  @map("reply_buttons")
+  /** ID devolvido pela Cloud API ao enviar a resposta (auditoria). */
+  outboundMessageId String? @map("outbound_message_id") @db.VarChar(200)
   receivedAt DateTime @default(now()) @map("received_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
