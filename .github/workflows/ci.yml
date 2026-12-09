@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: lint · tipos · testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # necessário para o diff do lint no PR
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Prisma generate
+        run: npx prisma generate
+
+      # `ignoreBuildErrors` continua ligado no next.config.ts; este passo é o
+      # gate real de tipos (ver docs/CI-GATES.md).
+      - name: Tipos (tsc --noEmit)
+        run: npm run typecheck
+
+      - name: Lint (arquivos alterados)
+        run: bash scripts/lint-changed.sh
+        env:
+          CI_BASE_REF: origin/${{ github.base_ref || 'main' }}
+
+      - name: Testes unitários (node --test)
+        run: npm run test:unit
