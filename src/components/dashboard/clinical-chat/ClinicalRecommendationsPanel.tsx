@@ -31,7 +31,8 @@ function sourceLabel(source: ClinicalRecommendationItem["source"]): string {
     case "pubmed":
       return "PubMed";
     case "consensus":
-      return "Consensus";
+      // Fonte legada no schema; não é usada na stack atual.
+      return "Literatura";
     default:
       return "Perplexity";
   }

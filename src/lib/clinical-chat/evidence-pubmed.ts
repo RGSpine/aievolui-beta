@@ -71,13 +71,30 @@ function appendNcbiParams(params: URLSearchParams): void {
 export function buildPubMedQueryTerm(clinicalQuery: string): string {
   const q = clinicalQuery.trim().slice(0, 300);
   const { yearMin } = pubmedConfig();
+  const quality = isEvidenceQualityFilterEnabled();
   const filters = [
     `(${q})`,
     "(humans[MeSH Terms])",
     `${yearMin}:3000[dp]`,
-    "(review[pt] OR randomized controlled trial[pt] OR meta-analysis[pt] OR guideline[pt])",
+    // Filtro normativo (docs ESTHER_CLINICAL_RAG §1, Nível 3): só o que pode
+    // servir de âncora clínica. Sem ele, um case report chega como referência
+    // numerada ao lado de uma diretriz e o modelo não distingue.
+    quality
+      ? "(practice guideline[pt] OR systematic review[pt] OR meta-analysis[pt] OR guideline[pt])"
+      : "(review[pt] OR randomized controlled trial[pt] OR meta-analysis[pt] OR guideline[pt])",
   ];
   return filters.join(" AND ");
+}
+
+/**
+ * Liga o filtro de alto valor. Padrão: LIGADO, mas só quando há busca de
+ * evidência configurada — desligar é uma variável de ambiente para comparar
+ * recall durante calibração. `false` volta ao comportamento antigo (aceita
+ * RCT e revisão narrativa).
+ */
+export function isEvidenceQualityFilterEnabled(): boolean {
+  const raw = process.env.CLINICAL_CHAT_EVIDENCE_QUALITY_FILTER?.trim().toLowerCase();
+  return raw !== "false" && raw !== "0";
 }
 
 function parsePubYear(record: ESummaryRecord): number | null {

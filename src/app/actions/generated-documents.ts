@@ -39,6 +39,12 @@ import {
 } from "@/lib/clinical-document-types";
 import { createAiGeneratedPatientExam } from "@/app/actions/patient-exams";
 import { buildPatientExamShareUrl } from "@/lib/document-share-link";
+import {
+  createPatientExamSignedUrl,
+  removePatientExamObject,
+  resolveExamStoragePath,
+  uploadPatientExamObject,
+} from "@/lib/patient-exam-storage";
 
 /** Partes de conteúdo aceites por `generateContent` (evita depender do export `Part` do SDK). */
 type GeminiContentPart =
@@ -286,14 +292,14 @@ export async function uploadUserDocumentTemplate(
     const safeName = sanitizeTemplateFileName(file.name || "modelo");
     const objectPath = `${u.id}/templates/${Date.now()}-${safeName}`;
 
-    const admin = createSupabaseAdminClient();
-    const { error: upErr } = await admin.storage
-      .from(EXAMS_BUCKET)
-      .upload(objectPath, buffer, { contentType: mime, upsert: false });
-    if (upErr) {
-      return { success: false, error: `Falha no upload: ${upErr.message}` };
+    const uploaded = await uploadPatientExamObject({
+      objectPath,
+      data: buffer,
+      contentType: mime,
+    });
+    if (!uploaded.ok) {
+      return { success: false, error: `Falha no upload: ${uploaded.error}` };
     }
-    const { data: pub } = admin.storage.from(EXAMS_BUCKET).getPublicUrl(objectPath);
 
     const labelClean = parsed.data.label?.trim()
       ? sanitizeText(parsed.data.label.trim()).slice(0, 200)
@@ -304,7 +310,7 @@ export async function uploadUserDocumentTemplate(
         userId: u.id,
         documentType: parsed.data.documentType,
         label: labelClean,
-        fileUrl: pub.publicUrl,
+        fileUrl: `exam-storage://${objectPath}`,
         fileType: mime,
       },
     });
@@ -328,15 +334,11 @@ export async function deleteUserDocumentTemplate(
     });
     if (!row) return { success: false, error: "Modelo não encontrado." };
 
-    const marker = `/object/public/${EXAMS_BUCKET}/`;
-    const idx = row.fileUrl.indexOf(marker);
-    if (idx !== -1) {
-      const objectPath = decodeURIComponent(
-        row.fileUrl.slice(idx + marker.length)
-      );
-      const admin = createSupabaseAdminClient();
-      await admin.storage.from(EXAMS_BUCKET).remove([objectPath]);
-    }
+    const objectPath = resolveExamStoragePath({
+      storagePath: null,
+      fileUrl: row.fileUrl,
+    });
+    if (objectPath) await removePatientExamObject(objectPath);
 
     await prisma.userDocumentTemplate.delete({ where: { id: templateId } });
     revalidatePath("/dashboard/generate-document");
@@ -750,7 +752,10 @@ ${content}`;
 
     const parts: GeminiContentPart[] = [{ text: userBlock }];
     for (const t of templates) {
-      const p = await fetchInlinePartForUrl(t.fileUrl);
+      const tplPath = resolveExamStoragePath({ storagePath: null, fileUrl: t.fileUrl });
+      const signed = tplPath ? await createPatientExamSignedUrl(tplPath) : null;
+      if (!signed) continue;
+      const p = await fetchInlinePartForUrl(signed);
       if (p) parts.push(p);
     }
 

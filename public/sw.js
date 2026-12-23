@@ -98,6 +98,10 @@ self.addEventListener("push", (event) => {
     // payload inválido — usa defaults
   }
 
+  // Alertas clínicos (Red Flag) não podem sumir com o tempo de um toast:
+  // exigem interação para dispensar e vibram de forma distinta.
+  const isClinicalAlert =
+    typeof data.tag === "string" && data.tag.startsWith("clinical-alert");
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
@@ -106,6 +110,9 @@ self.addEventListener("push", (event) => {
       tag: data.tag || "aievolui-push",
       data: { url: data.url || "/dashboard" },
       renotify: true,
+      ...(isClinicalAlert
+        ? { requireInteraction: true, vibrate: [200, 100, 200, 100, 400] }
+        : {}),
     }),
   );
 });

@@ -16,6 +16,7 @@ export type {
 export {
   classifyProOrchestratorRisk,
   PRO_EMERGENCY_HINT,
+  PRO_EMERGENCY_CANONICAL_REPLY,
   type ProOrchestratorDecision,
   type ProOrchestratorIntent,
 } from "./pro-risk";

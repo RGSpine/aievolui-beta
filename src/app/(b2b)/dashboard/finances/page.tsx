@@ -22,7 +22,10 @@ import { getMyPlanLimits } from "@/app/actions/billing";
 import type { OfficeFinanceExtractionEnvelope } from "@/lib/office-finance-ai-extract";
 import type { FinancialTransactionKind, FinancialTransactionMethod } from "@prisma/client";
 import { FinanceAnalyzePanel } from "@/components/dashboard/finances/FinanceAnalyzePanel";
-import { FinanceCatalogPanel } from "@/components/dashboard/finances/FinanceCatalogPanel";
+import {
+  FinanceCatalogPanel,
+  type FinanceCatalogServiceRow,
+} from "@/components/dashboard/finances/FinanceCatalogPanel";
 import { FinanceConfigurePanel } from "@/components/dashboard/finances/FinanceConfigurePanel";
 import { FinanceRegisterPanel } from "@/components/dashboard/finances/FinanceRegisterPanel";
 import { FiscalExportPanel } from "@/components/dashboard/finances/FiscalExportPanel";
@@ -118,18 +121,7 @@ export default function FinancesPage() {
   const [loadingPatients, setLoadingPatients] = useState(true);
   const [busy, setBusy] = useState(false);
   const [patients, setPatients] = useState<Array<{ id: string; name: string }>>([]);
-  const [services, setServices] = useState<
-    Array<{
-      id: string;
-      name: string;
-      description: string | null;
-      defaultPriceCents: number;
-      active: boolean;
-      serviceSpaceId: string | null;
-      serviceSpaceName: string | null;
-      serviceSpaceColor: string | null;
-    }>
-  >([]);
+  const [services, setServices] = useState<FinanceCatalogServiceRow[]>([]);
 
   const [purchasePatientId, setPurchasePatientId] = useState("");
   const [purchaseServiceId, setPurchaseServiceId] = useState("");
@@ -707,7 +699,7 @@ export default function FinancesPage() {
     }
   }
 
-  function startEditSvc(svc: (typeof services)[number]) {
+  function startEditSvc(svc: FinanceCatalogServiceRow) {
     setEditingSvcId(svc.id);
     setSvcName(svc.name);
     setSvcDesc(svc.description ?? "");
@@ -738,7 +730,7 @@ export default function FinancesPage() {
     }
   }
 
-  async function deleteSvc(svc: (typeof services)[number]) {
+  async function deleteSvc(svc: FinanceCatalogServiceRow) {
     const confirmed = window.confirm(
       `Excluir «${svc.name}» do catálogo?\n\nEsta ação não pode ser desfeita.`,
     );

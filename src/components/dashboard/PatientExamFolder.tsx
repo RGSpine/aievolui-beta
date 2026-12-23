@@ -56,10 +56,19 @@ function suggestedFileName(exam: PatientExamSummary): string {
   return stem.toLowerCase().endsWith(ext) ? stem : `${stem}${ext}`;
 }
 
+/**
+ * Baixa o arquivo para o dispositivo e abre em nova aba.
+ *
+ * O bucket é privado: `exam.fileUrl` é o endpoint autenticado da app, e o nome
+ * do arquivo vem de `Content-Disposition`. Uma cópia passa a residir no
+ * dispositivo do profissional, sob a responsabilidade dele — é o que atende ao
+ * direito de acesso/portabilidade (LGPD art. 18, II e V) sem manter o arquivo
+ * servido publicamente por nossa conta.
+ */
 async function downloadAndOpenExam(exam: PatientExamSummary): Promise<void> {
   const fileName = suggestedFileName(exam);
   try {
-    const res = await fetch(exam.fileUrl, { mode: "cors" });
+    const res = await fetch(`${exam.fileUrl}?download=1`, { credentials: "same-origin" });
     if (!res.ok) throw new Error("fetch failed");
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -75,7 +84,7 @@ async function downloadAndOpenExam(exam: PatientExamSummary): Promise<void> {
   } catch {
     window.open(exam.fileUrl, "_blank", "noopener,noreferrer");
     toast.info(
-      "Abriu numa nova separador. Em telemóvel, use o menu do browser para guardar o ficheiro."
+      "Abriu numa nova aba. Em telemóvel, use o menu do browser para guardar o arquivo."
     );
   }
 }

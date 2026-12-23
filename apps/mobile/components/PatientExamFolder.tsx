@@ -90,7 +90,7 @@ export function PatientExamFolder({ patientId }: Props) {
           <Pressable
             key={exam.id}
             style={styles.row}
-            onPress={() => void Linking.openURL(exam.fileUrl)}
+            onPress={() => void Linking.openURL(exam.fileUrlWithToken ?? exam.fileUrl)}
           >
             <Text style={styles.rowTitle} numberOfLines={1}>
               {exam.title ?? exam.documentType ?? "Documento"}

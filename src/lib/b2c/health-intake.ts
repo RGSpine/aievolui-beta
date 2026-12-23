@@ -1,15 +1,19 @@
 import { z } from "zod";
 import type { HealthTaskType } from "@prisma/client";
+import { requireConsentFor } from "@/lib/b2c/consent";
 import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { clinicalGenerationConfig } from "@/lib/clinical-harness";
 import { transcribePatientMedia } from "@/lib/b2c/patient-transcribe";
+import { transcribeLongConsultation } from "@/lib/b2c/patient-transcribe-chunks";
+import { diarizeTranscript, formatDiarizationBlock } from "@/lib/b2c/consultation-diarization";
 import {
   groundPatientIntake,
   PATIENT_INTAKE_EXTRACTION_POLICY,
 } from "@/lib/b2c/patient-audio-grounding";
 import { parsePanoramaReview } from "@/lib/b2c/consultation-structured";
 import { applyPanoramaRejection } from "@/lib/b2c/patient-clinical-review";
+import { mergeHealthPanorama } from "@/lib/b2c/health-panorama";
 import {
   generateContentSafe,
   getGeminiFastModel,
@@ -79,6 +83,10 @@ export type ProcessHealthIntakeInput = {
   healthProfileId: string;
   sourceType: HealthIntakeSource;
   audio?: { mimeType: string; base64: string } | null;
+  /** Duração informada pelo cliente (s) — orçamento e diagnóstico. */
+  audioDurationSec?: number | null;
+  /** Vozes esperadas (2 = profissional + paciente; 3 = com acompanhante). */
+  expectedSpeakers?: number | null;
   images?: Array<{ mimeType: string; base64: string; fileName?: string }>;
 };
 
@@ -140,6 +148,44 @@ function toTaskType(value: string): HealthTaskType {
 }
 
 /**
+ * Áudio da consulta → transcrição literal com turnos [P:] / [A:].
+ * Consultas longas passam por janelas (`transcribeLongConsultation`); o
+ * OCR de anexos (se houver) segue no mesmo passo, em chamada separada,
+ * para não somar bytes de imagem ao orçamento do áudio.
+ */
+async function transcribeConsultationAudio(
+  input: ProcessHealthIntakeInput,
+): Promise<{
+  text: string;
+  failedWindows: number;
+  diarizationBlock: string | null;
+}> {
+  const audio = input.audio;
+  if (!audio?.base64) return { text: "", failedWindows: 0, diarizationBlock: null };
+  const buffer = Buffer.from(audio.base64, "base64");
+  const { text, failedWindows } = await transcribeLongConsultation({
+    mimeType: audio.mimeType,
+    buffer,
+    durationSec: input.audioDurationSec ?? null,
+    expectedSpeakers: input.expectedSpeakers ?? 2,
+  });
+  // O bloco é derivado do texto já consolidado — não é uma segunda inferência.
+  const report = diarizeTranscript(text);
+  const diarizationBlock =
+    report.counts.P + report.counts.A + report.counts["?"] > 0
+      ? formatDiarizationBlock(report)
+      : null;
+  const images = (input.images ?? []).filter((image) => image.base64);
+  if (images.length === 0) return { text, failedWindows, diarizationBlock };
+  const ocr = await transcribePatientMedia({ audio: null, images });
+  return {
+    text: [text, ocr].filter(Boolean).join("\n\n--- ANEXOS (OCR) ---\n"),
+    failedWindows,
+    diarizationBlock,
+  };
+}
+
+/**
  * Transcreve/OCR → LLM estrutura consulta → ClinicalSummary + HealthTasks + panorama.
  */
 export async function processHealthIntake(
@@ -155,12 +201,27 @@ export async function processHealthIntake(
     return { success: false, error: "Envie um áudio ou uma imagem/PDF de exame." };
   }
 
+  // LGPD art. 11, I — defesa em profundidade: a rota já checa, mas o intake é
+  // chamado por mais de uma entrada (HTTP e Command Bus). Quem grava
+  // `clinicalSummary` confere por conta própria.
+  // (A checagem roda depois de carregar o perfil: ela depende do `patientId`
+  // do próprio perfil, não de um valor que a chamada pudesse forjar.)
+
   let originalText = "";
+  let failedWindows = 0;
+  let diarizationBlock: string | null = null;
   try {
-    originalText = await transcribePatientMedia({
-      audio: input.audio,
-      images: input.images,
-    });
+    if (input.audio?.base64) {
+      const transcribed = await transcribeConsultationAudio(input);
+      originalText = transcribed.text;
+      failedWindows = transcribed.failedWindows;
+      diarizationBlock = transcribed.diarizationBlock;
+    } else {
+      originalText = await transcribePatientMedia({
+        audio: null,
+        images: input.images,
+      });
+    }
   } catch (error) {
     logger.error("Falha na transcrição/OCR B2C", {
       feature: "b2c-health-intake",
@@ -184,14 +245,39 @@ export async function processHealthIntake(
         ? "gravação da consulta + anexos (exames/laudos)"
         : "gravação da consulta (fala do profissional)";
 
+  const hasSpeakerTurns = /^\s*\[(P|A|\?):\]/m.test(originalText);
+  // Auditoria da diarização: guardada no `structured` para revisão humana. Só
+  // entra quando há turnos — consulta só de exame (OCR) não tem falantes.
+  const speakerMapAudit = hasSpeakerTurns
+    ? (() => {
+        const report = diarizeTranscript(originalText);
+        return {
+          confidence: report.speakerMap.confidence,
+          professional: report.counts.P,
+          patient: report.counts.A,
+          uncertain: report.counts["?"],
+          professionalShare: Math.round(report.professionalShare * 100) / 100,
+        };
+      })()
+    : null;
+
   const profileMeta = await prisma.healthProfile.findUnique({
     where: { id: input.healthProfileId },
     select: {
+      patientId: true,
       dateOfBirth: true,
       relationship: true,
       careContext: true,
     },
   });
+
+  // Consentimento conferido DEPOIS de carregar o perfil: o `patientId` vem do
+  // banco, não do payload. Antes desta correção a checagem usava `profileMeta`
+  // antes da declaração (bloco morto — o tipo não compilava).
+  if (profileMeta?.patientId) {
+    const consentError = await requireConsentFor(profileMeta.patientId, "intake");
+    if (consentError) return { success: false, error: consentError };
+  }
   const careBlock = formatCareContextBlock({
     careContext: parseCareContext(profileMeta?.careContext),
     dateOfBirth: profileMeta?.dateOfBirth,
@@ -210,7 +296,15 @@ Receberá o texto bruto de: ${sourceLabel}.
 1) Explique em linguagem simples, sem alarmismo, só o que está na fonte.
 2) Extraia nome do profissional e especialidade SOMENTE se estiverem claros no texto (senão null).
 3) Liste recomendações, pontos de atenção e orientações práticas daquela consulta/exame.
-4) panoramaSnippet: 1–3 frases sobre o estado geral com base NESTE material (sem inventar).
+${
+  hasSpeakerTurns
+    ? `3b) A fonte tem turnos marcados: [P:] = profissional de saúde, [A:] = paciente/acompanhante, [?:] = indeterminado.
+    - Recomendações e orientações vêm do [P:]. Se só o [A:] falar algo, trate como relato do paciente, não como orientação.
+    - Na explicação, deixe claro o que o profissional disse e o que o paciente relatou.
+    - Se [?:] for ambíguo, atribua só o que o conteúdo clínico sustenta; não invente autoria.
+${diarizationBlock ? `\n${diarizationBlock}\n` : ""}`
+    : ""
+}4) panoramaSnippet: 1–3 frases sobre o estado geral com base NESTE material (sem inventar).
 5) Extraia tarefas só se foram ditas ou escritas. Tipos: MEDICATION, EXAM, RETURN_VISIT, WATER, VACCINE, SCREENING, CARE_MILESTONE, CUSTOM, OTHER.
 6) Não dê diagnóstico definitivo; oriente a confirmar com o profissional.
 
@@ -283,6 +377,7 @@ Responda APENAS JSON válido:
       attentionPoints: parsed.attentionPoints,
       orientations: parsed.orientations,
       panoramaSnippet: parsed.panoramaSnippet,
+      ...(speakerMapAudit ? { speakerMap: speakerMapAudit } : {}),
       ...(carriedPanoramaReview.rejected.length || carriedPanoramaReview.userEditedAt
         ? { panoramaReview: carriedPanoramaReview }
         : {}),
@@ -326,16 +421,10 @@ Responda APENAS JSON válido:
         where: { id: input.healthProfileId },
         select: { healthPanorama: true },
       });
-      const merged = [
-        panoramaSnippet,
-        previous?.healthPanorama?.trim() || null,
-      ]
-        .filter(Boolean)
-        .join("\n\n")
-        .slice(0, 6_000);
+      const merged = mergeHealthPanorama(previous?.healthPanorama, panoramaSnippet);
       await prisma.healthProfile.update({
         where: { id: input.healthProfileId },
-        data: { healthPanorama: merged },
+        data: { healthPanorama: merged || null },
       });
     }
 
@@ -358,7 +447,14 @@ Responda APENAS JSON válido:
       summaryId: summary.id,
       translatedExplanation: explanation,
       tasksCreated: summary._count.healthTasks,
-      groundingWarnings: grounded.warnings,
+      groundingWarnings: [
+        ...grounded.warnings,
+        ...(failedWindows > 0
+          ? [
+              `${failedWindows} trecho(s) da gravação não puderam ser transcritos e ficaram marcados como «não transcrito».`,
+            ]
+          : []),
+      ],
     };
   } catch (error) {
     logger.error("Falha no processamento B2C health intake", {

@@ -201,6 +201,7 @@ export async function cancelMySubscription(): Promise<CancelMySubscriptionResult
       select: {
         id: true,
         email: true,
+        plan: true,
         isInfluencer: true,
         stripeCustomerId: true,
         stripeSubscriptionId: true,

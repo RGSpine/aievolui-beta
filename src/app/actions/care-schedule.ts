@@ -30,6 +30,7 @@ export async function syncCareScheduleForActiveProfile(
   }
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "CHECKIN",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
@@ -97,6 +98,7 @@ export async function updateCareScheduleItemStatus(
   }
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "CHECKIN",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 

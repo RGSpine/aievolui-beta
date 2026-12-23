@@ -245,7 +245,7 @@ export async function getClinicalChatQuotaForApi(
   if (denied) return denied;
 
   try {
-    const quota = await getClinicalChatEvidenceQuota(user.id, user.email, user.isInfluencer);
+    const quota = await getClinicalChatEvidenceQuota(user.id, user.email, user.isInfluencer, user.plan);
     return { ok: true, quota };
   } catch (error) {
     logger.error("clinical-chat-api quota", {

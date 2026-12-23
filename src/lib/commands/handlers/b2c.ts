@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { requireConsentFor, resolveProfileConsentOwner } from "@/lib/b2c/consent";
 import { sanitizeText } from "@/lib/sanitize";
 import { runPatientHealthChat } from "@/lib/b2c/health-chat";
 import { processHealthIntake } from "@/lib/b2c/health-intake";
 import { transcribePatientMedia } from "@/lib/b2c/patient-transcribe";
 import { transcribeLongConsultation } from "@/lib/b2c/patient-transcribe-chunks";
+import { scheduleJournalEmbedding } from "@/lib/b2c/journal-embedding";
 import {
   ALLOWED_B2C_AUDIO_MIME,
   MAX_HEALTH_JOURNAL_AUDIO_BYTES,
@@ -122,6 +124,22 @@ async function handleHealthIntake(
   };
 }
 
+/**
+ * LGPD art. 11, I — defesa em profundidade para gravação de relato.
+ * O consentimento é do titular do perfil, não de quem manda a mensagem.
+ * `kind="ai"` quando houve áudio (transcrição), `manual` quando é só texto.
+ */
+async function requireJournalConsent(
+  healthProfileId: string,
+  kind: "manual" | "ai",
+): Promise<CommandResult | null> {
+  const ownerId = await resolveProfileConsentOwner(healthProfileId);
+  if (!ownerId) return null; // perfil inválido: o fluxo principal já recusa
+  const error = await requireConsentFor(ownerId, kind);
+  if (!error) return null;
+  return { kind: "error", text: error, status: 403 };
+}
+
 async function handleHealthJournal(
   ctx: CommandHandlerContext,
 ): Promise<CommandResult> {
@@ -228,6 +246,12 @@ async function handleHealthJournal(
     });
   }
 
+  const consentBlock = await requireJournalConsent(
+    ctx.envelope.healthProfileId,
+    hasSpoken ? "ai" : "manual",
+  );
+  if (consentBlock) return consentBlock;
+
   const entry = await prisma.healthJournalEntry.create({
     data: {
       healthProfileId: ctx.envelope.healthProfileId,
@@ -236,6 +260,8 @@ async function handleHealthJournal(
     },
     select: { id: true, createdAt: true },
   });
+
+  scheduleJournalEmbedding(entry.id);
 
   return {
     kind: "reply",
@@ -303,14 +329,22 @@ export async function applyConfirmedB2cPending(params: {
     if (body.trim().length < 4) {
       return { kind: "error", text: "Relato vazio.", status: 422 };
     }
+    const src = typeof payload.source === "string" ? payload.source : "text";
+    const consentBlock = await requireJournalConsent(
+      healthProfileId,
+      src === "audio" || src === "mixed" ? "ai" : "manual",
+    );
+    if (consentBlock) return consentBlock;
+
     const entry = await prisma.healthJournalEntry.create({
       data: {
         healthProfileId,
         body,
-        source: typeof payload.source === "string" ? payload.source : "text",
+        source: src,
       },
       select: { id: true },
     });
+    scheduleJournalEmbedding(entry.id);
     await markPendingActionApplied({
       id: params.pendingId,
       result: { entryId: entry.id },

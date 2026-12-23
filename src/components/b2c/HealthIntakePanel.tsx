@@ -1,16 +1,105 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { FileUp, Loader2, Mic, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FileUp, Loader2, Mic, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { AgendaAudioRecorder } from "@/components/dashboard/AgendaAudioRecorder";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { requestPersistentStorage } from "@/lib/recording-chunk-store";
 import {
+  B2C_LONG_RECORDING_HINT_SECONDS,
   MAX_B2C_AUDIO_SECONDS,
   MAX_B2C_EXAM_FILES,
 } from "@/lib/b2c/schemas";
+
+/** Envio do áudio curto: acima disso, o mesmo caminho usa chunks retomáveis. */
+const SINGLE_POST_MAX_BYTES = 8 * 1024 * 1024;
+const UPLOAD_CHUNK_BYTES = 1.5 * 1024 * 1024;
+
+type IntakePayload = {
+  error?: string;
+  tasksCreated?: number;
+  groundingWarnings?: string[];
+};
+
+function splitUploadBlob(blob: Blob, size: number): Blob[] {
+  const parts: Blob[] = [];
+  for (let start = 0; start < blob.size; start += size) {
+    parts.push(blob.slice(start, Math.min(start + size, blob.size)));
+  }
+  return parts;
+}
+
+/**
+ * Upload retomável: cada pedaço vai num POST próprio; em 409 o servidor diz
+ * qual índice falta e o cliente recomeça dali — nunca do 0.
+ */
+async function uploadRecordingInChunks(params: {
+  blob: Blob;
+  mimeType: string;
+  healthProfileId: string;
+  durationSec: number;
+  speakers: number;
+  examFiles?: File[];
+  onProgress?: (progress: { sentBytes: number; totalBytes: number }) => void;
+}): Promise<{ ok: boolean; payload: unknown }> {
+  const { blob, mimeType, healthProfileId, durationSec, speakers, examFiles = [], onProgress } =
+    params;
+  const uploadId = `up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const parts = splitUploadBlob(blob, UPLOAD_CHUNK_BYTES);
+  let sentBytes = 0;
+
+  const base = () => {
+    const formData = new FormData();
+    formData.set("uploadId", uploadId);
+    formData.set("totalChunks", String(parts.length));
+    formData.set("mimeType", mimeType);
+    formData.set("healthProfileId", healthProfileId);
+    formData.set("durationSec", String(Math.round(durationSec)));
+    formData.set("speakers", String(speakers));
+    formData.set("totalBytes", String(blob.size));
+    return formData;
+  };
+
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index]!;
+    const formData = base();
+    formData.set("index", String(index));
+    formData.set("chunk", part, `${String(index).padStart(5, "0")}.part`);
+    const response = await fetch("/api/b2c/health-intake/chunk", {
+      method: "POST",
+      body: formData,
+    });
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as
+        | { error?: string; resume?: { nextIndex: number } }
+        | null;
+      if (response.status === 409 && payload?.resume) {
+        index = payload.resume.nextIndex - 1;
+        continue;
+      }
+      return { ok: false, payload };
+    }
+    sentBytes += part.size;
+    onProgress?.({ sentBytes, totalBytes: blob.size });
+  }
+
+  const finalForm = base();
+  finalForm.set("index", "0");
+  finalForm.set("finalize", "true");
+  if (examFiles.length > 0) {
+    finalForm.set("mode", "bundle");
+    for (const file of examFiles) finalForm.append("files", file, file.name);
+  }
+  const finalResponse = await fetch("/api/b2c/health-intake/chunk", {
+    method: "POST",
+    body: finalForm,
+  });
+  const payload = await finalResponse.json().catch(() => null);
+  return { ok: finalResponse.ok, payload };
+}
 
 type Props = {
   healthProfileId: string;
@@ -30,6 +119,14 @@ export function HealthIntakePanel({
   const fileRef = useRef<HTMLInputElement>(null);
   const [processing, setProcessing] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [withCompanion, setWithCompanion] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+
+  // Preparações antecipadas: pede armazenamento persistente ao montar o painel —
+  // antes da consulta começar, para o Chrome Android não despejar os chunks.
+  useEffect(() => {
+    void requestPersistentStorage();
+  }, []);
 
   async function postIntake(formData: FormData) {
     formData.set("healthProfileId", healthProfileId);
@@ -39,29 +136,12 @@ export function HealthIntakePanel({
         method: "POST",
         body: formData,
       });
-      const payload = (await response.json().catch(() => null)) as {
-        error?: string;
-        tasksCreated?: number;
-        groundingWarnings?: string[];
-      } | null;
+      const payload = (await response.json().catch(() => null)) as IntakePayload | null;
       if (!response.ok) {
         toast.error(payload?.error ?? "Falha ao processar.");
         return;
       }
-      toast.success(
-        `Salvo na memória do mapa${
-          typeof payload?.tasksCreated === "number" && payload.tasksCreated > 0
-            ? ` · ${payload.tasksCreated} tarefa(s)`
-            : ""
-        }.`,
-      );
-      const warning = payload?.groundingWarnings?.[0];
-      if (warning) {
-        toast.message("Confira o resumo", { description: warning });
-      }
-      setPendingFiles([]);
-      onProcessed?.();
-      router.refresh();
+      handleIntakeSuccess(payload);
     } catch {
       toast.error("Não foi possível enviar o arquivo.");
     } finally {
@@ -69,10 +149,59 @@ export function HealthIntakePanel({
     }
   }
 
-  async function handleAudio(blob: Blob) {
+  function handleIntakeSuccess(payload: IntakePayload | null) {
+    toast.success(
+      `Salvo na memória do mapa${
+        typeof payload?.tasksCreated === "number" && payload.tasksCreated > 0
+          ? ` · ${payload.tasksCreated} tarefa(s)`
+          : ""
+      }.`,
+    );
+    const warning = payload?.groundingWarnings?.[0];
+    if (warning) {
+      toast.message("Confira o resumo", { description: warning });
+    }
+    setPendingFiles([]);
+    onProcessed?.();
+    router.refresh();
+  }
+
+  async function handleAudio(blob: Blob, durationSec: number) {
+    // Qualquer gravação acima de ~5 min vai por chunks retomáveis: um POST único
+    // de 20 MB falha em 4G fraco e recomeça do zero. Abaixo disso, POST direto.
+    if (blob.size > SINGLE_POST_MAX_BYTES) {
+      setProcessing(true);
+      try {
+        const { ok, payload } = await uploadRecordingInChunks({
+          blob,
+          mimeType: blob.type || "audio/webm",
+          healthProfileId,
+          durationSec,
+          speakers: withCompanion ? 3 : 2,
+          examFiles: pendingFiles.slice(0, MAX_B2C_EXAM_FILES),
+          onProgress: ({ sentBytes, totalBytes }) => {
+            setUploadProgress(Math.round((sentBytes / Math.max(1, totalBytes)) * 100));
+          },
+        });
+        if (!ok) {
+          const error = (payload as { error?: string } | null)?.error;
+          toast.error(error ?? "Falha ao enviar o áudio.");
+          return;
+        }
+        handleIntakeSuccess(payload as IntakePayload);
+      } catch {
+        toast.error("Não foi possível enviar o áudio.");
+      } finally {
+        setUploadProgress(null);
+        setProcessing(false);
+      }
+      return;
+    }
     const formData = new FormData();
     formData.set("mode", pendingFiles.length > 0 ? "bundle" : "audio");
     formData.set("audio", blob, "consulta.webm");
+    formData.set("durationSec", String(durationSec));
+    formData.set("speakers", withCompanion ? "3" : "2");
     for (const file of pendingFiles.slice(0, MAX_B2C_EXAM_FILES)) {
       formData.append("files", file, file.name);
     }
@@ -207,23 +336,54 @@ export function HealthIntakePanel({
             <Mic className="h-4 w-4" aria-hidden />
           </span>
           <div>
-            <Label className="text-foreground">Áudio da consulta</Label>
+            <p className="text-sm font-medium text-foreground">Áudio da consulta</p>
             <p className="text-xs text-muted-foreground">
-              Máx. {MAX_B2C_AUDIO_SECONDS / 60} min
+              Até {Math.round(MAX_B2C_AUDIO_SECONDS / 60)} min — cabe a consulta
+              inteira. Dividimos em partes no servidor automaticamente.
               {pendingFiles.length > 0
-                ? ` · enviará com ${pendingFiles.length} anexo(s)`
+                ? ` Enviará com ${pendingFiles.length} anexo(s).`
                 : ""}
             </p>
           </div>
         </div>
+        <label className="flex min-h-[2.75rem] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-[var(--primary)]"
+            checked={withCompanion}
+            disabled={processing}
+            onChange={(event) => setWithCompanion(event.target.checked)}
+          />
+          <Users className="h-4 w-4 text-muted-foreground" aria-hidden />
+          <span className="text-foreground">
+            Tem acompanhante falando na consulta
+          </span>
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Dica: deixe o celular entre você e o profissional e só toque no botão
+          vermelho quando a consulta terminar. O processamento continua mesmo se
+          você trocar de tela. A partir de{" "}
+          {Math.round(B2C_LONG_RECORDING_HINT_SECONDS / 60)} min, se o navegador
+          interromper, grave a continuação em outro registro.
+        </p>
+        <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <strong className="font-medium text-foreground">Antes de começar:</strong>{" "}
+          mantenha esta tela aberta e acesa, em modo silencioso, com o carregador
+          ligado. Não troque de app nem apague o ecrã durante a consulta — é isso
+          que faz o celular cortar a captura.
+        </p>
         <AgendaAudioRecorder
           maxSeconds={MAX_B2C_AUDIO_SECONDS}
           processing={processing}
-          processingLabel="Interpretando e salvando na memória…"
-          onAudioReady={(blob) => void handleAudio(blob)}
-          exampleText="Ex.: grave a orientação do médico e anexe o laudo antes de parar a gravação."
+          processingLabel={
+            uploadProgress !== null
+              ? `Enviando o áudio… ${uploadProgress}%`
+              : "Transcrevendo e organizando a consulta…"
+          }
+          onAudioReady={(blob, durationSec) => void handleAudio(blob, durationSec)}
           stopHintAction="no seu mapa de saúde"
           stopHintVariant="patient"
+          storageScope={`patient:${healthProfileId}`}
         />
       </div>
     </>

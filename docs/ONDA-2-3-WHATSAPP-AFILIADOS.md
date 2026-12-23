@@ -116,6 +116,21 @@ Premissa de produto (decidida):
   - `handlers/b2c.ts`: relato com áudio acima de ~2 min passa a usar `transcribeLongConsultation` (janelas, com recalibração por tamanho); abaixo disso segue na passada única.
   - **Correção de segurança**: a validação de áudio usava `&&` em vez de `||` — um MIME `audio/qualquer-coisa` inventado passava direto. Agora exige `audio/*` **e** presença na allowlist.
   - Testes: `src/lib/channels/whatsapp/pr4.test.ts` (12 casos). Total do canal: 39 casos.
+- **PR 5 (entregue)**: opt-out, números Família/Pro e observabilidade — fecha a Onda 2.
+  - `src/lib/channels/whatsapp/opt-out.ts`: `parar`/`sair`/`stop` desativam envio proativo; `voltar`/`reativar`/`start` reativam. Processado **antes** da identidade, porque é a saída do canal e precisa de resposta mesmo com opt-out ativo. `parar de tomar o remédio` não é opt-out (padrão exige a mensagem inteira).
+  - `src/lib/channels/whatsapp/numbers.ts`: Família vs Pro por `phone_number_id`. `WHATSAPP_CLOUD_PHONE_NUMBER_ID` legado cai em Família. Quando só há um número, ele atende os dois públicos em vez de não responder. Divergência de público não bloqueia: responde `system.audience_redirect` (o médico pode ter escrito no canal Família).
+  - `src/lib/channels/whatsapp/metrics.ts`: contador por `intent` e por desfecho (`processed`/`failed`/`unlinked`/`duplicate`/`undelivered`) em Redis, TTL 40 dias, leitura por snapshot (`readWhatsappMetrics`).
+  - `payload.ts`: extrai `value.metadata.phone_number_id`; a resposta sai **pelo mesmo número que recebeu**.
+  - Migração `20261125010000_whatsapp_opt_out`: `WhatsAppIdentity.opt_out_at`.
+  - Testes: `src/lib/channels/whatsapp/pr5.test.ts` (11 casos). Total do canal: 50 casos.
+
+### Onda 2 — fechamento
+
+Os 5 PRs estão implementados. O que **não** está aqui e depende de configuração/contrato externo:
+
+- **Templates aprovados na Meta** para envio proativo (fora da janela de 24h). O código bloqueia o envio e registra `window_closed`; falta cadastrar e referenciar os templates ("Nova atualização", "Confirmar ação", "Lembrete de vacina").
+- **`system.emergency_r2`**: o intent existe, mas o handler com texto fixo 192/180 não foi implementado. É o item de maior risco clínico pendente.
+- **Opt-out no motor de envio proativo**: a flag é gravada e consultada por `isWhatsappOptedOut`, mas ainda não existe o job que dispara lembretes — quando existir, precisa chamar essa checagem.
 
 ### Critérios de sucesso das duas ondas
 - Toda ação no WhatsApp produz efeito idêntico no app (mesma tabela, mesmo status).

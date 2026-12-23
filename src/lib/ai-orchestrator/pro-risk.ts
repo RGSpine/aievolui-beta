@@ -199,3 +199,12 @@ export function classifyProOrchestratorRisk(
 
 export const PRO_EMERGENCY_HINT =
   "Sinais de gravidade mencionados — priorize orientação de emergência/pronto-socorro conforme o caso; a Ester não substitui avaliação presencial urgente.";
+
+/**
+ * Resposta fixa de emergência do chat profissional (R2 — sem LLM, sem busca).
+ * Espelha o contrato do B2C (`emergencyReplyForPackage`): o classificador
+ * `routeFor("R2") = "zero_llm"` passa a ser executado de fato no
+ * `run-clinical-chat`, em vez de ser convertido para `Modelo_Economico`.
+ */
+export const PRO_EMERGENCY_CANONICAL_REPLY =
+  "Pelos sinais que você descreveu, isto pode ser uma urgência. Oriente o paciente a procurar imediatamente um pronto-socorro ou ligar 192 (SAMU). Esta resposta é um protocolo fixo de segurança e não substitui avaliação clínica presencial.";

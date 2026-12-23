@@ -25,7 +25,7 @@ export async function transcribeEvolutionAudioWithGeminiFlash(
   audioPart: Part,
   timeoutMs: number,
 ): Promise<string> {
-  const { result, modelUsed } = await generateContentSafeWithModelFallback(
+  const { result, modelUsed, responseModel } = await generateContentSafeWithModelFallback(
     { generationConfig: clinicalGenerationConfig({ maxOutputTokens: 8192 }) },
     [{ text: TRANSCRIBE_PROMPT }, audioPart],
     timeoutMs,
@@ -38,6 +38,7 @@ export async function transcribeEvolutionAudioWithGeminiFlash(
   logger.info("evolution-llm-fallback: transcrição Flash OK", {
     feature: "evolution-llm-fallback",
     modelUsed,
+    responseModel,
     chars: text.length,
   });
   return text;
@@ -82,7 +83,7 @@ export async function structureEvolutionJsonFromParts(
     }
   }
 
-  const { result, modelUsed } = await generateContentSafeWithModelFallback(
+  const { result, modelUsed, responseModel } = await generateContentSafeWithModelFallback(
     {
       systemInstruction,
       generationConfig: clinicalGenerationConfig({ maxOutputTokens: 8192 }),
@@ -94,6 +95,7 @@ export async function structureEvolutionJsonFromParts(
   logger.info("evolution-llm-fallback: JSON via Gemini", {
     feature: "evolution-llm-fallback",
     modelUsed,
+    responseModel,
   });
   return result.response.text();
 }

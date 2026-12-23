@@ -69,11 +69,17 @@ function computeWeekGridHeight(): number {
 }
 
 function temporalAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  const api = (globalThis as { Temporal?: unknown }).Temporal as
+    | {
+        Now?: { zonedDateTimeISO?: unknown };
+        ZonedDateTime?: { from?: unknown };
+      }
+    | undefined;
   return (
-    typeof window !== "undefined" &&
-    typeof Temporal !== "undefined" &&
-    typeof Temporal.Now?.zonedDateTimeISO === "function" &&
-    typeof Temporal.ZonedDateTime?.from === "function"
+    typeof api !== "undefined" &&
+    typeof api.Now?.zonedDateTimeISO === "function" &&
+    typeof api.ZonedDateTime?.from === "function"
   );
 }
 

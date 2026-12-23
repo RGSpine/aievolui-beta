@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { hasAdminRole } from "@/lib/plan-limits";
 import { AssignPatientSchema } from "@/lib/api-schemas";
+import { logger } from "@/lib/logger";
 
 /**
  * API Route para atribuir um paciente a um usuário
@@ -55,6 +56,11 @@ export async function POST(request: Request) {
         where: { id: patientId },
         data: { userId: null },
       });
+      logger.info("Admin: assign-patient (desvínculo)", {
+        feature: "api/admin/assign-patient",
+        adminUserId: adminUser.id,
+        patientId,
+      });
       return NextResponse.json({ 
         success: true, 
         message: `Paciente "${patient.name}" desvinculado` 
@@ -75,6 +81,13 @@ export async function POST(request: Request) {
     await prisma.patient.update({
       where: { id: patientId },
       data: { userId: userId },
+    });
+
+    logger.info("Admin: assign-patient (vínculo)", {
+      feature: "api/admin/assign-patient",
+      adminUserId: adminUser.id,
+      patientId,
+      targetUserId: targetUser.id,
     });
 
     return NextResponse.json({ 

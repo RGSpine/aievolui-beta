@@ -84,6 +84,66 @@ export async function uploadClinicLogoForUser(
   return { success: true, clinicLogoUrl };
 }
 
+/**
+ * Logo opcional enviada em formulário de cadastro/completar-perfil (antes do
+ * usuário existir no banco). Só faz o upload e devolve a URL pública; o caller
+ * grava em `User.clinicLogoUrl` no `create`/`update`.
+ *
+ * Reaproveita a validação de `uploadClinicLogoForUser` (tipo, tamanho e
+ * sanitização do nome). Rate limit por e-mail do auth quando disponível.
+ */
+export async function uploadClinicLogoFromForm(input: {
+  userId?: string | null;
+  rateLimitKey: string;
+  file: unknown;
+}): Promise<ClinicLogoResult> {
+  const file = input.file;
+  if (!file || !(file instanceof File) || file.size === 0) {
+    return { success: true, clinicLogoUrl: null };
+  }
+
+  const rate = await enforceRateLimit(
+    `profile-logo:${input.rateLimitKey.toLowerCase()}`,
+    PROFILE_LOGO_RATE_LIMIT,
+  );
+  if (!rate.allowed) {
+    return { success: false, error: `Muitas alterações de logo. Tente em ${rate.resetIn}s.` };
+  }
+
+  const metaParsed = logoFileMetaSchema.safeParse({ size: file.size, type: file.type });
+  if (!metaParsed.success) {
+    return {
+      success: false,
+      error: "Arquivo inválido: use PNG, JPEG, WebP ou GIF de até 2 MB.",
+    };
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const safeName = file.name.replace(/[^\w.\-]/g, "_").slice(0, 80) || "logo.png";
+  const owner = (input.userId ?? input.rateLimitKey).replace(/[^\w\-]/g, "_").slice(0, 60);
+  const logoPath = `logos/${owner}-${Date.now()}-${safeName}`;
+  const supabase = createSupabaseAdminClient();
+
+  const { error: uploadError } = await supabase.storage.from("images").upload(logoPath, buffer, {
+    contentType: file.type,
+    upsert: false,
+  });
+
+  if (uploadError) {
+    console.error("[uploadClinicLogoFromForm]", uploadError);
+    if (uploadError.message.includes("Bucket") || uploadError.message.includes("not found")) {
+      return {
+        success: false,
+        error: "Bucket 'images' não encontrado no Supabase Storage.",
+      };
+    }
+    return { success: false, error: `Erro ao enviar logo: ${uploadError.message}` };
+  }
+
+  const { data: publicData } = supabase.storage.from("images").getPublicUrl(logoPath);
+  return { success: true, clinicLogoUrl: publicData.publicUrl };
+}
+
 /** Remove a logo do perfil (não apaga o ficheiro antigo no Storage). */
 export async function removeClinicLogoForUser(
   userId: string,

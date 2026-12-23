@@ -238,7 +238,7 @@ export async function POST(request: NextRequest) {
             audioDurationSec: audioDurationSec ?? null,
             images: imagePayloads,
             allowPeriodReport,
-            patientScope,
+            patientScope: JSON.parse(JSON.stringify(patientScope)) as object,
           },
         },
         select: { id: true, status: true, createdAt: true },

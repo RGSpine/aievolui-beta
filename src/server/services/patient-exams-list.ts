@@ -7,12 +7,19 @@ import {
   type ActiveIntraUser,
 } from "@/lib/intra-user/patient-scope";
 import { z } from "zod";
+import { appendAccessTokenToUrl } from "@/lib/patient-exam-storage";
 
 export type PatientExamListItem = {
   id: string;
   patientId: string;
   title: string | null;
+  /** Endpoint autenticado de leitura; o bucket é privado. Requer Bearer/cookie. */
   fileUrl: string;
+  /**
+   * Mesmo endpoint com o JWT do usuário anexado — para clientes que só abrem
+   * URLs (`Linking.openURL` no app mobile). Mantém o contrato de `fileUrl`.
+   */
+  fileUrlWithToken?: string;
   fileType: string;
   aiSummary: string | null;
   source: string;
@@ -24,6 +31,7 @@ export async function listPatientExamsForUser(
   ctx: AuthenticatedContext,
   patientId: string,
   activeIntraUser: ActiveIntraUser | null = null,
+  accessToken?: string,
 ): Promise<
   | { ok: true; exams: PatientExamListItem[] }
   | { ok: false; error: string; planBlocked?: boolean }
@@ -77,10 +85,16 @@ export async function listPatientExamsForUser(
 
   return {
     ok: true,
-    exams: exams.map((exam) => ({
-      ...exam,
-      source: String(exam.source),
-      createdAt: exam.createdAt.toISOString(),
-    })),
+    exams: exams.map((exam) => {
+      // Bucket privado: a leitura é sempre mediada por endpoint autenticado.
+      const fileUrl = `/api/patient-exams/${exam.id}/file`;
+      return {
+        ...exam,
+        fileUrl,
+        ...(accessToken ? { fileUrlWithToken: appendAccessTokenToUrl(fileUrl, accessToken) } : {}),
+        source: String(exam.source),
+        createdAt: exam.createdAt.toISOString(),
+      };
+    }),
   };
 }

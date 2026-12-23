@@ -238,6 +238,7 @@ test("envelopeFromModelOutput expande lista de dias + mês na narrativa", () => 
 
 test("envelopeFromModelOutput reconhece crédito parcelado em Nx", () => {
   const env = envelopeFromModelOutput(
+    // Texto cru simulando a saída do modelo (antes da normalização para o enum).
     {
       recordType: "patient_sale",
       patientNameGuess: "Ana",
@@ -246,7 +247,7 @@ test("envelopeFromModelOutput reconhece crédito parcelado em Nx", () => {
       packageSessionsGuess: null,
       performedSessionDatesGuess: null,
       agreedAmountReais: 800,
-      paymentMethodGuess: "crédito",
+      paymentMethodGuess: "crédito" as unknown as "CARD",
       installmentCountGuess: null,
       registerSalePaymentGuess: null,
       narrativeSummaryPt: "Pagou no crédito parcelado em cinco vezes",

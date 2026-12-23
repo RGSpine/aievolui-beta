@@ -20,7 +20,7 @@ Pipeline **paciente → memória persistida → assessor contínuo**, espelhando
 ```
 [/mapa-saude] HealthMapClient
   -> HealthIntakePanel
-       áudio ≤6 min + até 3 anexos (bundle)
+       áudio ≤40 min (janelas) + até 3 anexos (bundle)
        -> POST /api/b2c/health-intake
        -> processHealthIntake (Gemini 2.5 Flash)
        -> ClinicalSummary.structured + HealthTasks
@@ -63,7 +63,7 @@ Fases A+B no código: risco R0/R1/R2 → cache semântico (`semantic-cache`) →
 
 | Pro | Paciente B2C |
 |-----|----------------|
-| `AgendaAudioRecorder` Premium (6 min) | `MAX_B2C_AUDIO_SECONDS=360` + até 3 anexos no mesmo envio (`mode=bundle`) |
+| `AgendaAudioRecorder` Premium (6 min) | `MAX_B2C_AUDIO_SECONDS=2400` (40 min, transcrição em janelas) + até 3 anexos no mesmo envio (`mode=bundle`) |
 | `generateEvolution` + exames | `processHealthIntake` → `ClinicalSummary.structured` + `HealthProfile.healthPanorama` |
 | Ester + PubMed/Perplexity | Assessor clínico; citações na UI **só** se o paciente pedir fontes |
 | Ficha do paciente (pro) | Hub `/mapa-saude`: consultas, panorama, próximos, botão do assessor |

@@ -29,6 +29,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     auth.ctx,
     patientId,
     intra.activeIntraUser,
+    auth.ctx.accessToken,
   );
   if (!result.ok) {
     if (result.planBlocked) {

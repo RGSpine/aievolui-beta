@@ -6,7 +6,9 @@ import { API_V1_WRITE_RATE_LIMIT } from "@/lib/rate-limit";
 
 /** "Corrigir panorama" — o paciente ajusta o texto do seu estado de saúde. */
 export async function POST(request: NextRequest) {
-  const auth = await requirePatientApi(API_V1_WRITE_RATE_LIMIT, "api/v1/patient/panorama");
+  const auth = await requirePatientApi(API_V1_WRITE_RATE_LIMIT, "api/v1/patient/panorama", {
+    scope: "INTAKE",
+  });
   if (!auth.ok) return auth.response;
 
   let body: unknown;

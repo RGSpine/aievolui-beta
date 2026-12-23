@@ -122,7 +122,7 @@ export function resolveBirthAndAgeForPersist(args: {
   let birth: Date | null;
   if (args.incomingBirthIso === undefined) {
     birth = args.existingBirth ?? null;
-  } else if (!args.incomingBirthIso.trim()) {
+  } else if (!(args.incomingBirthIso ?? "").trim()) {
     birth = null;
   } else {
     birth = parseDateOfBirthIso(args.incomingBirthIso);

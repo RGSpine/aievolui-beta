@@ -111,7 +111,7 @@ Meta: pai, mãe, avós com **contas próprias** vendo/atualizando o mesmo perfil
 | UI Família (convidar, papéis, escopos, revogar) | `src/components/b2c/HealthProfileFamilyPanel.tsx`, rota `/mapa-saude/familia` |
 | Página de aceite por link | `/mapa-saude/familia/convite/[token]` + `AcceptFamilyInviteCard` |
 | Switcher e `requireB2cPatientContext` | `src/lib/b2c/patient-session.ts` (perfis próprios + memberships ACTIVE; `scope` opcional) |
-| Escopos aplicados | `b2c-health.ts`: check-in/tarefas → `CHECKIN`, relatos → `LOG_JOURNAL`, captar/revisão → `INTAKE`, compartilhar → `SHARE_PROFESSIONAL` |
+| Escopos aplicados | `b2c-health.ts`: check-in/tarefas → `CHECKIN`, relatos → `LOG_JOURNAL`, captar/revisão → `INTAKE`, compartilhar → `SHARE_PROFESSIONAL`; também: chat → `INTAKE` (persiste panorama), wearable → `CHECKIN`, cronograma (status) → `CHECKIN`, editar perfil do dependente → `INTAKE`. `scope` é validado sobre o perfil efetivo (inclusive o ativo via cookie/header) |
 | Testes | `src/lib/b2c/profile-access/profile-access.test.ts` (7 casos) |
 
 **Regras de segurança:** token nunca é armazenado em claro; o convite só é aceito pela conta com o e-mail informado; perfil `self` de outra pessoa nunca entra na lista sem convite; revogar limpa o token e derruba o acesso imediatamente; convites limitados a 10/hora por conta.

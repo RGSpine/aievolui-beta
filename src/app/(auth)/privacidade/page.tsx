@@ -17,7 +17,7 @@ export default function PrivacyPolicyPage() {
             AI.Evolui — <span className="font-medium">www.aievolui.com.br</span>
           </p>
           <p className="text-muted-foreground mt-1">
-            Última atualização: 28 de maio de 2026
+            Última atualização: 19 de novembro de 2026
           </p>
           <p className="text-sm text-muted-foreground mt-3">
             Documento complementar aos{" "}
@@ -105,15 +105,30 @@ export default function PrivacyPolicyPage() {
             </h2>
             <p className="mb-3">Utilizamos provedores essenciais, entre outros:</p>
             <ul className="list-disc list-inside space-y-2 ml-2">
-              <li>Supabase (autenticação e armazenamento)</li>
+              <li>Supabase (autenticação e armazenamento de arquivos)</li>
               <li>PostgreSQL hospedado (dados da aplicação)</li>
               <li>Stripe (pagamentos)</li>
-              <li>Google (Gemini — processamento de IA, conforme funcionalidades usadas)</li>
+              <li>
+                Google (Gemini — processamento de IA de áudio, imagem e texto, conforme funcionalidades usadas)
+              </li>
+              <li>
+                DeepSeek (processamento de IA alternativo, somente texto, quando o modelo econômico está habilitado)
+              </li>
               <li>Google (OAuth — login parcial e Agenda, somente se o profissional autorizar)</li>
               <li>Vercel (hospedagem)</li>
             </ul>
             <p className="mt-3 text-sm">
               Contratos e medidas de segurança são adotados conforme natureza sensível dos dados tratados.
+            </p>
+            <h3 className="text-base font-semibold text-foreground mt-4 mb-2">
+              Transferência internacional de dados (LGPD art. 33)
+            </h3>
+            <p className="text-sm">
+              Os provedores acima podem processar dados em servidores fora do Brasil, em especial nos Estados Unidos.
+              Nesses casos, a transferência ocorre com base nas garantias do art. 33, II, &quot;b&quot; (cláusulas
+              contratuais padrão dos próprios provedores, que não autorizam o uso dos seus dados para treinar
+              modelos), somadas às medidas técnicas de minimização descritas na seção 6. A ANPD é a autoridade
+              competente para avaliar o nível de proteção do país de destino (art. 33, parágrafo único; art. 34).
             </p>
           </section>
 
@@ -127,6 +142,24 @@ export default function PrivacyPolicyPage() {
               <li>Segredos de API apenas no servidor (sem exposição no navegador)</li>
               <li>Rate limiting em rotas sensíveis e validação de entrada</li>
               <li>Tokens OAuth Google armazenados no banco de dados do servidor, não no cliente</li>
+              <li>
+                <strong>Minimização no envio à IA (LGPD art. 6º, III):</strong> quando a tarefa não precisa do
+                prontuário inteiro, a IA recebe apenas o trecho relevante; o restante fica no nosso servidor.
+              </li>
+              <li>
+                <strong>Verificação anti-alucinação:</strong> o texto gerado pela IA é conferido contra o que foi
+                ditado/escrito antes de ser salvo, e o profissional revisa a evolução.
+              </li>
+              <li>
+                <strong>Exames e documentos em repositório privado:</strong> os arquivos não têm endereço público.
+                Cada acesso é autorizado no servidor e liberado por uma URL assinada de validade de 60 segundos,
+                que expira em seguida.
+              </li>
+              <li>
+                <strong>Download sob responsabilidade do titular:</strong> ao baixar um exame, o arquivo passa a
+                residir no dispositivo de quem baixou. A partir daí, sua guarda e seu compartilhamento são
+                responsabilidade de quem o baixou — a plataforma não mantém cópia pública nem link permanente.
+              </li>
             </ul>
           </section>
 
@@ -137,6 +170,32 @@ export default function PrivacyPolicyPage() {
             <p className="mb-3">
               Mantemos dados enquanto a conta estiver ativa e conforme obrigações legais. O profissional pode solicitar
               exclusão da conta; tokens Google são revogáveis a qualquer momento pelo próprio usuário na conta Google.
+            </p>
+            <h3 className="text-base font-semibold text-foreground mt-4 mb-2">
+              Áudio de consulta (LGPD art. 15 e art. 16)
+            </h3>
+            <p>
+              O áudio gravado serve exclusivamente para gerar a transcrição e a evolução. Depois que o registro
+              clínico está salvo, o áudio não é mais necessário: ele é <strong>eliminado em até 7 dias</strong>{" "}
+              (ou imediatamente após o processamento, quando configurado para tal), retido apenas esse intervalo para
+              que o profissional confira ou conteste a transcrição. Exames e documentos anexados ficam vinculados à
+              ficha do paciente e são eliminados junto com ela — inclusive o arquivo no repositório, não apenas o
+              registro.
+            </p>
+            <h3 className="text-base font-semibold text-foreground mt-4 mb-2">
+              Conta do Mapa de Saúde do paciente
+            </h3>
+            <p className="mb-2">
+              O paciente que usa o Mapa de Saúde pode, em <strong>Privacidade</strong> (dentro do Mapa de Saúde),
+              <strong> exportar</strong> uma cópia dos dados do seu perfil em JSON e <strong>excluir</strong> perfis
+              de dependentes ou a própria conta.
+            </p>
+            <p>
+              Ao excluir a conta, os dados do Mapa de Saúde (perfis, consultas, relatos, tarefas, check-ins e
+              consentimentos) são apagados e o login é encerrado. Quando o paciente também é atendido por um
+              profissional na plataforma, a ficha clínica desse profissional é mantida, porém <strong>anonimizada</strong>{" "}
+              (sem nome, e-mail, telefone, CPF ou data de nascimento), para cumprir a obrigação legal de guarda de
+              prontuário (art. 16, I). Essa operação é registrada em trilha de auditoria sem conteúdo clínico.
             </p>
           </section>
 
@@ -256,18 +315,48 @@ export default function PrivacyPolicyPage() {
             <h2 className="text-xl font-semibold text-foreground mb-3">
               9. Direitos do titular (LGPD)
             </h2>
-            <p className="mb-3">
+            <p>
               Você pode solicitar acesso, correção, exclusão, portabilidade, informação sobre compartilhamentos e
-              revogação de consentimento:
+              revogação de consentimento. No Mapa de Saúde do paciente, esses direitos podem ser exercidos
+              diretamente em <strong>Privacidade</strong> (gerenciar consentimentos, exportar dados, excluir perfil ou
+              conta). Para os demais casos, fale com o encarregado:
             </p>
             <p>
-              <strong>privacidade@aievolui.com.br</strong>
+              <strong>privacidade@aievolui.com.br</strong> — encarregado: Guanaes Tecnologia Ltda. (CNPJ
+              64.712.746/0001-00), ver seção 10.
             </p>
           </section>
 
           <section>
             <h2 className="text-xl font-semibold text-foreground mb-3">
-              10. Alterações desta política
+              10. Encarregado pelo tratamento de dados (DPO) — LGPD art. 41
+            </h2>
+            <p className="mb-3">
+              Nos termos do art. 41 da LGPD, a AI.Evolui indica encarregado pelo tratamento de dados pessoais, cuja
+              identidade e canal de contato são divulgados publicamente:
+            </p>
+            <ul className="list-disc list-inside space-y-2 ml-2">
+              <li>
+                <strong>Encarregada:</strong> Guanaes Tecnologia Ltda.
+              </li>
+              <li>
+                <strong>CNPJ:</strong> 64.712.746/0001-00
+              </li>
+              <li>
+                <strong>Canal:</strong>{" "}
+                <span className="text-primary">privacidade@aievolui.com.br</span>
+              </li>
+            </ul>
+            <p className="mt-3">
+              O encarregado recebe reclamações e comunicações dos titulares, presta esclarecimentos, recebe
+              comunicações da ANPD e orienta a equipe sobre as práticas de proteção de dados (art. 41, §2º). Qualquer
+              titular pode peticionar diretamente à ANPD (art. 18, §1º).
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-xl font-semibold text-foreground mb-3">
+              11. Alterações desta política
             </h2>
             <p>
               Podemos atualizar esta Política. Alterações relevantes serão comunicadas por e-mail ou na plataforma.
@@ -277,11 +366,11 @@ export default function PrivacyPolicyPage() {
 
           <section>
             <h2 className="text-xl font-semibold text-foreground mb-3">
-              11. Contato
+              12. Contato
             </h2>
             <ul className="space-y-1 ml-2">
               <li>
-                <strong>Privacidade e dados:</strong>{" "}
+                <strong>Encarregado (DPO) — Guanaes Tecnologia Ltda. (CNPJ 64.712.746/0001-00):</strong>{" "}
                 <span className="text-primary">privacidade@aievolui.com.br</span>
               </li>
               <li>

@@ -8,6 +8,19 @@ export const AssignPatientSchema = z.object({
   userId: prismaIdSchema,
 });
 
+/** Lote de atribuições (POST /api/admin/assign-patient-batch). `userId: null` desvincula. */
+export const AssignPatientBatchSchema = z.object({
+  assignments: z
+    .array(
+      z.object({
+        patientId: prismaIdSchema,
+        userId: prismaIdSchema.nullable(),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+
 export const PatientMetricCreateSchema = z.object({
   name: z.string().trim().min(1).max(200),
   value: z

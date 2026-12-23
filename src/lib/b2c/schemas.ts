@@ -21,10 +21,17 @@ export const B2C_HEALTH_JOURNAL_RATE_LIMIT = {
   windowSeconds: 60,
 } as const;
 
-export const MAX_B2C_AUDIO_BYTES = 12 * 1024 * 1024;
+/**
+ * Áudio de consulta (B2C). Desde 2026-11 a rota processa em janelas
+ * (`transcribeLongConsultation`), então o teto é de produto, não técnico:
+ * uma consulta inteira com as orientações do profissional.
+ */
+export const MAX_B2C_AUDIO_BYTES = 25 * 1024 * 1024;
 export const MAX_B2C_EXAM_BYTES = 8 * 1024 * 1024;
-/** Áudio de consulta — mesmo teto Premium/Consultório/Clínica do pro (6 min). */
-export const MAX_B2C_AUDIO_SECONDS = 360;
+/** Consulta inteira (30–40 min) — corta em janelas no servidor. */
+export const MAX_B2C_AUDIO_SECONDS = 40 * 60;
+/** Aviso na UI a partir daqui: gravações longas podem ser cortadas pelo sistema. */
+export const B2C_LONG_RECORDING_HINT_SECONDS = 15 * 60;
 /** Relato falado do paciente — mais longo que a nota curta, distinto da consulta. */
 export const MAX_HEALTH_JOURNAL_AUDIO_SECONDS = 600;
 export const MAX_HEALTH_JOURNAL_AUDIO_BYTES = 18 * 1024 * 1024;
@@ -117,6 +124,27 @@ export const toggleHealthTaskSchema = z.object({
   healthProfileId: z.string().trim().min(1).max(64).optional(),
 });
 
+/**
+ * Edição manual de uma tarefa (título e quando fazer). A data é opcional —
+ * um lembrete pode ser só texto. Enviar `scheduledTime: null` limpa a data.
+ */
+export const updateHealthTaskSchema = z.object({
+  taskId: z.string().trim().min(1).max(64),
+  title: z
+    .string()
+    .trim()
+    .min(2, "Descreva a tarefa em pelo menos 2 caracteres.")
+    .max(200, "Título muito longo.")
+    .transform((value) => sanitizeText(value)),
+  scheduledTime: z
+    .string()
+    .trim()
+    .datetime({ offset: true, message: "Data inválida." })
+    .nullable()
+    .optional(),
+  healthProfileId: z.string().trim().min(1).max(64).optional(),
+});
+
 const optionalBoundedInt = (max: number) =>
   z
     .number()
@@ -184,18 +212,95 @@ export const setHealthShareSchema = z.object({
   guardianConsent: z.boolean().optional(),
 });
 
-export const addHealthJournalEntrySchema = z.object({
-  healthProfileId: z.string().trim().min(1).max(64).optional(),
-  body: z
-    .string({ error: "Escreva o que você sentiu." })
-    .trim()
-    .min(4, "Escreva um pouco mais sobre como você está.")
-    .max(
-      MAX_HEALTH_JOURNAL_CHARS,
-      "Relato muito longo. Divida em mais de um registro.",
-    )
-    .transform((value) => sanitizeText(value)),
+/**
+ * Domínios estruturados do relato (opcional — o paciente pode só falar/escrever).
+ * Medidas declaradas aqui têm precedência sobre a heurística de texto em
+ * `extractJournalDomains`. Nada é obrigatório: campo ausente = não declarado.
+ */
+const journalDomainValueSchema = z
+  .object({
+    waterMl: z.number().int().min(0).max(8000).optional(),
+    sleepMinutes: z.number().int().min(0).max(16 * 60).optional(),
+    sleepQuality: z.number().int().min(1).max(5).optional(),
+    urineColor: z.enum(["pale", "yellow", "dark", "amber"]).optional(),
+    bristolType: z.number().int().min(1).max(7).optional(),
+    stoolColor: z
+      .enum(["brown", "yellow", "green", "pale", "black", "red"])
+      .optional(),
+    meals: z.array(z.string().trim().max(60)).max(8).optional(),
+    foods: z.array(z.string().trim().max(80)).max(20).optional(),
+    painScore: z.number().int().min(0).max(10).optional(),
+    painSite: z.string().trim().max(120).optional(),
+    medications: z.array(z.string().trim().max(120)).max(20).optional(),
+    note: z.string().trim().max(600).optional(),
+  })
+  .strict();
+
+export const journalDomainPayloadSchema = z.object({
+  domains: z
+    .object({
+      hydration: journalDomainValueSchema.optional(),
+      nutrition: journalDomainValueSchema.optional(),
+      urine: journalDomainValueSchema.optional(),
+      stool: journalDomainValueSchema.optional(),
+      sleep: journalDomainValueSchema.optional(),
+      pain: journalDomainValueSchema.optional(),
+      medication: journalDomainValueSchema.optional(),
+      mood: journalDomainValueSchema.optional(),
+    })
+    .strict()
+    .optional(),
+  capturedAt: z.string().datetime().optional(),
+  /** "form" quando veio do formulário de domínios; ausente em relato livre. */
+  source: z.enum(["form", "free_text"]).optional(),
 });
+
+export type JournalDomainPayload = z.infer<typeof journalDomainPayloadSchema>;
+
+const optionalJournalDomains = z.preprocess(
+  (value) => {
+    if (value == null || value === "") return undefined;
+    if (typeof value === "string") {
+      try {
+        return JSON.parse(value);
+      } catch {
+        return undefined;
+      }
+    }
+    return value;
+  },
+  journalDomainPayloadSchema.optional(),
+);
+
+export const addHealthJournalEntrySchema = z
+  .object({
+    healthProfileId: z.string().trim().min(1).max(64).optional(),
+    body: z
+      .string({ error: "Escreva o que você sentiu." })
+      .trim()
+      .max(
+        MAX_HEALTH_JOURNAL_CHARS,
+        "Relato muito longo. Divida em mais de um registro.",
+      )
+      .transform((value) => sanitizeText(value)),
+    /** Opcional: medidas declaradas por domínio (água, sono, fezes, …). */
+    domains: optionalJournalDomains,
+  })
+  .refine(
+    (data) =>
+      data.body.length >= 4 ||
+      // Formulário só com domínios (sem texto) também é um relato válido.
+      Boolean(
+        data.domains?.domains &&
+          Object.values(data.domains.domains).some(
+            (value) => value && Object.keys(value).length > 0,
+          ),
+      ),
+    {
+      message: "Escreva um pouco mais sobre como você está.",
+      path: ["body"],
+    },
+  );
 
 const profileId = z.string().trim().min(1).max(64);
 const listItem = z.string().trim().max(400);

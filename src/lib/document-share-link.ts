@@ -1,6 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
 
-const PATIENT_EXAMS_BUCKET = "patient-exams";
 const TOKEN_VERSION = "1";
 
 /** Validade do link partilhado (ex.: WhatsApp). */
@@ -22,21 +21,17 @@ function getServerAppOrigin(): string {
   return "http://localhost:3000";
 }
 
-/** Prefixos aceites para `PatientExam.fileUrl` (bucket público do projecto). */
-export function patientExamPublicUrlPrefixes(): string[] {
-  const out: string[] = [];
-  for (const raw of [process.env.SUPABASE_URL]) {
-    if (!raw?.trim()) continue;
-    const base = raw.trim().replace(/\/$/, "");
-    out.push(`${base}/storage/v1/object/public/${PATIENT_EXAMS_BUCKET}/`);
-  }
-  return [...new Set(out)];
-}
-
-export function isPatientExamFileUrlTrusted(fileUrl: string): boolean {
-  const u = fileUrl.trim();
-  if (!u.startsWith("https://")) return false;
-  return patientExamPublicUrlPrefixes().some((p) => u.startsWith(p));
+/**
+ * Caminho aceitável dentro do bucket privado: relativo, sem `..`, sem barra
+ * inicial e sem URL absoluta. Defesa contra path traversal no redirect.
+ */
+export function isSafeStorageObjectPath(objectPath: string): boolean {
+  const p = objectPath.trim();
+  if (!p || p.length > 512) return false;
+  if (p.startsWith("/") || p.startsWith("//")) return false;
+  if (p.includes("..") || p.includes("\\") || p.includes("\0")) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(p)) return false; // esquema de URL
+  return true;
 }
 
 /**

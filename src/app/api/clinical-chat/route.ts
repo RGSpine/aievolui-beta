@@ -162,6 +162,7 @@ export async function POST(request: NextRequest) {
       dbUser.id,
       dbUser.email,
       dbUser.isInfluencer,
+      dbUser.plan,
     );
 
     return NextResponse.json({

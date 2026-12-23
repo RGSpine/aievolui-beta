@@ -7,6 +7,10 @@ import {
 import {
   formatLifeStageCheckLine,
 } from "@/lib/b2c/life-stage-check";
+import {
+  DAILY_TREND_WINDOW_DAYS,
+  formatDailyHealthTierBlock,
+} from "@/lib/b2c/daily-health-metrics";
 import type { CareLifeStage } from "@/lib/b2c/care-context";
 
 export {
@@ -42,6 +46,20 @@ const dailySelect = {
   wearableActiveMinutes: true,
   wearableSyncedAt: true,
 } as const;
+
+/**
+ * Bloco T6 no formato do chat: resumo aritmético (média, aderência) + linhas
+ * cruas. Reaproveita `formatDailyHealthTierBlock` para não divergir da Ester.
+ */
+export async function formatDailyHealthMetricsBlock(
+  healthProfileId: string,
+): Promise<string> {
+  const rows = await listRecentDailyHealthChecks(
+    healthProfileId,
+    DAILY_TREND_WINDOW_DAYS,
+  );
+  return formatDailyHealthTierBlock(rows);
+}
 
 export async function listRecentDailyHealthChecks(
   healthProfileId: string,

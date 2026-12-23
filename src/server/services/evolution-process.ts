@@ -25,6 +25,11 @@ import {
   inferMimeFromStoragePath,
   removeDirectUploadBestEffort,
 } from "@/lib/uploads/direct-upload";
+import {
+  formatAudioLimitPhrase,
+  getPlanLimits,
+  maxAudioSecondsFromLimit,
+} from "@/lib/plan-limits";
 
 export const EvolutionFormSchema = z.object({
   mergeMode: z.boolean().default(false),
@@ -147,6 +152,57 @@ function parseEvolutionFormData(formData: FormData) {
  * Pipeline compartilhado de geração de evolução (web `/api/evolution` e `/api/v1/evolution`).
  * Requer auth já validada pelo caller.
  */
+/**
+ * Gate de áudio por plano (maxAudioMinutes: 2/3/6). Roda no servidor antes de
+ * qualquer chamada de LLM; usa a maior entre a duração informada pelo cliente
+ * e a estimativa conservadora por bytes (quando disponível). `revisionMode`
+ * não envia áudio — o gate só vale para geração com áudio.
+ */
+async function assertAudioWithinPlan(params: {
+  dbUserId: string | null;
+  authEmail: string;
+  audioDurationSec?: number | null;
+  audioBytes?: number;
+}): Promise<{ ok: true } | { ok: false; message: string; httpStatus: number }> {
+  if (!params.dbUserId) return { ok: true };
+  if (!params.audioDurationSec && !params.audioBytes) return { ok: true };
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: params.dbUserId },
+      select: { plan: true, email: true, isInfluencer: true },
+    });
+    const limits = getPlanLimits(user?.plan ?? null, user?.email ?? params.authEmail, user?.isInfluencer);
+    const maxSec = maxAudioSecondsFromLimit(limits.maxAudioMinutes);
+    if (!Number.isFinite(maxSec)) return { ok: true };
+    // Conservador: 16 kbps ≈ 2 KB/s (áudio de voz), com folga de 1.25x para
+    // formatos mais densos. Só sobrepõe quando a duração do cliente é menor.
+    const estimatedByBytes =
+      params.audioBytes && params.audioBytes > 0
+        ? Math.round((params.audioBytes / (2 * 1024)) * 1.25)
+        : 0;
+    const effectiveSec = Math.max(
+      params.audioDurationSec ?? 0,
+      estimatedByBytes,
+    );
+    if (effectiveSec > maxSec) {
+      return {
+        ok: false,
+        message: `Gravação excede o limite do seu plano (${formatAudioLimitPhrase(limits.maxAudioMinutes)} por envio).`,
+        httpStatus: 413,
+      };
+    }
+    return { ok: true };
+  } catch (error) {
+    // Nunca bloqueia por falha de leitura do plano — o rate limit e o
+    // `saveEvolution` continuam como guardas.
+    logger.warn("Gate de áudio por plano falhou (segue)", {
+      feature: "evolution-plan-audio-gate",
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return { ok: true };
+  }
+}
+
 export async function processEvolutionFormData(
   authUser: EvolutionAuthUser,
   dbUserId: string | null,
@@ -272,6 +328,20 @@ export async function processEvolutionFormData(
       audioMimeForModel = download.mime;
       audioBytes = download.buffer.byteLength;
       void removeDirectUploadBestEffort(audioStoragePath);
+    }
+  }
+
+  // Gate de plano (maxAudioMinutes) antes de qualquer LLM — vale para o
+  // áudio inline e para o caminho assíncrono do Storage.
+  if (audioBytes || audioDurationSec) {
+    const gate = await assertAudioWithinPlan({
+      dbUserId,
+      authEmail: authUser.email,
+      audioDurationSec: audioDurationSec ?? null,
+      audioBytes,
+    });
+    if (!gate.ok) {
+      return { kind: "error", message: gate.message, httpStatus: gate.httpStatus };
     }
   }
 

@@ -149,6 +149,8 @@ type EvolutionApiSuccess = {
   medicationsAndSupplements?: MedicationsAndSupplementsStored;
   financialServiceSuggestion?: EnrichedEvolutionServiceSuggestion | EvolutionServiceSuggestion | null;
   groundingWarnings?: string[];
+  /** Gate do harness: diagnóstico/conduta com termo clínico sem base no relato. */
+  requiresClinicalReview?: boolean;
 };
 
 /** Pré-carregamento do cronómetro antes de `getMyPlanLimits()` — alinhado ao FREE em `plan-limits`. */
@@ -176,14 +178,16 @@ function applyEvolutionArtifactsFromApi(
   return mergeEvolutionArtifactsPreferringApi(fromApi, previous);
 }
 
-function notifyGroundingWarnings(data: { groundingWarnings?: unknown }) {
+function notifyGroundingWarnings(data: { groundingWarnings?: unknown; requiresClinicalReview?: boolean }) {
   const warnings = Array.isArray(data.groundingWarnings)
     ? data.groundingWarnings.filter((w): w is string => typeof w === "string")
     : [];
-  if (warnings.length === 0) return;
+  if (warnings.length === 0 && !data.requiresClinicalReview) return;
   toast.warning("A IA citou termos que não estavam no seu relato", {
     id: "clinical-grounding",
-    description: warnings.slice(0, 3).join(" "),
+    description:
+      warnings.slice(0, 3).join(" ") ||
+      "Revise diagnóstico e conduta antes de salvar a evolução.",
     duration: 12_000,
   });
 }
@@ -402,7 +406,12 @@ function NewEvolutionPage() {
     professionalActions?: ProfessionalActionsStored;
     patientHandout?: PatientHandoutStored;
     medicationsAndSupplements?: MedicationsAndSupplementsStored;
+    requiresClinicalReview?: boolean;
   }>({});
+
+  /** Termos sem base no relato → exige revisão explícita antes de salvar. */
+  const [requiresClinicalReview, setRequiresClinicalReview] = useState(false);
+  const [clinicalReviewAcknowledged, setClinicalReviewAcknowledged] = useState(false);
 
   /** Rascunho editável na tela de revisão — persiste só em JSON (artefactos), não na transcrição. */
   const [reviewProfessionalActions, setReviewProfessionalActions] =
@@ -427,6 +436,8 @@ function NewEvolutionPage() {
     setReviewMedicationsAndSupplements(
       coerceMedicationsAndSupplementsForReview(extras.medicationsAndSupplements),
     );
+    setRequiresClinicalReview(Boolean(extras.requiresClinicalReview));
+    if (!extras.requiresClinicalReview) setClinicalReviewAcknowledged(false);
   }, []);
 
   const syncFinancialSuggestionFromApi = useCallback((data: EvolutionApiSuccess) => {
@@ -1284,6 +1295,9 @@ function NewEvolutionPage() {
       evolutionExtrasRef.current,
       Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
+    if (data.requiresClinicalReview) {
+      evolutionExtrasRef.current.requiresClinicalReview = true;
+    }
     syncReviewArtifactsFromExtras();
     syncFinancialSuggestionFromApi(data);
     notifyGroundingWarnings(data);
@@ -1323,6 +1337,9 @@ function NewEvolutionPage() {
       evolutionExtrasRef.current,
       Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
+    if (data.requiresClinicalReview) {
+      evolutionExtrasRef.current.requiresClinicalReview = true;
+    }
     syncReviewArtifactsFromExtras();
     syncFinancialSuggestionFromApi(data);
     notifyGroundingWarnings(data);
@@ -1714,6 +1731,9 @@ function NewEvolutionPage() {
       evolutionExtrasRef.current,
       Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
+      if (data.requiresClinicalReview) {
+        evolutionExtrasRef.current.requiresClinicalReview = true;
+      }
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       notifyGroundingWarnings(data);
@@ -2230,6 +2250,9 @@ function NewEvolutionPage() {
         evolutionExtrasRef.current,
         Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
       );
+      if (data.requiresClinicalReview) {
+        evolutionExtrasRef.current.requiresClinicalReview = true;
+      }
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       notifyGroundingWarnings(data);
@@ -2350,6 +2373,9 @@ function NewEvolutionPage() {
         evolutionExtrasRef.current,
         Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
       );
+      if (data.requiresClinicalReview) {
+        evolutionExtrasRef.current.requiresClinicalReview = true;
+      }
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       notifyGroundingWarnings(data);
@@ -2431,6 +2457,9 @@ function NewEvolutionPage() {
       evolutionExtrasRef.current,
       Boolean(clinicalContinuationRef.current.trim() || continuationDraftRef.current),
     );
+      if (data.requiresClinicalReview) {
+        evolutionExtrasRef.current.requiresClinicalReview = true;
+      }
       syncReviewArtifactsFromExtras();
       syncFinancialSuggestionFromApi(data as EvolutionApiSuccess);
       notifyGroundingWarnings(data);
@@ -2447,8 +2476,16 @@ function NewEvolutionPage() {
   };
 
   const handleGeneratePDF = async () => {
+    if (requiresClinicalReview && !clinicalReviewAcknowledged) {
+      toast.error("Revise diagnóstico e conduta antes de salvar", {
+        description:
+          "A IA citou termos clínicos sem base no relato. Confirme a revisão para continuar.",
+        duration: 10_000,
+      });
+      return;
+    }
     setIsUploading(true);
-    
+   
     try {
       let examAttachments:
         | { base64: string; mimeType: string; fileName: string }[]
@@ -2517,6 +2554,7 @@ function NewEvolutionPage() {
         dataAtendimento: patientData.dataAtendimento,
         transcription: transcription,
         examsAnalysis: examsText || undefined, // Análise de exames (separada)
+        clinicalReviewAcknowledged: requiresClinicalReview ? clinicalReviewAcknowledged : undefined,
         professionalName: professionalData.nome,
         profession: professionalData.profissao,
         councilType: professionalData.conselho,
@@ -3903,6 +3941,35 @@ function NewEvolutionPage() {
                 };
               }}
             />
+          )}
+
+          {(state === "review" || step === "form") && requiresClinicalReview && (
+            <Card className="mb-6 border-amber-500/60 bg-amber-500/5">
+              <CardHeader>
+                <CardTitle className="text-foreground">
+                  Revisão clínica necessária
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  A IA citou termos clínicos (diagnóstico ou conduta) que não
+                  aparecem no relato do paciente. Confira esses campos antes de
+                  salvar a evolução.
+                </p>
+                <label className="flex items-start gap-2 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={clinicalReviewAcknowledged}
+                    onChange={(e) => setClinicalReviewAcknowledged(e.target.checked)}
+                  />
+                  <span>
+                    Revisei diagnóstico e conduta e confirmo que os termos
+                    clínicos podem ser salvos.
+                  </span>
+                </label>
+              </CardContent>
+            </Card>
           )}
 
           {/* Área de Exames Complementares - Separada da transcrição técnica */}

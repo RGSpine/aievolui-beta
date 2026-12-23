@@ -9,6 +9,7 @@ import { markInboundMessageDelivered } from "@/lib/channels/whatsapp/inbound-led
 import { getCustomerWindowStatus } from "@/lib/channels/whatsapp/window";
 import { enforceRateLimit, WHATSAPP_OUTBOUND_RATE_LIMIT } from "@/lib/rate-limit";
 import type { CommandResult } from "@/lib/commands/types";
+import type { WhatsappAudience } from "@/lib/channels/whatsapp/numbers";
 
 /**
  * Entrega da resposta no WhatsApp (Onda 2, PR 3).
@@ -51,6 +52,7 @@ export async function deliverRenderedReply(params: {
   to: string;
   reply: RenderedReply;
   inReplyToMessageId?: string;
+  audience?: WhatsappAudience;
 }): Promise<DeliveryOutcome> {
   if (!params.reply.text.trim()) {
     return { delivered: false, reason: "Resposta vazia." };
@@ -87,11 +89,13 @@ export async function deliverRenderedReply(params: {
           body: params.reply.text,
           buttons,
           replyToMessageId: params.inReplyToMessageId,
+          audience: params.audience,
         })
       : await sendWhatsappText({
           to: params.to,
           body: params.reply.text,
           replyToMessageId: params.inReplyToMessageId,
+          audience: params.audience,
         });
 
   if (!result.sent) {
@@ -113,11 +117,13 @@ export async function deliverAndRecord(params: {
   to: string;
   reply: RenderedReply;
   inReplyToMessageId?: string;
+  audience?: WhatsappAudience;
 }): Promise<DeliveryOutcome> {
   const outcome = await deliverRenderedReply({
     to: params.to,
     reply: params.reply,
     inReplyToMessageId: params.inReplyToMessageId,
+    audience: params.audience,
   });
   if (outcome.delivered && params.ledgerId) {
     await markInboundMessageDelivered({

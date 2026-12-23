@@ -8,7 +8,7 @@ import {
   AUDIO_MONITOR_FAIL_RATE_PCT,
   evaluateAudioMonitor,
   type AudioMonitorSnapshot,
-} from "../src/lib/evolution-audio-monitor-rules.ts";
+} from "../src/lib/evolution-audio-monitor-rules";
 
 function snapshot(overrides: Partial<AudioMonitorSnapshot> = {}): AudioMonitorSnapshot {
   return {

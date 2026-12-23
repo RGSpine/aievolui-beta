@@ -264,6 +264,12 @@ export const FAMILY_INVITE_RATE_LIMIT: RateLimitConfig = {
   windowSeconds: 3600,
 };
 
+/** Exclusão de conta do paciente (Mapa de Saúde) — por conta, ação rara. */
+export const ACCOUNT_DELETE_RATE_LIMIT: RateLimitConfig = {
+  maxRequests: 3,
+  windowSeconds: 3600,
+};
+
 /** Código de vínculo WhatsApp ↔ conta (geração no app). */
 export const WHATSAPP_LINK_CODE_RATE_LIMIT: RateLimitConfig = {
   maxRequests: 10,

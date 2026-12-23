@@ -64,6 +64,12 @@ A causa não foi o roteamento por custo: o mesmo padrão ocorre com o Pro.
 - `weakSentenceWarnings` usa radicais de 5 letras e cobertura ≥ 25% em frases com 6 ou mais palavras de conteúdo. Afirmações curtas inventadas (ex.: “boa evolução motora”) não são detectadas.
 - A última barreira é a revisão humana: correção da evolução, do resumo e dos tópicos na ficha. Itens removidos ficam em `rejected` e não voltam nas regenerações.
 
-## Skills que referenciam este harness
+## LGPD no harness (não remova ao editar prompts)
 
+- Injete **`CLINICAL_STRICT_EXTRACTION_POLICY_WITH_LGPD`** (extração estrita + regra de minimização) em toda rota que envia prontuário a provedor externo.
+- Antes de mandar texto de evolução/documento: `minimizeForProvider(text, maxChars)` e, se houver log, `summarizeMinimization()` — **nunca** logue o conteúdo.
+- Áudio bruto é estado intermediário (art. 15, I): `resolveAudioRetentionDays` (7 dias padrão, `LGPD_AUDIO_RETENTION_DAYS`, 0 = apagar no envio) + `isAudioPastRetention` no expurgo.
+- Matriz completa: [`docs/LGPD-HARNESS-CONFORMIDADE.md`](../../../docs/LGPD-HARNESS-CONFORMIDADE.md) — lei-fonte: `ctresb/leis`, `federal/leis-ordinarias/2018/lei-13709-2018-08-14.md`.
+
+## Skills que referenciam este harness
 [`nova-evolucao-audio-api`](../nova-evolucao-audio-api/SKILL.md) · [`evolucao-audio-longo-transcricao`](../evolucao-audio-longo-transcricao/SKILL.md) · [`evolution-professional-action-items`](../evolution-professional-action-items/SKILL.md) · [`evolution-clinical-case-highlights`](../evolution-clinical-case-highlights/SKILL.md) · [`ai-orchestrator-token-economy`](../ai-orchestrator-token-economy/SKILL.md)

@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import {
-  isPatientExamFileUrlTrusted,
-  verifyPatientExamShareToken,
-} from "@/lib/document-share-link";
+import { isSafeStorageObjectPath, verifyPatientExamShareToken } from "@/lib/document-share-link";
+import { createPatientExamSignedUrl, resolveExamStoragePath } from "@/lib/patient-exam-storage";
 import {
   enforceRateLimit,
   DOCUMENT_SHARE_REDIRECT_RATE_LIMIT,
@@ -18,8 +16,11 @@ function clientIp(request: NextRequest): string {
 }
 
 /**
- * Redireccionamento seguro para o PDF no Storage: token HMAC + validação de URL no servidor.
- * Não expõe redirect aberto: só URLs do bucket `patient-exams` do projecto configurado.
+ * Link partilhado de documento (ex.: WhatsApp): token HMAC de 60 dias → signed URL de 60 s.
+ *
+ * O app nunca expõe o objeto diretamente: quem tem o link recebe um 302 para uma
+ * URL assinada de curta duração. Não há redirect aberto — o caminho vem do banco,
+ * não do pedido (LGPD art. 46).
  */
 export async function GET(request: NextRequest) {
   const ip = clientIp(request);
@@ -46,23 +47,27 @@ export async function GET(request: NextRequest) {
 
   const exam = await prisma.patientExam.findUnique({
     where: { id: parsed.examId },
-    select: { fileUrl: true },
+    select: { storagePath: true, fileUrl: true },
   });
 
-  if (!exam?.fileUrl) {
+  if (!exam) {
     return NextResponse.json({ error: "Documento não encontrado." }, { status: 404 });
   }
 
-  if (!isPatientExamFileUrlTrusted(exam.fileUrl)) {
-    console.error(
-      "[document-share] URL fora do armazenamento permitido:",
-      exam.fileUrl.slice(0, 96)
-    );
+  const objectPath = resolveExamStoragePath(exam);
+  if (!objectPath || !isSafeStorageObjectPath(objectPath)) {
+    console.error("[document-share] caminho de armazenamento inválido para exame", parsed.examId);
     return NextResponse.json({ error: "Não autorizado." }, { status: 400 });
   }
 
-  const res = NextResponse.redirect(exam.fileUrl, 302);
+  const signedUrl = await createPatientExamSignedUrl(objectPath);
+  if (!signedUrl) {
+    return NextResponse.json({ error: "Documento indisponível." }, { status: 404 });
+  }
+
+  const res = NextResponse.redirect(signedUrl, 302);
   res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
   res.headers.set("Pragma", "no-cache");
+  res.headers.set("Referrer-Policy", "no-referrer");
   return res;
 }

@@ -23,7 +23,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requirePatientApi(B2C_HEALTH_CHAT_RATE_LIMIT, "api/v1/patient/chat");
+  const auth = await requirePatientApi(B2C_HEALTH_CHAT_RATE_LIMIT, "api/v1/patient/chat", {
+    scope: "INTAKE",
+  });
   if (!auth.ok) return auth.response;
 
   let body: unknown;

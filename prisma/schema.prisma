@@ -2690,6 +2690,11 @@ model WhatsAppIdentity {
   status     String    @default("INVITED") @db.VarChar(20)
   linkedAt   DateTime? @map("linked_at")
   revokedAt  DateTime? @map("revoked_at")
+  /**
+   * Opt-out de envio proativo ("parar" no WhatsApp). Conversa reativa
+   * (resposta a mensagem do usuário) continua liberada.
+   */
+  optOutAt   DateTime? @map("opt_out_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
@@ -2742,4 +2747,214 @@ model WhatsAppLinkCode {
 
   @@index([authUserId, expiresAt])
   @@map("WhatsAppLinkCode")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Marketing — Diretor de Marketing / Instagram (Fase 0: pauta → aprovação)
+// Nenhum model aqui publica nada: a publicação (Graph API) é fase posterior.
+// Ver `.cursor/skills/instagram-marketing-director/SKILL.md`.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Estágio do post no pipeline editorial. */
+enum MarketingPostStatus {
+  /** Tema escolhido, ainda sem texto. */
+  IDEA
+  /** Legenda + arte em geração ou geradas. */
+  DRAFT
+  /** Enviado ao WhatsApp do dono, aguardando resposta. */
+  AWAITING_APPROVAL
+  /** Aprovado; `scheduledAt` define quando entra na fila. */
+  APPROVED
+  /** Rejeitado pelo dono (com motivo). */
+  REJECTED
+  /** Publicado no Instagram. */
+  PUBLISHED
+  /** Falha na publicação — exige olho humano. */
+  FAILED
+  /** Cancelado antes de publicar. */
+  CANCELLED
+}
+
+/** Formato do post — define limites (carrossel ≤ 10, reel, story). */
+enum MarketingPostFormat {
+  /** Imagem única (JPEG). */
+  SINGLE_IMAGE
+  /** Carrossel 2–10 imagens. */
+  CAROUSEL
+  /** Reel vertical (9:16) — só roteiro nesta fase. */
+  REEL
+  /** Story (só roteiro nesta fase). */
+  STORY
+}
+
+/** Objetivo de conversão — decide o CTA do post. */
+enum MarketingPostObjective {
+  /** Topo de funil: educação, alcance, salvamentos. */
+  AWARENESS
+  /** Meio: prova social, autoridade, considera­ção. */
+  CONSIDERATION
+  /** Fundo: cadastro em aievolui.com.br/paciente. */
+  CONVERSION_B2C
+  /** Fundo: profissional vira pagante. */
+  CONVERSION_PRO
+}
+
+/** Onde o rascunho está no canal de aprovação. */
+enum MarketingApprovalChannel {
+  /** Aprovado direto em /admin/marketing. */
+  ADMIN
+  /** Enviado e respondido por WhatsApp (Cloud API). */
+  WHATSAPP
+  /** Enviado e respondido por Telegram (fase posterior). */
+  TELEGRAM
+}
+
+/** Origem do ativo visual — arte própria (HTML→PNG) ou upload manual. */
+enum MarketingAssetKind {
+  CAROUSEL_SLIDE
+  COVER
+  REEL_SCRIPT
+}
+
+/**
+ * Um post do calendário editorial: pauta → rascunho → aprovação → publicação.
+ *
+ * `body` guarda texto legível por humano; o payload bruto da publicação
+ * (containers Graph API) vai em `publishPayload` para auditoria.
+ */
+model MarketingPost {
+  id           String                 @id @default(cuid())
+  /** Título interno curto ("Carrossel: memória da consulta"). */
+  title        String                 @db.VarChar(200)
+  /** Tema/pauta de origem ("churn outubro", "6 parceiros → pagantes"). */
+  topic        String?                @db.VarChar(500)
+  format       MarketingPostFormat
+  objective    MarketingPostObjective
+  status       MarketingPostStatus    @default(IDEA)
+
+  /**
+   * Legenda final (com CTA e hashtags). Sanitizada antes de gravar.
+   */
+  caption      String?                @db.Text
+  /** Roteiro de reel/story: gancho, cenas com timing, CTA falado. */
+  script       String?                @db.Text
+  /** Primeiro comentário (hashtags agrupadas, link). */
+  firstComment String?                @map("first_comment") @db.Text
+
+  /** Quando deve entrar na fila de publicação (UTC). */
+  scheduledAt      DateTime? @map("scheduled_at")
+  /** Momento efetivo da publicação (devolvido pela Graph API). */
+  publishedAt      DateTime? @map("published_at")
+  /** ID do post publicado no Instagram (auditoria / delete futura). */
+  instagramMediaId String?   @map("instagram_media_id") @db.VarChar(200)
+  /** Payload cru da publicação (containers, erros da Meta). */
+  publishPayload   Json?     @map("publish_payload")
+  /** Última mensagem de erro de publicação. */
+  lastError        String?   @map("last_error") @db.VarChar(1000)
+
+  approvalChannel MarketingApprovalChannel? @map("approval_channel")
+  /** Quem aprovou (e-mail do admin) e quando. */
+  approvedBy      String?   @map("approved_by") @db.VarChar(200)
+  approvedAt      DateTime? @map("approved_at")
+  rejectedReason  String?   @map("rejected_reason") @db.VarChar(1000)
+
+  /** Modelo de IA usado no rascunho (auditoria de custo). */
+  modelUsed       String?   @map("model_used") @db.VarChar(80)
+  /** Nº de tokens/custo estimado em centavos de BRL (controle de billing). */
+  estimatedCostCents Int?   @map("estimated_cost_cents")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  assets MarketingAsset[]
+
+  @@index([status, scheduledAt])
+  @@index([objective, createdAt])
+  @@map("MarketingPost")
+}
+
+/**
+ * Ativo visual de um post. A Graph API exige URL pública: `publicUrl` é o
+ * endereço no bucket `images` no momento da publicação.
+ */
+model MarketingAsset {
+  id           String             @id @default(cuid())
+  postId       String             @map("post_id")
+  kind         MarketingAssetKind
+  /** Ordem no carrossel (0-based); ignorado em single. */
+  position     Int                @default(0)
+  /** Caminho no bucket Supabase (ex.: marketing/posts/<id>/01.png). */
+  storagePath  String             @map("storage_path") @db.VarChar(500)
+  /** URL pública gerada por getPublicUrl no momento do upload. */
+  publicUrl    String             @map("public_url") @db.VarChar(1000)
+  /** image/png, image/jpeg, video/mp4. */
+  mimeType     String             @map("mime_type") @db.VarChar(80)
+  width        Int?
+  height       Int?
+  /** Alt text (acessibilidade — a Meta exige em carrossel). */
+  altText      String?            @map("alt_text") @db.VarChar(1000)
+  createdAt    DateTime           @default(now()) @map("created_at")
+
+  post MarketingPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, kind, position])
+  @@map("MarketingAsset")
+}
+
+/**
+ * Conexão Instagram ↔ app Meta (singleton por conta).
+ *
+ * O token de longa duração expira em 60 dias: `tokenExpiresAt` + cron de
+ * renovação evitam que o agente morra em silêncio.
+ */
+model InstagramConnection {
+  id             String    @id @default(cuid())
+  /** ID da conta profissional do Instagram (ig-user-id). */
+  igUserId       String?   @unique @map("ig_user_id") @db.VarChar(80)
+  username       String?   @db.VarChar(80)
+  /** BUSINESS | CREATOR | PERSONAL | UNKNOWN. */
+  accountType    String    @default("UNKNOWN") @db.VarChar(20)
+  /** ID da página do Facebook vinculada (necessária para descobrir o ig-user-id). */
+  facebookPageId String?   @map("facebook_page_id") @db.VarChar(80)
+  /** Token de longa duração — nunca expor no cliente. */
+  accessToken    String?   @map("access_token") @db.Text
+  tokenExpiresAt DateTime? @map("token_expires_at")
+  /** Último diagnóstico: mensagem legível do que falta para publicar. */
+  lastCheckAt    DateTime? @map("last_check_at")
+  lastCheckOk    Boolean   @default(false) @map("last_check_ok")
+  lastCheckError String?   @map("last_check_error") @db.VarChar(1000)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@map("InstagramConnection")
+}
+
+/**
+ * Trilha de auditoria das ações do titular sobre dados de saúde B2C
+ * (LGPD art. 37: registro das operações de tratamento; art. 18: direitos).
+ *
+ * Registra, para cada ação: quem pediu (patientId), sobre qual perfil,
+ * o que (ação) e o resultado (sucesso/falha). NÃO guarda conteúdo clínico —
+ * apenas metadados não sensíveis (tipo de ação, IDs, contagem).
+ */
+model HealthDataAuditLog {
+  id              String   @id @default(cuid())
+  patientId       String   @map("patient_id")
+  healthProfileId String?  @map("health_profile_id")
+  /**
+   * DATA_EXPORT | PROFILE_DELETE | CONSENT_GRANT | CONSENT_REVOKE |
+   * SHARE_PROFESSIONAL | CHAT_CLEAR
+   */
+  action          String   @db.VarChar(48)
+  /** true = concluída; false = tentativa bloqueada/negada. */
+  success         Boolean  @default(true)
+  /** Motivo/erro quando `success` é false (texto curto, sem dado clínico). */
+  reason          String?  @db.VarChar(300)
+  /** Metadados técnicos não sensíveis (ex.: contagens exportadas). */
+  metadata        Json?
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([patientId, createdAt])
+  @@index([healthProfileId, createdAt])
+  @@map("HealthDataAuditLog")
 }

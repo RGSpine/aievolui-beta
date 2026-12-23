@@ -5,7 +5,9 @@ import { setHealthShare } from "@/app/actions/b2c-health";
 import { API_V1_WRITE_RATE_LIMIT } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
-  const auth = await requirePatientApi(API_V1_WRITE_RATE_LIMIT, "api/v1/patient/share");
+  const auth = await requirePatientApi(API_V1_WRITE_RATE_LIMIT, "api/v1/patient/share", {
+    scope: "SHARE_PROFESSIONAL",
+  });
   if (!auth.ok) return auth.response;
 
   let body: unknown;

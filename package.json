@@ -53,6 +53,7 @@
     "test:evolution-audio-daily:loop": "bash scripts/evolution-audio-daily-loop.sh",
     "test:evolution-long-audio": "tsx --test src/lib/evolution-long-audio.test.ts src/lib/evolution-storage-job.test.ts src/lib/evolution-audio-edge-cases.test.ts src/lib/evolution-transcription-sanitize.test.ts src/lib/evolution-upload-toast.test.ts",
     "test:b2c-long-recording": "tsx --test src/lib/b2c/patient-transcribe-chunks.test.ts && tsx scripts/test-b2c-long-recording.ts",
+    "test:b2c-lgpd": "node --require ./scripts/shims/register-server-only.cjs --import tsx --test src/lib/b2c/data-subject.test.ts src/lib/b2c/account-deletion.test.ts src/lib/b2c/health-panorama.test.ts src/lib/b2c/health-audit.test.ts src/lib/b2c/account-delete-guard.test.ts src/lib/b2c/export-guard.test.ts src/lib/b2c/profile-access/role-scopes.test.ts src/lib/b2c/profile-access/scope-decision.test.ts",
     "test:b2c-journal-domains": "tsx --test src/lib/b2c/journal-domains.test.ts src/lib/b2c/journal-structured.test.ts src/lib/b2c/journal-domains-column.test.ts",
     "test:clinical-chat-retrieval": "tsx --test src/lib/clinical-chat/history-retrieval.test.ts src/lib/clinical-chat/context-hierarchy.test.ts",
     "backfill:journal-embeddings": "tsx scripts/backfill-journal-embeddings.ts",

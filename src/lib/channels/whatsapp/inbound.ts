@@ -24,6 +24,14 @@ import {
   type RenderedReply,
 } from "@/lib/channels/whatsapp/delivery";
 import { downloadWhatsappMedia } from "@/lib/channels/whatsapp/cloud-api";
+import { detectOptOutIntent, optOutReply, setWhatsappOptOut } from "@/lib/channels/whatsapp/opt-out";
+import { recordWhatsappIntentMetric } from "@/lib/channels/whatsapp/metrics";
+import {
+  audienceForRole,
+  audienceMismatch,
+  buildAudienceRedirect,
+  resolveAudienceForNumber,
+} from "@/lib/channels/whatsapp/numbers";
 import {
   WHATSAPP_MEDIA_MAX_BYTES,
   baseMimeType,
@@ -236,6 +244,37 @@ export async function processWhatsappInboundMessage(
     };
   }
 
+  /**
+   * Opt-out (PR 5): `parar` / `voltar` precisam funcionar **antes** de
+   * qualquer regra de identidade, porque são a saída do canal. Só a
+   * mensagem reativa é respondida; o resto do canal fica bloqueado para
+   * envios proativos.
+   */
+  if (message.content.kind === "text" && !message.replyId) {
+    const optIntent = detectOptOutIntent(message.content.body);
+    if (optIntent) {
+      const phone =
+        identity.kind === "linked" ? identity.identity.phoneE164 : identity.phoneE164;
+      await setWhatsappOptOut({
+        phoneE164: phone,
+        optedOut: optIntent === "opt_out",
+      }).catch(() => false);
+      const replyText = optOutReply(optIntent);
+      await completeInboundMessage({
+        id: claim.id,
+        intent: `system.opt_${optIntent}`,
+        replyText,
+      });
+      return {
+        messageId: message.id,
+        status: "processed",
+        intent: `system.opt_${optIntent}`,
+        replyText,
+        ledgerId: claim.id,
+      };
+    }
+  }
+
   const linked = await tryLinkByCode(message, phoneE164);
   if (linked) {
     await completeInboundMessage({
@@ -260,6 +299,36 @@ export async function processWhatsappInboundMessage(
       replyText,
       ledgerId: claim.id,
     };
+  }
+
+  // Número errado para o público da conta (PR 5): não bloqueia — a pessoa
+  // pode ter salvo o contato errado — mas avisa para onde mandar da próxima
+  // vez. Sem isso, o médico conversaria no canal Família sem perceber.
+  if (message.phoneNumberId) {
+    const audience = audienceMismatch({
+      inboundPhoneNumberId: message.phoneNumberId,
+      role: identity.identity.role,
+    });
+    if (audience.mismatch) {
+      const expected = audienceForRole(identity.identity.role);
+      const replyText = buildAudienceRedirect(expected);
+      await completeInboundMessage({
+        id: claim.id,
+        intent: "system.audience_redirect",
+        replyText,
+      });
+      await recordWhatsappIntentMetric({
+        intent: "system.audience_redirect",
+        outcome: "processed",
+      });
+      return {
+        messageId: message.id,
+        status: "processed",
+        intent: "system.audience_redirect",
+        replyText,
+        ledgerId: claim.id,
+      };
+    }
   }
 
   // Clique em botão Confirmar/Ajustar/Descartar (Onda 2, PR 2):
@@ -386,6 +455,10 @@ export async function processAndDeliverWhatsappMessage(
   message: WhatsappInboundMessage,
 ): Promise<WhatsappProcessOutcome> {
   const outcome = await processWhatsappInboundMessage(message);
+  await recordWhatsappIntentMetric({
+    intent: outcome.intent,
+    outcome: outcome.status,
+  });
   if (!outcome.replyText.trim()) return outcome;
 
   const reply: RenderedReply = {
@@ -397,8 +470,13 @@ export async function processAndDeliverWhatsappMessage(
     to: message.from,
     reply,
     inReplyToMessageId: message.id,
+    audience: resolveAudienceForNumber(message.phoneNumberId) ?? undefined,
   });
   if (!delivery.delivered) {
+    await recordWhatsappIntentMetric({
+      intent: outcome.intent,
+      outcome: "undelivered",
+    });
     return { ...outcome, deliveryError: delivery.reason };
   }
   return outcome;

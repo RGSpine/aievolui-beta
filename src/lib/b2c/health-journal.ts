@@ -1,5 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import {
+  formatDeclaredMeasures,
+  resolveJournalDomains,
+  splitJournalBody,
+} from "@/lib/b2c/journal-structured";
+import {
   journalSourceLabel,
   type HealthJournalEntryView,
   type HealthJournalSource,
@@ -14,6 +19,7 @@ export {
 const ENTRY_SELECT = {
   id: true,
   body: true,
+  domains: true,
   source: true,
   createdAt: true,
   healthProfile: { select: { name: true } },
@@ -27,6 +33,7 @@ function asSource(value: string): HealthJournalSource {
 function toView(row: {
   id: string;
   body: string;
+  domains?: unknown;
   source: string;
   createdAt: Date;
   healthProfile: { name: string };
@@ -37,6 +44,7 @@ function toView(row: {
     source: asSource(row.source),
     createdAt: row.createdAt.toISOString(),
     profileName: row.healthProfile.name,
+    ...(row.domains != null ? { domains: row.domains } : {}),
   };
 }
 
@@ -66,7 +74,13 @@ export function formatHealthJournalBlock(
         timeStyle: "short",
       });
       const cap = index < 4 ? 2800 : 700;
-      return `- ${when} (${journalSourceLabel(entry.source)}): ${entry.body.slice(0, cap)}`;
+      // Prioriza a coluna `domains`; cai para o texto (que nos antigos ainda
+      // carrega o marcador legado) — nunca perde informação na janela.
+      const declared = formatDeclaredMeasures(resolveJournalDomains(entry));
+      const text = declared
+        ? `${splitJournalBody(entry.body).text}\n  (medidas: ${declared})`
+        : entry.body;
+      return `- ${when} (${journalSourceLabel(entry.source)}): ${text.slice(0, cap)}`;
     })
     .join("\n");
 }

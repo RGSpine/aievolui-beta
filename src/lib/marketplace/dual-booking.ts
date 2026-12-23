@@ -179,7 +179,7 @@ export async function createConversationDualBooking(input: {
     startAt,
     endAt,
   });
-  if (!seat.ok) return seat;
+  if (!seat.ok) return { success: false, error: seat.error };
 
   const email = patient.email?.trim().toLowerCase() || null;
   const chart = email

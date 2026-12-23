@@ -42,6 +42,11 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# bancos SQLite locais (nunca versionar — use Postgres/Supabase)
+*.db
+*.sqlite
+*.sqlite3
+
 /src/generated/prisma
 
 # Projeto RPG separado (vive em ~/spine_labs/RPG-era-do-pesadelo) — não misturar com Evolui

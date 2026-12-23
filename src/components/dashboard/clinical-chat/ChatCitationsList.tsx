@@ -11,10 +11,11 @@ type ChatCitationsListProps = {
 
 function sourceLabel(source: ClinicalChatCitation["source"]): string {
   switch (source) {
-    case "consensus":
-      return "Consensus";
     case "pubmed":
       return "PubMed";
+    case "consensus":
+      // Fonte legada no schema de citações; não é usada na stack atual.
+      return "Literatura";
     default:
       return "Perplexity";
   }

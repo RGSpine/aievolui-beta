@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>AI.Evolui — Pitch de Investimento (Pre-seed/Seed)</title>
+<style>
+  @page { size: 297mm 167mm; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #0b1220; }
+  body {
+    font-family: Lato, Ubuntu, "DejaVu Sans", sans-serif;
+    color: #0f172a;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .slide {
+    width: 297mm; height: 167mm; position: relative; overflow: hidden;
+    background: #f7f9fc; page-break-after: always; break-after: page;
+    padding: 11mm 13mm 9mm; display: flex; flex-direction: column;
+  }
+  .slide.dark { background: #0f172a; color: #fff; }
+  .slide.dark h1, .slide.dark h2, .slide.dark strong { color: #fff; }
+  @media screen { .slide { margin: 12px auto; box-shadow: 0 12px 40px rgba(15,23,42,.35); } }
+  .kicker { letter-spacing: .16em; text-transform: uppercase; font-size: 9.5px; font-weight: 800; color: #0d9488; margin: 0 0 4px; }
+  h1 { font-size: 30px; line-height: 1.12; margin: 0 0 7px; letter-spacing: -.025em; max-width: 250mm; }
+  h1 em { font-style: normal; color: #0d9488; }
+  h2 { font-size: 13px; margin: 0 0 3px; }
+  p { margin: 0 0 6px; font-size: 12px; line-height: 1.45; color: #334155; }
+  .lead { font-size: 13.5px; line-height: 1.5; color: #1e293b; max-width: 255mm; }
+  .muted { color: #64748b; }
+  .tiny { font-size: 9.5px; color: #64748b; line-height: 1.4; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7mm; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -.02em; font-size: 14px; }
+  .brand img { height: 9mm; }
+  .brand span { color: #1d6fb8; }
+  .dark .brand span { color: #7ee0d6; }
+  .pagenum { font-size: 9.5px; color: #94a3b8; font-weight: 700; }
+  .cover { justify-content: center; }
+  .cover h1 { font-size: 44px; max-width: 235mm; }
+  .cover .sub { font-size: 16px; color: rgba(255,255,255,.85); max-width: 215mm; line-height: 1.45; }
+  .pills { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 7mm; }
+  .pill { border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.07); border-radius: 999px; padding: 6px 11px; font-size: 11px; font-weight: 700; }
+  .grid { display: grid; gap: 7px; }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .g3 { grid-template-columns: repeat(3,1fr); }
+  .g4 { grid-template-columns: repeat(4,1fr); }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 11px; }
+  .card h2 { font-size: 12.5px; color: #0f172a; }
+  .card p { font-size: 10.5px; line-height: 1.4; color: #475569; margin: 3px 0 0; }
+  .num { width: 22px; height: 22px; border-radius: 6px; background: #e7f3fb; color: #1d6fb8; font-weight: 800; font-size: 11px; display: flex; align-items: center; justify-content: center; margin-bottom: 5px; }
+  .metric { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 11px; }
+  .metric .v { font-size: 25px; font-weight: 800; letter-spacing: -.03em; color: #0f172a; line-height: 1.05; }
+  .metric .l { font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: #64748b; margin-top: 4px; }
+  .metric .n { font-size: 9.5px; color: #94a3b8; margin-top: 3px; }
+  .callout { background: #0f2744; color: #fff; border-radius: 12px; padding: 10px 13px; margin-top: 7px; }
+  .callout strong { color: #fff; font-size: 13px; }
+  .callout p { color: rgba(255,255,255,.88); font-size: 11px; margin: 3px 0 0; }
+  .warn { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 8px 11px; }
+  .warn p { color: #9a3412; font-size: 10.5px; margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  th { text-align: left; font-size: 8.5px; text-transform: uppercase; letter-spacing: .08em; color: #64748b; padding: 4px 6px; border-bottom: 1px solid #cbd5e1; }
+  td { padding: 4px 6px; border-bottom: 1px solid #eef2f7; color: #1e293b; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .chart { display: flex; align-items: flex-end; gap: 6px; height: 38mm; margin-top: 4px; }
+  .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+  .bar i { display: block; width: 100%; background: linear-gradient(180deg,#2dd4bf,#0d9488); border-radius: 4px 4px 0 0; }
+  .bar b { font-size: 9px; color: #0f172a; }
+  .bar small { font-size: 8px; color: #64748b; }
+  .foot { margin-top: auto; padding-top: 5px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; font-size: 8.5px; color: #94a3b8; }
+  .dark .foot { border-color: rgba(255,255,255,.15); color: rgba(255,255,255,.5); }
+  .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 9.5px; color: #64748b; }
+  ul.tight { margin: 2px 0 0; padding-left: 14px; }
+  ul.tight li { font-size: 10.5px; line-height: 1.45; color: #334155; margin-bottom: 2px; }
+</style>
+</head>
+<body>
+
+<!-- 01 CAPA -->
+<section class="slide dark cover">
+  <div class="topbar">
+    <div class="brand"><span>AI</span>.Evolui</div>
+    <div class="pagenum" style="color:rgba(255,255,255,.55)">Confidencial · Nov 2026</div>
+  </div>
+  <p class="kicker" style="color:#7ee0d6">Pre-seed / Seed · HealthTech · São Paulo, Brasil</p>
+  <h1>A IA que <em>documenta a consulta</em> e conecta o consultório ao paciente.</h1>
+  <p class="sub">Produto em produção com 476 evoluções clínicas geradas, 478 consultas e 6 profissionais ativos. Buscamos capital para transformar uso em receita.</p>
+  <div class="pills">
+    <div class="pill">476 evoluções geradas</div>
+    <div class="pill">184 pacientes</div>
+    <div class="pill">6 profissionais ativos</div>
+    <div class="pill">Captação R$ 600–750 k</div>
+  </div>
+  <div class="foot">
+    <span>Guanaes Tecnologia Ltda. · CNPJ 64.712.746/0001-00 · www.aievolui.com.br</span>
+    <span>01</span>
+  </div>
+</section>
+
+<!-- 02 PROBLEMA -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">02</div></div>
+  <p class="kicker">O problema</p>
+  <h1>O profissional de saúde virou o digitador de si mesmo.</h1>
+  <p class="lead">e, do outro lado da porta, o paciente sai sem entender o próprio plano de cuidado.</p>
+  <div class="grid g3" style="margin-top:6mm">
+    <div class="card"><div class="num">1</div><h2>Sobrecarga documental</h2><p>Prontuário, evolução e laudo consumem o tempo que deveria ser de consulta — e vira trabalho em casa.</p></div>
+    <div class="card"><div class="num">2</div><h2>A consulta termina na porta</h2><p>Instruções na memória, exame ilegível, nenhum plano claro. O paciente volta pior e a clínica é culpada.</p></div>
+    <div class="card"><div class="num">3</div><h2>Ferramentas fragmentadas</h2><p>Prontuário num sistema, agenda em outro, financeiro em planilha. O mesmo paciente começa do zero em cada tela.</p></div>
+  </div>
+  <div class="callout"><strong>Consequência</strong><p>Burnout documental, perda de retenção e nenhuma visibilidade do que acontece após a alta.</p></div>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>02</span></div>
+</section>
+
+<!-- 03 SOLUÇÃO -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">03</div></div>
+  <p class="kicker">A solução</p>
+  <h1>Um copiloto dos dois lados do cuidado.</h1>
+  <div class="grid g2" style="margin-top:5mm">
+    <div class="card">
+      <h2>Para o profissional</h2>
+      <ul class="tight">
+        <li><b>Grava a consulta</b> por voz (até 6 min)</li>
+        <li><b>Transcreve e estrutura</b> a evolução em seções clínicas</li>
+        <li>Revisão humana obrigatória — a IA nunca assina</li>
+        <li>Agenda, financeiro, documentos e NFS-e no mesmo lugar</li>
+        <li>“Ester”, chat clínico com evidência científica</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Para o paciente</h2>
+      <ul class="tight">
+        <li><b>Mapa de Saúde</b>: exames em linguagem clara</li>
+        <li>Tarefas, medicação e retorno organizados</li>
+        <li>Relato com <b>triagem de sinal de alarme</b> e alerta ao profissional</li>
+        <li>Reserva de consulta na vitrine</li>
+        <li>Conta gratuita — sem mensalidade de consultório</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout"><strong>O elo</strong><p>O profissional documenta o prontuário; o paciente guarda a memória do cuidado. O vínculo, o compartilhamento e a agenda fazem a ponte — no mesmo paciente, na mesma casa.</p></div>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>03</span></div>
+</section>
+
+<!-- 04 PRODUTO PRONTO -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">04</div></div>
+  <p class="kicker">Estágio de produto</p>
+  <h1>Não é protótipo. É um MVP avançado em produção.</h1>
+  <div class="grid g4" style="margin:5mm 0">
+    <div class="metric"><div class="v">476</div><div class="l">evoluções geradas</div><div class="n">10 meses de operação</div></div>
+    <div class="metric"><div class="v">478</div><div class="l">consultas agendadas</div><div class="n">agenda em uso real</div></div>
+    <div class="metric"><div class="v">184</div><div class="l">pacientes</div><div class="n">+ 7 perfis B2C</div></div>
+    <div class="metric"><div class="v">24</div><div class="l">contas criadas</div><div class="n">6 parceiros ativos</div></div>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h2>Clínico</h2><p>Áudio → evolução, documentos IA, chat clínico, triagem determinística com Red Flag Detector.</p></div>
+    <div class="card"><h2>Gestão</h2><p>Agenda com pacotes, financeiro com caixa e comissão, NFS-e multi-CNPJ.</p></div>
+    <div class="card"><h2>Plataformas</h2><p>Web + PWA + app Expo (API 46/46 smoke) + agente WhatsApp em construção.</p></div>
+  </div>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>04</span></div>
+</section>
+
+<!-- 05 TRAÇÃO -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">05</div></div>
+  <p class="kicker">Tração</p>
+  <h1>Uso real comprovado. Receita ainda por começar.</h1>
+  <div class="grid" style="grid-template-columns: 1.25fr .95fr; gap: 9px;">
+    <div class="card">
+      <h2>Evoluções clínicas por mês</h2>
+      <div class="chart">
+        <div class="bar"><b>34</b><i style="height:14mm"></i><small>jan</small></div>
+        <div class="bar"><b>11</b><i style="height:4.5mm"></i><small>fev</small></div>
+        <div class="bar"><b>7</b><i style="height:3mm"></i><small>abr</small></div>
+        <div class="bar"><b>10</b><i style="height:4mm"></i><small>mai</small></div>
+        <div class="bar"><b>25</b><i style="height:10mm"></i><small>jun</small></div>
+        <div class="bar"><b>60</b><i style="height:25mm"></i><small>jul</small></div>
+        <div class="bar"><b>25</b><i style="height:10mm"></i><small>ago</small></div>
+        <div class="bar"><b>32</b><i style="height:13mm"></i><small>set</small></div>
+        <div class="bar"><b>5</b><i style="height:2mm"></i><small>out</small></div>
+        <div class="bar"><b>0</b><i style="height:0.5mm"></i><small>nov</small></div>
+      </div>
+      <p class="tiny" style="margin-top:4px">Pico em jul/26 (60 evoluções). Queda em out/nov = alerta de ativação, não de produto.</p>
+    </div>
+    <div>
+      <div class="metric"><div class="v">6</div><div class="l">profissionais ativos</div><div class="n">Eduardo (35), Bruna (33) e Jederson (9) evoluções</div></div>
+      <div class="metric" style="margin-top:6px"><div class="v">R$ 87,90</div><div class="l">MRR atual</div><div class="n">1 assinatura — o próprio fundador</div></div>
+      <div class="metric" style="margin-top:6px"><div class="v">71%</div><div class="l">não converteram do trial</div><div class="n">17 contas sem plano</div></div>
+    </div>
+  </div>
+  <div class="warn" style="margin-top:6px"><p><b>Transparência:</b> temos uso, não temos receita externa. O dossiê separa as duas — e a rodada existe para fechar essa lacuna.</p></div>
+  <div class="foot"><span>Fonte: banco de produção, 24/11/2026</span><span>05</span></div>
+</section>
+
+<!-- 06 MERCADO -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">06</div></div>
+  <p class="kicker">Mercado</p>
+  <h1>Centenas de milhares de profissionais documentando cuidado — e nenhum sistema que os conecte ao paciente.</h1>
+  <div class="grid g3" style="margin-top:4mm">
+    <div class="card"><div class="num">TAM</div><h2>Documentação clínica + gestão de consultório no Brasil</h2><p>Concorrentes como Feegow, iClinic e Ninsaúde servem consultórios — todos cobram por software, nenhum vende continuidade do cuidado.</p></div>
+    <div class="card"><div class="num">SAM</div><h2>Profissionais autônomos e clínicas de 1 a 10 profissionais</h2><p>Multiprofissional: medicina, nutrição, psicologia, odontologia, fisioterapia.</p></div>
+    <div class="card"><div class="num">SOM</div><h2>Profissionais em SP + capitais no ano 1</h2><p>Entrada em São Paulo, com base de 6 parceiros já usando e ciclo de venda por indicação.</p></div>
+  </div>
+  <div class="callout"><strong>Por que agora</strong><p>IA de áudio ficou viável em custo e qualidade; a LGPD 2026 empurra clínicas para sistemas com governança formal — exatamente onde o AI.Evolui já está.</p></div>
+  <p class="tiny" style="margin-top:5px">Os números de TAM/SAM/SOM serão preenchidos com fonte primária (CFM, IBGE, pesquisa de mercado) antes do envio — não usar estimativa sem fonte com um fundo.</p>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>06</span></div>
+</section>
+
+<!-- 07 MODELO DE RECEITA -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">07</div></div>
+  <p class="kicker">Modelo de receita</p>
+  <h1>SaaS recorrente em 5 planos, com ticket de entrada de R$ 18,90.</h1>
+  <table style="margin-top:3mm">
+    <tr><th>Plano</th><th class="num">Mensal</th><th class="num">Anual (eq./mês)</th><th>Limite-chave</th></tr>
+    <tr><td>Básico</td><td class="num">R$ 18,90</td><td class="num">R$ 15,12</td><td>20 evoluções/mês · 10 pacientes · áudio 2 min</td></tr>
+    <tr><td>Profissional</td><td class="num">R$ 49,90</td><td class="num">R$ 39,90</td><td>80 evoluções · 100 pacientes</td></tr>
+    <tr><td><b>Premium</b></td><td class="num"><b>R$ 87,90</b></td><td class="num">R$ 69,90</td><td>Ilimitado · Ester · imagens · financeiro</td></tr>
+    <tr><td>Consultório</td><td class="num">R$ 159,80</td><td class="num">R$ 127,84</td><td>Equipe até 5 acessos</td></tr>
+    <tr><td>Clínica</td><td class="num">R$ 273,70</td><td class="num">R$ 218,96</td><td>Equipe até 10 acessos</td></tr>
+  </table>
+  <div class="grid g3" style="margin-top:4mm">
+    <div class="card"><h2>Receita primária</h2><p>Assinatura via Stripe, mensal/anual, trial de 14 dias. Plano gratuito descontinuado.</p></div>
+    <div class="card"><h2>Receita secundária</h2><p>Marketplace de agenda com yield + afiliados de farmácia (comissão, sem controlados).</p></div>
+    <div class="card"><h2>Aquisição B2B2C</h2><p>O paciente do cliente entra grátis no Mapa de Saúde — canal com CAC marginal quase zero.</p></div>
+  </div>
+  <p class="tiny" style="margin-top:4px">Ticket médio-alvo: R$ 60–150. Custo de IA por evolução será publicado na diligência técnica.</p>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>07</span></div>
+</section>
+
+<!-- 08 DIFERENCIAL -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">08</div></div>
+  <p class="kicker">Diferencial defensável</p>
+  <h1>IA clínica que um regulador consegue auditar.</h1>
+  <p class="lead">A pergunta que todo fundo faz em healthtech: “e se a IA errar?”. A resposta está na arquitetura, não no marketing.</p>
+  <div class="grid g4" style="margin-top:4mm">
+    <div class="card"><h2>Nunca assina</h2><p>Revisão humana obrigatória; itens rejeitados ficam registrados (LGPD art. 20).</p></div>
+    <div class="card"><h2>Auditoria zero-LLM</h2><p>Checagem determinística de termos sem base antes de salvar.</p></div>
+    <div class="card"><h2>Hierarquia de fontes</h2><p>Prontuário 1.00 &gt; diretriz 0.95 &gt; laudo 0.80 &gt; relato 0.50.</p></div>
+    <div class="card"><h2>Triagem determinística</h2><p>Red Flag Detector com severidades e escalonamento para emergência.</p></div>
+  </div>
+  <div class="callout"><strong>LGPD como engenharia</strong><p>Minimização antes do provedor, retenção de áudio configurável, secrets server-only, rate limit fail-closed, Zod em toda rota, DPO declarado.</p></div>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>08</span></div>
+</section>
+
+<!-- 09 TIME -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">09</div></div>
+  <p class="kicker">Time e estrutura</p>
+  <h1>Um sócio em dedicação integral — e um time de IA que já entregou.</h1>
+  <div class="grid g2" style="margin-top:4mm">
+    <div class="card">
+      <h2>Roberto Guanaes — Fundador</h2>
+      <p>Produto, engenharia, clínico e go-to-market. Construiu o MVP completo (5 módulos, web + mobile + WhatsApp) com agentes de IA no desenvolvimento.</p>
+      <p class="tiny" style="margin-top:4px">Guanaes Tecnologia Ltda. · São Paulo/SP · CNPJ 64.712.746/0001-00</p>
+    </div>
+    <div class="card">
+      <h2>O que a rodada adiciona</h2>
+      <ul class="tight">
+        <li>1 executivo comercial (closer + inside sales)</li>
+        <li>1 dev sênior (reduz bus factor)</li>
+        <li>1 advisor clínico/regulatório nomeado</li>
+        <li>Jurídico LGPD e cláusulas de transferência</li>
+      </ul>
+    </div>
+  </div>
+  <div class="warn" style="margin-top:6px"><p><b>Transparência:</b> hoje o bus factor é 1. O plano de uso dos recursos existe justamente para reduzir esse risco — e está detalhado no slide 11.</p></div>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>09</span></div>
+</section>
+
+<!-- 10 VALIDAÇÃO -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">10</div></div>
+  <p class="kicker">Validação</p>
+  <h1>Quem já usa — e o que isso prova.</h1>
+  <div class="grid g3" style="margin-top:5mm">
+    <div class="card"><div class="num">A</div><h2>Eduardo Miranda</h2><p><b>35 evoluções · 28 pacientes.</b> Usa desde jun/26 como parceiro. Prova de profundidade clínica.</p></div>
+    <div class="card"><div class="num">B</div><h2>Bruna Silvestre</h2><p><b>33 evoluções · 25 pacientes.</b> Caso operacional documentado e resolvido em 24h.</p></div>
+    <div class="card"><div class="num">C</div><h2>Jederson Valentim</h2><p><b>9 evoluções · 7 pacientes.</b> Retenção de uso ao longo de meses.</p></div>
+  </div>
+  <div class="callout"><strong>O próximo passo de validação</strong><p>Converter os 6 parceiros em assinantes com oferta de fundador (3 meses a 50% off). Meta: R$ 400–600 de MRR novo em 30 dias — o gráfico de receita que hoje falta.</p></div>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>10</span></div>
+</section>
+
+<!-- 11 USO DOS RECURSOS -->
+<section class="slide">
+  <div class="topbar"><div class="brand"><span>AI</span>.Evolui</div><div class="pagenum">11</div></div>
+  <p class="kicker">A rodada</p>
+  <h1>R$ 600–750 k para transformar uso em receita — não para construir o produto.</h1>
+  <table style="margin-top:3mm">
+    <tr><th>Frente</th><th class="num">%</th><th>O que financia</th></tr>
+    <tr><td><b>Go-to-market B2B</b></td><td class="num">40%</td><td>1–2 closers, inside sales, conteúdo clínico e programa de indicação</td></tr>
+    <tr><td>Produto &amp; engenharia</td><td class="num">25%</td><td>Dev sênior, publicação nas lojas (P3/P4), WhatsApp Ondas 2–3</td></tr>
+    <tr><td>Conformidade &amp; regulação</td><td class="num">15%</td><td>Cláusulas de transferência, ROPA, DPO, políticas e contratos</td></tr>
+    <tr><td>Infra/IA e margem</td><td class="num">10%</td><td>Instrumentação de custo por evolução, cache e observabilidade</td></tr>
+    <tr><td>Reserva</td><td class="num">10%</td><td>Runway em ciclos de venda longos</td></tr>
+  </table>
+  <div class="grid g3" style="margin-top:5mm">
+    <div class="metric"><div class="v">R$ 2,0–3,5 M</div><div class="l">pre-money</div><div class="n">Scorecard + benchmark Baita 2026</div></div>
+    <div class="metric"><div class="v">R$ 600–750 k</div><div class="l">captação</div><div class="n">20–23% de diluição · SAFE</div></div>
+    <div class="metric"><div class="v">300–500</div><div class="l">contas no mês 18</div><div class="n">MRR R$ 25–52k</div></div>
+  </div>
+  <div class="foot"><span>AI.Evolui — pitch de investimento</span><span>11</span></div>
+</section>
+
+<!-- 12 FECHAMENTO -->
+<section class="slide dark cover">
+  <div class="topbar">
+    <div class="brand"><span>AI</span>.Evolui</div>
+    <div class="pagenum" style="color:rgba(255,255,255,.55)">12</div>
+  </div>
+  <p class="kicker" style="color:#7ee0d6">Por que investir</p>
+  <h1>O produto já cuida de 184 pacientes. <em>Falta colocá-lo no caixa.</em></h1>
+  <p class="sub">476 evoluções, 478 consultas, 6 profissionais ativos e uma arquitetura de IA auditável. Buscamos R$ 600–750 mil para o motor de vendas, a governança de dados e a redução do risco de fundador único.</p>
+  <div class="pills">
+    <div class="pill">contato@aievolui.com.br</div>
+    <div class="pill">www.aievolui.com.br</div>
+    <div class="pill">Deck + dossiê técnico sob NDA</div>
+  </div>
+  <div class="foot">
+    <span>Guanaes Tecnologia Ltda. · São Paulo/SP · CNPJ 64.712.746/0001-00</span>
+    <span>12</span>
+  </div>
+</section>
+
+</body>
+</html>

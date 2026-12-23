@@ -3,12 +3,18 @@ import assert from "node:assert/strict";
 import {
   auditClinicalFields,
   auditClinicalText,
+  audioRetentionDeadline,
+  CLINICAL_STRICT_EXTRACTION_POLICY_WITH_LGPD,
   clinicalGenerationConfig,
   clipAtSentenceBoundary,
   collapseUngroundedAcronymExpansions,
   filterGroundedBullets,
   findUngroundedClinicalTerms,
   findWeaklySupportedSentences,
+  isAudioPastRetention,
+  minimizeForProvider,
+  resolveAudioRetentionDays,
+  summarizeMinimization,
   weakSentenceWarnings,
   normalizeLlmEvolutionCoreFields,
   normalizeNotInformed,
@@ -189,5 +195,60 @@ describe("clipAtSentenceBoundary", () => {
 
   it("devolve o texto intacto quando cabe", () => {
     assert.equal(clipAtSentenceBoundary("Curto.", 100), "Curto.");
+  });
+});
+
+describe("LGPD art. 6º, III — minimização antes do provedor de IA", () => {
+  it("registra quantos caracteres foram retidos no servidor", () => {
+    const text = "Primeira frase completa. Segunda frase que seria cortada no meio do raciocínio clínico.";
+    const out = minimizeForProvider(text, 40);
+    assert.equal(out.truncated, true);
+    assert.equal(out.originalChars, text.length);
+    assert.ok(out.sentChars < out.originalChars);
+    assert.match(out.text, /\[trecho seguinte omitido\]$/);
+  });
+
+  it("texto curto passa inteiro e não conta como minimização", () => {
+    const out = minimizeForProvider("Evolução curta.", 500);
+    assert.equal(out.truncated, false);
+    assert.equal(out.text, "Evolução curta.");
+    assert.deepEqual(summarizeMinimization([out]), { truncatedFields: 0, discardedChars: 0 });
+  });
+
+  it("null/vazio não quebra e agrega somente campos truncados", () => {
+    const a = minimizeForProvider(null, 10);
+    const b = minimizeForProvider("A".repeat(300) + ".", 50);
+    const stats = summarizeMinimization([a, b]);
+    assert.equal(a.sentChars, 0);
+    assert.equal(stats.truncatedFields, 1);
+    assert.ok(stats.discardedChars > 0);
+  });
+
+  it("política com LGPD mantém a extração estrita e proíbe completar trecho omitido", () => {
+    assert.match(CLINICAL_STRICT_EXTRACTION_POLICY_WITH_LGPD, /POLITICA DE EXTRACAO ESTRITA/);
+    assert.match(CLINICAL_STRICT_EXTRACTION_POLICY_WITH_LGPD, /MINIMIZACAO LGPD \(art\. 6o, III/);
+    assert.match(CLINICAL_STRICT_EXTRACTION_POLICY_WITH_LGPD, /nao complete/);
+  });
+});
+
+describe("LGPD art. 15/16 — retenção do áudio bruto", () => {
+  const processedAt = new Date("2026-11-01T12:00:00.000Z");
+
+  it("usa 7 dias por padrão", () => {
+    assert.equal(resolveAudioRetentionDays(undefined), 7);
+    assert.equal(audioRetentionDeadline(processedAt, 7).toISOString(), "2026-11-08T12:00:00.000Z");
+  });
+
+  it("aceita 0 (eliminar no envio) e limita a 30 dias", () => {
+    assert.equal(resolveAudioRetentionDays("0"), 0);
+    assert.equal(resolveAudioRetentionDays("999"), 30);
+    assert.equal(resolveAudioRetentionDays("abc"), 7);
+    assert.equal(resolveAudioRetentionDays("-3"), 7);
+  });
+
+  it("detecta áudio vencido", () => {
+    assert.equal(isAudioPastRetention(processedAt, new Date("2026-11-05T12:00:00.000Z"), 7), false);
+    assert.equal(isAudioPastRetention(processedAt, new Date("2026-11-09T12:00:00.000Z"), 7), true);
+    assert.equal(isAudioPastRetention(processedAt, processedAt, 0), true);
   });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isShowcaseEligibleProfession } from "./showcase-eligibility.ts";
+import { isShowcaseEligibleProfession } from "./showcase-eligibility";
 
 test("estudante fica fora da vitrine", () => {
   assert.equal(isShowcaseEligibleProfession("Estudante"), false);

@@ -8,6 +8,7 @@ import {
 import { getPatientMapHome } from "@/app/actions/b2c-health";
 import { HealthMapHome } from "@/components/b2c/HealthMapHome";
 import { PatientMapChrome } from "@/components/b2c/PatientMapChrome";
+import { ConsentGate } from "@/components/b2c/ConsentGate";
 
 export const metadata: Metadata = {
   title: `Mapa de Saúde · ${SITE_NAME}`,
@@ -39,6 +40,12 @@ export default async function MapaSaudePage({ searchParams }: Props) {
 
   return (
     <PatientMapChrome>
+      {/* LGPD art. 11, I: sem consentimento para tratar dados de saúde, o Mapa
+          de Saúde não é utilizável. O bloco some sozinho quando tudo está
+          consentido na versão vigente do texto. */}
+      <div className="mb-4">
+        <ConsentGate mode="blocking" />
+      </div>
       <HealthMapHome {...home.data} />
     </PatientMapChrome>
   );

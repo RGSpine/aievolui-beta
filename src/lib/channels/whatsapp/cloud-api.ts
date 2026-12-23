@@ -9,6 +9,11 @@
  * lançar: webhook e testes unitários nunca dependem da Meta estar de pé.
  */
 
+import {
+  resolvePhoneNumberIdFor,
+  type WhatsappAudience,
+} from "@/lib/channels/whatsapp/numbers";
+
 const GRAPH_VERSION = "v21.0";
 
 export type SendResult =
@@ -33,13 +38,20 @@ function readCredentials():
 
 async function postMessage(
   body: Record<string, unknown>,
+  audience?: WhatsappAudience,
 ): Promise<SendResult> {
   const creds = readCredentials();
   if (!creds.ok) return { sent: false, reason: creds.reason };
 
+  // Responde pelo mesmo público que recebeu: se o médico escreveu para o
+  // número Pro, a resposta sai pelo Pro. Sem isso, o cliente recebe de um
+  // contato que não reconhece.
+  const phoneNumberId =
+    (audience && resolvePhoneNumberIdFor(audience)) || creds.phoneNumberId;
+
   try {
     const res = await fetch(
-      `https://graph.facebook.com/${GRAPH_VERSION}/${creds.phoneNumberId}/messages`,
+      `https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`,
       {
         method: "POST",
         headers: {
@@ -75,6 +87,8 @@ export async function sendWhatsappText(params: {
   body: string;
   /** Cita a mensagem recebida (`context.message_id`). */
   replyToMessageId?: string;
+  /** Número de saída (Família/Pro). Sem ele, usa o fallback de env. */
+  audience?: WhatsappAudience;
 }): Promise<SendResult> {
   const body = params.body.slice(0, 4096);
   if (!body.trim()) return { sent: false, reason: "Mensagem vazia." };
@@ -87,7 +101,7 @@ export async function sendWhatsappText(params: {
     ...(params.replyToMessageId
       ? { context: { message_id: params.replyToMessageId } }
       : {}),
-  });
+  }, params.audience);
 }
 
 export type WhatsappButton = { id: string; title: string };
@@ -103,6 +117,7 @@ export async function sendWhatsappButtons(params: {
   body: string;
   buttons: WhatsappButton[];
   replyToMessageId?: string;
+  audience?: WhatsappAudience;
 }): Promise<SendResult> {
   const buttons = params.buttons
     .slice(0, 3)
@@ -112,6 +127,7 @@ export async function sendWhatsappButtons(params: {
       to: params.to,
       body: params.body,
       replyToMessageId: params.replyToMessageId,
+      audience: params.audience,
     });
   }
   return postMessage({
@@ -126,7 +142,7 @@ export async function sendWhatsappButtons(params: {
     ...(params.replyToMessageId
       ? { context: { message_id: params.replyToMessageId } }
       : {}),
-  });
+  }, params.audience);
 }
 
 export type DownloadedMedia = { data: Buffer; mimeType?: string };

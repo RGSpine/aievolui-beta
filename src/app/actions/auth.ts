@@ -23,6 +23,7 @@ import { isIncompletePlan } from "@/lib/plan-tier";
 import { INTRA_USER_COOKIE } from "@/lib/intra-user/constants";
 import { APP_AREA_COOKIE } from "@/lib/auth/app-area";
 import { B2C_ACTIVE_PROFILE_COOKIE } from "@/lib/b2c/active-profile";
+import { uploadClinicLogoFromForm } from "@/lib/profile/clinic-logo";
 
 const POST_SIGNUP_PLANOS_PATH = "/dashboard/planos?from=signup";
 
@@ -473,33 +474,15 @@ export async function completeGoogleSignupAction(
     let clinicLogoUrl: string | null = null;
     const clinicLogo = formData.get("clinicLogo");
     if (clinicLogo && clinicLogo instanceof File && clinicLogo.size > 0) {
-      try {
-        const logoPath = `logos/${Date.now()}-${clinicLogo.name}`;
-        const buffer = Buffer.from(await clinicLogo.arrayBuffer());
-        const { error: uploadError } = await supabase.storage
-          .from("images")
-          .upload(logoPath, buffer, {
-            contentType: clinicLogo.type || "image/jpeg",
-            upsert: false,
-          });
-
-        if (uploadError) {
-          return {
-            success: false,
-            error: uploadError.message.includes("Bucket")
-              ? "Bucket 'images' não encontrado no Supabase Storage."
-              : `Erro ao enviar logo: ${uploadError.message}`,
-          };
-        }
-
-        const { data: publicData } = supabase.storage.from("images").getPublicUrl(logoPath);
-        clinicLogoUrl = publicData.publicUrl;
-      } catch (uploadErr) {
-        return {
-          success: false,
-          error: `Erro ao processar logo: ${uploadErr instanceof Error ? uploadErr.message : "Erro desconhecido"}`,
-        };
+      const logoResult = await uploadClinicLogoFromForm({
+        userId: authUser.id,
+        rateLimitKey: authUser.email ?? authUser.id,
+        file: clinicLogo,
+      });
+      if (!logoResult.success) {
+        return { success: false, error: logoResult.error };
       }
+      clinicLogoUrl = logoResult.clinicLogoUrl;
     }
 
     const email = authUser.email.trim().toLowerCase();
@@ -905,45 +888,15 @@ export async function signupAction(formData: FormData): Promise<SignupActionResu
     const clinicLogo = formData.get("clinicLogo");
 
     if (clinicLogo && clinicLogo instanceof File && clinicLogo.size > 0) {
-      try {
-        const logoPath = `logos/${Date.now()}-${clinicLogo.name}`;
-        const buffer = Buffer.from(await clinicLogo.arrayBuffer());
-
-        // Verifica se o bucket "images" existe e faz o upload
-        const { error: uploadError } = await supabase.storage
-          .from("images")
-          .upload(logoPath, buffer, {
-            contentType: clinicLogo.type || "image/jpeg",
-            upsert: false,
-          });
-
-        if (uploadError) {
-          console.error("Erro ao fazer upload da logo:", uploadError);
-          // Se o bucket não existir, retorna erro específico
-          if (uploadError.message.includes("Bucket") || uploadError.message.includes("not found")) {
-            return {
-              success: false,
-              error: "Bucket 'images' não encontrado no Supabase Storage. Crie o bucket no dashboard do Supabase.",
-            };
-          }
-          return {
-            success: false,
-            error: `Erro ao enviar logo: ${uploadError.message}`,
-          };
-        }
-
-        const { data: publicData } = supabase.storage
-          .from("images")
-          .getPublicUrl(logoPath);
-
-        clinicLogoUrl = publicData.publicUrl;
-      } catch (uploadErr) {
-        console.error("Erro inesperado no upload da logo:", uploadErr);
-        return {
-          success: false,
-          error: `Erro ao processar logo: ${uploadErr instanceof Error ? uploadErr.message : "Erro desconhecido"}`,
-        };
+      const logoResult = await uploadClinicLogoFromForm({
+        userId: null,
+        rateLimitKey: email,
+        file: clinicLogo,
+      });
+      if (!logoResult.success) {
+        return { success: false, error: logoResult.error };
       }
+      clinicLogoUrl = logoResult.clinicLogoUrl;
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getGeminiModel, isGeminiConfigured, GEMINI_MODEL } from "@/lib/gemini";
-import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { uploadPatientExamObject } from "@/lib/patient-exam-storage";
 import { prisma } from "@/lib/prisma";
 import {
   canAnalyzeImages,
@@ -165,7 +166,7 @@ export async function POST(request: NextRequest) {
     const { dbUser, authUser } = userRes;
 
     const rl = await enforceAiBillingRateLimit({
-      userKey: authUser.email.toLowerCase(),
+      userKey: (authUser.email ?? "").toLowerCase(),
       ip: getRequestClientIp(request.headers),
     });
     if (!rl.allowed) {
@@ -284,30 +285,28 @@ Métricas solicitadas (prioridade; pode estar vazio): ${JSON.stringify(requested
       const safeName = sanitizeFileName(body.fileName || "exame");
       const objectPath = `${dbUser.id}/${body.patientId}/${Date.now()}-viz-${safeName}`;
 
-      const supabaseAdmin = createSupabaseAdminClient();
-      const { error: upErr } = await supabaseAdmin.storage
-        .from("patient-exams")
-        .upload(objectPath, buffer, { contentType: mime, upsert: false });
+      const uploaded = await uploadPatientExamObject({
+        objectPath,
+        data: buffer,
+        contentType: mime,
+      });
 
-      if (upErr) {
+      if (!uploaded.ok) {
         return NextResponse.json(
           {
             success: false,
-            error: `Falha ao guardar exame: ${upErr.message}`,
+            error: `Falha ao guardar exame: ${uploaded.error}`,
           },
           { status: 500 }
         );
       }
 
-      const { data: pub } = supabaseAdmin.storage
-        .from("patient-exams")
-        .getPublicUrl(objectPath);
-
       const exam = await prisma.patientExam.create({
         data: {
           patientId: body.patientId,
           title: `Evolução Visual — ${safeName}`,
-          fileUrl: pub.publicUrl,
+          fileUrl: `exam-storage://${objectPath}`,
+          storagePath: objectPath,
           fileType: mime,
         },
       });
