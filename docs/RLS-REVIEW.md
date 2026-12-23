@@ -84,6 +84,27 @@ WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
 ORDER BY relname;
 ```
 
+### Objetos PostGIS sem RLS (aceito — owner `supabase_admin`)
+
+O Supabase Security Advisor acusa `public.spatial_ref_sys` (e, como views, `public.geography_columns`
+e `public.geometry_columns`) por não terem RLS. Isso é **esperado e aceito**:
+
+| Objeto | Tipo | Conteúdo | Escrita via PostgREST? |
+|---|---|---|---|
+| `spatial_ref_sys` | tabela | catálogo público EPSG (8.500 SRIDs) | não (`anon` só tem `SELECT`) |
+| `geography_columns` | view PostGIS | metadados (coluna `location`, tipo `Point`, SRID 4326) | não (view de catálogo) |
+| `geometry_columns` | view PostGIS | vazia | não (view de catálogo) |
+
+- São objetos da extensão `postgis` cujo owner é `supabase_admin`; o role do projeto (`postgres`)
+  não pode `ENABLE ROW LEVEL SECURITY` (`must be owner of table spatial_ref_sys`) nem `REVOKE`
+  dos grants do `PUBLIC` (no-op silencioso).
+- Não contêm dados de pacientes — apenas catálogo geográfico público.
+- O app usa PostGIS via Prisma (role `postgres`); o caminho PostgREST/anon não é usado para
+  tabelas (apenas storage).
+- Ação: **não aplicar RLS**; se o Advisor sinalizar, marcar como aceito. Se o Supabase algum dia
+  permitir alterar via `supabase_admin`, o SQL seria `REVOKE SELECT ON public.<objeto> FROM PUBLIC`
+  para os três.
+
 ## 4. Inventário (dez/2026)
 
 O `schema.prisma` tem 73 tabelas. As que entraram **sem RLS** na própria migration e são
