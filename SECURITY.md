@@ -4,7 +4,7 @@ AI.Evolui handles sensitive health data under Brazil's **LGPD** (Lei Geral de Pr
 
 ## Reporting a vulnerability
 
-Please do **not** open a public issue for security problems. Email `security@aievolui.com.br` (or the contact listed on the repository profile) with a description and reproduction steps. I aim to acknowledge reports within 48 hours.
+Please do **not** open a public issue for security problems. Email `contact@aievolui.com` (or the contact listed on the repository profile) with a description and reproduction steps. I aim to acknowledge reports within 48 hours.
 
 ## Controls currently in place
 
