@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Shield, Users, LineChart, Megaphone, ScrollText } from "lucide-react";
+import { Shield, Users, LineChart, Megaphone, ScrollText, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const ADMIN_TABS = [
   { href: "/admin", label: "Usuários", icon: Users, exact: true },
   { href: "/admin/crm", label: "CRM", icon: LineChart, exact: false },
   { href: "/admin/marketing", label: "Marketing", icon: Megaphone, exact: false },
+  { href: "/admin/prova-social", label: "Prova social", icon: Star, exact: false },
   { href: "/admin/auditoria", label: "Auditoria", icon: ScrollText, exact: false },
 ] as const;
 

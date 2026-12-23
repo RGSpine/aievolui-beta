@@ -3,11 +3,12 @@ import { HomeLandingHorizontalExperience } from "@/components/landing/HomeLandin
 import { HomeLandingHero } from "@/components/landing/HomeLandingHero";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { SeoQuestionBlock } from "@/components/seo/SeoQuestionBlock";
+import { SocialProofSection } from "@/components/public/SocialProofSection";
 import { profissionalPageJsonLdGraph } from "@/lib/seo/structured-data";
 import { SITE_URL } from "@/lib/seo/site-config";
 
 /** Landing do profissional (antiga home). */
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Automações clínicas para profissionais | AI.Evolui",
     description:
-      "Assistente de saúde para profissionais, conectado aos pacientes: burocracia clínica automatizada e agenda ligada ao Mapa de Saúde.",
+      "Assistente de saúde para profissionais, conectados aos pacientes: burocracia clínica automatizada e agenda ligada ao Mapa de Saúde.",
     url: `${SITE_URL}/profissional`,
   },
 };
@@ -31,6 +32,8 @@ export default function ProfissionalLandingPage() {
       <HomeLandingHorizontalExperience
         hero={<HomeLandingHero variant="panel" />}
       />
+      {/* Seção de prova social: só renderiza com depoimentos aprovados + consentimento. */}
+      <SocialProofSection />
       <SeoQuestionBlock audience="profissional" />
     </>
   );

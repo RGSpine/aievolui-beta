@@ -360,6 +360,7 @@ model User {
   updatedAt                   DateTime                     @updatedAt
   patients                    Patient[]
   goals                       UserGoal[]
+  feedbacks                   UserFeedback[]
   /**
    * Rótulos curtos memorizados por CID-10 para o Perfil Clínico (1–2 palavras por código).
    */
@@ -2957,4 +2958,54 @@ model HealthDataAuditLog {
   @@index([patientId, createdAt])
   @@index([healthProfileId, createdAt])
   @@map("HealthDataAuditLog")
+}
+
+/**
+ * Feedback opcional do profissional (foco em prova social no site).
+ *
+ * O modelo é criado quando o profissional já gerou >= 5 documentos (regra de
+ * elegibilidade calculada em `src/lib/feedback/trust.ts`, não armazenada).
+ *
+ * Consentimento: o texto exibido no site (nome, profissão e cidade) só é
+ * mostrado quando `displayConsent === true` E o admin aprovou
+ * (`status = APPROVED`). Revogar o consentimento apaga a permissão de
+ * exibição, mantendo o registro para histórico/auditoria.
+ *
+ * NÃO contém dados identificáveis de paciente.
+ */
+model UserFeedback {
+  id                 String    @id @default(cuid())
+  userId             String    @map("user_id")
+  /** Nota 0–10 (obrigatória). */
+  rating             Int
+  /** Comentário livre em texto puro (sanitizado). */
+  comment            String?   @db.Text
+  /** Profissão declarada no perfil no momento do envio (snapshot). */
+  profession         String?   @map("profession") @db.VarChar(120)
+  /** Cidade declarada no perfil no momento do envio (snapshot). */
+  city               String?   @map("city") @db.VarChar(120)
+  /** true = "Autorizo exibir meu depoimento com nome, profissão e cidade no site". */
+  displayConsent     Boolean   @default(false) @map("display_consent")
+  /** Data/hora em que o consentimento foi concedido (UTC). */
+  displayConsentAt   DateTime? @map("display_consent_at") @db.Timestamptz(6)
+  /** Data/hora em que o consentimento foi revogado (UTC). */
+  displayConsentRevokedAt DateTime? @map("display_consent_revoked_at") @db.Timestamptz(6)
+  /**
+   * Ciclo de vida no painel admin:
+   * PENDING | APPROVED | REJECTED
+   */
+  status             String    @default("PENDING") @db.VarChar(16)
+  /** Aprovação explícita do admin (cada depoimento, não automática). */
+  approvedAt         DateTime? @map("approved_at") @db.Timestamptz(6)
+  /** E-mail do admin que aprovou/rejeitou (auditoria). */
+  approvedBy         String?   @map("approved_by") @db.VarChar(200)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([userId, createdAt])
+  @@index([status, displayConsent, rating])
+  @@map("UserFeedback")
 }

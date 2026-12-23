@@ -346,7 +346,7 @@ export async function runClinicalChatRequest(
         ? "Modelo_Economico"
         : decision.route;
 
-  let systemInstruction = buildClinicalChatSystemInstruction(
+  const systemInstruction = buildClinicalChatSystemInstruction(
     profession,
     evidenceSearchUsed,
     evidenceQuotaExceeded,
