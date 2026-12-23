@@ -2,10 +2,10 @@
  * Resolução de modos e provedores ativos para busca de evidência no chat clínico.
  *
  * Modos (CLINICAL_CHAT_EVIDENCE_PROVIDER):
- * - both (padrão): Consensus se CONSENSUS_API_KEY; Perplexity se PERPLEXITY_API_KEY
- *   (sem Consensus → equivale a Perplexity-only, sem erro)
- * - consensus | perplexity | pubmed: um provedor
- * - hybrid (fase C): PubMed (grátis) + fallback Perplexity
+ * - hybrid (padrão): PubMed E-utilities (grátis) + fallback Perplexity Sonar
+ * - perplexity | pubmed: um provedor
+ * - consensus: conector legado opcional (só com CONSENSUS_API_KEY)
+ * - both: legado Consensus/Perplexity (colapsa para hybrid sem Consensus)
  */
 import type { ClinicalChatCitation } from "@/lib/clinical-chat/citations";
 import { dedupeCitations } from "@/lib/clinical-chat/citations";

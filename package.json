@@ -57,6 +57,7 @@
     "test:b2c-journal-domains": "tsx --test src/lib/b2c/journal-domains.test.ts src/lib/b2c/journal-structured.test.ts src/lib/b2c/journal-domains-column.test.ts",
     "test:clinical-chat-retrieval": "tsx --test src/lib/clinical-chat/history-retrieval.test.ts src/lib/clinical-chat/context-hierarchy.test.ts",
     "backfill:journal-embeddings": "tsx scripts/backfill-journal-embeddings.ts",
+    "eval:ai": "tsx scripts/eval-ai.ts",
     "check:evolution-upload": "tsx scripts/check-evolution-upload-readiness.ts",
     "test:api-v1": "node --require ./scripts/shims/register-server-only.cjs --import tsx --test src/lib/api-v1/response.test.ts src/lib/uploads/direct-upload.test.ts src/server/services/evolution-save.schemas.test.ts src/server/services/appointments.schemas.test.ts src/server/services/appointment-evolution-link.test.ts src/server/services/clinical-documents.schemas.test.ts src/server/services/evolution-process.schemas.test.ts",
     "test:api-v1-local": "bash scripts/test-api-v1-local.sh",

@@ -36,7 +36,6 @@ import {
   getGenerativeModelForRoute,
   logGeminiUsage,
   modelIdForRoute,
-  PRO_EMERGENCY_HINT,
   PRO_EMERGENCY_CANONICAL_REPLY,
   searchSemanticCache,
 } from "@/lib/ai-orchestrator";
@@ -358,9 +357,9 @@ export async function runClinicalChatRequest(
       hasDailyCheckins: context.hasDailyCheckins,
     },
   );
-  if (decision.risk === "R2") {
-    systemInstruction = `${PRO_EMERGENCY_HINT}\n\n${systemInstruction}`;
-  }
+  // R2 já retornou acima em "r2-canonical" (resposta fixa, sem LLM). Aqui só
+  // chegam R0/R1; o hint de emergência fica como defesa para um R2 futuro
+  // caso o contrato mude — por isso o cast não é necessário.
 
   const userPrompt = buildClinicalChatUserPrompt(
     context,

@@ -2566,7 +2566,12 @@ function NewEvolutionPage() {
         linkedPatientId: linkedPatientIdRef.current || undefined,
         appointmentId: appointmentBootstrap?.appointmentId,
         examAttachments,
-        clinicalMeta: evolutionExtrasRef.current.clinicalMeta,
+        clinicalMeta: requiresClinicalReview
+          ? {
+              ...(evolutionExtrasRef.current.clinicalMeta ?? {}),
+              requiresClinicalReview: "1",
+            }
+          : evolutionExtrasRef.current.clinicalMeta,
         professionalActions: profToSave,
         patientHandout: handoutToSave,
         medicationsAndSupplements: medsToSave,

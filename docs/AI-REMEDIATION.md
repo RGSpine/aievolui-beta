@@ -3,6 +3,17 @@
 > Companion to `ARCHITECTURE.md`, `ARCHITECTURE.pt-BR.md` and `AI-FRAGILE.md`. Each item maps a finding to a concrete change in the codebase.
 >
 > **Scope note (user clarification):** the evidence stack is deliberately **PubMed E-utilities + Perplexity Sonar**. Cochrane is not an integration and Consensus is an optional, unconfigured path. Items 6, 7 and 8 below normalise that decision instead of adding new providers.
+>
+> **Execution status (Dec 2026, step-by-step pass):**
+> - ✅ **#1 done** — `src/lib/b2c/journal-embedding.ts` + `scheduleJournalEmbedding` wired into all journal write paths + cron `/api/cron/backfill-journal-embeddings` (daily, `CRON_SECRET`) + CLI script refactored.
+> - ✅ **#2 (vector date window) done** — `fetchVectorCandidates` now filters `created_at >= $4` with the same `since` as the other waves. Patient-chat retrieval was **deferred** (explicitly still fixed-window; tracked in `AI-FRAGILE.md` 1.3, option B documented).
+> - ✅ **#3 done (option A)** — `run-clinical-chat.ts` short-circuits R2 with `PRO_EMERGENCY_CANONICAL_REPLY` (`pipeline: "r2-canonical"`, no model/budget/evidence).
+> - ✅ **#4 done** — `requiresClinicalReview` emitted by `applyClinicalGroundingHarness` when `diagnostico`/`conduta` carry ungrounded terms; Nova Evolução UI checkbox; `saveEvolution` refuses without `clinicalReviewAcknowledged` and stamps it on confirm.
+> - ✅ **#5 done** — `assertAudioWithinPlan` in `processEvolutionFormData` (413 before LLM; covers web + v1 + Storage async path).
+> - ✅ **#6 done** — default provider `hybrid`; legacy `both` → `hybrid` without Consensus; Consensus label softened to "Literatura" in UI; `stripPiiFromQuery` (CPF/phone/email/name); plan-aware evidence quota (20/40/80) wired in 4 call sites; docs/diagrams/marketing grep for "Cochrane"/"Consensus" done (no user-facing claims remain; only legacy connector code/comments).
+> - ✅ **#8 done** — `isHardBudgetEnabled()` is true in production by default (`AI_TOKEN_BUDGET_HARD=0` opts out) + production warning log when Redis is missing under hard budget.
+> - ✅ **#10 done** — `scripts/eval-ai.ts` + `npm run eval:ai` (8 deterministic golden cases, offline).
+> - ⏳ **Not done:** #7 (folded into #2), #9 (dormant `ClinicalSummary.structured.embedding` path — choose removal vs writer), patient-chat retrieval (option A), automated tests for the new helpers beyond `eval:ai`.
 
 ## Priority legend
 - **P1** — silent degradation or real cost/clinical risk; do first.

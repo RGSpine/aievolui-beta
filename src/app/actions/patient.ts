@@ -822,20 +822,18 @@ export async function saveEvolution(
       conduta: data.patientConduta,
       diagnostico: data.patientDiagnosis,
     });
-    // Gate de revisão do harness: se o carimbo `requiresClinicalReview`
-    // chegou no clinicalMeta, o profissional precisa confirmar explicitamente
-    // (marcador salvo na evolução) — não bloqueia quem não tem o carimbo.
+    // Gate de revisão do harness: o front envia `requiresClinicalReview: "1"`
+    // no clinicalMeta quando diagnóstico/conduta têm termo sem base no relato.
+    // Sem a confirmação explícita do profissional, o save é recusado.
     if (clinicalMetaForSave && typeof clinicalMetaForSave.requiresClinicalReview === "string") {
-      clinicalMetaForSave.clinicalReviewAcknowledged = data.clinicalReviewAcknowledged
-        ? "1"
-        : clinicalMetaForSave.clinicalReviewAcknowledged;
-      if (!data.clinicalReviewAcknowledged && clinicalMetaForSave.clinicalReviewAcknowledged !== "1") {
+      if (!data.clinicalReviewAcknowledged) {
         return {
           success: false,
           error:
             "A evolução contém termos clínicos sem base no relato. Revise diagnóstico/conduta e confirme a revisão antes de salvar.",
         };
       }
+      clinicalMetaForSave.clinicalReviewAcknowledged = "1";
     }
     const tags = resolveEvolutionClinicalTags({
       clinicalMeta: clinicalMetaForSave,

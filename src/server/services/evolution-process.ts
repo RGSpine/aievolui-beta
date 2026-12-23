@@ -149,10 +149,6 @@ function parseEvolutionFormData(formData: FormData) {
 }
 
 /**
- * Pipeline compartilhado de geração de evolução (web `/api/evolution` e `/api/v1/evolution`).
- * Requer auth já validada pelo caller.
- */
-/**
  * Gate de áudio por plano (maxAudioMinutes: 2/3/6). Roda no servidor antes de
  * qualquer chamada de LLM; usa a maior entre a duração informada pelo cliente
  * e a estimativa conservadora por bytes (quando disponível). `revisionMode`
@@ -203,6 +199,10 @@ async function assertAudioWithinPlan(params: {
   }
 }
 
+/**
+ * Pipeline compartilhado de geração de evolução (web `/api/evolution` e `/api/v1/evolution`).
+ * Requer auth já validada pelo caller.
+ */
 export async function processEvolutionFormData(
   authUser: EvolutionAuthUser,
   dbUserId: string | null,
