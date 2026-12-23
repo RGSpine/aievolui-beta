@@ -85,7 +85,7 @@ flowchart LR
 
 This is clinical data under Brazil's LGPD, so the defaults are defensive: server-only Prisma queries behind authenticated Server Actions/API routes, Zod validation on every input route, text sanitization, RLS on Supabase tables, edge rate limiting (fail-closed for auth/AI in production), hard token budgets in production, and PII scrubbed from external evidence queries. Secrets are server-only and never prefixed with `NEXT_PUBLIC_`.
 
-See [SECURITY.md](./docs/SECURITY-AND-SCALABILITY-ROADMAP.md) and the RLS/security docs in [`docs/`](./docs).
+See [SECURITY.md](./SECURITY.md) for the disclosure policy and control summary, the [LGPD compliance harness](./docs/LGPD-HARNESS-CONFORMIDADE.md), and the RLS/security docs in [`docs/`](./docs).
 
 ## Running locally
 
