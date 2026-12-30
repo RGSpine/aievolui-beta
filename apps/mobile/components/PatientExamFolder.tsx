@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -12,6 +11,7 @@ import {
   fetchPatientExams,
   type PatientExamItem,
 } from "@/lib/api-client";
+import { openPatientExamOnDevice } from "@/lib/patient-exam-download";
 import { useMobileTheme } from "@/lib/use-mobile-theme";
 import { useThemedStyles } from "@/lib/use-themed-styles";
 import type { MobileTheme } from "@/lib/use-mobile-theme";
@@ -32,6 +32,24 @@ export function PatientExamFolder({ patientId }: Props) {
   const [loading, setLoading] = useState(true);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+
+  const handleOpenExam = useCallback(async (exam: PatientExamItem) => {
+    if (openingId) return;
+    setOpeningId(exam.id);
+    try {
+      // Baixa com header Authorization e abre local — JWT nunca vai na URL.
+      await openPatientExamOnDevice({
+        examId: exam.id,
+        fileName: exam.title ?? undefined,
+        mimeType: exam.fileType,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível abrir o exame.");
+    } finally {
+      setOpeningId(null);
+    }
+  }, [openingId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -90,7 +108,8 @@ export function PatientExamFolder({ patientId }: Props) {
           <Pressable
             key={exam.id}
             style={styles.row}
-            onPress={() => void Linking.openURL(exam.fileUrlWithToken ?? exam.fileUrl)}
+            onPress={() => void handleOpenExam(exam)}
+            disabled={openingId !== null}
           >
             <Text style={styles.rowTitle} numberOfLines={1}>
               {exam.title ?? exam.documentType ?? "Documento"}

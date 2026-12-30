@@ -74,49 +74,31 @@ O bucket **`patient-exams`** guarda ficheiros por paciente; os metadados ficam n
 - **Todos os planos (FREE, STARTER, PRO):** ver a aba **Exames / Documentos** no paciente, descarregar e apagar entradas; documentos gerados por IA (fluxo **Gerar documento** no dashboard) são gravados aqui. Plano **FREE:** até **5** documentos gerados por IA por mês (mês civil UTC).
 - **Apenas PRO:** envio manual **Enviar arquivo** (PDF/imagem até 8 MB) na mesma aba; anexos de evolução para a pasta continuam condicionados ao PRO.
 
-A UI e o README assumem **URLs públicas** (`getPublicUrl`) para abrir/baixar arquivos nas abas do navegador. Isso exige política de **SELECT** compatível com leitura pública dos objetos desse bucket (ou bucket marcado como público no painel, conforme a versão do Supabase).
+O bucket **`patient-exams` é PRIVADO**. O app não gera nem persiste URLs públicas
+(`getPublicUrl` foi removido): toda leitura passa por um endpoint autenticado
+(`/api/patient-exams/[examId]/file`) que valida sessão + autorização (profissional
+dentro do escopo do tenant ou paciente titular `Patient.authUserId === sessão`)
+e emite uma **signed URL de 60 s**. A entrega é registrada em
+`PatientExamAccessLog` (quem, qual arquivo, quando).
 
 ### 1. Criar o bucket
 
 1. Supabase Dashboard → **Storage** → **New bucket**.
 2. Nome: **`patient-exams`**.
-3. Se quiser o mesmo modelo do código atual: marque **Public bucket** (objetos acessíveis via URL pública `.../object/public/patient-exams/...`).
+3. **Não** marque **Public bucket** (o bucket precisa ficar privado).
 
-**Segurança:** quem tiver o link completo pode baixar o arquivo; não há listagem pública no app. Para restringir leitura, use bucket **privado** e altere o backend para **signed URLs** em vez de `getPublicUrl`.
+O SQL versionado em [`docs/supabase/patient-exams-private.sql`](./docs/supabase/patient-exams-private.sql)
+garante `public = false` e remove qualquer policy de leitura pública legada.
 
 ### 2. Políticas RLS em `storage.objects`
 
-O Storage do Supabase usa a tabela `storage.objects` com RLS. A **service role** continua podendo inserir/atualizar/remover independentemente das políticas abaixo; elas protegem contra uso da **anon key** ou **JWT autenticado no browser** para escrita indevida.
+O Storage do Supabase usa a tabela `storage.objects` com RLS. A **service role**
+continua podendo inserir/atualizar/remover independentemente das políticas; as
+policies abaixo apenas negam o acesso direto via **anon key** / JWT do browser
+(o modelo é **deny-by-default**: sem policy permissiva, o objeto não é acessível).
 
-No **SQL Editor**, execute (ajuste os nomes se já existirem políticas equivalentes):
+No **SQL Editor**, execute o arquivo versionado acima (em vez de colar SQL solto).
 
-```sql
--- Leitura pública dos objetos deste bucket (alinhado a URLs públicas no app)
-CREATE POLICY "patient_exams_select_public"
-ON storage.objects FOR SELECT
-TO public
-USING (bucket_id = 'patient-exams');
-
--- Bloquear INSERT pelo cliente (anon + authenticated). Upload só no servidor com service role.
-CREATE POLICY "patient_exams_no_insert_client"
-ON storage.objects FOR INSERT
-TO anon, authenticated
-WITH CHECK (false);
-
--- Bloquear UPDATE pelo cliente
-CREATE POLICY "patient_exams_no_update_client"
-ON storage.objects FOR UPDATE
-TO anon, authenticated
-USING (false);
-
--- Bloquear DELETE pelo cliente
-CREATE POLICY "patient_exams_no_delete_client"
-ON storage.objects FOR DELETE
-TO anon, authenticated
-USING (false);
-```
-
-Se o painel já tiver criado uma política de leitura pública ao marcar o bucket como público, **não duplique** `SELECT`; mantenha uma única política de leitura coerente com o seu modelo (público vs. privado + signed URLs).
 
 ### 3. Variáveis de ambiente relacionadas
 

@@ -46,16 +46,6 @@ export function extractBearerToken(request: NextRequest): string | null {
   return token.length > 0 ? token : null;
 }
 
-/**
- * JWT via query `?access_token=` — último recurso para clientes que só abrem
- * URLs (app mobile via `Linking.openURL`, webview). A URL é de curta duração
- * (signed URL de 60 s no destino) e a rota não a loga; prefira o header.
- */
-function extractQueryToken(request: NextRequest): string | null {
-  const token = request.nextUrl.searchParams.get("access_token")?.trim();
-  return token ? token : null;
-}
-
 async function getSupabaseUserFromBearer(token: string) {
   const env = getSupabaseEnv();
   if (!env) {
@@ -148,7 +138,9 @@ async function getSupabaseUserFromCookies() {
 export async function authenticateRequest(
   request: NextRequest,
 ): Promise<AuthResult> {
-  const bearer = extractBearerToken(request) ?? extractQueryToken(request);
+  // APENAS header `Authorization: Bearer` — nunca aceite JWT em query string
+  // (`?access_token=`): URLs vazam em logs, histórico, Referer e proxies.
+  const bearer = extractBearerToken(request);
   let authUser = bearer ? await getSupabaseUserFromBearer(bearer) : null;
   let method: "bearer" | "cookie" = "bearer";
 
@@ -167,10 +159,6 @@ export async function authenticateRequest(
   const ctx = await resolveDbUserFromSupabaseAuth(authUser);
   if (!ctx) {
     return { ok: false, reason: "user_not_found" };
-  }
-
-  if (method === "bearer" && bearer) {
-    ctx.accessToken = bearer;
   }
 
   if (ctx.dbUser.isBlocked) {

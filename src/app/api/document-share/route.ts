@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
 
   const exam = await prisma.patientExam.findUnique({
     where: { id: parsed.examId },
-    select: { storagePath: true, fileUrl: true },
+    select: { storagePath: true },
   });
 
   if (!exam) {

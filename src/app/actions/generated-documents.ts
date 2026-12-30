@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
 import type { Part } from "@google/generative-ai";
 import { formatAiProviderErrorForUser } from "@/lib/ai-provider-user-message";
 import { getGeminiFastModel, getGeminiModel, generateContentSafe } from "@/lib/gemini";
@@ -51,7 +51,6 @@ type GeminiContentPart =
   | { text: string }
   | { inlineData: { mimeType: string; data: string } };
 
-const EXAMS_BUCKET = "patient-exams";
 const MAX_TEMPLATE_BYTES = 6 * 1024 * 1024;
 const MAX_TEMPLATES_PER_USER = 25;
 

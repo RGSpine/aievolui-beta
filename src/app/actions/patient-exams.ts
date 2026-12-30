@@ -219,7 +219,6 @@ export async function persistEvolutionExamAttachmentsSilently(
           data: {
             patientId,
             title,
-            fileUrl: humanReadableExamUrl(objectPath),
             storagePath: objectPath,
             fileType: mimeType,
             source: "MANUAL_UPLOAD",
@@ -238,14 +237,39 @@ export async function persistEvolutionExamAttachmentsSilently(
 }
 
 /**
- * Identificador legível gravado em `fileUrl` para compatibilidade de contrato.
- *
- * NÃO é uma URL pública nem assinada: é um pseudo-endereço interno
- * (`exam-storage://<path>`) que nunca resolve fora do nosso servidor. A leitura
- * do arquivo passa sempre por `/api/patient-exams/[examId]/file`.
+ * Endpoint autenticado de leitura do exame. O Storage é privado: `fileUrl`
+ * no contrato é sempre esta rota do próprio app (nunca uma URL do Storage).
  */
-function humanReadableExamUrl(objectPath: string): string {
-  return `exam-storage://${objectPath}`;
+function examFileEndpoint(examId: string): string {
+  return `/api/patient-exams/${examId}/file`;
+}
+
+type PatientExamRow = {
+  id: string;
+  patientId: string;
+  title: string | null;
+  storagePath: string;
+  fileType: string;
+  aiSummary: string | null;
+  source: "MANUAL_UPLOAD" | "AI_GENERATED";
+  documentType: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function toPatientExamSummary(exam: PatientExamRow): PatientExamSummary {
+  return {
+    id: exam.id,
+    patientId: exam.patientId,
+    title: exam.title,
+    fileUrl: examFileEndpoint(exam.id),
+    fileType: exam.fileType,
+    aiSummary: exam.aiSummary,
+    source: exam.source,
+    documentType: exam.documentType,
+    createdAt: exam.createdAt,
+    updatedAt: exam.updatedAt,
+  };
 }
 
 function sanitizeFileName(name: string): string {
@@ -286,7 +310,11 @@ export async function listPatientExams(patientId: string): Promise<ListPatientEx
       orderBy: { createdAt: "desc" },
     });
 
-    return { success: true, exams };
+    // Bucket privado: nunca devolver URL pública do Storage ao cliente.
+    // A leitura real passa por `/api/patient-exams/[examId]/file` (signed URL de 60 s).
+    const safeExams: PatientExamSummary[] = exams.map(toPatientExamSummary);
+
+    return { success: true, exams: safeExams };
   } catch (error) {
     console.error("[listPatientExams]", error);
     return {
@@ -363,7 +391,6 @@ export async function uploadPatientExam(formData: FormData): Promise<UploadPatie
       data: {
         patientId,
         title,
-        fileUrl: humanReadableExamUrl(objectPath),
         storagePath: objectPath,
         fileType: mimeType,
         source: "MANUAL_UPLOAD",
@@ -373,7 +400,7 @@ export async function uploadPatientExam(formData: FormData): Promise<UploadPatie
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${patientId}`);
 
-    return { success: true, exam };
+    return { success: true, exam: toPatientExamSummary(exam) };
   } catch (error) {
     console.error("[uploadPatientExam]", error);
     return {
@@ -492,7 +519,6 @@ export async function createAiGeneratedPatientExam(params: {
       data: {
         patientId: params.patientId,
         title: params.title.slice(0, 200),
-        fileUrl: humanReadableExamUrl(objectPath),
         storagePath: objectPath,
         fileType: "application/pdf",
         source: "AI_GENERATED",
@@ -503,7 +529,7 @@ export async function createAiGeneratedPatientExam(params: {
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${params.patientId}`);
 
-    return { success: true, exam };
+    return { success: true, exam: toPatientExamSummary(exam) };
   } catch (error) {
     console.error("[createAiGeneratedPatientExam]", error);
     return {

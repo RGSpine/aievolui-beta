@@ -95,14 +95,17 @@ See [SECURITY.md](./SECURITY.md) for the disclosure policy and control summary, 
 # 1. Install dependencies
 npm install
 
-# 2. Configure environment — create a .env in the repo root with at least:
-#    DATABASE_URL, DIRECT_URL, SUPABASE_URL, SUPABASE_ANON_KEY,
+# 2. Configure environment — copy .env.example to .env and fill in values:
+cp .env.example .env
+#    Minimum: DATABASE_URL, DIRECT_URL, SUPABASE_URL, SUPABASE_ANON_KEY,
 #    SUPABASE_SERVICE_ROLE_KEY, AUTH_SECRET, GEMINI_API_KEY
-#    (there is no committed .env.example — never commit your .env)
+#    (.env.example lists every supported variable — names only, no secrets)
 
 # 3. Apply database migrations and generate the Prisma client
 npx prisma generate
 npx prisma migrate deploy
+#    Also apply the versioned Storage bucket SQL (private bucket + deny-all):
+#    docs/supabase/patient-exams-private.sql and docs/supabase/evolutions-private.sql
 
 # 4. Run the dev server (uses webpack to match production build)
 npm run dev

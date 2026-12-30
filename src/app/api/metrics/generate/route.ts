@@ -305,7 +305,6 @@ Métricas solicitadas (prioridade; pode estar vazio): ${JSON.stringify(requested
         data: {
           patientId: body.patientId,
           title: `Evolução Visual — ${safeName}`,
-          fileUrl: `exam-storage://${objectPath}`,
           storagePath: objectPath,
           fileType: mime,
         },
