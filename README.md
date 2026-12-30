@@ -9,11 +9,9 @@ AI.Evolui turns consultation audio and clinical notes into structured documentat
 
 ## Screenshots
 
-> _Replace the placeholders below with real captures (PNG/GIF) in `docs/images/`._
-
 | Dashboard (professional) | New evolution (audio → structured record) | Patient health map |
 | --- | --- | --- |
-| ![Dashboard](./docs/images/dashboard.png) | ![New evolution](./docs/images/new-evolution.gif) | ![Patient health map](./docs/images/mapa-saude.png) |
+| ![Dashboard](./docs/images/dashboard.png) | ![New evolution](./docs/images/new-evolution.png) | ![Patient health map](./docs/images/mapa-saude.png) |
 
 ---
 
@@ -119,16 +117,12 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Status & traction
 
-> _Placeholder — fill with real numbers before sharing._
->
-> - **Beta** — `X` professionals onboarded, `Y` consultations/evolutions generated
-> - `Z` patient health maps created
-> - Running in production at [aievolui.com.br](https://www.aievolui.com.br)
+- **Beta** — 7 professionals onboarded, 209 consultations/evolutions generated
+- 7 patient health maps created
+- Running in production at [aievolui.com.br](https://www.aievolui.com.br)
 
 No vanity metrics here: only numbers I can back up.
 
 ## About the author
 
-> _Placeholder — fill in 2 lines._
->
-> I'm `[Name]`, a physiotherapist turned software engineer ([GitHub](https://github.com/RGSpine) · [LinkedIn](https://linkedin.com/in/…)). I build AI products for healthcare — starting from 7 years in clinical practice and now shipping end-to-end systems in TypeScript, Next.js, and LLM pipelines.
+I'm Roberto Guanaes, a physiotherapist turned software engineer ([GitHub](https://github.com/RGSpine) · [LinkedIn](https://linkedin.com/in/…)). I build AI products for healthcare — starting from 7 years in clinical practice and now shipping end-to-end systems in TypeScript, Next.js, and LLM pipelines.
