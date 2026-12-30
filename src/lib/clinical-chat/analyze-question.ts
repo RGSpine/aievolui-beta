@@ -100,7 +100,8 @@ ${sanitizeText(userQuestion)}`;
   }
 
   const queries = parsed.data.searchQueries
-    .map((q) => sanitizeText(q).replace(/\b[A-Z][a-z]+ [A-Z][a-z]+\b/g, "[paciente]"))
+    .map((q) => sanitizeText(q))
+    .map((q) => stripPiiFromQuery(q))
     .filter((q) => q.length >= 8)
     .slice(0, 2);
 
@@ -109,4 +110,18 @@ ${sanitizeText(userQuestion)}`;
     searchQueries: queries,
     rationale: parsed.data.rationale,
   };
+}
+
+/**
+ * Defesa em profundidade para as queries que saem para PubMed/Perplexity:
+ * o prompt já pede para omitir dados identificáveis, mas o modelo pode
+ * escapar — aqui qualquer padrão de CPF/telefone/e-mail vira `[removido]`
+ * e o nome próprio em "Nome Sobrenome" vira `[paciente]`.
+ */
+export function stripPiiFromQuery(query: string): string {
+  return query
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, "[removido]") // CPF
+    .replace(/\b(?:\+?55\s?)?\(?\d{2}\)?\s?\d{4,5}[-.\s]?\d{4}\b/g, "[removido]") // telefone BR
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[removido]") // e-mail
+    .replace(/\b[A-ZÀ-Ý][a-zà-ÿ]+ [A-ZÀ-Ý][a-zà-ÿ]+\b/g, "[paciente]"); // nome próprio
 }

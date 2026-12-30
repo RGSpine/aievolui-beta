@@ -12,6 +12,7 @@ export type PatientExamListItem = {
   id: string;
   patientId: string;
   title: string | null;
+  /** Endpoint autenticado de leitura; o bucket é privado. Requer Bearer/cookie. */
   fileUrl: string;
   fileType: string;
   aiSummary: string | null;
@@ -66,7 +67,7 @@ export async function listPatientExamsForUser(
       id: true,
       patientId: true,
       title: true,
-      fileUrl: true,
+      storagePath: true,
       fileType: true,
       aiSummary: true,
       source: true,
@@ -77,10 +78,16 @@ export async function listPatientExamsForUser(
 
   return {
     ok: true,
-    exams: exams.map((exam) => ({
-      ...exam,
-      source: String(exam.source),
-      createdAt: exam.createdAt.toISOString(),
-    })),
+    exams: exams.map((exam) => {
+      // Bucket privado: a leitura é sempre mediada por endpoint autenticado.
+      // `storagePath` (caminho interno do bucket) nunca sai na resposta.
+      const { storagePath: _storagePath, ...safe } = exam;
+      return {
+        ...safe,
+        fileUrl: `/api/patient-exams/${exam.id}/file`,
+        source: String(exam.source),
+        createdAt: exam.createdAt.toISOString(),
+      };
+    }),
   };
 }

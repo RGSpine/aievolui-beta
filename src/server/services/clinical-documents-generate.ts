@@ -11,6 +11,10 @@ import {
 } from "@/lib/clinical-document-types";
 import { createAiGeneratedPatientExam } from "@/app/actions/patient-exams";
 import { buildPatientExamShareUrl } from "@/lib/document-share-link";
+import {
+  createPatientExamSignedUrl,
+  resolveExamStoragePath,
+} from "@/lib/patient-exam-storage";
 
 export type DocumentsUserContext = {
   id: string;
@@ -258,7 +262,11 @@ REGRAS OBRIGATÓRIAS (violação = erro):
 
     const parts: GeminiContentPart[] = [{ text: userPrompt }];
     const templateParts = await Promise.all(
-      templates.slice(0, 2).map((t) => fetchInlinePartForUrl(t.fileUrl)),
+      templates.slice(0, 2).map(async (t) => {
+        const tplPath = resolveExamStoragePath({ storagePath: null, fileUrl: t.fileUrl });
+        const signed = tplPath ? await createPatientExamSignedUrl(tplPath) : null;
+        return signed ? fetchInlinePartForUrl(signed) : null;
+      }),
     );
     for (const p of templateParts) {
       if (p) parts.push(p);

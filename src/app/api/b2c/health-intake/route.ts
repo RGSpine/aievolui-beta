@@ -7,15 +7,30 @@ import {
   ALLOWED_B2C_EXAM_MIME,
   B2C_HEALTH_INTAKE_RATE_LIMIT,
   MAX_B2C_AUDIO_BYTES,
+  MAX_B2C_AUDIO_SECONDS,
   MAX_B2C_EXAM_BYTES,
   MAX_B2C_EXAM_FILES,
 } from "@/lib/b2c/schemas";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+/** Consulta longa: janelas de transcrição + extração. Ver `transcribeLongConsultation`. */
+export const maxDuration = 300;
 
 function bufferToBase64(buffer: ArrayBuffer): string {
   return Buffer.from(buffer).toString("base64");
+}
+
+/** Duração informada pelo gravador (s). Fora da faixa → null (estimamos pelos bytes). */
+function parseDurationSec(raw: FormDataEntryValue | null): number | null {
+  const n = Number(String(raw ?? "").trim());
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_B2C_AUDIO_SECONDS + 60) return null;
+  return Math.round(n);
+}
+
+/** 2 = profissional + paciente (padrão); 3 = com acompanhante. */
+function parseSpeakerCount(raw: FormDataEntryValue | null): number {
+  const n = Number(String(raw ?? "").trim());
+  return n === 3 ? 3 : 2;
 }
 
 function collectExamFiles(formData: FormData): File[] {
@@ -53,8 +68,8 @@ async function parseExamImages(files: File[]) {
 }
 
 /**
- * Captação B2C: áudio (até 6 min) e/ou até 3 exames → memória do Mapa.
- * mode=audio | exam | bundle (áudio + arquivos no mesmo envio).
+ * Captação B2C: áudio (até `MAX_B2C_AUDIO_SECONDS/60` min) e/ou até 3 exames
+ * → memória do Mapa. mode=audio | exam | bundle (áudio + arquivos no mesmo envio).
  */
 export async function POST(request: Request) {
   let formData: FormData;
@@ -69,6 +84,7 @@ export async function POST(request: Request) {
 
   const auth = await requireB2cPatientContext({
     healthProfileId: requestedProfileId,
+    scope: "INTAKE",
   });
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -120,6 +136,8 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+    const durationSec = parseDurationSec(formData.get("durationSec"));
+    const expectedSpeakers = parseSpeakerCount(formData.get("speakers"));
 
     let images:
       | Array<{ mimeType: string; base64: string; fileName?: string }>
@@ -140,6 +158,8 @@ export async function POST(request: Request) {
         mimeType: mime || "audio/webm",
         base64: bufferToBase64(await file.arrayBuffer()),
       },
+      audioDurationSec: durationSec,
+      expectedSpeakers,
       images,
     });
     if (!result.success) {

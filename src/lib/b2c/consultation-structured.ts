@@ -15,6 +15,21 @@ export const panoramaReviewSchema = z.object({
   rejected: z.array(reviewItem).max(40).optional(),
 });
 
+/**
+ * Auditoria da diarização inferida — guardada no `structured` da consulta.
+ * Serve para revisão humana ("por que esta frase virou orientação?") sem
+ * persistir a transcrição literal (que fica fora do JSON por LGPD).
+ */
+export const speakerMapAuditSchema = z.object({
+  confidence: z.enum(["high", "medium", "low"]),
+  professional: z.number().int().min(0),
+  patient: z.number().int().min(0),
+  uncertain: z.number().int().min(0),
+  professionalShare: z.number().min(0).max(1),
+});
+
+export type SpeakerMapAudit = z.infer<typeof speakerMapAuditSchema>;
+
 export const consultationStructuredSchema = z.object({
   professionalName: z.string().max(200).nullable().optional(),
   specialty: z.string().max(200).nullable().optional(),
@@ -24,6 +39,7 @@ export const consultationStructuredSchema = z.object({
   panoramaSnippet: z.string().max(2000).nullable().optional(),
   review: consultationReviewSchema.optional(),
   panoramaReview: panoramaReviewSchema.optional(),
+  speakerMap: speakerMapAuditSchema.optional(),
 });
 
 export type ConsultationReviewMeta = {
@@ -40,6 +56,8 @@ export type ConsultationStructured = {
   panoramaSnippet: string | null;
   review?: ConsultationReviewMeta;
   panoramaReview?: ConsultationReviewMeta;
+  /** Auditoria da diarização inferida (ausente em consultas anteriores). */
+  speakerMap?: SpeakerMapAudit;
 };
 
 export function sanitizeConsultationStructured(
@@ -79,6 +97,7 @@ export function sanitizeConsultationStructured(
       : null,
     ...(review ? { review } : {}),
     ...(panoramaReview ? { panoramaReview } : {}),
+    ...(parsed.data.speakerMap ? { speakerMap: parsed.data.speakerMap } : {}),
   };
 }
 

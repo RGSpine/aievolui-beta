@@ -41,10 +41,13 @@ export async function getClinicalChatEvidenceQuota(
   userId: string,
   email?: string | null,
   isInfluencer?: boolean,
+  userPlan?: string | null,
 ): Promise<ClinicalChatEvidenceQuota> {
   const unlimited = isClinicalChatEvidenceQuotaUnlimited(email, isInfluencer);
   const used = await countClinicalChatEvidenceSearchesThisMonth(userId);
-  const limit = unlimited ? null : getClinicalChatEvidenceMonthlyLimit();
+  const limit = unlimited
+    ? null
+    : getClinicalChatEvidenceMonthlyLimit(userPlan, email, isInfluencer);
   const remaining = limit !== null ? Math.max(0, limit - used) : null;
   return { usedThisMonth: used, limitThisMonth: limit, remaining, unlimited };
 }
@@ -53,8 +56,9 @@ export async function canRunClinicalChatEvidenceSearch(
   userId: string,
   email?: string | null,
   isInfluencer?: boolean,
+  userPlan?: string | null,
 ): Promise<boolean> {
   if (isClinicalChatEvidenceQuotaUnlimited(email, isInfluencer)) return true;
   const used = await countClinicalChatEvidenceSearchesThisMonth(userId);
-  return used < getClinicalChatEvidenceMonthlyLimit();
+  return used < getClinicalChatEvidenceMonthlyLimit(userPlan, email, isInfluencer);
 }

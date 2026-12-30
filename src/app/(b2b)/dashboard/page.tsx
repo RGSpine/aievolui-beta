@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { buildRecordingTipSteps, recordingAudioLimitBulletText } from "@/lib/recording-tip-steps";
 import { PlanUsageNearLimitBanner } from "@/components/dashboard/PlanUsageNearLimitBanner";
+import { FeedbackPromptDialog } from "@/components/dashboard/FeedbackPromptDialog";
 import { DashboardHubStagger } from "@/components/dashboard/DashboardHubStagger";
 import { TeamSetupNudge } from "@/components/dashboard/team/TeamSetupNudge";
 import { DASHBOARD_HOME_TITLE } from "@/lib/dashboard-nav-pages";
@@ -172,6 +173,7 @@ function DashboardContent() {
         {planUsageWarnings.length > 0 ? (
           <PlanUsageNearLimitBanner warnings={planUsageWarnings} />
         ) : null}
+        <FeedbackPromptDialog />
         <TeamSetupNudge />
 
           <div className="flex flex-col gap-6 xl:grid xl:grid-cols-12 xl:items-stretch xl:gap-8">

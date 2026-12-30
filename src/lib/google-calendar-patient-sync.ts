@@ -234,7 +234,7 @@ export async function syncAppointmentWithPatientGoogleCalendar(
           where: { id: appointmentId },
           data: {
             patientGoogleCalendarUpdatedAt:
-              parseGoogleEventUpdated(res.data.updated) ?? undefined,
+              parseGoogleEventUpdated(res.data.updated) ?? null,
           },
         });
         return { synced: true, action: "update" };
@@ -255,11 +255,11 @@ export async function syncAppointmentWithPatientGoogleCalendar(
         where: { id: appointmentId },
         data: {
           patientGoogleCalendarEventId: res.data.id,
-          patientGoogleCalendarUpdatedAt: parseGoogleEventUpdated(res.data.updated) ?? undefined,
+          patientGoogleCalendarUpdatedAt: parseGoogleEventUpdated(res.data.updated) ?? null,
         },
       });
     }
-    return { synced: true, action: "insert", reason: res.data.id };
+    return { synced: true, action: "insert", reason: res.data.id ?? undefined };
   } catch (err) {
     logger.warn("Google Agenda do paciente falhou", {
       feature: "google-calendar-patient",

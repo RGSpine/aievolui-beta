@@ -9,6 +9,7 @@ import {
   listAppointmentsInRangeForUser,
   updateAppointmentForUser,
   type AppointmentListItem,
+  type AppointmentRemovalMode,
 } from "@/server/services/appointments";
 import {
   getAppointmentEvolutionBootstrapForUser,
@@ -125,7 +126,7 @@ export async function updateAppointment(
 
 export async function cancelAppointment(
   input: unknown,
-): Promise<AppointmentActionResult<{ id: string }>> {
+): Promise<AppointmentActionResult<{ id: string; removal: AppointmentRemovalMode }>> {
   const userId = await getAuthenticatedUserId();
   if (!userId) {
     return { success: false, error: "Não autenticado." };

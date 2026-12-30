@@ -138,8 +138,9 @@ async function getSupabaseUserFromCookies() {
 export async function authenticateRequest(
   request: NextRequest,
 ): Promise<AuthResult> {
+  // APENAS header `Authorization: Bearer` — nunca aceite JWT em query string
+  // (`?access_token=`): URLs vazam em logs, histórico, Referer e proxies.
   const bearer = extractBearerToken(request);
-
   let authUser = bearer ? await getSupabaseUserFromBearer(bearer) : null;
   let method: "bearer" | "cookie" = "bearer";
 

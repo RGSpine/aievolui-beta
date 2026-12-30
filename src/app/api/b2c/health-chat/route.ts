@@ -30,8 +30,11 @@ export async function POST(request: Request) {
     );
   }
 
+  // O chat atualiza o panorama clínico do perfil (`persistPanorama`) — um
+  // VIEWER não deve alterar estado clínico pelo chat.
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "INTAKE",
   });
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

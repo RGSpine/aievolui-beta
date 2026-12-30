@@ -230,6 +230,7 @@ export async function fetchClinicalChatEvidenceQuota(): Promise<GetClinicalChatE
       dbUser.id,
       dbUser.email,
       dbUser.isInfluencer,
+      dbUser.plan,
     );
     return { success: true, quota };
   } catch (error) {

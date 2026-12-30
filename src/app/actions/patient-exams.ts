@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase-server";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+import {
+  removePatientExamObject,
+  resolveExamStoragePath,
+  uploadPatientExamObject,
+} from "@/lib/patient-exam-storage";
 import {
   canAccessPatientDocumentsTab,
   canUsePatientExamFolder,
@@ -13,8 +18,6 @@ import {
   scopedPatientWhereOrEmpty,
   type ActiveIntraUser,
 } from "@/lib/intra-user/patient-scope";
-
-const EXAMS_BUCKET = "patient-exams";
 
 const ALLOWED_MIME = new Set([
   "application/pdf",
@@ -190,8 +193,6 @@ export async function persistEvolutionExamAttachmentsSilently(
     }
     if (!(await assertPatientOwned(patientId, dbUser.id))) return;
 
-    const supabaseAdmin = createSupabaseAdminClient();
-
     for (const att of attachments) {
       try {
         const mimeType = att.mimeType || "application/octet-stream";
@@ -203,18 +204,12 @@ export async function persistEvolutionExamAttachmentsSilently(
         const safeName = sanitizeFileName(att.fileName || "arquivo");
         const objectPath = `${dbUser.id}/${patientId}/${Date.now()}-${safeName}`;
 
-        const { error: uploadError } = await supabaseAdmin.storage
-          .from(EXAMS_BUCKET)
-          .upload(objectPath, buffer, {
-            contentType: mimeType,
-            upsert: false,
-          });
-
-        if (uploadError) continue;
-
-        const { data: publicUrlData } = supabaseAdmin.storage
-          .from(EXAMS_BUCKET)
-          .getPublicUrl(objectPath);
+        const uploaded = await uploadPatientExamObject({
+          objectPath,
+          data: buffer,
+          contentType: mimeType,
+        });
+        if (!uploaded.ok) continue;
 
         const titleRaw = att.fileName?.replace(/\.[^.]+$/, "")?.trim() || "";
         const title =
@@ -224,7 +219,7 @@ export async function persistEvolutionExamAttachmentsSilently(
           data: {
             patientId,
             title,
-            fileUrl: publicUrlData.publicUrl,
+            storagePath: objectPath,
             fileType: mimeType,
             source: "MANUAL_UPLOAD",
           },
@@ -241,20 +236,45 @@ export async function persistEvolutionExamAttachmentsSilently(
   }
 }
 
+/**
+ * Endpoint autenticado de leitura do exame. O Storage é privado: `fileUrl`
+ * no contrato é sempre esta rota do próprio app (nunca uma URL do Storage).
+ */
+function examFileEndpoint(examId: string): string {
+  return `/api/patient-exams/${examId}/file`;
+}
+
+type PatientExamRow = {
+  id: string;
+  patientId: string;
+  title: string | null;
+  storagePath: string;
+  fileType: string;
+  aiSummary: string | null;
+  source: "MANUAL_UPLOAD" | "AI_GENERATED";
+  documentType: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function toPatientExamSummary(exam: PatientExamRow): PatientExamSummary {
+  return {
+    id: exam.id,
+    patientId: exam.patientId,
+    title: exam.title,
+    fileUrl: examFileEndpoint(exam.id),
+    fileType: exam.fileType,
+    aiSummary: exam.aiSummary,
+    source: exam.source,
+    documentType: exam.documentType,
+    createdAt: exam.createdAt,
+    updatedAt: exam.updatedAt,
+  };
+}
+
 function sanitizeFileName(name: string): string {
   const base = name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180);
   return base.length > 0 ? base : "arquivo";
-}
-
-function storageObjectPathFromPublicUrl(publicUrl: string): string | null {
-  const marker = `/object/public/${EXAMS_BUCKET}/`;
-  const idx = publicUrl.indexOf(marker);
-  if (idx === -1) return null;
-  try {
-    return decodeURIComponent(publicUrl.slice(idx + marker.length));
-  } catch {
-    return publicUrl.slice(idx + marker.length);
-  }
 }
 
 /**
@@ -290,7 +310,11 @@ export async function listPatientExams(patientId: string): Promise<ListPatientEx
       orderBy: { createdAt: "desc" },
     });
 
-    return { success: true, exams };
+    // Bucket privado: nunca devolver URL pública do Storage ao cliente.
+    // A leitura real passa por `/api/patient-exams/[examId]/file` (signed URL de 60 s).
+    const safeExams: PatientExamSummary[] = exams.map(toPatientExamSummary);
+
+    return { success: true, exams: safeExams };
   } catch (error) {
     console.error("[listPatientExams]", error);
     return {
@@ -353,37 +377,21 @@ export async function uploadPatientExam(formData: FormData): Promise<UploadPatie
     const safeName = sanitizeFileName(file.name || "arquivo");
     const objectPath = `${dbUser.id}/${patientId}/${Date.now()}-${safeName}`;
 
-    const supabaseAdmin = createSupabaseAdminClient();
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from(EXAMS_BUCKET)
-      .upload(objectPath, buffer, {
-        contentType: mimeType,
-        upsert: false,
-      });
+    const uploaded = await uploadPatientExamObject({
+      objectPath,
+      data: buffer,
+      contentType: mimeType,
+    });
 
-    if (uploadError) {
-      if (uploadError.message.includes("Bucket") || uploadError.message.includes("not found")) {
-        return {
-          success: false,
-          error:
-            `Bucket '${EXAMS_BUCKET}' não encontrado no Supabase Storage. Crie o bucket (público para leitura) para usar a Pasta de Exames.`,
-        };
-      }
-      return {
-        success: false,
-        error: `Falha no upload: ${uploadError.message}`,
-      };
+    if (!uploaded.ok) {
+      return { success: false, error: `Falha no upload: ${uploaded.error}` };
     }
-
-    const { data: publicUrlData } = supabaseAdmin.storage
-      .from(EXAMS_BUCKET)
-      .getPublicUrl(objectPath);
 
     const exam = await prisma.patientExam.create({
       data: {
         patientId,
         title,
-        fileUrl: publicUrlData.publicUrl,
+        storagePath: objectPath,
         fileType: mimeType,
         source: "MANUAL_UPLOAD",
       },
@@ -392,7 +400,7 @@ export async function uploadPatientExam(formData: FormData): Promise<UploadPatie
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${patientId}`);
 
-    return { success: true, exam };
+    return { success: true, exam: toPatientExamSummary(exam) };
   } catch (error) {
     console.error("[uploadPatientExam]", error);
     return {
@@ -441,15 +449,9 @@ export async function deletePatientExam(examId: string): Promise<DeletePatientEx
       return { success: false, error: "Exame não encontrado ou acesso negado." };
     }
 
-    const objectPath = storageObjectPathFromPublicUrl(exam.fileUrl);
+    const objectPath = resolveExamStoragePath(exam);
     if (objectPath) {
-      const supabaseAdmin = createSupabaseAdminClient();
-      const { error: removeError } = await supabaseAdmin.storage
-        .from(EXAMS_BUCKET)
-        .remove([objectPath]);
-      if (removeError) {
-        console.warn("[deletePatientExam] Storage remove:", removeError.message);
-      }
+      await removePatientExamObject(objectPath);
     }
 
     await prisma.patientExam.delete({ where: { id: examId } });
@@ -503,30 +505,21 @@ export async function createAiGeneratedPatientExam(params: {
     const safeTitle = params.title.replace(/[^\w\-]/g, "_").replace(/_+/g, "_").slice(0, 120);
     const objectPath = `${dbUser.id}/${params.patientId}/ai-doc-${Date.now()}-${safeTitle || "documento"}.pdf`;
 
-    const supabaseAdmin = createSupabaseAdminClient();
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from(EXAMS_BUCKET)
-      .upload(objectPath, buf, {
-        contentType: "application/pdf",
-        upsert: false,
-      });
+    const uploaded = await uploadPatientExamObject({
+      objectPath,
+      data: buf,
+      contentType: "application/pdf",
+    });
 
-    if (uploadError) {
-      return {
-        success: false,
-        error: `Falha no upload: ${uploadError.message}`,
-      };
+    if (!uploaded.ok) {
+      return { success: false, error: `Falha no upload: ${uploaded.error}` };
     }
-
-    const { data: publicUrlData } = supabaseAdmin.storage
-      .from(EXAMS_BUCKET)
-      .getPublicUrl(objectPath);
 
     const exam = await prisma.patientExam.create({
       data: {
         patientId: params.patientId,
         title: params.title.slice(0, 200),
-        fileUrl: publicUrlData.publicUrl,
+        storagePath: objectPath,
         fileType: "application/pdf",
         source: "AI_GENERATED",
         documentType: params.documentType.slice(0, 80),
@@ -536,7 +529,7 @@ export async function createAiGeneratedPatientExam(params: {
     revalidatePath("/dashboard/patients");
     revalidatePath(`/dashboard/patients/${params.patientId}`);
 
-    return { success: true, exam };
+    return { success: true, exam: toPatientExamSummary(exam) };
   } catch (error) {
     console.error("[createAiGeneratedPatientExam]", error);
     return {

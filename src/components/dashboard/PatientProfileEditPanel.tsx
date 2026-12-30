@@ -181,11 +181,11 @@ export function PatientProfileEditPanel({
             idPrefix="patient-profile"
             values={{ telefone, nomePai, nomeMae, nomeAcompanhante, telefoneAcompanhante }}
             onChange={(patch) => {
-              if (patch.telefone !== undefined) setTelefone(patch.telefone);
-              if (patch.nomePai !== undefined) setNomePai(patch.nomePai);
-              if (patch.nomeMae !== undefined) setNomeMae(patch.nomeMae);
-              if (patch.nomeAcompanhante !== undefined) setNomeAcompanhante(patch.nomeAcompanhante);
-              if (patch.telefoneAcompanhante !== undefined) {
+              if (patch.telefone != null) setTelefone(patch.telefone);
+              if (patch.nomePai != null) setNomePai(patch.nomePai);
+              if (patch.nomeMae != null) setNomeMae(patch.nomeMae);
+              if (patch.nomeAcompanhante != null) setNomeAcompanhante(patch.nomeAcompanhante);
+              if (patch.telefoneAcompanhante != null) {
                 setTelefoneAcompanhante(patch.telefoneAcompanhante);
               }
             }}

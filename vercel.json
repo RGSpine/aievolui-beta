@@ -45,6 +45,14 @@
     {
       "path": "/api/cron/crm-sync",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/backfill-journal-embeddings",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/patient-exam-access-retention",
+      "schedule": "0 7 * * *"
     }
   ]
 }

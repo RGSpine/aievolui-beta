@@ -1,0 +1,29 @@
+# Gitleaks configuration — secret scanning em código e histórico.
+# Docs: https://github.com/gitleaks/gitleaks#configuration
+
+title = "AI.Evolui secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Falsos positivos conhecidos (placeholders de exemplo e fixtures de teste)"
+paths = [
+  '''^docs/''',
+  '''^SECURITY\.md$''',
+  '''^prisma/migrations/''',
+  '''\.test\.(ts|tsx|js|mjs)$''',
+  '''^tests/''',
+  '''^e2e/''',
+]
+
+# Valores de exemplo/documentação que não são segredos reais.
+regexes = [
+  '''sua-chave-gemini''',
+  '''sua-chave-secreta-aqui''',
+  '''seu-client-secret''',
+  '''your[_-]?[a-z0-9_-]*''',
+  '''placeholder''',
+  '''example\.invalid''',
+  '''<[A-Z_]+>''',
+]

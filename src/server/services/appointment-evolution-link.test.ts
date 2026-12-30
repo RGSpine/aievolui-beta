@@ -37,6 +37,8 @@ function mockAppointmentRow(
     title: null,
     googleCalendarEventId: null,
     googleCalendarUpdatedAt: null,
+    patientGoogleCalendarEventId: null,
+    patientGoogleCalendarUpdatedAt: null,
     visitKind: AppointmentVisitKind.UNIQUE_CONSULTATION,
     careSetting: AppointmentCareSetting.IN_PERSON_CLINIC,
     priceCents: null,

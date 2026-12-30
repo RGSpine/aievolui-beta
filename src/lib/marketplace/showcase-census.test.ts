@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { censusBars, censusPlaceLabel } from "./showcase-census.ts";
+import { censusBars, censusPlaceLabel } from "./showcase-census";
 
 test("agrupa a mesma área ignorando acento", () => {
   const bars = censusBars(["Médico", "medico", "Médico", "Fisioterapeuta"]);

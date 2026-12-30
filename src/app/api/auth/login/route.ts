@@ -70,7 +70,9 @@ export async function POST(request: NextRequest) {
   // Jar explícito: ao trocar o NextResponse.json final, reaplicamos opções completas
   // (httpOnly/maxAge). getAll() do Response só devolve name/value.
   const pendingCookies: PendingCookie[] = [];
-  let response = NextResponse.json({ success: false, error: "init" });
+  let response = NextResponse.json<
+    Record<string, unknown>
+  >({ success: false, error: "init" });
 
   const applyPending = (res: NextResponse) => {
     for (const c of pendingCookies) {

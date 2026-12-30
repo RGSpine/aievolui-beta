@@ -1,16 +1,34 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { requireConsentFor, resolveProfileConsentOwner } from "@/lib/b2c/consent";
 import { sanitizeText } from "@/lib/sanitize";
 import { runPatientHealthChat } from "@/lib/b2c/health-chat";
 import { processHealthIntake } from "@/lib/b2c/health-intake";
 import { transcribePatientMedia } from "@/lib/b2c/patient-transcribe";
+import { transcribeLongConsultation } from "@/lib/b2c/patient-transcribe-chunks";
+import { scheduleJournalEmbedding } from "@/lib/b2c/journal-embedding";
 import {
   ALLOWED_B2C_AUDIO_MIME,
   MAX_HEALTH_JOURNAL_AUDIO_BYTES,
   MAX_HEALTH_JOURNAL_CHARS,
 } from "@/lib/b2c/schemas";
 import { registerCommandHandler } from "@/lib/commands/registry";
+import { markPendingActionApplied } from "@/lib/commands/pending-action";
+import {
+  createB2cDraft,
+  draftPreview,
+} from "@/lib/commands/handlers/b2c-draft";
 import type { CommandHandlerContext, CommandResult } from "@/lib/commands/types";
+
+/**
+ * Áudio de voz do WhatsApp: Opus em OGG, ~16 kbps ≈ 2 KB/s.
+ * Usado só para estimar duração; `planAudioWindowsWithProbe` recalibra com o
+ * tamanho real dos bytes.
+ */
+const BYTES_PER_SECOND_ESTIMATE = 2 * 1024;
+
+/** ~2 min. Acima disso, transcrevemos em janelas para não truncar. */
+const LONG_TRANSCRIBE_THRESHOLD_BYTES = 2 * 60 * BYTES_PER_SECOND_ESTIMATE;
 
 const chatInputSchema = z.object({
   text: z.string().min(1).max(4000),
@@ -106,6 +124,22 @@ async function handleHealthIntake(
   };
 }
 
+/**
+ * LGPD art. 11, I — defesa em profundidade para gravação de relato.
+ * O consentimento é do titular do perfil, não de quem manda a mensagem.
+ * `kind="ai"` quando houve áudio (transcrição), `manual` quando é só texto.
+ */
+async function requireJournalConsent(
+  healthProfileId: string,
+  kind: "manual" | "ai",
+): Promise<CommandResult | null> {
+  const ownerId = await resolveProfileConsentOwner(healthProfileId);
+  if (!ownerId) return null; // perfil inválido: o fluxo principal já recusa
+  const error = await requireConsentFor(ownerId, kind);
+  if (!error) return null;
+  return { kind: "error", text: error, status: 403 };
+}
+
 async function handleHealthJournal(
   ctx: CommandHandlerContext,
 ): Promise<CommandResult> {
@@ -139,7 +173,9 @@ async function handleHealthJournal(
       .split(";")[0]!
       .trim()
       .toLowerCase();
-    if (!mime.startsWith("audio/") && !ALLOWED_B2C_AUDIO_MIME.has(mime)) {
+    // `||`, não `&&`: qualquer MIME fora da allowlist precisa ser recusado.
+    // Com `&&` um "audio/qualquer-coisa" inventado passava adiante.
+    if (!mime.startsWith("audio/") || !ALLOWED_B2C_AUDIO_MIME.has(mime)) {
       return {
         kind: "error",
         text: "Formato de áudio não suportado.",
@@ -147,11 +183,26 @@ async function handleHealthJournal(
       };
     }
     try {
+      // Acima de ~2 min a passada única do Gemini trunca a transcrição e o
+      // relato perde o final. Nesses casos usamos o pipeline em janelas,
+      // o mesmo do intake de consulta.
+      const longAudio = approxBytes > LONG_TRANSCRIBE_THRESHOLD_BYTES;
       transcript = sanitizeText(
-        await transcribePatientMedia({
-          audio: { mimeType: mime || "audio/webm", base64: audioPart.data },
-          images: [],
-        }),
+        longAudio
+          ? (
+              await transcribeLongConsultation({
+                buffer: Buffer.from(audioPart.data!, "base64"),
+                mimeType: mime,
+                durationSec:
+                  approxBytes / BYTES_PER_SECOND_ESTIMATE > 0
+                    ? Math.round(approxBytes / BYTES_PER_SECOND_ESTIMATE)
+                    : null,
+              })
+            ).text
+          : await transcribePatientMedia({
+              audio: { mimeType: mime || "audio/webm", base64: audioPart.data },
+              images: [],
+            }),
       );
     } catch {
       return {
@@ -181,6 +232,26 @@ async function handleHealthJournal(
         : note;
   const source = hasNote && hasSpoken ? "mixed" : hasSpoken ? "audio" : "text";
 
+  if (ctx.envelope.applyMode === "draft") {
+    return createB2cDraft({
+      envelope: ctx.envelope,
+      subjectKey: ctx.envelope.subjectKey,
+      intent: "b2c.health_journal",
+      kind: "journal_apply",
+      payload: { body, source },
+      summary: draftPreview(
+        "Guardar este relato no mapa?",
+        body,
+      ),
+    });
+  }
+
+  const consentBlock = await requireJournalConsent(
+    ctx.envelope.healthProfileId,
+    hasSpoken ? "ai" : "manual",
+  );
+  if (consentBlock) return consentBlock;
+
   const entry = await prisma.healthJournalEntry.create({
     data: {
       healthProfileId: ctx.envelope.healthProfileId,
@@ -190,10 +261,105 @@ async function handleHealthJournal(
     select: { id: true, createdAt: true },
   });
 
+  scheduleJournalEmbedding(entry.id);
+
   return {
     kind: "reply",
     text: "Relato salvo no Mapa de Saúde.",
     data: { entryId: entry.id, createdAt: entry.createdAt.toISOString() },
+  };
+}
+
+export type B2cPendingPayload = {
+  kind: "journal_apply" | "checkin_apply" | "care_item_apply" | "share_apply";
+  healthProfileId: string | null;
+  body?: string;
+  source?: string;
+  [key: string]: unknown;
+};
+
+/**
+ * Aplica um PendingAction B2C já confirmado.
+ * Não reextrai nada: usa o payload congelado no rascunho.
+ */
+export async function applyConfirmedB2cPending(params: {
+  subjectKey: string;
+  pendingId: string;
+  payload: Record<string, unknown>;
+}): Promise<CommandResult> {
+  const payload = params.payload as B2cPendingPayload;
+  const healthProfileId =
+    typeof payload.healthProfileId === "string" ? payload.healthProfileId : null;
+  if (!healthProfileId) {
+    return {
+      kind: "error",
+      text: "Perfil de saúde ausente no rascunho.",
+      status: 400,
+    };
+  }
+
+  // Defesa em profundidade: o perfil precisa pertencer a quem confirma.
+  const profile = await prisma.healthProfile.findFirst({
+    where: {
+      id: healthProfileId,
+      OR: [
+        { patient: { userId: params.subjectKey } },
+        {
+          members: {
+            some: {
+              memberPatientId: params.subjectKey,
+              status: "ACTIVE",
+            },
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  if (!profile) {
+    return {
+      kind: "error",
+      text: "Você não tem acesso a esse perfil.",
+      status: 403,
+    };
+  }
+
+  if (payload.kind === "journal_apply") {
+    const body = typeof payload.body === "string" ? payload.body : "";
+    if (body.trim().length < 4) {
+      return { kind: "error", text: "Relato vazio.", status: 422 };
+    }
+    const src = typeof payload.source === "string" ? payload.source : "text";
+    const consentBlock = await requireJournalConsent(
+      healthProfileId,
+      src === "audio" || src === "mixed" ? "ai" : "manual",
+    );
+    if (consentBlock) return consentBlock;
+
+    const entry = await prisma.healthJournalEntry.create({
+      data: {
+        healthProfileId,
+        body,
+        source: src,
+      },
+      select: { id: true },
+    });
+    scheduleJournalEmbedding(entry.id);
+    await markPendingActionApplied({
+      id: params.pendingId,
+      result: { entryId: entry.id },
+    });
+    return {
+      kind: "reply",
+      text: "Relato salvo no Mapa de Saúde.",
+      data: { entryId: entry.id },
+    };
+  }
+
+  return {
+    kind: "error",
+    text: `Rascunho do tipo ${String(payload.kind)} ainda não é suportado por aqui.`,
+    status: 400,
   };
 }
 

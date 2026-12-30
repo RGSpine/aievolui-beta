@@ -2,13 +2,14 @@
  * Resolução de modos e provedores ativos para busca de evidência no chat clínico.
  *
  * Modos (CLINICAL_CHAT_EVIDENCE_PROVIDER):
- * - both (padrão): Consensus se CONSENSUS_API_KEY; Perplexity se PERPLEXITY_API_KEY
- *   (sem Consensus → equivale a Perplexity-only, sem erro)
- * - consensus | perplexity | pubmed: um provedor
- * - hybrid (fase C): PubMed (grátis) + fallback Perplexity
+ * - hybrid (padrão): PubMed E-utilities (grátis) + fallback Perplexity Sonar
+ * - perplexity | pubmed: um provedor
+ * - consensus: conector legado opcional (só com CONSENSUS_API_KEY)
+ * - both: legado Consensus/Perplexity (colapsa para hybrid sem Consensus)
  */
 import type { ClinicalChatCitation } from "@/lib/clinical-chat/citations";
 import { dedupeCitations } from "@/lib/clinical-chat/citations";
+import { sortCitationsByEvidenceStrength } from "@/lib/clinical-chat/source-weights";
 import { searchConsensus } from "@/lib/clinical-chat/evidence-consensus";
 import { searchPerplexity } from "@/lib/clinical-chat/evidence-perplexity";
 import { searchPubMed } from "@/lib/clinical-chat/evidence-pubmed";
@@ -24,6 +25,12 @@ const MIN_CITATIONS_BEFORE_FALLBACK = 3;
 const MAX_QUERIES_PER_MESSAGE = 2;
 const MAX_CITATIONS_COLLECT = 8;
 
+/**
+ * Modo efetivo das evidências. O padrão é `hybrid` (PubMed grátis + Perplexity
+ * como fallback) — a stack confirmada é PubMed E-utilities + Perplexity Sonar.
+ * `both` (Consensus/Perplexity) continua aceito por compatibilidade, mas sem
+ * `CONSENSUS_API_KEY` cai para Perplexity-only (e sem chave, para PubMed).
+ */
 export function getEvidenceProviderMode(): EvidenceProviderMode {
   const raw = process.env.CLINICAL_CHAT_EVIDENCE_PROVIDER?.trim().toLowerCase();
   if (
@@ -34,7 +41,11 @@ export function getEvidenceProviderMode(): EvidenceProviderMode {
   ) {
     return raw;
   }
-  return "both";
+  if (raw === "both") {
+    // Compatibilidade: `both` sem Consensus é o mesmo que `hybrid` na prática.
+    return isConsensusConfigured() ? "both" : "hybrid";
+  }
+  return "hybrid";
 }
 
 export function isConsensusConfigured(): boolean {
@@ -145,5 +156,7 @@ export async function searchClinicalEvidence(
     if (dedupeCitations(collected).length >= maxCitations) break;
   }
 
-  return dedupeCitations(collected).slice(0, maxCitations);
+  // Ordem por força de evidência, não por ordem de chegada: um guideline precisa
+  // virar [1] para o modelo citar a âncora certa (`src/lib/clinical-chat/source-weights.ts`).
+  return sortCitationsByEvidenceStrength(dedupeCitations(collected)).slice(0, maxCitations);
 }

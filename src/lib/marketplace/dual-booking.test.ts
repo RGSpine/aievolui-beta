@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dualStatusFromAppointment, parseConversationSlot } from "./dual-booking.ts";
+import { dualStatusFromAppointment, parseConversationSlot } from "./dual-booking";
 
 test("cancelar ou faltar encerra o vínculo dos dois lados", () => {
   assert.equal(dualStatusFromAppointment("CANCELLED", "CONFIRMED"), "CANCELLED");

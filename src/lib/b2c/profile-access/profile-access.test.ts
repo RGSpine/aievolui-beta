@@ -11,8 +11,8 @@ import {
   generateProfileInviteToken,
   hashProfileInviteToken,
   profileInviteTokenMatches,
-  normalizeEmail,
 } from "./token";
+import { normalizeEmail } from "./schemas";
 
 test("token de convite é aleatório e hash não expõe o segredo", () => {
   const token = generateProfileInviteToken();

@@ -15,6 +15,7 @@ import {
   NotebookPen,
   Sparkles,
   Stethoscope,
+  ShieldCheck,
   UserRound,
   Link2,
   Users,
@@ -46,6 +47,7 @@ const PATIENT_MAP_NAV: ReadonlyArray<{
   { href: "/mapa-saude/familia", label: "Família", icon: Users },
   { href: "/mapa-saude/whatsapp", label: "WhatsApp", icon: MessageCircleIcon },
   { href: "/mapa-saude/perfil", label: "Meu perfil", icon: UserRound },
+  { href: "/mapa-saude/privacidade", label: "Privacidade", icon: ShieldCheck },
 ];
 
 type Props = {

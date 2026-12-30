@@ -10,6 +10,7 @@ export type AiUsageSurface = "pro" | "patient";
 
 export type AiUsageService =
   | "b2c_intake"
+  | "b2c_intake_transcribe"
   | "b2c_manager"
   | "b2c_chat_reply"
   | "b2c_evidence"
@@ -23,6 +24,7 @@ export type AiUsageService =
   | "document_draft"
   | "agenda_extract"
   | "finance_extract"
+  | "retrieval_embedding"
   | "other";
 
 export type AiUsageEvent = {

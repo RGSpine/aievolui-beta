@@ -100,21 +100,22 @@ describe("edge-ratelimit getClientIp", () => {
 
 describe("edge-ratelimit fail-closed policy", () => {
   it("mustFailClosedCritical segue VERCEL_ENV/NODE_ENV", () => {
-    const prevVercel = process.env.VERCEL_ENV;
-    const prevNode = process.env.NODE_ENV;
+    const env = process.env as Record<string, string | undefined>;
+    const prevVercel = env.VERCEL_ENV;
+    const prevNode = env.NODE_ENV;
     try {
-      process.env.VERCEL_ENV = "production";
-      process.env.NODE_ENV = "production";
+      env.VERCEL_ENV = "production";
+      env.NODE_ENV = "production";
       assert.equal(mustFailClosedCritical(), true);
 
-      process.env.VERCEL_ENV = "preview";
-      process.env.NODE_ENV = "development";
+      env.VERCEL_ENV = "preview";
+      env.NODE_ENV = "development";
       assert.equal(mustFailClosedCritical(), false);
     } finally {
-      if (prevVercel === undefined) delete process.env.VERCEL_ENV;
-      else process.env.VERCEL_ENV = prevVercel;
-      if (prevNode === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = prevNode;
+      if (prevVercel === undefined) delete env.VERCEL_ENV;
+      else env.VERCEL_ENV = prevVercel;
+      if (prevNode === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = prevNode;
     }
   });
 });

@@ -55,6 +55,8 @@ interface PatientData {
   /** Anexos da Nova Evolução — persistidos na pasta PRO do paciente após salvar (best-effort). */
   examAttachments?: { base64: string; mimeType: string; fileName: string }[];
   clinicalMeta?: Record<string, string | undefined>;
+  /** Confirmação explícita de revisão quando o harness marcou `requiresClinicalReview`. */
+  clinicalReviewAcknowledged?: boolean;
   professionalActions?: import("@/lib/evolution-artifacts").ProfessionalActionsStored;
   patientHandout?: import("@/lib/evolution-artifacts").PatientHandoutStored;
   medicationsAndSupplements?: import("@/lib/evolution-artifacts").MedicationsAndSupplementsStored;
@@ -463,12 +465,10 @@ export async function generatePDF(
           if (uploadError) {
             console.error("❌ [PDF] Erro no upload do PDF:", uploadError.message, uploadError);
           } else if (uploadData) {
-            const { data: publicUrlData } = supabaseAdmin.storage
-              .from('evolutions')
-              .getPublicUrl(safeFileName);
-            
-            pdfUrl = publicUrlData.publicUrl;
-            console.log(`✅ [PDF] PDF salvo no storage: ${pdfUrl}`);
+            // Bucket `evolutions` privado: guarda só o caminho interno.
+            // A leitura é mediada pelos endpoints autenticados (signed URL 60 s).
+            pdfUrl = `evolution-storage://${safeFileName}`;
+            console.log(`✅ [PDF] PDF salvo no storage: ${safeFileName}`);
           }
         } catch (uploadError) {
           console.error("❌ [PDF] Erro ao fazer upload do PDF:", uploadError);
@@ -494,6 +494,7 @@ export async function generatePDF(
           linkedPatientId: patientData.linkedPatientId,
           appointmentId: patientData.appointmentId,
           clinicalMeta: patientData.clinicalMeta,
+          clinicalReviewAcknowledged: patientData.clinicalReviewAcknowledged,
           professionalActions: patientData.professionalActions,
           patientHandout: patientData.patientHandout,
           medicationsAndSupplements: patientData.medicationsAndSupplements,

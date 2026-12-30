@@ -32,6 +32,12 @@ export type AuthenticatedContext = {
     | "clinicLogoUrl"
   >;
   effectivePlan: PlanType;
+  /**
+   * JWT apresentado na requisição (Bearer ou `?access_token=`). Só preenchido
+   * quando o cliente autenticou por token; usado para devolver URLs de arquivo
+   * abríveis por apps nativos.
+   */
+  accessToken?: string;
 };
 
 const dbUserSelect = {

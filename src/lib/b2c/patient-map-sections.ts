@@ -1,3 +1,8 @@
+import { MAX_B2C_AUDIO_SECONDS } from "@/lib/b2c/schemas";
+
+/** Teto de gravação da consulta em minutos — texto e limite real não divergem. */
+const CONSULTATION_MAX_MINUTES = Math.round(MAX_B2C_AUDIO_SECONDS / 60);
+
 export const PATIENT_MAP_SECTION_SLUGS = [
   "captar",
   "estado",
@@ -27,8 +32,7 @@ export const PATIENT_MAP_SECTIONS: readonly PatientMapSection[] = [
     href: "/mapa-saude/captar",
     label: "Captar",
     title: "Registrar consulta",
-    subtitle:
-      "Grave o áudio (até 6 min) e, se quiser, anexe até 3 laudos. A IA organiza tudo no seu mapa.",
+    subtitle: `Grave o áudio (até ${CONSULTATION_MAX_MINUTES} min) e, se quiser, anexe até 3 laudos. A IA organiza tudo no seu mapa.`,
     step: "1",
   },
   {

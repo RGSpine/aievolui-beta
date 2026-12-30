@@ -88,6 +88,23 @@ export function hasScope(
   return scopes.includes(needed);
 }
 
+/**
+ * Resolve papel + escopos efetivos de um membro.
+ *
+ * Fallback para o default do papel APENAS quando não há escopos armazenados
+ * (linhas legadas / campo ausente). Qualquer lista explícita — inclusive
+ * `["VIEW"]` num CAREGIVER — é respeitada como está (sem escalada).
+ */
+export function resolveMemberRole(row: {
+  role: string;
+  scopes: unknown;
+}): { role: ProfileMemberRole; scopes: ProfileScope[] } {
+  const role = row.role as ProfileMemberRole;
+  const raw = Array.isArray(row.scopes) ? row.scopes : [];
+  const base = raw.length === 0 ? scopesForRole(role) : normalizeScopes(raw);
+  return { role, scopes: normalizeScopes(base) };
+}
+
 export const inviteProfileMemberSchema = z.object({
   healthProfileId: z.string().min(1),
   email: z.string().email("Informe um e-mail válido.").max(320),

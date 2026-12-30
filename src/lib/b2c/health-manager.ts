@@ -29,6 +29,7 @@ import {
   listHealthJournal,
 } from "@/lib/b2c/health-journal";
 import { managerDraftNeedsDeepSeekRefine } from "@/lib/b2c/manager-refine-policy";
+import { mergeHealthPanorama } from "@/lib/b2c/health-panorama";
 import {
   formatCareContextBlock,
   parseCareContext,
@@ -281,7 +282,7 @@ Regras:
 3) specialtyHints: nomes de especialidade em português.
 4) urgency=urgent_care_advice só se houver sinais de gravidade (dor intensa súbita, falta de ar, etc.) — oriente emergência, não só vitrine.
 5) conclusions: 2–5 frases práticas conectando histórico + pergunta atual.
-6) panoramaUpdate: síntese curta do estado geral (ou null).
+6) panoramaUpdate: síntese curta do estado de saúde geral (ou null). NUNCA inclua agenda, data ou horário de consulta no panorama — ele é estado clínico, não calendário.
 7) Responda APENAS JSON válido.`
     : `Você é o núcleo de gestão de saúde do paciente no AI.Evolui (Gemini 2.5 Flash).
 Analise só a MEMÓRIA e a pergunta — NÃO há vitrine nesta rodada.
@@ -291,7 +292,7 @@ Regras:
 3) specialtyHints: especialidades úteis se fizer sentido (máx. 4), senão [].
 4) urgency=urgent_care_advice só com sinais de gravidade.
 5) conclusions: 2–5 frases práticas.
-6) panoramaUpdate: síntese curta ou null.
+6) panoramaUpdate: síntese curta do estado de saúde (ou null). NUNCA inclua agenda, data ou horário de consulta.
 7) matchRationale: null.
 8) Responda APENAS JSON válido.`;
 
@@ -361,6 +362,7 @@ Refine o rascunho do Gemini: conecte sintomas/histórico${includeCatalog ? " às
 Regras:
 - suggestedProfileIds SOMENTE da lista fornecida (ou [] se vitrine omitida).
 - Não invente exames/diagnósticos.
+- panoramaUpdate: só estado de saúde; NUNCA agenda/data/horário de consulta.
 - Melhore conclusions e matchRationale em português claro.
 - Responda APENAS JSON com as mesmas chaves do rascunho.`;
 
@@ -438,6 +440,10 @@ export async function runPatientHealthManager(input: {
       maxSummaries: includeCatalog ? 5 : 3,
       maxTasks: 8,
     });
+    // O panorama é o ESTADO DE SAÚDE do perfil — agenda (horários) não é
+    // estado clínico e ainda pode ser do cliente inteiro, não deste perfil.
+    // Por isso a agenda nunca entra no memoryPack do manager (nem vai para
+    // `healthPanorama`).
     const latestSummary = await prisma.clinicalSummary.findFirst({
       where: { healthProfileId: input.healthProfileId },
       orderBy: { createdAt: "desc" },
@@ -503,13 +509,10 @@ export async function runPatientHealthManager(input: {
         where: { id: input.healthProfileId },
         select: { healthPanorama: true },
       });
-      const merged = [panoramaUpdate, previous?.healthPanorama?.trim() || null]
-        .filter(Boolean)
-        .join("\n\n")
-        .slice(0, 6_000);
+      const merged = mergeHealthPanorama(previous?.healthPanorama, panoramaUpdate);
       await prisma.healthProfile.update({
         where: { id: input.healthProfileId },
-        data: { healthPanorama: merged },
+        data: { healthPanorama: merged || null },
       });
     }
 

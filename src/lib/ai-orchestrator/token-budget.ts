@@ -1,8 +1,9 @@
 /**
- * Orçamento soft diário de tokens por usuário (plano).
+ * Orçamento diário de tokens por usuário (plano).
  * Conta via Redis; sem Redis → fail-open (só log).
  *
- * Hard block só se AI_TOKEN_BUDGET_HARD=1.
+ * Hard block: em produção por padrão (`AI_TOKEN_BUDGET_HARD=0` desliga);
+ * em dev/test só com `AI_TOKEN_BUDGET_HARD=1`.
  */
 
 import { getRedis } from "@/lib/redis";
@@ -61,8 +62,19 @@ export function dailyTokenLimitForPlan(
   }
 }
 
+/**
+ * Em produção o orçamento é hard por padrão (a menos que `AI_TOKEN_BUDGET_HARD=0`
+ * desligue explicitamente). Em dev/test continua soft, só logando — o mesmo
+ * corte que o rate limit de borda usa (`isProductionRuntime`).
+ */
 function isHardBudgetEnabled(): boolean {
-  return process.env.AI_TOKEN_BUDGET_HARD?.trim() === "1";
+  const raw = process.env.AI_TOKEN_BUDGET_HARD?.trim();
+  if (raw === "0") return false;
+  if (raw === "1") return true;
+  return (
+    process.env.VERCEL_ENV === "production" ||
+    process.env.NODE_ENV === "production"
+  );
 }
 
 export async function getAiTokenBudgetUsed(userId: string): Promise<number> {
@@ -109,6 +121,14 @@ export async function checkAiTokenBudget(input: {
   }
 
   if (!redis) {
+    // Em produção, o orçamento hard sem Redis é um risco de custo silencioso:
+    // loga uma vez por instância (não derruba a requisição — disponibilidade
+    // primeiro). A borda já é fail-closed para Auth/IA em produção.
+    if (hard) {
+      logger.warn("ai_token_budget: Redis ausente em produção — fail-open (orçamento não aplicado)", {
+        feature: "ai-orchestrator",
+      });
+    }
     return {
       allowed: true,
       used: 0,

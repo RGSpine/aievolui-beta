@@ -4,6 +4,10 @@
  * Camadas: política de extração estrita no prompt → parâmetros determinísticos →
  * schema Zod com nulos → checagem determinística (zero-LLM) de siglas/métodos sem base na fonte.
  * Independe da rota de custo (Flash, Pro ou DeepSeek): todas usam a mesma política e parâmetros.
+ *
+ * Conformidade LGPD (Lei 13.709/2018, texto compilado): ver `docs/LGPD-HARNESS-CONFORMIDADE.md`.
+ * O harness é ponto de controle dos princípios de necessidade (art. 6º, III) e
+ * segurança/prevenção (art. 6º, VII e VIII) no que sai para o provedor de IA.
  */
 
 import { z } from "zod";
@@ -438,10 +442,118 @@ export function weakSentenceWarnings(text: string, source: string): string[] {
 
 /** Corta texto em limite de frase, sem deixar frase pela metade para a LLM "completar". */
 export function clipAtSentenceBoundary(text: string, maxChars: number): string {
+  return clipAtSentenceBoundaryWithFlag(text, maxChars).text;
+}
+
+/** Igual a `clipAtSentenceBoundary`, mas informa se houve corte (para contabilizar minimização). */
+export function clipAtSentenceBoundaryWithFlag(
+  text: string,
+  maxChars: number,
+): { text: string; truncated: boolean } {
   const clean = text.trim();
-  if (clean.length <= maxChars) return clean;
+  if (clean.length <= maxChars) return { text: clean, truncated: false };
   const slice = clean.slice(0, maxChars);
   const lastStop = Math.max(slice.lastIndexOf(". "), slice.lastIndexOf(".\n"), slice.lastIndexOf("\n"));
   const cut = lastStop > maxChars * 0.4 ? slice.slice(0, lastStop + 1) : slice.slice(0, slice.lastIndexOf(" "));
-  return `${cut.trim()} [trecho seguinte omitido]`;
+  return { text: `${cut.trim()} [trecho seguinte omitido]`, truncated: true };
+}
+
+/* ------------------------------------------------------------------ */
+/* LGPD — princípio da necessidade (art. 6º, III) no envio à IA       */
+/* ------------------------------------------------------------------ */
+
+const LGPD_MINIMIZATION_MARKER = "[trecho seguinte omitido]";
+
+export const LGPD_MINIMIZATION_RULE = `
+MINIMIZACAO LGPD (art. 6o, III — necessidade):
+- Envie ao provedor de IA somente o trecho do prontuario necessario a tarefa pedida.
+- Trecho marcado "${LGPD_MINIMIZATION_MARKER}" nao existe: nao complete, nao deduza o que viria depois e nao mencione o marcador na saida.
+- Nao repita na saida nomes de terceiros, contatos, enderecos, documentos ou dados de faturamento que nao sejam indispensaveis a tarefa.
+`.trim();
+
+/** Política inteira de um sistema de IA clínica: anti-alucinação + minimização LGPD. */
+export const CLINICAL_STRICT_EXTRACTION_POLICY_WITH_LGPD = `${CLINICAL_STRICT_EXTRACTION_POLICY}\n\n${LGPD_MINIMIZATION_RULE}`;
+
+export type LgpdMinimizedField = {
+  /** Texto enviado ao provedor (já truncado em limite de frase). */
+  text: string;
+  /** Tamanho original antes do corte. */
+  originalChars: number;
+  /** Tamanho efetivamente enviado. */
+  sentChars: number;
+  /** Falso quando o texto inteiro foi enviado (nenhuma minimização necessária). */
+  truncated: boolean;
+};
+
+/**
+ * Minimização antes do envio: registra quantos caracteres de dado pessoal foram
+ * descartados no próprio servidor em vez de irem ao provedor externo (art. 6º, III).
+ * Nunca envia menos do que a tarefa precisa — `maxChars` é definido pela rota.
+ */
+export function minimizeForProvider(
+  text: string | null | undefined,
+  maxChars: number,
+): LgpdMinimizedField {
+  const raw = (text ?? "").trim();
+  const { text: clipped, truncated } = clipAtSentenceBoundaryWithFlag(raw, maxChars);
+  return {
+    text: clipped,
+    originalChars: raw.length,
+    sentChars: clipped.length,
+    truncated,
+  };
+}
+
+/** Resumo agregado para log/relatório — nunca inclui conteúdo clínico. */
+export function summarizeMinimization(fields: LgpdMinimizedField[]): {
+  truncatedFields: number;
+  discardedChars: number;
+} {
+  return {
+    truncatedFields: fields.filter((f) => f.truncated).length,
+    discardedChars: fields.reduce(
+      (acc, f) => (f.truncated ? acc + Math.max(0, f.originalChars - f.sentChars) : acc),
+      0,
+    ),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* LGPD — retenção de áudio bruto (art. 15, I e II; art. 16)          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Áudio de consulta é dado pessoal sensível (art. 5º, II — saúde) e a gravação é
+ * estado intermediário: depois que a transcrição/evolução está salva, o áudio bruto
+ * não é mais necessário (art. 15, I). Padrão de 7 dias para permitir conferência e
+ * contestação; configurável por `LGPD_AUDIO_RETENTION_DAYS` (0 = eliminar no envio).
+ * Ver `docs/LGPD-HARNESS-CONFORMIDADE.md`.
+ */
+export const AUDIO_RETENTION_DEFAULT_DAYS = 7;
+const AUDIO_RETENTION_MAX_DAYS = 30;
+
+export function resolveAudioRetentionDays(
+  raw: string | number | null | undefined = (typeof process === "undefined"
+    ? undefined
+    : process.env.LGPD_AUDIO_RETENTION_DAYS),
+): number {
+  if (raw == null || raw === "") return AUDIO_RETENTION_DEFAULT_DAYS;
+  const n = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(n) || n < 0) return AUDIO_RETENTION_DEFAULT_DAYS;
+  return Math.min(Math.floor(n), AUDIO_RETENTION_MAX_DAYS);
+}
+
+export function audioRetentionDeadline(
+  processedAt: Date,
+  days: number = resolveAudioRetentionDays(),
+): Date {
+  return new Date(processedAt.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+export function isAudioPastRetention(
+  processedAt: Date,
+  now: Date = new Date(),
+  days: number = resolveAudioRetentionDays(),
+): boolean {
+  return now.getTime() >= audioRetentionDeadline(processedAt, days).getTime();
 }

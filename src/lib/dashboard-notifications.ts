@@ -25,7 +25,13 @@ export type DashboardNotificationKind =
   | "system"
   | "package_ending"
   | "monthly_mid_period"
-  | "health_share";
+  | "health_share"
+  /**
+   * Alerta do Red Flag Detector: relato do paciente com sinal HIGH/CRITICAL.
+   * Distinto de `health_share` porque exige ação (contato/encaixe), não
+   * incorporação à ficha. A UI pode destacá-lo sem inferir pelo título.
+   */
+  | "clinical_alert";
 
 export type DashboardNotificationItem = {
   id: string;
@@ -36,6 +42,11 @@ export type DashboardNotificationItem = {
   /** ISO — usado para ordenar (mais urgente primeiro). */
   sortAt: string;
   priority?: "high" | "medium" | "low";
+  /**
+   * Presente só quando `kind === "clinical_alert"`. Permite à UI mostrar o
+   * badge de severidade e ao sino priorizar sem reinterpretar strings.
+   */
+  clinicalSeverity?: "CRITICAL" | "HIGH";
 };
 
 export type DashboardNotificationsFeed = {
@@ -43,6 +54,14 @@ export type DashboardNotificationsFeed = {
   /** Contagem para o badge do sino. */
   count: number;
 };
+
+import {
+  alertBody,
+  alertPriority,
+  alertTitle,
+  compareByClinicalRisk,
+  isAlertSeverity,
+} from "@/lib/b2c/professional-alert-queue";
 
 const MAX_STORED_READ_IDS = 200;
 
@@ -182,6 +201,10 @@ export async function buildDashboardNotificationsFeed(
       status: true,
       createdAt: true,
       chartPatientId: true,
+      kind: true,
+      sourceId: true,
+      body: true,
+      triageSeverity: true,
       healthProfile: {
         select: {
           name: true,
@@ -346,6 +369,31 @@ export async function buildDashboardNotificationsFeed(
     if (!update.chartPatientId) continue;
     const patientName = update.healthProfile.name?.trim() || "Paciente";
     const contextHint = profileContextHint(update.healthProfile);
+
+    // Alerta do Red Flag Detector: entra como `clinical_alert`, não como
+    // `health_share`. A diferença é o que a piora clínica exige — contato ou
+    // encaixe —, enquanto `health_share` é "incorporar à ficha".
+    if (isAlertSeverity(update.triageSeverity)) {
+      const severity = update.triageSeverity;
+      items.push({
+        id: `clinical-alert:${update.id}`,
+        kind: "clinical_alert",
+        title: alertTitle({ severity, patientName, contextHint }),
+        body: alertBody({
+          severity,
+          summary: update.body,
+          body: update.body,
+        }),
+        // Deep-link direto no relato: o profissional precisa ler o que o
+        // paciente escreveu, não a ficha inteira.
+        href: `/dashboard/patients/${update.chartPatientId}?tab=mapa&journal=${encodeURIComponent(update.sourceId)}`,
+        sortAt: update.createdAt.toISOString(),
+        priority: alertPriority(severity),
+        clinicalSeverity: severity,
+      });
+      continue;
+    }
+
     items.push({
       id: `health-share:${update.id}`,
       kind: "health_share",
@@ -365,6 +413,15 @@ export async function buildDashboardNotificationsFeed(
     const pa = priorityRank[a.priority ?? "low"];
     const pb = priorityRank[b.priority ?? "low"];
     if (pa !== pb) return pa - pb;
+    // Dentro do mesmo `priority`, risco clínico vence: CRITICAL acima de HIGH,
+    // os dois acima de qualquer outro item `high` (ponto de ação, consulta).
+    // Sem isto, um alerta CRITICAL empataria em `high` com uma consulta de hoje
+    // e perderia a disputa por data.
+    const riskDiff = compareByClinicalRisk(
+      { severity: a.clinicalSeverity, sortAt: a.sortAt },
+      { severity: b.clinicalSeverity, sortAt: b.sortAt },
+    );
+    if (riskDiff !== 0) return riskDiff;
     if (a.kind === "appointment" && b.kind === "appointment") {
       return a.sortAt.localeCompare(b.sortAt);
     }

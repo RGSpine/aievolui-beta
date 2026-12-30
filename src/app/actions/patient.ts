@@ -9,6 +9,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { getAuthenticatedDbUserId } from "@/lib/patient-ownership";
 import { canCreateEvolution, canAddPatient, isStarterOrAbove, hasAdminRole, canUseOfficeFinance } from "@/lib/plan-limits";
 import { sanitizeText } from "@/lib/sanitize";
+import { removePatientExamObject, resolveExamStoragePath } from "@/lib/patient-exam-storage";
 import { emptyToNull, updatePatientProfileSchema } from "@/lib/patient-profile";
 import { resolveBirthAndAgeForPersist, resolvePatientAgeLabel, dateOfBirthToIso } from "@/lib/patient-age";
 import {
@@ -45,11 +46,13 @@ import {
   splitSummarySentences,
 } from "@/lib/clinical-case-highlights";
 import {
-  CLINICAL_STRICT_EXTRACTION_POLICY,
+  CLINICAL_STRICT_EXTRACTION_POLICY_WITH_LGPD,
   clinicalGenerationConfig,
-  clipAtSentenceBoundary,
+  minimizeForProvider,
+  summarizeMinimization,
   filterGroundedBullets,
   normalizeNotInformed,
+  type LgpdMinimizedField,
 } from "@/lib/clinical-harness";
 import { onEvolutionRecorded } from "@/lib/finance/reconcile-session";
 import type { EvolutionSessionConsumptionSummary } from "@/lib/finance/evolution-session-consumption";
@@ -413,6 +416,13 @@ export interface SaveEvolutionInput {
   patientHandout?: import("@/lib/evolution-artifacts").PatientHandoutStored;
   /** Medicamentos e suplementos mencionados (JSON validado). */
   medicationsAndSupplements?: import("@/lib/evolution-artifacts").MedicationsAndSupplementsStored;
+  /**
+   * Confirmação explícita de que o profissional revisou termos clínicos sem
+   * base no relato (flag `requiresClinicalReview` emitido pelo harness).
+   * Sem este flag, `saveEvolution` recusa salvar quando `clinicalMeta`
+   * carimba `requiresClinicalReview: "1"`.
+   */
+  clinicalReviewAcknowledged?: boolean;
   /**
    * Quando true, não debita sessão automaticamente aqui — a Nova Evolução
    * fará createPatientPurchase com consumeFirstSessionAt em seguida.
@@ -812,6 +822,19 @@ export async function saveEvolution(
       conduta: data.patientConduta,
       diagnostico: data.patientDiagnosis,
     });
+    // Gate de revisão do harness: o front envia `requiresClinicalReview: "1"`
+    // no clinicalMeta quando diagnóstico/conduta têm termo sem base no relato.
+    // Sem a confirmação explícita do profissional, o save é recusado.
+    if (clinicalMetaForSave && typeof clinicalMetaForSave.requiresClinicalReview === "string") {
+      if (!data.clinicalReviewAcknowledged) {
+        return {
+          success: false,
+          error:
+            "A evolução contém termos clínicos sem base no relato. Revise diagnóstico/conduta e confirme a revisão antes de salvar.",
+        };
+      }
+      clinicalMetaForSave.clinicalReviewAcknowledged = "1";
+    }
     const tags = resolveEvolutionClinicalTags({
       clinicalMeta: clinicalMetaForSave,
       patientDiagnosis: data.patientDiagnosis,
@@ -1203,10 +1226,23 @@ export async function deletePatient(patientId: string): Promise<DeletePatientRes
       };
     }
 
+    // Bucket privado: o Cascade apaga as LINHAS, não os OBJETOS. Coletamos os
+    // caminhos antes do delete e removemos do Storage — senão o arquivo continua
+    // lá, órfão, sem qualquer vínculo que permita eliminá-lo depois (LGPD art. 16).
+    const examsToPurge = await prisma.patientExam.findMany({
+      where: { patientId },
+      select: { storagePath: true },
+    });
+
     // Deletar o paciente (as evoluções serão deletadas em cascata pelo onDelete: Cascade)
     await prisma.patient.delete({
       where: { id: patientId },
     });
+
+    for (const exam of examsToPurge) {
+      const objectPath = resolveExamStoragePath(exam);
+      if (objectPath) await removePatientExamObject(objectPath);
+    }
 
     // Revalidar páginas
     revalidatePath("/dashboard");
@@ -1552,12 +1588,22 @@ ${patient.clinicalSummary ? `Resumo revisado: ${patient.clinicalSummary}\n` : ""
 `
       : "";
 
-    // Preparar contexto das evoluções
+    // Preparar contexto das evoluções (minimizado antes de sair para o provedor — LGPD art. 6º, III)
+    const minimizationAudit: LgpdMinimizedField[] = [];
     const evolutionsContext = patient.evolutions.map((e, index) => {
       const dateStr = new Date(e.date).toLocaleDateString('pt-BR');
-      const contentPreview = e.content ? clipAtSentenceBoundary(e.content, 1200) : "Sem conteúdo";
+      const minimized = minimizeForProvider(e.content, 1200);
+      minimizationAudit.push(minimized);
+      const contentPreview = e.content ? minimized.text : "Sem conteúdo";
       return `[Evolução ${index + 1} - ${dateStr}]:\n${contentPreview}`;
     }).join("\n\n---\n\n");
+    // Auditoria LGPD: só contagens — nunca conteúdo clínico no log.
+    const minStats = summarizeMinimization(minimizationAudit);
+    if (minStats.truncatedFields > 0) {
+      console.log(
+        `[LGPD] updatePatientSummary: ${minStats.truncatedFields} evolução(ões) minimizada(s), ${minStats.discardedChars} caracteres retidos no servidor.`,
+      );
+    }
     const groundingSource = patient.evolutions.map((e) => e.content ?? "").join("\n");
     /** Texto revisado pelo profissional também é fonte válida (ele pode reescrever com termos próprios). */
     const reviewSource = reviewMeta.userEditedAt
@@ -1582,7 +1628,7 @@ ${patient.clinicalSummary ? `Resumo revisado: ${patient.clinicalSummary}\n` : ""
     // Prompt para a IA
     const prompt = `Você organiza o prontuário de ${profession}. Resuma SOMENTE o que está escrito nas últimas ${numEvolutions} evoluções do paciente ${patientName}.
 
-${CLINICAL_STRICT_EXTRACTION_POLICY}
+${CLINICAL_STRICT_EXTRACTION_POLICY_WITH_LGPD}
 
 HISTÓRICO DE EVOLUÇÕES:
 ${evolutionsContext}
@@ -2002,7 +2048,7 @@ export async function getPatientNewEvolutionPrefill(
     },
     orderBy: { purchasedAt: "asc" },
     select: {
-      professionalService: { select: { name: true } },
+      service: { select: { name: true } },
       sessions: {
         where: { status: PatientServiceSessionStatus.PENDING },
         select: { id: true },
@@ -2027,7 +2073,7 @@ export async function getPatientNewEvolutionPrefill(
       companionName: patient.companionName,
       companionPhone: patient.companionPhone,
       pendingPlanSessionCount: activePlan?.sessions.length ?? 0,
-      activePlanServiceName: activePlan?.professionalService.name ?? null,
+      activePlanServiceName: activePlan?.service.name ?? null,
     },
   };
 }

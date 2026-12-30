@@ -11,6 +11,7 @@ import { logGeminiUsage } from "@/lib/ai-usage";
 import { analyzePatientHealthQuestion } from "@/lib/b2c/analyze-patient-health-question";
 import { parseStoredConsultationStructured } from "@/lib/b2c/consultation-structured";
 import { formatDailyHealthContextBlock } from "@/lib/b2c/daily-health";
+import { formatDailyHealthMetricsBlock } from "@/lib/b2c/daily-health";
 import {
   formatHealthJournalBlock,
   listHealthJournal,
@@ -25,6 +26,58 @@ import {
   type HealthManagerProfessionalSuggestion,
   type HealthManagerResult,
 } from "@/lib/b2c/health-manager";
+import { assessPatientReport } from "@/lib/clinical-chat/assess-patient-report";
+import { loadClinicalBaseline } from "@/lib/clinical-chat/clinical-baseline";
+import {
+  SOURCE_WEIGHTS,
+  weightForCitation,
+} from "@/lib/clinical-chat/source-weights";
+
+/**
+ * Peso da melhor evidência recuperada. Usado pelo comparativo (`assess`) para
+ * saber se há âncora de alto valor — e por `weightForCitation` para não tratar
+ * um case report como diretriz.
+ */
+function bestEvidenceWeight(citations: ClinicalChatCitation[]): number {
+  return citations.reduce((max, citation) => Math.max(max, weightForCitation(citation)), 0);
+}
+
+/**
+ * Trava clínica + comparativo com a baseline, prontos para o prompt.
+ * Degrada em silêncio: sem baseline, compara só com os sinais de alarme.
+ */
+async function buildReportSafetyBlock(params: {
+  healthProfileId: string;
+  text: string;
+  evidenceWeight: number;
+  evidenceLabel: string | null;
+}): Promise<{ block: string; level: string; escalate: boolean }> {
+  try {
+    const baseline = await loadClinicalBaseline({
+      healthProfileId: params.healthProfileId,
+    });
+    const assessment = assessPatientReport({
+      reportText: params.text,
+      expected: baseline
+        ? {
+            text: baseline.text,
+            kind: baseline.kind,
+            weight: baseline.weight,
+            expectsImprovement: baseline.expectsImprovement,
+          }
+        : null,
+      bestEvidenceWeight: params.evidenceWeight,
+      evidenceLabel: params.evidenceLabel,
+    });
+    return {
+      block: assessment.promptBlock,
+      level: assessment.level,
+      escalate: assessment.escalateToEmergency,
+    };
+  } catch {
+    return { block: "", level: "neutral", escalate: false };
+  }
+}
 import type {
   HealthChatCitationView,
   HealthChatMessageView,
@@ -213,12 +266,29 @@ async function buildHealthContextBlock(
   });
   // Cronograma de referência (vacinas, marcos, pré-natal) — leitura leve.
   const careScheduleItems = await listUpcomingCareItems(healthProfileId, 8, now);
+  // Agenda da linha do cuidado: só o que está marcado PARA ESTE perfil.
+  // Slots de vitrine (`ScheduleSlot` sem vínculo de perfil) são do cliente
+  // inteiro; não entram aqui para outro perfil (ex.: dependente) não herdar
+  // a consulta do titular. A agenda "cliente" completa vem de
+  // `getHealthMapSnapshot` (seção Agenda).
+  // `ScheduleSlot` só liga ao `Patient` da conta B2C (não tem HealthProfile).
+  // A consulta ligada ao perfil é a `ShowcaseDualBooking` (que tem
+  // `healthProfileId`). Slot avulso do marketplace fica fora da linha do
+  // perfil para outro perfil (dependente) não herdar a consulta do titular.
   const upcomingSlots = profile
     ? await prisma.scheduleSlot.findMany({
         where: {
           patientId: profile.patientId,
           status: "BOOKED",
           datetime: { gte: now },
+          OR: [
+            {
+              appointment: {
+                showcaseDualBooking: { healthProfileId },
+              },
+            },
+            { appointmentId: null },
+          ],
         },
         orderBy: { datetime: "asc" },
         take: 8,
@@ -231,6 +301,14 @@ async function buildHealthContextBlock(
           patientId: profile.patientId,
           status: "BOOKED",
           datetime: { lt: now },
+          OR: [
+            {
+              appointment: {
+                showcaseDualBooking: { healthProfileId },
+              },
+            },
+            { appointmentId: null },
+          ],
         },
         orderBy: { datetime: "desc" },
         take: 6,
@@ -338,6 +416,7 @@ async function buildHealthContextBlock(
   ].join("\n");
 
   const dailyBlock = await formatDailyHealthContextBlock(healthProfileId);
+  const dailyMetricsBlock = await formatDailyHealthMetricsBlock(healthProfileId);
   const journalEntries = await listHealthJournal(healthProfileId, 12);
   const careTimeline = await buildCareTimeline(healthProfileId, 16);
   const journalBlock = formatHealthJournalBlock(journalEntries);
@@ -359,6 +438,9 @@ ESTADO GERAL (panorama extraído pela IA):
 ${panorama || "(Ainda sem panorama.)"}
 
 CHECK-IN DIÁRIO (complementar, opcional — água, sono, urina, Bristol, atividade, relógio):
+${dailyMetricsBlock}
+
+Linhas cruas do check-in:
 ${dailyBlock}
 
 LINHA DO CUIDADO (ordem cronológica — a mesma que o paciente vê e que o profissional escolhido recebe):
@@ -773,6 +855,18 @@ Use só o contexto. Não invente exames/diagnósticos. Não substitui consulta. 
     const managerOrEmpty =
       manager.engine === "none" ? EMPTY_MANAGER : manager;
 
+    // —— Trava clínica sobre a mensagem do paciente ——
+    // O red flag roda sobre o texto que ele acabou de escrever, comparando com
+    // a baseline do profissional. Sem isto, a resposta do Flash poderia manter
+    // um paciente com dor torácica "seguindo o plano". A trava vem ANTES do
+    // modelo e vale mesmo que a evidência não tenha sido buscada.
+    const reportSafety = await buildReportSafetyBlock({
+      healthProfileId: input.healthProfileId,
+      text,
+      evidenceWeight: bestEvidenceWeight(evidenceCitations),
+      evidenceLabel: evidenceCitations[0]?.title ?? null,
+    });
+
     const systemInstruction = `Você é o assistente clínico do paciente no AI.Evolui — o mesmo papel de compilado que a Ester faz para o profissional, só que em linguagem leiga e só deste perfil.
 Pipeline: mapa completo · Gemini Flash (± DeepSeek no gerenciador) · PubMed/Perplexity para embasar problema.
 
@@ -807,7 +901,7 @@ ${formatManagerBlockForPrompt(managerOrEmpty)}
 
 EVIDÊNCIA PARA EMBASAR (PubMed / Perplexity — uso interno; não copie os links na resposta${showCitations ? ", salvo o pedido explícito de fontes" : ""}):
 ${formatEvidenceBlock(evidenceCitations)}
-
+${reportSafety.block ? `\n${reportSafety.block}\n` : ""}
 HISTÓRICO RECENTE:
 ${historyText || "(vazio)"}
 
@@ -839,8 +933,17 @@ Responda à última mensagem conectando estado, agenda, o que foi dito, arquivos
       evidenceSearchUsed,
       evidenceQuotaExceeded,
       professionals: manager.professionals,
-      conclusions: manager.conclusions,
-      urgency: manager.urgency,
+      conclusions: [
+        ...manager.conclusions,
+        // Trilha auditável: a trava disparou, então o profissional vê na
+        // conclusão qual regra agiu — não só a resposta do modelo.
+        ...(reportSafety.block
+          ? [`Trava clínica acionada (nível ${reportSafety.level}).`]
+          : []),
+      ],
+      // Urgência nunca é MENOR que a detectada pela trava: o red flag é
+      // determinístico, o gerenciador é LLM. A trava vence a divergência.
+      urgency: reportSafety.escalate ? "urgent_care_advice" : manager.urgency,
       managerEngine: manager.engine,
       orchestrator: decision,
       pipeline: "r1-manager-flash",

@@ -5,7 +5,6 @@
   "engines": {
     "node": ">=22"
   },
-
   "scripts": {
     "dev": "bash scripts/with-nvm-node.sh -- env NODE_OPTIONS='--no-deprecation' next dev --webpack",
     "build": "bash scripts/with-nvm-node.sh -- sh -c 'prisma generate && NODE_OPTIONS=\"--max-old-space-size=4096\" next build --webpack'",
@@ -17,8 +16,12 @@
     "typecheck": "NODE_OPTIONS='--max-old-space-size=8192' tsc --noEmit",
     "typecheck:mobile": "cd apps/mobile && tsc --noEmit -p tsconfig.json",
     "typecheck:all": "npm run typecheck && npm run typecheck:mobile",
+    "test:unit": "node --require ./scripts/shims/register-server-only.cjs --import tsx --test tests/unit/*.test.ts",
+    "lint:changed": "bash scripts/lint-changed.sh",
+    "ci": "npm run lint:changed && npm run typecheck && npm run test:unit",
     "test:mobile-api": "node scripts/mobile-api-smoke.mjs",
     "set-free-plan": "npx tsx scripts/set-users-free-plan.ts",
+    "backfill:patient-exam-storage": "npx tsx scripts/backfill-patient-exam-storage-path.ts",
     "apply-influencers": "npx tsx scripts/apply-influencers.ts",
     "db:sync": "tsx scripts/prisma-with-env.ts db push && prisma generate",
     "db:migrate:status": "tsx scripts/prisma-with-env.ts migrate status",
@@ -49,6 +52,12 @@
     "test:evolution-audio-daily": "tsx scripts/run-evolution-audio-daily-suite.ts",
     "test:evolution-audio-daily:loop": "bash scripts/evolution-audio-daily-loop.sh",
     "test:evolution-long-audio": "tsx --test src/lib/evolution-long-audio.test.ts src/lib/evolution-storage-job.test.ts src/lib/evolution-audio-edge-cases.test.ts src/lib/evolution-transcription-sanitize.test.ts src/lib/evolution-upload-toast.test.ts",
+    "test:b2c-long-recording": "tsx --test src/lib/b2c/patient-transcribe-chunks.test.ts && tsx scripts/test-b2c-long-recording.ts",
+    "test:b2c-lgpd": "node --require ./scripts/shims/register-server-only.cjs --import tsx --test src/lib/b2c/data-subject.test.ts src/lib/b2c/account-deletion.test.ts src/lib/b2c/health-panorama.test.ts src/lib/b2c/health-audit.test.ts src/lib/b2c/account-delete-guard.test.ts src/lib/b2c/export-guard.test.ts src/lib/b2c/profile-access/role-scopes.test.ts src/lib/b2c/profile-access/scope-decision.test.ts",
+    "test:b2c-journal-domains": "tsx --test src/lib/b2c/journal-domains.test.ts src/lib/b2c/journal-structured.test.ts src/lib/b2c/journal-domains-column.test.ts",
+    "test:clinical-chat-retrieval": "tsx --test src/lib/clinical-chat/history-retrieval.test.ts src/lib/clinical-chat/context-hierarchy.test.ts",
+    "backfill:journal-embeddings": "tsx scripts/backfill-journal-embeddings.ts",
+    "eval:ai": "tsx scripts/eval-ai.ts",
     "check:evolution-upload": "tsx scripts/check-evolution-upload-readiness.ts",
     "test:api-v1": "node --require ./scripts/shims/register-server-only.cjs --import tsx --test src/lib/api-v1/response.test.ts src/lib/uploads/direct-upload.test.ts src/server/services/evolution-save.schemas.test.ts src/server/services/appointments.schemas.test.ts src/server/services/appointment-evolution-link.test.ts src/server/services/clinical-documents.schemas.test.ts src/server/services/evolution-process.schemas.test.ts",
     "test:api-v1-local": "bash scripts/test-api-v1-local.sh",
@@ -61,7 +70,8 @@
     "pwa:screenshots": "bash scripts/generate-pwa-screenshots.sh",
     "db:migrate:local": "bash scripts/prisma-local-migrate-dev.sh appointment",
     "db:seed": "tsx scripts/prisma-with-env.ts db seed",
-    "marketplace:yield": "tsx scripts/run-marketplace-yield.ts"
+    "marketplace:yield": "tsx scripts/run-marketplace-yield.ts",
+    "test:whatsapp": "node --require ./scripts/shims/register-server-only.cjs --import tsx --test src/lib/channels/whatsapp/pr1.test.ts src/lib/channels/whatsapp/pr2.test.ts src/lib/channels/whatsapp/pr3.test.ts src/lib/channels/whatsapp/pr4.test.ts"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.1",

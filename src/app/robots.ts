@@ -11,7 +11,6 @@ export default function robots(): MetadataRoute.Robots {
     "/admin/",
     "/api/",
     "/auth/",
-    "/sentry-test",
     "/register/complete",
     "/mapa-saude",
     "/reservar",

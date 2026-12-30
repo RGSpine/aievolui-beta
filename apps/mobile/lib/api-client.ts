@@ -786,6 +786,8 @@ export type PatientExamItem = {
   patientId: string;
   title: string | null;
   fileUrl: string;
+  /** URL com JWT anexado, para `Linking.openURL` (bucket privado). */
+  fileUrlWithToken?: string;
   fileType: string;
   aiSummary: string | null;
   source: string;

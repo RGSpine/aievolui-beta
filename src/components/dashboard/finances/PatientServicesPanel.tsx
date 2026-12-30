@@ -403,12 +403,14 @@ export function PatientServicesPanel({
       toast.error("Adicione ao menos um serviço do catálogo.");
       return;
     }
-    const prepared = drafts.map((draft) => ({
-      draft,
-      cents: rawMoneyToCents(draft.priceRaw),
-      sessions:
-        draft.purchaseType === "PACKAGE" ? Number(draft.sessionCount) || 0 : 1,
-    }));
+    const prepared = drafts.map(
+      (draft): { draft: (typeof drafts)[number]; cents: number | null; sessions: number } => ({
+        draft,
+        cents: rawMoneyToCents(draft.priceRaw),
+        sessions:
+          draft.purchaseType === "PACKAGE" ? Number(draft.sessionCount) || 0 : 1,
+      }),
+    );
     const invalid = prepared.find(
       ({ draft, cents, sessions }) =>
         cents == null ||
@@ -455,12 +457,12 @@ export function PatientServicesPanel({
     setBusy(true);
     try {
       for (const { draft, cents, sessions } of prepared) {
-        let chargeCents = cents;
+        let chargeCents = cents!;
         let paymentNote: string | null = null;
 
         if (registerPayment && paymentMethod === "CARD") {
           const resolved = resolveCardInstallmentFromForm({
-            baseAmountCents: cents,
+            baseAmountCents: cents!,
             installmentCountRaw: installmentCount,
             interestMode,
             interestPercentRaw,

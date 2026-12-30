@@ -433,17 +433,31 @@ export function canImportPatientHistory(
 }
 
 /**
- * Buscas de evidência externa (PubMed/Perplexity) no chat clínico Premium — mês civil UTC.
+ * Buscas de evidência externa (PubMed/Perplexity) no chat clínico — mês civil UTC.
  * Cada resposta do assistente que consultou literatura conta 1 (não cada chamada Perplexity).
+ * A cota é por plano: Básico 20 · Profissional 40 · Premium 80 (influencers/Premium+).
  */
 export const CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH = 40;
 
-/** Limite efetivo (env `CLINICAL_CHAT_EVIDENCE_MONTHLY_LIMIT` sobrescreve o padrão). */
-export function getClinicalChatEvidenceMonthlyLimit(): number {
+/**
+ * Limite efetivo (env `CLINICAL_CHAT_EVIDENCE_MONTHLY_LIMIT` sobrescreve o padrão)
+ * — com plano, o teto segue a tabela por tier; sem plano, usa o padrão global.
+ */
+export function getClinicalChatEvidenceMonthlyLimit(
+  userPlan?: string | null,
+  email?: string | null,
+  isInfluencer?: boolean,
+): number {
   const raw = process.env.CLINICAL_CHAT_EVIDENCE_MONTHLY_LIMIT?.trim();
   if (raw) {
     const n = parseInt(raw, 10);
     if (Number.isFinite(n) && n >= 0) return n;
+  }
+  if (userPlan !== undefined) {
+    const tier = effectivePlanForFeatures(userPlan ?? null, Boolean(isInfluencer));
+    if (tier === "PREMIUM") return 80;
+    if (tier === "PROFISSIONAL") return CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH;
+    return 20;
   }
   return CLINICAL_CHAT_EVIDENCE_SEARCHES_PER_MONTH;
 }

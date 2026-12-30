@@ -49,6 +49,7 @@ import {
   CLINICAL_DEEPSEEK_SAMPLING,
   CLINICAL_STRICT_EXTRACTION_POLICY,
   clinicalGenerationConfig,
+  findUngroundedClinicalTerms,
   normalizeLlmEvolutionCoreFields,
   normalizeNotInformed,
   weakSentenceWarnings,
@@ -168,6 +169,12 @@ export interface ExtractedPatientData {
   };
   /** Avisos do harness clínico (siglas/métodos sem base na fonte). */
   groundingWarnings?: string[];
+  /**
+   * Gate de revisão determinístico: `true` quando `diagnostico`/`conduta` contém
+   * termo clínico (método/escala/sigla) sem base na fonte — a UI exige revisão
+   * explícita do profissional antes de salvar (`saveEvolution` valida o flag).
+   */
+  requiresClinicalReview?: boolean;
 }
 
 /**
@@ -179,7 +186,11 @@ function applyClinicalGroundingHarness(
   raw: Record<string, unknown>,
   source: string,
   mode: "full" | "collapse-only",
-): { data: ExtractedPatientData & Record<string, unknown>; groundingWarnings: string[] } {
+): {
+  data: ExtractedPatientData & Record<string, unknown>;
+  groundingWarnings: string[];
+  requiresClinicalReview: boolean;
+} {
   const { termosLiterais, transcricaoLiteral: _literal, ...core } =
     normalizeLlmEvolutionCoreFields(raw);
   const auditSource = [source, ...termosLiterais].filter(Boolean).join("\n");
@@ -211,7 +222,33 @@ function applyClinicalGroundingHarness(
   return {
     data: { ...core, ...fields } as ExtractedPatientData & Record<string, unknown>,
     groundingWarnings: warnings,
+    requiresClinicalReview: hasUngroundedDiagnosisOrConduta({
+      diagnostico: fields.diagnostico,
+      conduta: fields.conduta,
+      source: auditSource,
+      mode,
+    }),
   };
+}
+
+/**
+ * Gate de revisão: só dispara para termos sem base em `diagnostico`/`conduta`
+ * (não em texto corrido). É determinístico (zero-LLM) e não bloqueia o
+ * salvamento por si só — sinaliza para a UI/Server Action exigirem revisão.
+ */
+function hasUngroundedDiagnosisOrConduta(params: {
+  diagnostico: string;
+  conduta: string;
+  source: string;
+  mode: "full" | "collapse-only";
+}): boolean {
+  if (!params.source.trim()) return false;
+  const check = (text: string) => {
+    if (!text) return false;
+    if (params.mode === "collapse-only") return false; // fonte parcial não acusa
+    return findUngroundedClinicalTerms(text, params.source).length > 0;
+  };
+  return check(params.diagnostico) || check(params.conduta);
 }
 
 /** Extrai o primeiro objeto JSON balanceado (evita regex gananciosa com chaves dentro de strings). */
@@ -1056,7 +1093,7 @@ Audio fornecido`;
       groundingTranscript = twoPhase.transcript;
     } else {
       try {
-        const { result, modelUsed } = await generateContentSafeWithModelFallback(
+        const { result, responseModel } = await generateContentSafeWithModelFallback(
           {
             systemInstruction,
             generationConfig: clinicalGenerationConfig({
@@ -1069,7 +1106,7 @@ Audio fornecido`;
           multimodalTimeoutMs,
           visionModelOrder,
         );
-        console.log(`[generateEvolution] Multimodal OK com modelo: ${modelUsed}`);
+        console.log(`[generateEvolution] Multimodal OK com modelo: ${responseModel}`);
         responseText = result.response.text();
       } catch (multimodalErr) {
         if (evolutionAudioPart && shouldTryEvolutionTwoPhaseFallback(multimodalErr)) {
@@ -1156,7 +1193,10 @@ Audio fornecido`;
         [transcript, existingContent].filter(Boolean).join("\n"),
         transcript ? "full" : "collapse-only",
       );
-    let { data, groundingWarnings } = groundingFor(rawJson, groundingTranscript);
+    let { data, groundingWarnings, requiresClinicalReview } = groundingFor(
+      rawJson,
+      groundingTranscript,
+    );
     
     // Garantir compatibilidade transcricao_corrigida / technicalTranscription
     if (data.technicalTranscription && !data.transcricao_corrigida) {
@@ -1198,6 +1238,7 @@ Audio fornecido`;
           if (hasUsableEvolutionTranscription(retryGrounded.data)) {
             rawJson = retryJson;
             groundingWarnings = retryGrounded.groundingWarnings;
+            requiresClinicalReview = retryGrounded.requiresClinicalReview;
             data = attachOptionalContacts(postProcessEvolutionTranscriptionFields(retryGrounded.data));
           }
         } catch {
@@ -1238,6 +1279,7 @@ Audio fornecido`;
     return {
       ...data,
       ...(groundingWarnings.length ? { groundingWarnings } : {}),
+      ...(requiresClinicalReview ? { requiresClinicalReview: true } : {}),
       professionalActions: filteredActions,
       patientHandout,
       medicationsAndSupplements,

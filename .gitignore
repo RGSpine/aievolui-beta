@@ -34,6 +34,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -42,14 +43,20 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# bancos SQLite locais (nunca versionar — use Postgres/Supabase)
+*.db
+*.sqlite
+*.sqlite3
+
 /src/generated/prisma
 
 # Projeto RPG separado (vive em ~/spine_labs/RPG-era-do-pesadelo) — não misturar com Evolui
 /RPG-era-do-pesadelo/
 .tmp-video-frames/
 
-# Notas locais do agente (não fazem parte do produto)
+# Notas locais do agente e config de IDE (não fazem parte do produto)
 /memory/
+/.cursor/
 
 # Supabase CLI local temp
 **/supabase/.temp/

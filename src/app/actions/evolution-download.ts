@@ -86,11 +86,10 @@ async function persistEvolutionPdf(
       return undefined;
     }
 
-    const { data: publicUrlData } = supabaseAdmin.storage
-      .from("evolutions")
-      .getPublicUrl(storagePath);
-
-    const pdfUrl = publicUrlData.publicUrl;
+    // Bucket `evolutions` é privado: nunca persistimos URL pública.
+    // Guardamos o caminho interno; a leitura é mediada pelos endpoints
+    // autenticados `/evolutions/[id]/pdf` e `/api/evolutions/[id]/pdf` (signed URL 60 s).
+    const pdfUrl = `evolution-storage://${storagePath}`;
     await prisma.evolution.update({
       where: { id: evolutionId },
       data: { pdfUrl },

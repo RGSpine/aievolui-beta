@@ -94,6 +94,44 @@ Premissa de produto (decidida):
 4. Onda 2, PRs 3–5.
 5. Onda 3, PRs 2–4.
 
+### Status de implementação — Onda 2
+- **PR 1 (entregue, `fa177a0` + fix `f3e949f`)**: webhook `GET`/`POST`, HMAC, ledger de idempotência, `WhatsAppIdentity`, código de vínculo `ABCD-1234` e tela `/mapa-saude/whatsapp`.
+- **PR 2 (entregue)**: clique em Confirmar/Ajustar/Descartar resolve o `PendingAction` pelo Command Bus.
+  - `src/lib/commands/pending-action-buttons.ts`: `parsePendingActionReplyId`, `buildPendingActionButtons`, `handlePendingActionReply` (confirma → `confirmAndApplyB2bPending` / `applyConfirmedB2cPending`; descarta → `discardPendingAction`; ajustar → pede novo texto sem gravar).
+  - `src/lib/commands/handlers/b2c-draft.ts` + `handlers/b2c.ts`: handlers B2C agora honram `applyMode: "draft"` (antes gravavam direto, o que no WhatsApp aplicaria sem confirmação). O relato vira `PendingAction` e só é gravado no Confirmar.
+  - `src/lib/channels/whatsapp/inbound.ts`: `replyId` interceptado antes de `resolveCommandIntent`; intenção registrada como `system.pending_confirm|adjust|discard`.
+  - Testes: `src/lib/channels/whatsapp/pr2.test.ts` (9 casos) — rodar com `node --require ./scripts/shims/register-server-only.cjs --import tsx --test`.
+- **PR 3 (entregue)**: envio real pela Cloud API, janela de 24h e confirmação pela UI.
+  - `src/lib/channels/whatsapp/cloud-api.ts`: `sendWhatsappText` (com `context.message_id`), `sendWhatsappButtons` (interactive, ≤3 botões, corte de 256/20 chars), `downloadWhatsappMedia` (GET /{mediaId} → URL temporária, limite de bytes). Sem env: `{ sent: false }`, nunca lança.
+  - `src/lib/channels/whatsapp/window.ts`: janela de 24h por telefone em Redis (TTL 25h). Sem Redis degrada para "aberta" — o envio falha visível em log em vez de nunca enviar.
+  - `src/lib/channels/whatsapp/delivery.ts`: `renderForWhatsapp` (resolve draft → texto + botões) e `deliverRenderedReply` (rate limit `WHATSAPP_OUTBOUND_RATE_LIMIT` 30/min por telefone → janela → envio).
+  - `src/lib/channels/whatsapp/inbound.ts`: `processWhatsappInboundMessage` (gera, não envia) + `processAndDeliverWhatsappMessage` (gera e envia). Separação garante que o ledger sobreviva a falha de rede no envio.
+  - Mídia de entrada agora é **baixada** (`downloadWhatsappMedia`) e enviada ao handler como base64 — antes o envelope ia sem `data`.
+  - `src/app/api/commands/confirm/route.ts`: confirma/descarta rascunho pela UI (`nonce` + `action` + `subjectKind`); payload congelado no banco, nunca vindo do cliente.
+  - Migração `20261124230000_channel_reply_buttons`: `reply_buttons` (reentrega reenvia os botões) e `outbound_message_id` (auditoria).
+  - Testes: `src/lib/channels/whatsapp/pr3.test.ts` (7 casos). Total do canal: 28 casos.
+- **PR 4 (entregue)**: áudio e mídia.
+  - `src/lib/channels/whatsapp/media.ts`: normalização de MIME. Áudio de voz chega como `audio/ogg; codecs=opus` (parâmetros quebravam a allowlist); aliases `audio/oga`, `audio/opus`, `audio/m4a`, `audio/aac`, `audio/x-wav`, `audio/mp3` mapeados para valores que `ALLOWED_B2C_AUDIO_MIME` aceita. Inferência por extensão quando a Meta omite `mime_type`.
+  - `inbound.ts`: `normalizeMediaForHandler` aplicado antes de montar o envelope; mídia que não baixa recebe aviso explícito em vez de cair em "envie áudio ou imagem".
+  - `handlers/b2c.ts`: relato com áudio acima de ~2 min passa a usar `transcribeLongConsultation` (janelas, com recalibração por tamanho); abaixo disso segue na passada única.
+  - **Correção de segurança**: a validação de áudio usava `&&` em vez de `||` — um MIME `audio/qualquer-coisa` inventado passava direto. Agora exige `audio/*` **e** presença na allowlist.
+  - Testes: `src/lib/channels/whatsapp/pr4.test.ts` (12 casos). Total do canal: 39 casos.
+- **PR 5 (entregue)**: opt-out, números Família/Pro e observabilidade — fecha a Onda 2.
+  - `src/lib/channels/whatsapp/opt-out.ts`: `parar`/`sair`/`stop` desativam envio proativo; `voltar`/`reativar`/`start` reativam. Processado **antes** da identidade, porque é a saída do canal e precisa de resposta mesmo com opt-out ativo. `parar de tomar o remédio` não é opt-out (padrão exige a mensagem inteira).
+  - `src/lib/channels/whatsapp/numbers.ts`: Família vs Pro por `phone_number_id`. `WHATSAPP_CLOUD_PHONE_NUMBER_ID` legado cai em Família. Quando só há um número, ele atende os dois públicos em vez de não responder. Divergência de público não bloqueia: responde `system.audience_redirect` (o médico pode ter escrito no canal Família).
+  - `src/lib/channels/whatsapp/metrics.ts`: contador por `intent` e por desfecho (`processed`/`failed`/`unlinked`/`duplicate`/`undelivered`) em Redis, TTL 40 dias, leitura por snapshot (`readWhatsappMetrics`).
+  - `payload.ts`: extrai `value.metadata.phone_number_id`; a resposta sai **pelo mesmo número que recebeu**.
+  - Migração `20261125010000_whatsapp_opt_out`: `WhatsAppIdentity.opt_out_at`.
+  - Testes: `src/lib/channels/whatsapp/pr5.test.ts` (11 casos). Total do canal: 50 casos.
+
+### Onda 2 — fechamento
+
+Os 5 PRs estão implementados. O que **não** está aqui e depende de configuração/contrato externo:
+
+- **Templates aprovados na Meta** para envio proativo (fora da janela de 24h). O código bloqueia o envio e registra `window_closed`; falta cadastrar e referenciar os templates ("Nova atualização", "Confirmar ação", "Lembrete de vacina").
+- **`system.emergency_r2`**: o intent existe, mas o handler com texto fixo 192/180 não foi implementado. É o item de maior risco clínico pendente.
+- **Opt-out no motor de envio proativo**: a flag é gravada e consultada por `isWhatsappOptedOut`, mas ainda não existe o job que dispara lembretes — quando existir, precisa chamar essa checagem.
+
 ### Critérios de sucesso das duas ondas
 - Toda ação no WhatsApp produz efeito idêntico no app (mesma tabela, mesmo status).
 - Nenhum dado clínico sai para marketplace; nenhum controlado é comparado.

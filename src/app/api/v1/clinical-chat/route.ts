@@ -147,6 +147,7 @@ export async function POST(request: NextRequest) {
       dbUser.id,
       auth.ctx.email,
       dbUser.isInfluencer,
+      dbUser.plan,
     );
 
     return apiV1Ok({

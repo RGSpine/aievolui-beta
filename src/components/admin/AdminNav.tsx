@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Shield, Users, LineChart } from "lucide-react";
+import { Shield, Users, LineChart, Megaphone, ScrollText, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const ADMIN_TABS = [
   { href: "/admin", label: "Usuários", icon: Users, exact: true },
   { href: "/admin/crm", label: "CRM", icon: LineChart, exact: false },
+  { href: "/admin/marketing", label: "Marketing", icon: Megaphone, exact: false },
+  { href: "/admin/prova-social", label: "Prova social", icon: Star, exact: false },
+  { href: "/admin/auditoria", label: "Auditoria", icon: ScrollText, exact: false },
 ] as const;
 
 export function AdminNav() {
@@ -20,7 +23,7 @@ export function AdminNav() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Painel Administrativo</h1>
           <p className="text-sm text-muted-foreground">
-            Gestão de usuários e Customer Success (Camada B)
+            Gestão de usuários, Customer Success (Camada B) e Marketing
           </p>
         </div>
       </div>

@@ -5,7 +5,18 @@ import { prisma } from "@/lib/prisma";
 import { sanitizeText } from "@/lib/sanitize";
 import { firstZodError } from "@/lib/marketplace/schemas";
 import { requireB2cPatientContext } from "@/lib/b2c/patient-session";
+import { requireConsentFor } from "@/lib/b2c/consent";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { composeJournalBody } from "@/lib/b2c/journal-structured";
+import { scheduleJournalEmbedding } from "@/lib/b2c/journal-embedding";
+import {
+  assessJournalEntry,
+  shouldAlertProfessional,
+  shouldNotifyPatient,
+  toJournalTriage,
+} from "@/lib/clinical-chat/assess-journal-entry";
+import { dispatchJournalAlert } from "@/lib/clinical-chat/journal-alert";
+import { logger } from "@/lib/logger";
 import {
   clearActiveHealthProfileCookie,
   writeActiveHealthProfileCookie,
@@ -24,6 +35,7 @@ import {
   saveDailyHealthCheckSchema,
   setHealthShareSchema,
   toggleHealthTaskSchema,
+  updateHealthTaskSchema,
   updateB2cPatientProfileSchema,
 } from "@/lib/b2c/schemas";
 import {
@@ -72,6 +84,7 @@ import {
   type CareScheduleItemView,
 } from "@/lib/b2c/care-schedule";
 import { listPendingInvitesForEmail } from "@/lib/b2c/profile-access";
+import { logHealthAudit } from "@/lib/b2c/health-audit";
 
 export type HealthMapProfileView = {
   id: string;
@@ -718,6 +731,7 @@ export async function updateHealthCareProfile(
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "INTAKE",
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
@@ -817,6 +831,10 @@ export async function toggleHealthTask(
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
+  // LGPD art. 11, I — defesa em profundidade no servidor.
+  const consentError = await requireConsentFor(auth.ctx.patientId, "manual");
+  if (consentError) return { success: false, error: consentError };
+
   const task = await prisma.healthTask.findFirst({
     where: {
       id: parsed.data.taskId,
@@ -829,6 +847,62 @@ export async function toggleHealthTask(
   await prisma.healthTask.update({
     where: { id: task.id },
     data: { isCompleted: parsed.data.isCompleted },
+  });
+  revalidatePath("/mapa-saude", "layout");
+  return { success: true };
+}
+
+/**
+ * Edição manual de uma tarefa: título e data/hora (ou limpar a data).
+ * O paciente pode corrigir um lembrete da IA — ex.: "voltar em 30 dias" sem
+ * uma data exata, ou renomear. Escopo `CHECKIN` (mesma afinidade da tarefa).
+ */
+export async function updateHealthTask(
+  raw: unknown,
+): Promise<{ success: true } | { success: false; error: string }> {
+  const parsed = updateHealthTaskSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { success: false, error: firstZodError(parsed.error) };
+  }
+
+  const auth = await requireB2cPatientContext({
+    healthProfileId: parsed.data.healthProfileId,
+    scope: "CHECKIN",
+  });
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  // LGPD art. 11, I — defesa em profundidade no servidor.
+  const consentError = await requireConsentFor(auth.ctx.patientId, "manual");
+  if (consentError) return { success: false, error: consentError };
+
+  const task = await prisma.healthTask.findFirst({
+    where: {
+      id: parsed.data.taskId,
+      healthProfileId: auth.ctx.healthProfileId,
+    },
+    select: { id: true },
+  });
+  if (!task) return { success: false, error: "Tarefa não encontrada." };
+
+  let scheduledTime: Date | null | undefined;
+  if (parsed.data.scheduledTime === undefined) {
+    scheduledTime = undefined;
+  } else if (parsed.data.scheduledTime === null) {
+    scheduledTime = null;
+  } else {
+    const date = new Date(parsed.data.scheduledTime);
+    if (Number.isNaN(date.getTime())) {
+      return { success: false, error: "Data inválida." };
+    }
+    scheduledTime = date;
+  }
+
+  await prisma.healthTask.update({
+    where: { id: task.id },
+    data: {
+      title: parsed.data.title,
+      ...(scheduledTime !== undefined ? { scheduledTime } : {}),
+    },
   });
   revalidatePath("/mapa-saude", "layout");
   return { success: true };
@@ -894,6 +968,10 @@ export async function saveDailyHealthCheck(
     scope: "CHECKIN",
   });
   if (!auth.ok) return { success: false, error: auth.error };
+
+  // LGPD art. 11, I — defesa em profundidade no servidor.
+  const consentError = await requireConsentFor(auth.ctx.patientId, "manual");
+  if (consentError) return { success: false, error: consentError };
 
   const dayKey = parsed.data.day ?? healthDayKey();
   if (dayKey !== healthDayKey()) {
@@ -1022,6 +1100,14 @@ export async function setHealthShare(
     });
   }
 
+  await logHealthAudit({
+    patientId: auth.ctx.patientId,
+    healthProfileId: auth.ctx.healthProfileId,
+    action: "SHARE_PROFESSIONAL",
+    success: true,
+    metadata: { shared: parsed.data.shared === true },
+  });
+
   revalidatePath("/mapa-saude", "layout");
   return {
     success: true,
@@ -1032,10 +1118,72 @@ export async function setHealthShare(
   };
 }
 
+/**
+ * Roda a triagem clínica de um relato persistido (mesma trilha para criação e
+ * edição), salva `triage` e dispara o alerta profissional quando HIGH/CRITICAL.
+ * Nunca lança: falha vira "sem triagem" e o relato permanece salvo.
+ */
+async function triageJournalEntryForProfile(params: {
+  entryId: string;
+  healthProfileId: string;
+}): Promise<{
+  triage: Awaited<ReturnType<typeof toJournalTriage>> | null;
+  notifyPatient: boolean;
+}> {
+  try {
+    const result = await assessJournalEntry({
+      entryId: params.entryId,
+      healthProfileId: params.healthProfileId,
+    });
+    if (!result) return { triage: null, notifyPatient: false };
+    const triage = toJournalTriage(result, new Date());
+    const notifyPatient = shouldNotifyPatient(triage);
+    await prisma.healthJournalEntry.update({
+      where: { id: params.entryId },
+      data: { triage },
+    });
+    if (shouldAlertProfessional(triage)) {
+      const profile = await prisma.healthProfile.findUnique({
+        where: { id: params.healthProfileId },
+        select: { relationship: true, dateOfBirth: true, name: true },
+      });
+      await dispatchJournalAlert({
+        healthProfileId: params.healthProfileId,
+        entryId: params.entryId,
+        triage,
+        reportedAt: new Date(),
+        // Mesma regra da rota de áudio: titular dispensa consentimento;
+        // perfil de menor só alerta com autorização do responsável.
+        guardianConsentGiven:
+          !profile ||
+          profile.relationship === null ||
+          profile.relationship === "self",
+      });
+    }
+    return { triage, notifyPatient };
+  } catch (error) {
+    logger.warn("Triagem do relato falhou (relato preservado)", {
+      feature: "b2c-health-journal",
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { triage: null, notifyPatient: false };
+  }
+}
+
 export async function addHealthJournalEntry(
   raw: unknown,
 ): Promise<
-  | { success: true; entries: HealthJournalEntryView[] }
+  | {
+      success: true;
+      entries: HealthJournalEntryView[];
+      /** Aviso de urgência (HIGH/CRITICAL). `null` = nada a interromper. */
+      triage: {
+        severity: "MEDIUM" | "HIGH" | "CRITICAL";
+        escalateToEmergency: boolean;
+        offerPrioritySlot: boolean;
+        blockExerciseAdvice: boolean;
+      } | null;
+    }
   | { success: false; error: string }
 > {
   const parsed = addHealthJournalEntrySchema.safeParse(raw);
@@ -1049,6 +1197,10 @@ export async function addHealthJournalEntry(
   });
   if (!auth.ok) return { success: false, error: auth.error };
 
+  // LGPD art. 11, I — defesa em profundidade no servidor.
+  const consentError = await requireConsentFor(auth.ctx.patientId, "manual");
+  if (consentError) return { success: false, error: consentError };
+
   const rl = await enforceRateLimit(
     `b2c-journal:${auth.ctx.authUserId}`,
     B2C_HEALTH_JOURNAL_RATE_LIMIT,
@@ -1057,22 +1209,70 @@ export async function addHealthJournalEntry(
     return { success: false, error: `Tente em ${rl.resetIn}s.` };
   }
 
-  await prisma.healthJournalEntry.create({
+  const created = await prisma.healthJournalEntry.create({
     data: {
       healthProfileId: auth.ctx.healthProfileId,
-      body: parsed.data.body,
+      body: sanitizeText(
+        parsed.data.body || composeJournalBody({ domains: parsed.data.domains }).body,
+      ),
+      // Coluna estruturada (migração 20261118190000). A medida vai AQUI; o
+      // marcador textual no `body` fica só para relatos anteriores.
+      ...(parsed.data.domains?.domains ? { domains: parsed.data.domains } : {}),
       source: "text",
     },
+    select: { id: true },
   });
+
+  // —— Triagem clínica: MESMA trilha do relato em áudio ——
+  // Relato escrito não é menos clínico que o falado. Sem isto, quem digitasse
+  // "dor no peito" não acionava red flag nem alertava o profissional.
+  // Nunca bloqueia: falha vira triagem ausente, o relato já está salvo.
+  const { triage, notifyPatient } = await triageJournalEntryForProfile({
+    entryId: created.id,
+    healthProfileId: auth.ctx.healthProfileId,
+  });
+
+  // Embedding semântico do relato (pgvector) — best-effort, após a resposta.
+  scheduleJournalEmbedding(created.id);
 
   revalidatePath("/mapa-saude", "layout");
   const entries = await listHealthJournal(auth.ctx.healthProfileId, 30);
-  return { success: true, entries };
+  // `notifyPatient` só é true para HIGH/CRITICAL; o cast estreita o tipo sem
+  // inventar dado (o banner nunca vê "NONE"/"MEDIUM" por este caminho).
+  const patientSeverity =
+    triage && notifyPatient && triage.severity !== "NONE" && triage.severity !== "MEDIUM"
+      ? triage.severity
+      : null;
+  return {
+    success: true,
+    entries,
+    triage:
+      triage && patientSeverity
+        ? {
+            severity: patientSeverity,
+            escalateToEmergency: triage.escalateToEmergency,
+            offerPrioritySlot: triage.offerPrioritySlot,
+            blockExerciseAdvice: triage.blockExerciseAdvice,
+          }
+        : null,
+  };
 }
 
 export async function updateHealthJournalEntry(
   raw: unknown,
-): Promise<{ success: true } | { success: false; error: string }> {
+): Promise<
+  | {
+      success: true;
+      /** Aviso clínico atualizado após a edição (HIGH/CRITICAL). `null` = nada. */
+      triage: {
+        severity: "MEDIUM" | "HIGH" | "CRITICAL";
+        escalateToEmergency: boolean;
+        offerPrioritySlot: boolean;
+        blockExerciseAdvice: boolean;
+      } | null;
+    }
+  | { success: false; error: string }
+> {
   const parsed = updateHealthJournalEntrySchema.safeParse(raw);
   if (!parsed.success) return { success: false, error: firstZodError(parsed.error) };
 
@@ -1081,6 +1281,10 @@ export async function updateHealthJournalEntry(
     scope: "LOG_JOURNAL",
   });
   if (!auth.ok) return { success: false, error: auth.error };
+
+  // LGPD art. 11, I — defesa em profundidade no servidor.
+  const consentError = await requireConsentFor(auth.ctx.patientId, "manual");
+  if (consentError) return { success: false, error: consentError };
 
   const rl = await enforceRateLimit(
     `b2c-journal-edit:${auth.ctx.authUserId}`,
@@ -1096,10 +1300,37 @@ export async function updateHealthJournalEntry(
 
   await prisma.healthJournalEntry.update({
     where: { id: entry.id },
-    data: { body: parsed.data.body },
+    data: { body: sanitizeText(parsed.data.body) },
   });
+
+  // Re-triagem: editar o relato muda o texto clínico. Um relato "leve" que o
+  // paciente corrigiu para "dor no peito" precisa acionar o mesmo red flag da
+  // criação (e não adianta só barrar o alerta inicial).
+  const { triage, notifyPatient } = await triageJournalEntryForProfile({
+    entryId: entry.id,
+    healthProfileId: auth.ctx.healthProfileId,
+  });
+
+  // Texto mudou: regenerar o embedding semântico (best-effort, pós-resposta).
+  scheduleJournalEmbedding(entry.id);
+
   revalidatePath("/mapa-saude", "layout");
-  return { success: true };
+  const patientSeverity =
+    triage && notifyPatient && triage.severity !== "NONE" && triage.severity !== "MEDIUM"
+      ? triage.severity
+      : null;
+  return {
+    success: true,
+    triage:
+      triage && patientSeverity
+        ? {
+            severity: patientSeverity,
+            escalateToEmergency: triage.escalateToEmergency,
+            offerPrioritySlot: triage.offerPrioritySlot,
+            blockExerciseAdvice: triage.blockExerciseAdvice,
+          }
+        : null,
+  };
 }
 
 export async function updateHealthConsultationReview(

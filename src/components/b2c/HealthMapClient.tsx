@@ -7,9 +7,7 @@ import {
   CalendarClock,
   CalendarPlus,
   CalendarDays,
-  CheckCircle2,
   ChevronDown,
-  Circle,
   ClipboardList,
   GitBranch,
   History,
@@ -27,7 +25,8 @@ import type {
   HealthMapConsultationView,
   HealthMapSnapshot,
 } from "@/app/actions/b2c-health";
-import { toggleHealthTask } from "@/app/actions/b2c-health";
+import { toggleHealthTask, updateHealthTask } from "@/app/actions/b2c-health";
+import { HealthTaskRow } from "@/components/b2c/HealthTaskRow";
 import { HealthIntakePanel } from "@/components/b2c/HealthIntakePanel";
 import { HealthChatPanel } from "@/components/b2c/HealthChatPanel";
 import { DailyHealthCheckPanel } from "@/components/b2c/DailyHealthCheckPanel";
@@ -42,21 +41,16 @@ import {
 import { PatientGoogleCalendarCard } from "@/components/b2c/PatientGoogleCalendarCard";
 import { relationshipLabel } from "@/lib/b2c/active-profile";
 import type { PatientMapSectionSlug } from "@/lib/b2c/patient-map-sections";
+import { MAX_B2C_AUDIO_SECONDS } from "@/lib/b2c/schemas";
 import { cn } from "@/lib/utils";
+
+const CONSULTATION_MAX_MINUTES = Math.round(MAX_B2C_AUDIO_SECONDS / 60);
 
 type Props = {
   snapshot: HealthMapSnapshot;
   section: PatientMapSectionSlug;
   justBooked?: boolean;
   bookedSlotId?: string | null;
-};
-
-const TASK_TYPE_LABEL: Record<string, string> = {
-  MEDICATION: "Medicação",
-  EXAM: "Exame",
-  RETURN_VISIT: "Retorno",
-  WATER: "Hidratação",
-  OTHER: "Outro",
 };
 
 function sourceLabel(sourceType: string | null): string {
@@ -383,6 +377,30 @@ export function HealthMapClient({
     });
   }
 
+  function onEditTask(
+    taskId: string,
+    title: string,
+    scheduledTime: string | null,
+  ) {
+    return new Promise<void>((resolve) => {
+      startTransition(async () => {
+        const result = await updateHealthTask({
+          taskId,
+          title,
+          scheduledTime,
+          healthProfileId: snapshot.healthProfileId,
+        });
+        if (!result.success) {
+          toast.error(result.error);
+        } else {
+          toast.success("Lembrete atualizado.");
+          router.refresh();
+        }
+        resolve();
+      });
+    });
+  }
+
   const activeName =
     snapshot.activeProfile.name.split(" ")[0] ||
     snapshot.patient.name.split(" ")[0] ||
@@ -448,7 +466,7 @@ export function HealthMapClient({
         id="zona-captar"
         step="1 · Captar"
         title="Registrar consulta"
-        subtitle="Grave o áudio (até 6 min) e, se quiser, anexe até 3 laudos. A IA organiza tudo no seu mapa."
+        subtitle={`Grave o áudio (até ${CONSULTATION_MAX_MINUTES} min) e, se quiser, anexe até 3 laudos. A IA organiza tudo no seu mapa.`}
         icon={Mic}
       >
         <HealthIntakePanel
@@ -645,42 +663,13 @@ export function HealthMapClient({
             ) : (
               <ul className="space-y-2">
                 {recentTasks.map((task) => (
-                  <li key={task.id}>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => onToggle(task.id, !task.isCompleted)}
-                      className={cn(
-                        "flex min-h-[2.75rem] w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        task.isCompleted
-                          ? "border-border bg-muted/40 text-muted-foreground"
-                          : "border-border bg-background text-foreground hover:bg-muted/50",
-                      )}
-                    >
-                      {task.isCompleted ? (
-                        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" />
-                      ) : (
-                        <Circle className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span
-                          className={cn(
-                            "block text-sm font-medium",
-                            task.isCompleted && "line-through",
-                          )}
-                        >
-                          {task.title}
-                        </span>
-                        <span className="mt-0.5 block text-xs text-muted-foreground">
-                          {TASK_TYPE_LABEL[task.type] ?? task.type}
-                          {task.scheduledTime
-                            ? ` · ${formatDateTime(task.scheduledTime)}`
-                            : ""}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
+                  <HealthTaskRow
+                    key={task.id}
+                    task={task}
+                    pending={pending}
+                    onToggle={onToggle}
+                    onEdit={onEditTask}
+                  />
                 ))}
               </ul>
             )}

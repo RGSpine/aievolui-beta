@@ -240,6 +240,13 @@ async function ensureProfessionalChart(params: {
   return { id: created.id, created: true };
 }
 
+export type SharedUpdateRecipient = {
+  professionalProfileId: string;
+  professionalUserId: string;
+  /** Ficha do profissional onde a atualização foi anexada (deep-link de push). */
+  chartPatientId: string;
+};
+
 export async function shareHealthUpdateWithLinks(params: {
   healthProfileId: string;
   patientName: string;
@@ -251,11 +258,19 @@ export async function shareHealthUpdateWithLinks(params: {
   sourceId: string;
   title: string;
   body: string;
-}) {
+  /**
+   * Severidade clínica quando a atualização é um ALERTA do Red Flag Detector.
+   * Ausente = compartilhamento comum (comportamento anterior).
+   * Gravada em coluna para a caixa do profissional ordenar por risco.
+   */
+  triageSeverity?: "CRITICAL" | "HIGH" | "MEDIUM" | null;
+}): Promise<{ sent: number; recipients: SharedUpdateRecipient[] }> {
   const ids = [...new Set(params.professionalProfileIds)].slice(0, 8);
   const title = sanitizeText(params.title).slice(0, 180) || "Atualização de saúde";
   const body = sanitizeText(params.body).slice(0, 4000);
   let sent = 0;
+  /** Profissionais que receberam a atualização (para push/alerta downstream). */
+  const recipients: SharedUpdateRecipient[] = [];
   for (const professionalProfileId of ids) {
     const link = await prisma.professionalPatientLink.findFirst({
       where: {
@@ -277,6 +292,8 @@ export async function shareHealthUpdateWithLinks(params: {
       select: { id: true },
     });
     if (existingShare) {
+      // Já existia: conta como enviado (idempotência), mas NÃO entra em
+      // `recipients` — push downstream não deve repetir o alerta.
       sent += 1;
       continue;
     }
@@ -299,11 +316,17 @@ export async function shareHealthUpdateWithLinks(params: {
         title,
         body,
         status: chart.created ? "ATTACHED" : "INBOX",
+        ...(params.triageSeverity ? { triageSeverity: params.triageSeverity } : {}),
       },
+    });
+    recipients.push({
+      professionalProfileId,
+      professionalUserId: link.professional.userId,
+      chartPatientId: chart.id,
     });
     sent += 1;
   }
-  return sent;
+  return { sent, recipients };
 }
 
 export async function listSharedUpdatesForChart(params: {

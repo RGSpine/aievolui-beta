@@ -7,11 +7,11 @@ import { PlanPricingCard } from "@/components/planos/PlanPricingCard";
 import type { PlanTier } from "@/lib/plan-tier";
 
 type PriceProps = {
-  perMonthPrice: number;
-  annualTotalPrice?: number;
+  perMonthPrice: string;
+  annualTotalPrice?: string;
   isAnnual: boolean;
   featured?: boolean;
-};
+}
 
 type ActionsProps = {
   cardPlan: PlanTier;

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import {
   normalizeEmail,
   normalizeScopes,
+  resolveMemberRole,
   scopesForRole,
   type ProfileMemberRole,
   type ProfileMemberStatus,
@@ -38,17 +39,6 @@ const PROFILE_SELECT = {
   isPrimary: true,
   patientId: true,
 } as const;
-
-function resolveRole(row: {
-  role: string;
-  scopes: unknown;
-}): { role: ProfileMemberRole; scopes: ProfileScope[] } {
-  const role = row.role as ProfileMemberRole;
-  const explicit = normalizeScopes(row.scopes);
-  // Se o convidante não escolheu escopos, aplica o default do papel (sem VIEW duplicado).
-  const base = explicit.length <= 1 ? scopesForRole(role) : explicit;
-  return { role, scopes: normalizeScopes(base) };
-}
 
 /**
  * Perfis que o paciente pode abrir: os próprios (dono) + os que é membro ACTIVE.
@@ -96,7 +86,7 @@ export async function listAccessibleProfiles(
   const memberViews: ProfileAccessProfile[] = memberships
     .filter((row) => row.healthProfile.patientId !== patientId)
     .map((row) => {
-      const { role } = resolveRole({
+      const { role } = resolveMemberRole({
         role: row.role,
         scopes: row.scopes,
       });
@@ -145,7 +135,7 @@ export async function resolveProfileAccess(
   });
   if (!member) return null;
 
-  const { role, scopes } = resolveRole(member);
+  const { role, scopes } = resolveMemberRole(member);
   return {
     healthProfileId: profile.id,
     role,
@@ -223,7 +213,7 @@ export async function listProfileMembers(
     },
   });
   return rows.map((row) => {
-    const { role, scopes } = resolveRole(row);
+    const { role, scopes } = resolveMemberRole(row);
     return {
       id: row.id,
       memberPatientId: row.memberPatientId,

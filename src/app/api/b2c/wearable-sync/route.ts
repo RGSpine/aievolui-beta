@@ -39,6 +39,7 @@ export async function POST(request: Request) {
 
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "CHECKIN",
   });
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

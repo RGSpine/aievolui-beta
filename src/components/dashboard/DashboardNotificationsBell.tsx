@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, CalendarDays, CheckCheck, ListChecks, Loader2, Settings, Share2, Wallet } from "lucide-react";
+import { Bell, CalendarDays, CheckCheck, ListChecks, Loader2, Settings, Share2, ShieldAlert, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -23,6 +23,9 @@ function kindIcon(kind: DashboardNotificationItem["kind"]) {
       return Wallet;
     case "health_share":
       return Share2;
+    case "clinical_alert":
+      // Escudo em vez de sino: o que muda aqui é risco clínico, não informação.
+      return ShieldAlert;
     default:
       return Settings;
   }
@@ -202,16 +205,23 @@ export function DashboardNotificationsBell() {
                           <span
                             className={cn(
                               "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border",
-                              item.priority === "high"
-                                ? "bg-warning/15 text-warning"
-                                : item.kind === "appointment"
-                                  ? "bg-primary/10 text-primary"
-                                  : item.kind === "action_item"
-                                    ? "bg-clinical/15 text-clinical"
-                                    : item.kind === "package_ending" ||
-                                        item.kind === "monthly_mid_period"
-                                      ? "bg-warning/10 text-warning"
-                                      : "bg-muted text-muted-foreground",
+                              // Alerta clínico tem precedência visual sobre
+                              // qualquer `priority`: um CRITICAL precisa saltar
+                              // aos olhos mesmo entre outros itens `high`.
+                              item.kind === "clinical_alert"
+                                ? item.clinicalSeverity === "CRITICAL"
+                                  ? "border-destructive/40 bg-destructive/15 text-destructive"
+                                  : "border-warning/40 bg-warning/15 text-warning"
+                                : item.priority === "high"
+                                  ? "bg-warning/15 text-warning"
+                                  : item.kind === "appointment"
+                                    ? "bg-primary/10 text-primary"
+                                    : item.kind === "action_item"
+                                      ? "bg-clinical/15 text-clinical"
+                                      : item.kind === "package_ending" ||
+                                          item.kind === "monthly_mid_period"
+                                        ? "bg-warning/10 text-warning"
+                                        : "bg-muted text-muted-foreground",
                             )}
                           >
                             <Icon className="h-4 w-4" aria-hidden />

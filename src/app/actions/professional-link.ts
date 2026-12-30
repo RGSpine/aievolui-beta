@@ -53,7 +53,7 @@ export async function linkProfessional(raw: unknown) {
     .object({ professionalProfileId: z.string().trim().min(1).max(64) })
     .safeParse(raw);
   if (!parsed.success) return { success: false as const, error: firstZodError(parsed.error) };
-  const auth = await requireB2cPatientContext();
+  const auth = await requireB2cPatientContext({ scope: "SHARE_PROFESSIONAL" });
   if (!auth.ok) return { success: false as const, error: auth.error };
   const profile = await prisma.professionalProfile.findUnique({
     where: { id: parsed.data.professionalProfileId },
@@ -79,7 +79,7 @@ export async function answerProfessionalInvite(raw: unknown) {
     })
     .safeParse(raw);
   if (!parsed.success) return { success: false as const, error: firstZodError(parsed.error) };
-  const auth = await requireB2cPatientContext();
+  const auth = await requireB2cPatientContext({ scope: "SHARE_PROFESSIONAL" });
   if (!auth.ok) return { success: false as const, error: auth.error };
   const ok = await respondToProfessionalInvite({
     healthProfileId: auth.ctx.healthProfileId,
@@ -94,7 +94,7 @@ export async function answerProfessionalInvite(raw: unknown) {
 export async function unlinkProfessional(raw: unknown) {
   const parsed = z.object({ linkId: z.string().trim().min(1).max(64) }).safeParse(raw);
   if (!parsed.success) return { success: false as const, error: firstZodError(parsed.error) };
-  const auth = await requireB2cPatientContext();
+  const auth = await requireB2cPatientContext({ scope: "SHARE_PROFESSIONAL" });
   if (!auth.ok) return { success: false as const, error: auth.error };
   const ok = await revokeProfessionalLink({
     healthProfileId: auth.ctx.healthProfileId,
@@ -110,6 +110,7 @@ export async function shareHealthItem(raw: unknown) {
   if (!parsed.success) return { success: false as const, error: firstZodError(parsed.error) };
   const auth = await requireB2cPatientContext({
     healthProfileId: parsed.data.healthProfileId,
+    scope: "SHARE_PROFESSIONAL",
   });
   if (!auth.ok) return { success: false as const, error: auth.error };
 
@@ -157,7 +158,7 @@ export async function shareHealthItem(raw: unknown) {
     return { success: false as const, error: consent.error };
   }
 
-  const sent = await shareHealthUpdateWithLinks({
+  const { sent } = await shareHealthUpdateWithLinks({
     healthProfileId: auth.ctx.healthProfileId,
     patientName: activeProfile?.name || auth.ctx.patientName,
     email: auth.ctx.email,

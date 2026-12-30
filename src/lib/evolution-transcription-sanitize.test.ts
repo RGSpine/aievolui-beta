@@ -75,6 +75,7 @@ describe("postProcessEvolutionTranscriptionFields", () => {
     const data = postProcessEvolutionTranscriptionFields({
       technicalTranscription:
         "Iniciou plano de 4 sessões. Valor pago via Pix R$ 600,00.",
+      transcricao_corrigida: "",
     });
     assert.doesNotMatch(data.technicalTranscription ?? "", /valor pago|R\$|Pix/i);
     assert.match(data.technicalTranscription ?? "", /4 sessões/i);

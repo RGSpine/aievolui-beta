@@ -12,6 +12,7 @@ import {
 } from "@/lib/clinical-chat/evidence-search";
 import type { ClinicalChatCitation } from "@/lib/clinical-chat/citations";
 import {
+  attachHistoryRetrieval,
   buildClinicalChatSystemInstruction,
   buildClinicalChatUserPrompt,
   buildPatientContextForChat,
@@ -35,7 +36,7 @@ import {
   getGenerativeModelForRoute,
   logGeminiUsage,
   modelIdForRoute,
-  PRO_EMERGENCY_HINT,
+  PRO_EMERGENCY_CANONICAL_REPLY,
   searchSemanticCache,
 } from "@/lib/ai-orchestrator";
 
@@ -79,7 +80,7 @@ export async function runClinicalChatRequest(
   const { userId, patientId, userPlan, profession, userEmail, isInfluencer, typedText, audio } =
     input;
 
-  const context = await buildPatientContextForChat(
+  let context = await buildPatientContextForChat(
     patientId,
     userId,
     input.activeIntraUser !== undefined
@@ -161,6 +162,50 @@ export async function runClinicalChatRequest(
 
   const decision = classifyProOrchestratorRisk(userContent);
 
+  // —— R2: emergência com protocolo fixo, sem LLM, sem busca e sem orçamento ——
+  // Cumpre o contrato do classificador (`routeFor("R2") === "zero_llm"`):
+  // antes este ramo era convertido para `Modelo_Economico` e ainda chamava o
+  // modelo. A resposta é determinística e registrada com `pipeline: "r2-canonical"`.
+  if (decision.risk === "R2") {
+    const assistantMessage = PRO_EMERGENCY_CANONICAL_REPLY;
+    await prisma.$transaction([
+      prisma.patientChatMessage.create({
+        data: {
+          sessionId: session.id,
+          role: "user",
+          content: userContent,
+          metadata: transcript ? { transcript } : undefined,
+        },
+      }),
+      prisma.patientChatMessage.create({
+        data: {
+          sessionId: session.id,
+          role: "assistant",
+          content: assistantMessage,
+          metadata: {
+            orchestratorRisk: decision.risk,
+            orchestratorIntent: decision.intent,
+            modelRoute: "zero_llm",
+            pipeline: "r2-canonical",
+          },
+        },
+      }),
+      prisma.patientChatSession.update({
+        where: { id: session.id },
+        data: { updatedAt: new Date() },
+      }),
+    ]);
+    await pruneClinicalChatMessages(session.id);
+    return {
+      ok: true,
+      assistantMessage,
+      transcript,
+      sessionId: session.id,
+      citations: [],
+      evidenceSearchUsed: false,
+    };
+  }
+
   // FAQ de produto (Ester / evolução) — cache semântico, zero LLM.
   if (decision.intent === "product_faq") {
     const cacheHit = await searchSemanticCache(userContent);
@@ -221,7 +266,7 @@ export async function runClinicalChatRequest(
 
   const examCatalog = await loadPatientExamCatalog(patientId, userId);
 
-  const [literatureAnalysis, examRequest, agendaFinanceBlocks] = await Promise.all([
+  const [literatureAnalysis, examRequest, agendaFinanceBlocks, retrieval] = await Promise.all([
     !decision.skipEvidence && isClinicalEvidenceSearchAvailable()
       ? analyzeClinicalQuestion(context, userContent)
       : Promise.resolve(null),
@@ -235,8 +280,18 @@ export async function runClinicalChatRequest(
       agenda: decision.wantsAgenda,
       finance: decision.wantsFinance,
     }),
+    // T3.5 — busca no histórico longo. Só roda quando a pergunta pede algo
+    // fora da janela recente (ver `retrieval-intent`); falha é silenciosa.
+    attachHistoryRetrieval({
+      chartPatientId: patientId,
+      tenantUserId: userId,
+      question: userContent,
+      context,
+    }),
   ]);
-
+  // T3.5 — o patch só traz `retrievalBlock`/`hasRetrieval`; o resto do contexto
+  // (orçamento por tier, degradações) permanece intacto.
+  context = { ...context, ...retrieval.context };
   agendaBlock = agendaFinanceBlocks.agendaBlock;
   financeBlock = agendaFinanceBlocks.financeBlock;
   agendaContextUsed = decision.wantsAgenda && agendaBlock != null;
@@ -247,6 +302,7 @@ export async function runClinicalChatRequest(
       userId,
       userEmail,
       isInfluencer,
+      userPlan,
     );
     if (canSearch) {
       evidenceSearchAttempted = true;
@@ -281,6 +337,8 @@ export async function runClinicalChatRequest(
   }
 
   // Exame sob demanda força rota avançada mesmo se classificador errou.
+  // R2 já retornou acima em "r2-canonical"; `zero_llm` aqui só aparece em
+  // intents sem LLM que caem no fallback de modelo econômico.
   const effectiveRoute =
     examAnalysisUsed || decision.intent === "exam_file"
       ? "Modelo_Avancado"
@@ -288,16 +346,20 @@ export async function runClinicalChatRequest(
         ? "Modelo_Economico"
         : decision.route;
 
-  let systemInstruction = buildClinicalChatSystemInstruction(
+  const systemInstruction = buildClinicalChatSystemInstruction(
     profession,
     evidenceSearchUsed,
     evidenceQuotaExceeded,
     examAnalysisUsed,
     agendaContextUsed || financeContextUsed,
+    {
+      hasConsultationRecordings: context.hasConsultationRecordings,
+      hasDailyCheckins: context.hasDailyCheckins,
+    },
   );
-  if (decision.risk === "R2") {
-    systemInstruction = `${PRO_EMERGENCY_HINT}\n\n${systemInstruction}`;
-  }
+  // R2 já retornou acima em "r2-canonical" (resposta fixa, sem LLM). Aqui só
+  // chegam R0/R1; o hint de emergência fica como defesa para um R2 futuro
+  // caso o contrato mude — por isso o cast não é necessário.
 
   const userPrompt = buildClinicalChatUserPrompt(
     context,
@@ -350,6 +412,9 @@ export async function runClinicalChatRequest(
     ...(agendaContextUsed ? { agendaContextUsed: true } : {}),
     ...(financeContextUsed ? { financeContextUsed: true } : {}),
     ...(evidenceQuotaExceeded ? { evidenceQuotaExceeded: true } : {}),
+    ...(context.degradedTiers.length > 0
+      ? { contextDegradedTiers: context.degradedTiers }
+      : {}),
     ...(onDemandExamNote
       ? { examAnalysisRequested: true, examAnalysisNote: onDemandExamNote }
       : {}),

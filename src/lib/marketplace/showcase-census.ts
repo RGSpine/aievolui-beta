@@ -136,7 +136,7 @@ async function loadShowcasePublicCensus(): Promise<ShowcasePublicCensus> {
   const places: string[] = [];
   for (const row of rows) {
     const profession = professionPublicLabel(row.profession);
-    if (!isShowcaseEligibleProfession(profession) || !row.professionalProfile) continue;
+    if (!profession || !isShowcaseEligibleProfession(profession) || !row.professionalProfile) continue;
     professions.push(profession);
     specialties.push(
       ...specialtyLabels(row.professionalProfile).filter(isShowcaseEligibleProfession),

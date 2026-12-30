@@ -11,6 +11,7 @@ import {
   type ProfileMemberRole,
   type ProfileScope,
 } from "@/lib/b2c/profile-access";
+import { decideProfileScope } from "@/lib/b2c/profile-access/scope-decision";
 
 export type B2cHealthProfileSummary = {
   id: string;
@@ -314,24 +315,16 @@ export async function requireB2cPatientContext(options?: {
       status: 403,
     };
   }
-  if (options?.healthProfileId && options.scope && options.scope !== "VIEW") {
-    const access = await resolveProfileAccess(
-      ctx.patientId,
-      options.healthProfileId,
-    );
-    if (!access) {
-      return {
-        ok: false,
-        error: "Você não tem acesso a este perfil.",
-        status: 403,
-      };
-    }
-    if (!access.scopes.includes(options.scope)) {
-      return {
-        ok: false,
-        error: "Seu papel neste perfil não permite esta ação.",
-        status: 403,
-      };
+  // Escopo validado SEMPRE sobre o perfil efetivo — inclusive quando o perfil
+  // ativo veio do cookie/header (sem `options.healthProfileId`). Antes o
+  // `scope` só era checado junto com `healthProfileId` explícito, deixando um
+  // VIEWER passar em actions que dependem do perfil ativo.
+  if (options?.scope) {
+    const targetProfileId = options.healthProfileId ?? ctx.healthProfileId;
+    const access = await resolveProfileAccess(ctx.patientId, targetProfileId);
+    const decision = decideProfileScope(options.scope, access);
+    if (!decision.ok) {
+      return { ok: false, error: decision.error, status: decision.status };
     }
   }
   return { ok: true, ctx };

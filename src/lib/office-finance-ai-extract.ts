@@ -434,9 +434,9 @@ function unwrapModelObject(raw: unknown): Record<string, unknown> | null {
 export function normalizeOfficeFinanceModelJson(
   raw: unknown,
   extractTarget: OfficeFinanceExtractTarget = "auto",
-): unknown {
+): OfficeFinanceModelOutput {
   const obj = unwrapModelObject(raw);
-  if (!obj) return raw;
+  if (!obj) return raw as OfficeFinanceModelOutput;
 
   const out: Record<string, unknown> = { ...obj };
 
@@ -633,7 +633,7 @@ export function normalizeOfficeFinanceModelJson(
     }
   }
 
-  return out;
+  return out as OfficeFinanceModelOutput;
 }
 
 function normalizeForMatch(s: string): string {

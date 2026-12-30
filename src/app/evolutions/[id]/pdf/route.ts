@@ -9,6 +9,10 @@ import { enforceRateLimit, EVOLUTION_PDF_DOWNLOAD_RATE_LIMIT } from "@/lib/rate-
 import { resolveEvolutionPdfFileName } from "@/lib/evolution-pdf-download";
 import { logger } from "@/lib/logger";
 import { downloadPatientEvolutionPdf } from "@/app/actions/evolution-download";
+import {
+  createEvolutionSignedUrl,
+  evolutionStoragePathFromUrl,
+} from "@/lib/evolution-storage";
 
 /**
  * Download do PDF da evolução como `attachment`.
@@ -85,10 +89,16 @@ export async function GET(
     let bytes: Buffer | null = null;
 
     // Nativa já gerada na Nova Evolução: reaproveita o ficheiro guardado.
-    if (evolution.pdfUrl && evolution.source !== "IMPORTED") {
-      const stored = await fetch(evolution.pdfUrl);
-      if (stored.ok) {
-        bytes = Buffer.from(await stored.arrayBuffer());
+    // Bucket `evolutions` é privado — resolve caminho interno/legado e emite
+    // signed URL de 60 s para o servidor buscar o PDF.
+    const storedPath = evolutionStoragePathFromUrl(evolution.pdfUrl);
+    if (storedPath && evolution.source !== "IMPORTED") {
+      const signed = await createEvolutionSignedUrl(storedPath);
+      if (signed) {
+        const stored = await fetch(signed);
+        if (stored.ok) {
+          bytes = Buffer.from(await stored.arrayBuffer());
+        }
       }
     }
 

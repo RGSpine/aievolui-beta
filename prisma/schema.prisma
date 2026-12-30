@@ -360,6 +360,7 @@ model User {
   updatedAt                   DateTime                     @updatedAt
   patients                    Patient[]
   goals                       UserGoal[]
+  feedbacks                   UserFeedback[]
   /**
    * Rótulos curtos memorizados por CID-10 para o Perfil Clínico (1–2 palavras por código).
    */
@@ -676,6 +677,7 @@ model Patient {
    * Perfis do Mapa de Saúde B2C (titular + dependentes na mesma conta).
    */
   healthProfiles          HealthProfile[]
+  consents                PatientConsent[]
   googleCalendarAccount   PatientGoogleCalendarAccount?
   showcaseInquiries       ShowcaseInquiry[]
   showcaseMessages        ShowcaseMessage[]
@@ -765,7 +767,13 @@ model PatientExam {
   id           String            @id @default(uuid())
   patientId    String
   title        String?
-  fileUrl      String
+  /**
+   * Caminho do objeto no bucket privado `patient-exams`. Única fonte de verdade
+   * para leitura — todo acesso passa por signed URL de curta duração (LGPD
+   * art. 46). A coluna legada `file_url` foi removida na migração
+   * `20261222002000_patient_exam_drop_file_url` após o backfill.
+   */
+  storagePath  String            @map("storage_path")
   fileType     String
   aiSummary    String?           @db.Text
   source       PatientExamSource @default(MANUAL_UPLOAD)
@@ -1254,6 +1262,44 @@ model PatientServicePurchase {
   @@index([professionalUserId, billingMode])
   @@unique([professionalUserId, idempotencyKey])
   @@map("PatientServicePurchase")
+}
+
+/**
+ * Registro de consentimento do paciente B2C (LGPD art. 8º §1º e art. 11, I).
+ *
+ * APPEND-ONLY: nunca se atualiza uma linha para "mudar" o consentimento. Revogar
+ * grava `revokedAt` na linha vigente; conceder de novo cria outra linha. Isso
+ * preserva a prova de "quem consentiu, quando, sob qual versão do texto".
+ *
+ * O titular é o `Patient` (conta B2C). O perfil de saúde não entra na chave: o
+ * consentimento é da pessoa, não de um dependente cadastrado nela — mas
+ * `healthProfileId` é registrado quando a concessão ocorre num perfil acessório,
+ * para rastrear quem é o titular quando se trata de menor (ver `guardianNote`).
+ */
+model PatientConsent {
+  id              String    @id @default(cuid())
+  patientId       String    @map("patient_id")
+  healthProfileId String?   @map("health_profile_id")
+  /**
+   * Finalidade consentida. Valores em `@/lib/b2c/consent-purposes`.
+   * HEALTH_RECORD | AI_PROCESSING | SHARE_PROFESSIONAL
+   */
+  purpose         String    @db.VarChar(48)
+  /** Versão do texto apresentado. Mudou o texto, muda a versão e volta a pedir. */
+  documentVersion String    @map("document_version") @db.VarChar(32)
+  grantedAt       DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /** Origem técnica (não é dado de saúde): prova de contexto da manifestação. */
+  ipAddress       String?   @map("ip_address") @db.VarChar(64)
+  userAgent       String?   @map("user_agent") @db.VarChar(400)
+  /** Quando o titular tem menos de 18: identificação do responsável (art. 14). */
+  guardianNote    String?   @map("guardian_note") @db.VarChar(200)
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, purpose, grantedAt])
+  @@index([patientId, revokedAt])
+  @@map("PatientConsent")
 }
 
 /**
@@ -2394,6 +2440,27 @@ model HealthJournalEntry {
   id              String   @id @default(cuid())
   healthProfileId String   @map("health_profile_id")
   body            String   @db.Text
+  /**
+   * Medidas declaradas por domínio (água, urina, fezes, sono, dor, humor).
+   * Formato: `JournalDomainPayload` de `src/lib/b2c/schemas.ts`.
+   * Nullable: relatos antigos e relatos livres não têm medida estruturada.
+   * Fonte da verdade para leitura; o marcador textual no `body` é legado.
+   */
+  domains         Json?    @map("domains")
+  /**
+   * Embedding `gemini-embedding-001` (512 dims, L2-normalizado) do texto do
+   * relato — sinal semântico do RAG (tier `T3.5_retrieval`).
+   * NULL = ainda não vetorizado (backfill em `scripts/backfill-journal-embeddings.ts`).
+   * Busca por similaridade via SQL (operador `<=>`) — o Prisma não tipa pgvector.
+   */
+  embedding       Unsupported("vector(512)")? @map("embedding")
+  /**
+   * Triagem clínica determinística do relato (`assessJournalEntry`):
+   * severidade do red flag, comparativo com o top tier e travas.
+   * NULL = relato anterior à triagem, ou avaliação não aplicável.
+   * Formato: `journalTriageSchema` (versão 1) em `assess-journal-entry.ts`.
+   */
+  triage          Json?    @map("triage")
   /** text | audio | mixed */
   source          String   @default("text") @db.VarChar(20)
   createdAt       DateTime @default(now()) @map("created_at")
@@ -2463,6 +2530,17 @@ model SharedHealthUpdate {
   body                  String   @db.Text
   /** INBOX | ATTACHED | DISMISSED */
   status                String   @default("INBOX") @db.VarChar(20)
+  /**
+   * Severidade clínica quando a atualização é um ALERTA disparado pelo
+   * Red Flag Detector (`journal-alert.ts`): `CRITICAL`, `HIGH` ou NULL.
+   *
+   * NULL = compartilhamento comum (comportamento anterior, sem mudança).
+   * Guardado em coluna — e não como texto no `body` — para que a caixa do
+   * profissional ordene por risco de forma determinística e para que o alerta
+   * não dependa do título (que o paciente não vê, mas o profissional pode
+   * renomear no futuro).
+   */
+  triageSeverity        String?  @map("triage_severity") @db.VarChar(10)
   createdAt             DateTime @default(now()) @map("created_at")
 
   healthProfile HealthProfile       @relation(fields: [healthProfileId], references: [id], onDelete: Cascade)
@@ -2472,6 +2550,8 @@ model SharedHealthUpdate {
   @@unique([professionalProfileId, kind, sourceId])
   @@index([professionalUserId, status, createdAt])
   @@index([chartPatientId, status])
+  /** Fila de risco: alertas HIGH/CRITICAL primeiro, sem varrer a tabela. */
+  @@index([professionalUserId, triageSeverity, createdAt])
   @@map("SharedHealthUpdate")
 }
 
@@ -2608,6 +2688,11 @@ model WhatsAppIdentity {
   status     String    @default("INVITED") @db.VarChar(20)
   linkedAt   DateTime? @map("linked_at")
   revokedAt  DateTime? @map("revoked_at")
+  /**
+   * Opt-out de envio proativo ("parar" no WhatsApp). Conversa reativa
+   * (resposta a mensagem do usuário) continua liberada.
+   */
+  optOutAt   DateTime? @map("opt_out_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
@@ -2632,6 +2717,10 @@ model ChannelInboundMessage {
   error      String?  @db.VarChar(500)
   /** Resposta já formatada (reenvio idempotente devolve o mesmo texto). */
   replyText  String?  @map("reply_text") @db.Text
+  /** Botões da resposta (Confirmar/Ajustar/Descartar), para reenvio idempotente. */
+  replyButtons Json?  @map("reply_buttons")
+  /** ID devolvido pela Cloud API ao enviar a resposta (auditoria). */
+  outboundMessageId String? @map("outbound_message_id") @db.VarChar(200)
   receivedAt DateTime @default(now()) @map("received_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
@@ -2656,4 +2745,294 @@ model WhatsAppLinkCode {
 
   @@index([authUserId, expiresAt])
   @@map("WhatsAppLinkCode")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Marketing — Diretor de Marketing / Instagram (Fase 0: pauta → aprovação)
+// Nenhum model aqui publica nada: a publicação (Graph API) é fase posterior.
+// Ver `.cursor/skills/instagram-marketing-director/SKILL.md`.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Estágio do post no pipeline editorial. */
+enum MarketingPostStatus {
+  /** Tema escolhido, ainda sem texto. */
+  IDEA
+  /** Legenda + arte em geração ou geradas. */
+  DRAFT
+  /** Enviado ao WhatsApp do dono, aguardando resposta. */
+  AWAITING_APPROVAL
+  /** Aprovado; `scheduledAt` define quando entra na fila. */
+  APPROVED
+  /** Rejeitado pelo dono (com motivo). */
+  REJECTED
+  /** Publicado no Instagram. */
+  PUBLISHED
+  /** Falha na publicação — exige olho humano. */
+  FAILED
+  /** Cancelado antes de publicar. */
+  CANCELLED
+}
+
+/** Formato do post — define limites (carrossel ≤ 10, reel, story). */
+enum MarketingPostFormat {
+  /** Imagem única (JPEG). */
+  SINGLE_IMAGE
+  /** Carrossel 2–10 imagens. */
+  CAROUSEL
+  /** Reel vertical (9:16) — só roteiro nesta fase. */
+  REEL
+  /** Story (só roteiro nesta fase). */
+  STORY
+}
+
+/** Objetivo de conversão — decide o CTA do post. */
+enum MarketingPostObjective {
+  /** Topo de funil: educação, alcance, salvamentos. */
+  AWARENESS
+  /** Meio: prova social, autoridade, considera­ção. */
+  CONSIDERATION
+  /** Fundo: cadastro em aievolui.com.br/paciente. */
+  CONVERSION_B2C
+  /** Fundo: profissional vira pagante. */
+  CONVERSION_PRO
+}
+
+/** Onde o rascunho está no canal de aprovação. */
+enum MarketingApprovalChannel {
+  /** Aprovado direto em /admin/marketing. */
+  ADMIN
+  /** Enviado e respondido por WhatsApp (Cloud API). */
+  WHATSAPP
+  /** Enviado e respondido por Telegram (fase posterior). */
+  TELEGRAM
+}
+
+/** Origem do ativo visual — arte própria (HTML→PNG) ou upload manual. */
+enum MarketingAssetKind {
+  CAROUSEL_SLIDE
+  COVER
+  REEL_SCRIPT
+}
+
+/**
+ * Um post do calendário editorial: pauta → rascunho → aprovação → publicação.
+ *
+ * `body` guarda texto legível por humano; o payload bruto da publicação
+ * (containers Graph API) vai em `publishPayload` para auditoria.
+ */
+model MarketingPost {
+  id           String                 @id @default(cuid())
+  /** Título interno curto ("Carrossel: memória da consulta"). */
+  title        String                 @db.VarChar(200)
+  /** Tema/pauta de origem ("churn outubro", "6 parceiros → pagantes"). */
+  topic        String?                @db.VarChar(500)
+  format       MarketingPostFormat
+  objective    MarketingPostObjective
+  status       MarketingPostStatus    @default(IDEA)
+
+  /**
+   * Legenda final (com CTA e hashtags). Sanitizada antes de gravar.
+   */
+  caption      String?                @db.Text
+  /** Roteiro de reel/story: gancho, cenas com timing, CTA falado. */
+  script       String?                @db.Text
+  /** Primeiro comentário (hashtags agrupadas, link). */
+  firstComment String?                @map("first_comment") @db.Text
+
+  /** Quando deve entrar na fila de publicação (UTC). */
+  scheduledAt      DateTime? @map("scheduled_at")
+  /** Momento efetivo da publicação (devolvido pela Graph API). */
+  publishedAt      DateTime? @map("published_at")
+  /** ID do post publicado no Instagram (auditoria / delete futura). */
+  instagramMediaId String?   @map("instagram_media_id") @db.VarChar(200)
+  /** Payload cru da publicação (containers, erros da Meta). */
+  publishPayload   Json?     @map("publish_payload")
+  /** Última mensagem de erro de publicação. */
+  lastError        String?   @map("last_error") @db.VarChar(1000)
+
+  approvalChannel MarketingApprovalChannel? @map("approval_channel")
+  /** Quem aprovou (e-mail do admin) e quando. */
+  approvedBy      String?   @map("approved_by") @db.VarChar(200)
+  approvedAt      DateTime? @map("approved_at")
+  rejectedReason  String?   @map("rejected_reason") @db.VarChar(1000)
+
+  /** Modelo de IA usado no rascunho (auditoria de custo). */
+  modelUsed       String?   @map("model_used") @db.VarChar(80)
+  /** Nº de tokens/custo estimado em centavos de BRL (controle de billing). */
+  estimatedCostCents Int?   @map("estimated_cost_cents")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  assets MarketingAsset[]
+
+  @@index([status, scheduledAt])
+  @@index([objective, createdAt])
+  @@map("MarketingPost")
+}
+
+/**
+ * Ativo visual de um post. A Graph API exige URL pública: `publicUrl` é o
+ * endereço no bucket `images` no momento da publicação.
+ */
+model MarketingAsset {
+  id           String             @id @default(cuid())
+  postId       String             @map("post_id")
+  kind         MarketingAssetKind
+  /** Ordem no carrossel (0-based); ignorado em single. */
+  position     Int                @default(0)
+  /** Caminho no bucket Supabase (ex.: marketing/posts/<id>/01.png). */
+  storagePath  String             @map("storage_path") @db.VarChar(500)
+  /** URL pública gerada por getPublicUrl no momento do upload. */
+  publicUrl    String             @map("public_url") @db.VarChar(1000)
+  /** image/png, image/jpeg, video/mp4. */
+  mimeType     String             @map("mime_type") @db.VarChar(80)
+  width        Int?
+  height       Int?
+  /** Alt text (acessibilidade — a Meta exige em carrossel). */
+  altText      String?            @map("alt_text") @db.VarChar(1000)
+  createdAt    DateTime           @default(now()) @map("created_at")
+
+  post MarketingPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, kind, position])
+  @@map("MarketingAsset")
+}
+
+/**
+ * Conexão Instagram ↔ app Meta (singleton por conta).
+ *
+ * O token de longa duração expira em 60 dias: `tokenExpiresAt` + cron de
+ * renovação evitam que o agente morra em silêncio.
+ */
+model InstagramConnection {
+  id             String    @id @default(cuid())
+  /** ID da conta profissional do Instagram (ig-user-id). */
+  igUserId       String?   @unique @map("ig_user_id") @db.VarChar(80)
+  username       String?   @db.VarChar(80)
+  /** BUSINESS | CREATOR | PERSONAL | UNKNOWN. */
+  accountType    String    @default("UNKNOWN") @db.VarChar(20)
+  /** ID da página do Facebook vinculada (necessária para descobrir o ig-user-id). */
+  facebookPageId String?   @map("facebook_page_id") @db.VarChar(80)
+  /** Token de longa duração — nunca expor no cliente. */
+  accessToken    String?   @map("access_token") @db.Text
+  tokenExpiresAt DateTime? @map("token_expires_at")
+  /** Último diagnóstico: mensagem legível do que falta para publicar. */
+  lastCheckAt    DateTime? @map("last_check_at")
+  lastCheckOk    Boolean   @default(false) @map("last_check_ok")
+  lastCheckError String?   @map("last_check_error") @db.VarChar(1000)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@map("InstagramConnection")
+}
+
+/**
+ * Trilha de auditoria das ações do titular sobre dados de saúde B2C
+ * (LGPD art. 37: registro das operações de tratamento; art. 18: direitos).
+ *
+ * Registra, para cada ação: quem pediu (patientId), sobre qual perfil,
+ * o que (ação) e o resultado (sucesso/falha). NÃO guarda conteúdo clínico —
+ * apenas metadados não sensíveis (tipo de ação, IDs, contagem).
+ */
+model HealthDataAuditLog {
+  id              String   @id @default(cuid())
+  patientId       String   @map("patient_id")
+  healthProfileId String?  @map("health_profile_id")
+  /**
+   * DATA_EXPORT | PROFILE_DELETE | CONSENT_GRANT | CONSENT_REVOKE |
+   * SHARE_PROFESSIONAL | CHAT_CLEAR
+   */
+  action          String   @db.VarChar(48)
+  /** true = concluída; false = tentativa bloqueada/negada. */
+  success         Boolean  @default(true)
+  /** Motivo/erro quando `success` é false (texto curto, sem dado clínico). */
+  reason          String?  @db.VarChar(300)
+  /** Metadados técnicos não sensíveis (ex.: contagens exportadas). */
+  metadata        Json?
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([patientId, createdAt])
+  @@index([healthProfileId, createdAt])
+  @@map("HealthDataAuditLog")
+}
+
+/**
+ * Feedback opcional do profissional (foco em prova social no site).
+ *
+ * O modelo é criado quando o profissional já gerou >= 5 documentos (regra de
+ * elegibilidade calculada em `src/lib/feedback/trust.ts`, não armazenada).
+ *
+ * Consentimento: o texto exibido no site (nome, profissão e cidade) só é
+ * mostrado quando `displayConsent === true` E o admin aprovou
+ * (`status = APPROVED`). Revogar o consentimento apaga a permissão de
+ * exibição, mantendo o registro para histórico/auditoria.
+ *
+ * NÃO contém dados identificáveis de paciente.
+ */
+model UserFeedback {
+  id                 String    @id @default(cuid())
+  userId             String    @map("user_id")
+  /** Nota 0–10 (obrigatória). */
+  rating             Int
+  /** Comentário livre em texto puro (sanitizado). */
+  comment            String?   @db.Text
+  /** Profissão declarada no perfil no momento do envio (snapshot). */
+  profession         String?   @map("profession") @db.VarChar(120)
+  /** Cidade declarada no perfil no momento do envio (snapshot). */
+  city               String?   @map("city") @db.VarChar(120)
+  /** true = "Autorizo exibir meu depoimento com nome, profissão e cidade no site". */
+  displayConsent     Boolean   @default(false) @map("display_consent")
+  /** Data/hora em que o consentimento foi concedido (UTC). */
+  displayConsentAt   DateTime? @map("display_consent_at") @db.Timestamptz(6)
+  /** Data/hora em que o consentimento foi revogado (UTC). */
+  displayConsentRevokedAt DateTime? @map("display_consent_revoked_at") @db.Timestamptz(6)
+  /**
+   * Ciclo de vida no painel admin:
+   * PENDING | APPROVED | REJECTED
+   */
+  status             String    @default("PENDING") @db.VarChar(16)
+  /** Aprovação explícita do admin (cada depoimento, não automática). */
+  approvedAt         DateTime? @map("approved_at") @db.Timestamptz(6)
+  /** E-mail do admin que aprovou/rejeitou (auditoria). */
+  approvedBy         String?   @map("approved_by") @db.VarChar(200)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([userId, createdAt])
+  @@index([status, displayConsent, rating])
+  @@map("UserFeedback")
+}
+
+/**
+ * Auditoria de acesso a exames/documentos de pacientes (LGPD art. 37 e art. 46).
+ * Guarda apenas metadados técnicos (quem, qual arquivo, quando) — nunca o
+ * conteúdo clínico nem a URL assinada.
+ */
+model PatientExamAccessLog {
+  id              String   @id @default(cuid())
+  examId          String   @map("exam_id")
+  patientId       String   @map("patient_id")
+  storagePath     String?  @map("storage_path") @db.VarChar(512)
+  /** profissional que acessou (User.id), quando aplicável */
+  actorUserId     String?  @map("actor_user_id")
+  /** tenant/profissional dono do paciente no momento do acesso */
+  actorTenantId   String?  @map("actor_tenant_id")
+  /** paciente B2C que acessou o próprio exame (Patient.authUserId) */
+  actorAuthUserId String?  @map("actor_auth_user_id")
+  /** exam_file | document_share */
+  context         String   @default("exam_file") @db.VarChar(32)
+  /** view | download */
+  download        Boolean  @default(false)
+  ipAddress       String?  @map("ip_address") @db.VarChar(64)
+  userAgent       String?  @map("user_agent") @db.VarChar(300)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([examId, createdAt])
+  @@index([patientId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("PatientExamAccessLog")
 }

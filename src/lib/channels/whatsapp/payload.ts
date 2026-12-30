@@ -29,6 +29,12 @@ export const whatsappInboundMessageSchema = z.object({
   content: z.union([whatsappInboundTextSchema, whatsappInboundMediaSchema]),
   /** Botão/lista clicado (interactive reply). */
   replyId: z.string().max(200).optional(),
+  /**
+   * Qual número da conta recebeu (Família vs Pro). A Meta manda isso em
+   * `value.metadata.phone_number_id`; o adaptador usa para responder pelo
+   * mesmo número.
+   */
+  phoneNumberId: z.string().max(60).optional(),
 });
 
 export type WhatsappInboundMessage = z.infer<typeof whatsappInboundMessageSchema>;
@@ -135,6 +141,7 @@ export function extractInboundMessages(
   const out: WhatsappInboundMessage[] = [];
   for (const entry of parsed.data.entry ?? []) {
     for (const change of entry.changes ?? []) {
+      const phoneNumberId = change.value?.metadata?.phone_number_id;
       for (const message of change.value?.messages ?? []) {
         const replyId =
           message.interactive?.button_reply?.id ??
@@ -151,6 +158,7 @@ export function extractInboundMessages(
             type: message.type,
             content: { kind: "text", body },
             replyId,
+            phoneNumberId,
           });
           continue;
         }
@@ -164,6 +172,7 @@ export function extractInboundMessages(
             type: message.type,
             content,
             replyId,
+            phoneNumberId,
           });
           continue;
         }
@@ -177,6 +186,7 @@ export function extractInboundMessages(
             type: message.type,
             content: { kind: "text", body: replyId },
             replyId,
+            phoneNumberId,
           });
         }
       }
