@@ -768,15 +768,12 @@ model PatientExam {
   patientId    String
   title        String?
   /**
-   * Legado: URL pública de quando o bucket era público. Deixa de ser escrita;
-   * mantida apenas para o backfill de `storagePath` e links antigos.
+   * Caminho do objeto no bucket privado `patient-exams`. Única fonte de verdade
+   * para leitura — todo acesso passa por signed URL de curta duração (LGPD
+   * art. 46). A coluna legada `file_url` foi removida na migração
+   * `20261222002000_patient_exam_drop_file_url` após o backfill.
    */
-  fileUrl      String
-  /**
-   * Caminho do objeto no bucket privado `patient-exams`. Fonte da verdade para
-   * leitura — todo acesso passa por signed URL de curta duração (LGPD art. 46).
-   */
-  storagePath  String?           @map("storage_path")
+  storagePath  String            @map("storage_path")
   fileType     String
   aiSummary    String?           @db.Text
   source       PatientExamSource @default(MANUAL_UPLOAD)
@@ -3008,4 +3005,34 @@ model UserFeedback {
   @@index([userId, createdAt])
   @@index([status, displayConsent, rating])
   @@map("UserFeedback")
+}
+
+/**
+ * Auditoria de acesso a exames/documentos de pacientes (LGPD art. 37 e art. 46).
+ * Guarda apenas metadados técnicos (quem, qual arquivo, quando) — nunca o
+ * conteúdo clínico nem a URL assinada.
+ */
+model PatientExamAccessLog {
+  id              String   @id @default(cuid())
+  examId          String   @map("exam_id")
+  patientId       String   @map("patient_id")
+  storagePath     String?  @map("storage_path") @db.VarChar(512)
+  /** profissional que acessou (User.id), quando aplicável */
+  actorUserId     String?  @map("actor_user_id")
+  /** tenant/profissional dono do paciente no momento do acesso */
+  actorTenantId   String?  @map("actor_tenant_id")
+  /** paciente B2C que acessou o próprio exame (Patient.authUserId) */
+  actorAuthUserId String?  @map("actor_auth_user_id")
+  /** exam_file | document_share */
+  context         String   @default("exam_file") @db.VarChar(32)
+  /** view | download */
+  download        Boolean  @default(false)
+  ipAddress       String?  @map("ip_address") @db.VarChar(64)
+  userAgent       String?  @map("user_agent") @db.VarChar(300)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([examId, createdAt])
+  @@index([patientId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("PatientExamAccessLog")
 }

@@ -1,63 +1,37 @@
 /**
- * Backfill de `PatientExam.storagePath` a partir da URL pública legada.
+ * Backfill histórico de `PatientExam.storage_path` a partir de `file_url`.
  *
- * Idempotente e retomável: só toca em linhas com `storage_path IS NULL`.
- * Rode com `npm run backfill:patient-exam-storage` (adicionar ao package.json)
- * ou `npx tsx scripts/backfill-patient-exam-storage-path.ts`.
+ * A coluna legada `file_url` foi removida na migration
+ * `20261222002000_patient_exam_drop_file_url` e o `storage_path` é agora
+ * `NOT NULL` (migration `20261222000000_patient_exam_storage_path` +
+ * `20261222002000_patient_exam_drop_file_url`). Em bases atuais não há linhas
+ * a corrigir — este script permanece apenas para informar o estado.
  *
- * `--dry-run` mostra o que mudaria sem escrever.
+ * Uso: `npm run backfill:patient-exam-storage` (DRY_RUN=1 idem).
  */
-import { prisma } from "../src/lib/prisma";
-import { storagePathFromLegacyPublicUrl } from "../src/lib/patient-exam-storage";
+import dotenv from "dotenv";
+import { resolvePrismaDatabaseUrl } from "../src/lib/prisma-db-url";
 
-const DRY_RUN = process.argv.includes("--dry-run");
-const BATCH = 200;
+dotenv.config();
+if (process.env.DATABASE_URL?.trim()) {
+  process.env.DATABASE_URL = resolvePrismaDatabaseUrl(process.env.DATABASE_URL);
+}
 
 async function main() {
-  let cursor: string | undefined;
-  let updated = 0;
-  let skipped = 0;
+  const { prisma } = await import("../src/lib/prisma");
 
-  for (;;) {
-    const rows = await prisma.patientExam.findMany({
-      where: { storagePath: null },
-      select: { id: true, fileUrl: true },
-      orderBy: { id: "asc" },
-      take: BATCH,
-      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
-    });
-
-    if (rows.length === 0) break;
-    cursor = rows[rows.length - 1]!.id;
-
-    for (const row of rows) {
-      const objectPath = storagePathFromLegacyPublicUrl(row.fileUrl);
-      if (!objectPath) {
-        skipped += 1;
-        console.warn(`[skip] ${row.id}: URL fora do bucket de exames`);
-        continue;
-      }
-      if (DRY_RUN) {
-        console.log(`[dry-run] ${row.id} -> ${objectPath}`);
-        updated += 1;
-        continue;
-      }
-      await prisma.patientExam.update({
-        where: { id: row.id },
-        data: { storagePath: objectPath },
-      });
-      updated += 1;
-    }
-  }
+  // `storagePath` é NOT NULL no schema atual; a contagem é sempre 0 em bases
+  // migradas. Mantido para reportar bases dessincronizadas (schema antigo).
+  const missing = await prisma.patientExam.count({
+    where: { storagePath: { equals: "" } },
+  });
 
   console.log(
-    `${DRY_RUN ? "[dry-run] " : ""}storage_path preenchido: ${updated} · ignorados: ${skipped}`,
+    `[backfill:patient-exam-storage] storage_path vazio/encurtado: ${missing}.` +
+      (missing > 0
+        ? " Rode o backfill original a partir do histórico do git (file_url legado)."
+        : " Nada a fazer (coluna legada file_url já removida)."),
   );
-
-  const remaining = await prisma.patientExam.count({ where: { storagePath: null } });
-  if (remaining > 0) {
-    console.log(`Ainda sem storage_path: ${remaining} (revise os avisos acima)`);
-  }
 }
 
 main()
@@ -65,4 +39,7 @@ main()
     console.error(error);
     process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  .finally(async () => {
+    const { prisma } = await import("../src/lib/prisma");
+    await prisma.$disconnect();
+  });
