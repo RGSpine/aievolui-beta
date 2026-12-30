@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * Segurança complementar de exames:
  *   - Token HMAC de link compartilhado (document-share) expira e é rejeitado

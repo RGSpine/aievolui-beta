@@ -28,7 +28,7 @@ describe("Content-Security-Policy", () => {
   });
 
   it("não usa wildcard em connect-src e inclui Supabase/Stripe/Sentry", () => {
-    assert.equal(CSP_CONNECT_SRC.includes("*"), false);
+    assert.equal((CSP_CONNECT_SRC as readonly string[]).includes("*"), false);
     const csp = buildContentSecurityPolicy({ isDev: false });
     assert.match(csp, /connect-src[^;]*https:\/\/\*\.supabase\.co/);
     assert.match(csp, /connect-src[^;]*https:\/\/api\.stripe\.com/);

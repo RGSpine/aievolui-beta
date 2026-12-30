@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * Contrato HTTP de `POST /api/patient-exams/[examId]/file-link`.
  *

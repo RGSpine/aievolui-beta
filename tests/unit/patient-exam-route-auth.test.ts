@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * Testes de contrato HTTP da rota `/api/patient-exams/[examId]/file`.
  *

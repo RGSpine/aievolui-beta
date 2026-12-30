@@ -4,6 +4,10 @@
 > (LGPD art. 11) for patients and healthcare professionals. This document
 > describes how we protect that data, who can access what, and what is still
 > outstanding.
+>
+> **Responsible disclosure:** please do **not** open a public issue for security
+> problems. Email `contact@aievolui.com` with a description and reproduction
+> steps. I aim to acknowledge reports within 48 hours.
 
 ---
 

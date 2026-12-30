@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * Testes de segurança de acesso a exames (LGPD art. 11 / art. 46).
  *

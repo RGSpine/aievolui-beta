@@ -17,7 +17,14 @@ export type PublicSocialProof = {
 };
 
 export async function getPublicSocialProof(): Promise<PublicSocialProof | null> {
-  const testimonials = await listPublicTestimonials();
+  // Banco indisponível/vazio nunca pode derrubar a home: sem prova social, a
+  // seção simplesmente não é renderizada (fail-closed silencioso).
+  let testimonials: PublicTestimonial[] = [];
+  try {
+    testimonials = await listPublicTestimonials();
+  } catch {
+    return null;
+  }
   if (testimonials.length === 0) return null;
 
   let stats: PublicProofStats | null = null;
