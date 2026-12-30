@@ -117,7 +117,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Status & traction
 
-- **Beta** — 7 professionals onboarded, 209 consultations/evolutions generated
+- **Beta** — 24 professionals onboarded, 209 consultations/evolutions generated
 - 7 patient health maps created
 - Running in production at [aievolui.com.br](https://www.aievolui.com.br)
 
@@ -125,4 +125,4 @@ No vanity metrics here: only numbers I can back up.
 
 ## About the author
 
-I'm Roberto Guanaes, a physiotherapist turned software engineer ([GitHub](https://github.com/RGSpine) · [LinkedIn](https://linkedin.com/in/…)). I build AI products for healthcare — starting from 7 years in clinical practice and now shipping end-to-end systems in TypeScript, Next.js, and LLM pipelines.
+I'm Roberto Guanaes, a physiotherapist turned software engineer ([GitHub](https://github.com/RGSpine) · [LinkedIn](https://www.linkedin.com/in/roberto-guanaes-0a212157/)). I build AI products for healthcare — starting from 7 years in clinical practice and now shipping end-to-end systems in TypeScript, Next.js, and LLM pipelines.
