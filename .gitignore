@@ -53,8 +53,9 @@ next-env.d.ts
 /RPG-era-do-pesadelo/
 .tmp-video-frames/
 
-# Notas locais do agente (não fazem parte do produto)
+# Notas locais do agente e config de IDE (não fazem parte do produto)
 /memory/
+/.cursor/
 
 # Supabase CLI local temp
 **/supabase/.temp/
