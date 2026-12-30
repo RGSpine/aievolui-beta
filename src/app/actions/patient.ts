@@ -1231,7 +1231,7 @@ export async function deletePatient(patientId: string): Promise<DeletePatientRes
     // lá, órfão, sem qualquer vínculo que permita eliminá-lo depois (LGPD art. 16).
     const examsToPurge = await prisma.patientExam.findMany({
       where: { patientId },
-      select: { storagePath: true, fileUrl: true },
+      select: { storagePath: true },
     });
 
     // Deletar o paciente (as evoluções serão deletadas em cascata pelo onDelete: Cascade)

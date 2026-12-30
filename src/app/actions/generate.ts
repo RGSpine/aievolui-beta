@@ -465,12 +465,10 @@ export async function generatePDF(
           if (uploadError) {
             console.error("❌ [PDF] Erro no upload do PDF:", uploadError.message, uploadError);
           } else if (uploadData) {
-            const { data: publicUrlData } = supabaseAdmin.storage
-              .from('evolutions')
-              .getPublicUrl(safeFileName);
-            
-            pdfUrl = publicUrlData.publicUrl;
-            console.log(`✅ [PDF] PDF salvo no storage: ${pdfUrl}`);
+            // Bucket `evolutions` privado: guarda só o caminho interno.
+            // A leitura é mediada pelos endpoints autenticados (signed URL 60 s).
+            pdfUrl = `evolution-storage://${safeFileName}`;
+            console.log(`✅ [PDF] PDF salvo no storage: ${safeFileName}`);
           }
         } catch (uploadError) {
           console.error("❌ [PDF] Erro ao fazer upload do PDF:", uploadError);
